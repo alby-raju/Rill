@@ -1,4 +1,5 @@
 {
+  "originHash" : "98054242e282da3cd434859e04b302a0b66ce65e96aa734a0b128a54f1302d58",
   "pins" : [
     {
       "identity" : "grpc-swift-2",
@@ -221,8 +222,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/weichsel/ZIPFoundation.git",
       "state" : {
-        "revision" : "22787ffb59de99e5dc1fbfe80b19c97a904ad48d",
-        "version" : "0.9.20"
+        "revision" : "e7048f0569f0ba37df26f8357f560b9d25e9a284",
+        "version" : "0.9.21"
       }
     },
     {
