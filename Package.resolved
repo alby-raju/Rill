@@ -1,4 +1,5 @@
 {
+  "originHash" : "5844187efd4b2f6e6b6eb7d21913d3c1bf31f54ace4308010c4a449b0457f578",
   "pins" : [
     {
       "identity" : "grpc-swift-2",
@@ -14,8 +15,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/grpc/grpc-swift-nio-transport.git",
       "state" : {
-        "revision" : "ab9fd93b1352f0cb720573ac03acf3ba997df017",
-        "version" : "2.13.0"
+        "revision" : "0895a88fdaaa549548ebab9c6a0571d5d499df5d",
+        "version" : "2.13.3"
       }
     },
     {
