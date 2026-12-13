@@ -1,4 +1,5 @@
 {
+  "originHash" : "dccc4a750128d0ccc15dbb7a16acd241eb15dd8ab4b0f44f18a2c8642afaa1e8",
   "pins" : [
     {
       "identity" : "grpc-swift-2",
@@ -113,8 +114,8 @@
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/apple/swift-log.git",
       "state" : {
-        "revision" : "c7413d967b97aae67c46452bf7645bdb7b200e8e",
-        "version" : "1.17.2"
+        "revision" : "a8e21d20ba39cdcbd148faf0ea78c7c28206449c",
+        "version" : "1.18.0"
       }
     },
     {
