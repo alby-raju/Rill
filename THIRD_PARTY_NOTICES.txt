@@ -363,9 +363,9 @@ exit $errors
 
 
 ========================================================================
-grpc-swift-nio-transport 2.13.0
+grpc-swift-nio-transport 2.13.3
 https://github.com/grpc/grpc-swift-nio-transport.git
-Pinned revision: ab9fd93b1352f0cb720573ac03acf3ba997df017
+Pinned revision: 0895a88fdaaa549548ebab9c6a0571d5d499df5d
 
 --- LICENSE · SHA256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30 ---
 
