@@ -7862,14 +7862,14 @@ SOFTWARE.
 
 
 ========================================================================
-ZIPFoundation 0.9.20
+ZIPFoundation 0.9.21
 https://github.com/weichsel/ZIPFoundation.git
-Pinned revision: 22787ffb59de99e5dc1fbfe80b19c97a904ad48d
+Pinned revision: e7048f0569f0ba37df26f8357f560b9d25e9a284
 
---- LICENSE · SHA256 93a5b6f4c4fcfbca71aaf17f5758d249cf205d5d1c237becc37f14e43af09f6b ---
+--- LICENSE · SHA256 a1b3078a6d85d20b533ac9861f409f06f5f06b7b13ffd1b63d2734eb489ced83 ---
 MIT License
 
-Copyright (c) 2017-2025 Thomas Zoechling (https://www.peakstep.com)
+Copyright (c) 2017-2026 Thomas Zoechling (https://www.peakstep.com)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal

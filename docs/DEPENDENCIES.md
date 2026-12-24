@@ -7,7 +7,7 @@ Rill's original code is MIT licensed. Third-party libraries, vendored components
 | Dependency | Exact selection | Purpose / license |
 |---|---|---|
 | [Yams](https://github.com/jpsim/Yams) | 6.2.2 | YAML plus bundled libyaml; MIT |
-| [ZIPFoundation](https://github.com/weichsel/ZIPFoundation) | 0.9.20 | Bounded archive adapter; MIT, privacy manifest retained |
+| [ZIPFoundation](https://github.com/weichsel/ZIPFoundation) | 0.9.21 | Bounded archive adapter; MIT, privacy manifest retained |
 | [gRPC Swift](https://github.com/grpc/grpc-swift-2) | 2.4.4 | Native gRPC; Apache-2.0 |
 | [gRPC NIO transport](https://github.com/grpc/grpc-swift-nio-transport) | 2.13.0 | Native transport; Apache-2.0 and transitive notices |
 | [SwiftProtobuf](https://github.com/apple/swift-protobuf) | 1.41.0 | Models/compiler; Apache-2.0 with runtime exception |
@@ -24,6 +24,8 @@ SwiftPM resolves 26 pinned packages. Not every transitive source component is li
 - The official protobuf compiler is built/bundled for the target CPU, invoked without a shell and bounded by time/output/import rules. Never run a user-specified plugin implicitly.
 - Native protocol adapters preserve TLS/hostname checks, deadlines, ownership and no hidden credential-bearing diagnostics. Kafka library allocation/decompression precedes Swift inspection in some paths; independently test real compressed batches and services.
 - Generated client programs are text templates, not app dependencies. CI installs pinned SDKs in isolated test environments. Review generated source before execution, especially URLs/bodies/uncommon headers.
+
+[ZIPFoundation 0.9.21](https://github.com/weichsel/ZIPFoundation/releases/tag/0.9.21) was reviewed on 24 December 2026 at revision `e7048f0569f0ba37df26f8357f560b9d25e9a284`. This patch fixes malformed-archive loops and crashes, symlink containment and buffer lifetimes. Rill still rejects symlinks and ZIP64 before import. The Swift 5.9 and 6.4 manifests support macOS 15 and retain the privacy resource. The MIT notice now carries the 2026 copyright. OSV reported no matches for this revision.
 
 The [dated dependency audit](dependency-audit.json) records published advisory-database matches by exact public revision as of its review date. It is not a continuing monitoring service or proof of vulnerability absence; vendored components need separate review.
 
