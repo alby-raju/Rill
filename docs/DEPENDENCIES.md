@@ -9,7 +9,7 @@ Rill's original code is MIT licensed. Third-party libraries, vendored components
 | [Yams](https://github.com/jpsim/Yams) | 6.2.2 | YAML plus bundled libyaml; MIT |
 | [ZIPFoundation](https://github.com/weichsel/ZIPFoundation) | 0.9.20 | Bounded archive adapter; MIT, privacy manifest retained |
 | [gRPC Swift](https://github.com/grpc/grpc-swift-2) | 2.4.4 | Native gRPC; Apache-2.0 |
-| [gRPC NIO transport](https://github.com/grpc/grpc-swift-nio-transport) | 2.13.0 | Native transport; Apache-2.0 and transitive notices |
+| [gRPC NIO transport](https://github.com/grpc/grpc-swift-nio-transport) | 2.13.3 | Native transport; Apache-2.0 and transitive notices |
 | [SwiftProtobuf](https://github.com/apple/swift-protobuf) | 1.43.0 | Models/compiler; Apache-2.0 with runtime exception |
 | [Swift Kafka client](https://github.com/swift-server/swift-kafka-client) | 1.0.0 | Native librdkafka wrapper; retain its graph's native/TLS/compression notices |
 | [Swift Log](https://github.com/apple/swift-log) | 1.17.2 | Logging interface; Apache-2.0 |
@@ -26,6 +26,8 @@ SwiftPM resolves 26 pinned packages. Not every transitive source component is li
 - Generated client programs are text templates, not app dependencies. CI installs pinned SDKs in isolated test environments. Review generated source before execution, especially URLs/bodies/uncommon headers.
 
 [SwiftProtobuf 1.43.0](https://github.com/apple/swift-protobuf/releases/tag/1.43.0) was reviewed on 24 December 2026 at revision `0c8bd809d31c7322762454fbc2395ce25d1e661f`. Since 1.41, the decoder rejects duplicate JSON fields and the runtime reduces work on deeply nested FieldMask and Any values. The Swift 6.2 package still builds the bundled compiler for the target CPU. Rill retains its import, time and output limits. OSV reported no matches for this revision.
+
+[gRPC NIO transport 2.13.3](https://github.com/grpc/grpc-swift-nio-transport/releases/tag/2.13.3) was reviewed on 24 December 2026 at revision `0895a88fdaaa549548ebab9c6a0571d5d499df5d`. The 2.13 patch series fails calls on already-cancelled tasks, clears inactive connection timers and retries resolution when all addresses fail. The Swift 6.1 manifest supports macOS 15. Rill keeps its TLS, hostname and deadline checks. OSV reported no matches for this revision.
 
 The [dated dependency audit](dependency-audit.json) records published advisory-database matches by exact public revision as of its review date. It is not a continuing monitoring service or proof of vulnerability absence; vendored components need separate review.
 
