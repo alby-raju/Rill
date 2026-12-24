@@ -1,5 +1,5 @@
 {
-  "checkedAt": "2026-10-24T16:25:45.456106+00:00",
+  "checkedAt": "2026-12-24T09:27:00.944226+00:00",
   "method": "OSV querybatch by exact public Git commit",
   "coverage": "Published database matches only; absence is not proof of safety. Vendored components need their own upstream review.",
   "dependencies": [
@@ -11,8 +11,8 @@
     },
     {
       "id": "grpc-swift-nio-transport",
-      "version": "2.11.0",
-      "revision": "9765a256477383b9d441f20952118b75104304e8",
+      "version": "2.13.3",
+      "revision": "0895a88fdaaa549548ebab9c6a0571d5d499df5d",
       "reportedVulnerabilityIDs": []
     },
     {
@@ -71,14 +71,14 @@
     },
     {
       "id": "swift-kafka-client",
-      "version": "1.0.0-beta.1",
-      "revision": "fd996f21073f90a84fde44f247b3f2be047ad29b",
+      "version": "1.0.0",
+      "revision": "f457437e3c5ba4bb0bd501201e7dac2278a6c4d2",
       "reportedVulnerabilityIDs": []
     },
     {
       "id": "swift-log",
-      "version": "1.16.2",
-      "revision": "c9c6bb9d275ec0d95c3ad16391f3f045dc623104",
+      "version": "1.18.0",
+      "revision": "a8e21d20ba39cdcbd148faf0ea78c7c28206449c",
       "reportedVulnerabilityIDs": []
     },
     {
@@ -125,8 +125,8 @@
     },
     {
       "id": "swift-protobuf",
-      "version": "1.39.0",
-      "revision": "3d537cb81aef272a03cb3be815439e9bf0eb3bd3",
+      "version": "1.43.0",
+      "revision": "0c8bd809d31c7322762454fbc2395ce25d1e661f",
       "reportedVulnerabilityIDs": []
     },
     {
@@ -143,14 +143,14 @@
     },
     {
       "id": "yams",
-      "version": "6.2.2",
-      "revision": "a27b21e0c81c5bf42049b897a62aaf387e80f279",
+      "version": "6.3.0",
+      "revision": "a2bfbce1e81b25c497111762e8082d1062c9cee0",
       "reportedVulnerabilityIDs": []
     },
     {
       "id": "zipfoundation",
-      "version": "0.9.20",
-      "revision": "22787ffb59de99e5dc1fbfe80b19c97a904ad48d",
+      "version": "0.9.21",
+      "revision": "e7048f0569f0ba37df26f8357f560b9d25e9a284",
       "reportedVulnerabilityIDs": []
     },
     {

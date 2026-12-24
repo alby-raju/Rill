@@ -25,17 +25,25 @@ SwiftPM resolves 26 pinned packages. Not every transitive source component is li
 - Native protocol adapters preserve TLS/hostname checks, deadlines, ownership and no hidden credential-bearing diagnostics. Kafka library allocation/decompression precedes Swift inspection in some paths; independently test real compressed batches and services.
 - Generated client programs are text templates, not app dependencies. CI installs pinned SDKs in isolated test environments. Review generated source before execution, especially URLs/bodies/uncommon headers.
 
-[SwiftProtobuf 1.43.0](https://github.com/apple/swift-protobuf/releases/tag/1.43.0) was reviewed on 24 December 2026 at revision `0c8bd809d31c7322762454fbc2395ce25d1e661f`. Since 1.41, the decoder rejects duplicate JSON fields and the runtime reduces work on deeply nested FieldMask and Any values. The Swift 6.2 package still builds the bundled compiler for the target CPU. Rill retains its import, time and output limits. OSV reported no matches for this revision.
+## Dependency review on 24 December 2026
 
-[gRPC NIO transport 2.13.3](https://github.com/grpc/grpc-swift-nio-transport/releases/tag/2.13.3) was reviewed on 24 December 2026 at revision `0895a88fdaaa549548ebab9c6a0571d5d499df5d`. The 2.13 patch series fails calls on already-cancelled tasks, clears inactive connection timers and retries resolution when all addresses fail. The Swift 6.1 manifest supports macOS 15. Rill keeps its TLS, hostname and deadline checks. OSV reported no matches for this revision.
+The five Swift upgrades below keep the existing licenses and add no packages to the resolved graph. The manifests support Rill's Swift 6.2.3 and macOS 15 baseline. The app and compiler still build from source for arm64 and x86_64. The combined arm64 run passed all 440 fixture-backed tests. This review does not establish Intel runtime acceptance.
 
-[ZIPFoundation 0.9.21](https://github.com/weichsel/ZIPFoundation/releases/tag/0.9.21) was reviewed on 24 December 2026 at revision `e7048f0569f0ba37df26f8357f560b9d25e9a284`. This patch fixes malformed-archive loops and crashes, symlink containment and buffer lifetimes. Rill still rejects symlinks and ZIP64 before import. The Swift 5.9 and 6.4 manifests support macOS 15 and retain the privacy resource. The MIT notice now carries the 2026 copyright. OSV reported no matches for this revision.
+[SwiftProtobuf 1.43.0](https://github.com/apple/swift-protobuf/releases/tag/1.43.0) uses revision `0c8bd809d31c7322762454fbc2395ce25d1e661f`. Since 1.41, the decoder rejects duplicate JSON fields and the runtime reduces work on deeply nested FieldMask and Any values. The Swift 6.2 package still builds the bundled compiler for the target CPU. Rill retains its import, time and output limits.
 
-[Yams 6.3.0](https://github.com/jpsim/Yams/releases/tag/6.3.0) was reviewed on 24 December 2026 at revision `a2bfbce1e81b25c497111762e8082d1062c9cee0`. The encoder avoids anchor collisions and clears alias state after errors. The Swift 6 manifest retains the bundled CYaml target. Rill keeps separate alias policies for workspaces and API definitions. OSV reported no matches for this revision.
+[gRPC NIO transport 2.13.3](https://github.com/grpc/grpc-swift-nio-transport/releases/tag/2.13.3) uses revision `0895a88fdaaa549548ebab9c6a0571d5d499df5d`. The 2.13 patch series fails calls on already-cancelled tasks, clears inactive connection timers and retries resolution when all addresses fail. The Swift 6.1 manifest supports macOS 15. Rill keeps its TLS, hostname and deadline checks.
 
-[Swift Log 1.18.0](https://github.com/apple/swift-log/releases/tag/1.18.0) was reviewed on 24 December 2026 at revision `a8e21d20ba39cdcbd148faf0ea78c7c28206449c`. StreamLogHandler escapes control characters and uses thread-safe timestamps. Its Swift 6.2.3 minimum matches Rill. Application redaction still happens before logging. OSV reported no matches for this revision.
+[ZIPFoundation 0.9.21](https://github.com/weichsel/ZIPFoundation/releases/tag/0.9.21) uses revision `e7048f0569f0ba37df26f8357f560b9d25e9a284`. This patch fixes malformed-archive loops and crashes, symlink containment and buffer lifetimes. Rill still rejects symlinks and ZIP64 before import. The Swift 5.9 and 6.4 manifests support macOS 15 and retain the privacy resource. The MIT notice now carries the 2026 copyright.
 
-The [dated dependency audit](dependency-audit.json) records published advisory-database matches by exact public revision as of its review date. It is not a continuing monitoring service or proof of vulnerability absence; vendored components need separate review.
+[Yams 6.3.0](https://github.com/jpsim/Yams/releases/tag/6.3.0) uses revision `a2bfbce1e81b25c497111762e8082d1062c9cee0`. The encoder avoids anchor collisions and clears alias state after errors. The Swift 6 manifest retains the bundled CYaml target. Rill keeps separate alias policies for workspaces and API definitions.
+
+[Swift Log 1.18.0](https://github.com/apple/swift-log/releases/tag/1.18.0) uses revision `a8e21d20ba39cdcbd148faf0ea78c7c28206449c`. StreamLogHandler escapes control characters and uses thread-safe timestamps. Its Swift 6.2.3 minimum matches Rill. Application redaction still happens before logging.
+
+These upgrades require no workspace migration. To revert one, restore its matching manifest and lockfile entries, regenerate the notices and rerun the adapter tests. Rebuild the bundled compiler and includes together with the SwiftProtobuf runtime.
+
+The [dated dependency audit](dependency-audit.json) found no OSV matches for the 26 exact Swift revisions. It is not a continuing monitoring service or proof of vulnerability absence; vendored components need separate review.
+
+## Previous reviews
 
 [SwiftProtobuf 1.41.0](https://github.com/apple/swift-protobuf/releases/tag/1.41.0) was reviewed on 23 November 2026 at revision `fed2f76413026cb0ae90999a8c9116949dfe6aa6`. The release rejects duplicate singular TextFormat fields, fixes `Any` depth budgeting, and expands accepted JSON Timestamp offsets. Regenerated notices accompany the exact pin.
 
