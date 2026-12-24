@@ -12,7 +12,7 @@ Rill's original code is MIT licensed. Third-party libraries, vendored components
 | [gRPC NIO transport](https://github.com/grpc/grpc-swift-nio-transport) | 2.13.0 | Native transport; Apache-2.0 and transitive notices |
 | [SwiftProtobuf](https://github.com/apple/swift-protobuf) | 1.41.0 | Models/compiler; Apache-2.0 with runtime exception |
 | [Swift Kafka client](https://github.com/swift-server/swift-kafka-client) | 1.0.0 | Native librdkafka wrapper; retain its graph's native/TLS/compression notices |
-| [Swift Log](https://github.com/apple/swift-log) | 1.17.2 | Logging interface; Apache-2.0 |
+| [Swift Log](https://github.com/apple/swift-log) | 1.18.0 | Logging interface; Apache-2.0 |
 
 SwiftPM resolves 26 pinned packages. Not every transitive source component is linked into every artifact. Kafka uses the stable 1.0 API and is isolated behind an adapter. No office/reference runtime or Java bundle is shipped. MQTT/AMQP use first-party bounded codecs and Apple's Network framework; HTTP and native UI use Apple platform APIs.
 
@@ -24,6 +24,8 @@ SwiftPM resolves 26 pinned packages. Not every transitive source component is li
 - The official protobuf compiler is built/bundled for the target CPU, invoked without a shell and bounded by time/output/import rules. Never run a user-specified plugin implicitly.
 - Native protocol adapters preserve TLS/hostname checks, deadlines, ownership and no hidden credential-bearing diagnostics. Kafka library allocation/decompression precedes Swift inspection in some paths; independently test real compressed batches and services.
 - Generated client programs are text templates, not app dependencies. CI installs pinned SDKs in isolated test environments. Review generated source before execution, especially URLs/bodies/uncommon headers.
+
+[Swift Log 1.18.0](https://github.com/apple/swift-log/releases/tag/1.18.0) was reviewed on 24 December 2026 at revision `a8e21d20ba39cdcbd148faf0ea78c7c28206449c`. StreamLogHandler escapes control characters and uses thread-safe timestamps. Its Swift 6.2.3 minimum matches Rill. Application redaction still happens before logging. OSV reported no matches for this revision.
 
 The [dated dependency audit](dependency-audit.json) records published advisory-database matches by exact public revision as of its review date. It is not a continuing monitoring service or proof of vulnerability absence; vendored components need separate review.
 
