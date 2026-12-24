@@ -86,14 +86,26 @@ class RepositoryChecks(unittest.TestCase):
 
     def test_vulnerability_scan_rejects_matches_and_incomplete_service_results(self):
         audit = load("security-audit")
-        count = len(json.loads((audit.ROOT / "Package.resolved").read_text())["pins"]) + 1
+        swift_count = len(json.loads((audit.ROOT / "Package.resolved").read_text())["pins"])
+        python_pins = [
+            (audit.ROOT / name).read_text().strip()
+            for name in ("requirements-dev.txt", "verification/grpc-requirements.txt")
+        ]
+        count = swift_count + len(python_pins)
         for results, expected in [([{}] * count, 0), ([{"vulns": [{"id": "TEST-1"}]}] * count, 1)]:
             response = io.BytesIO(json.dumps({"results": results}).encode())
             with (
-                patch.object(audit, "urlopen", return_value=response),
+                patch.object(audit, "urlopen", return_value=response) as request,
                 patch("sys.stdout", new=io.StringIO()),
             ):
                 self.assertEqual(audit.main(), expected)
+                queries = json.loads(request.call_args.args[0].data)["queries"]
+                for pin in python_pins:
+                    name, version = pin.split("==")
+                    self.assertIn(
+                        {"package": {"name": name, "ecosystem": "PyPI"}, "version": version},
+                        queries,
+                    )
         for results in [[], [{"error": "service failure"}] * count]:
             response = io.BytesIO(json.dumps({"results": results}).encode())
             with (

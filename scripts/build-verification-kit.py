@@ -24,6 +24,7 @@ with tempfile.TemporaryDirectory(prefix="rill-kit-") as temp:
     support.mkdir()
     for filename in ["live-fixture.py", "mqtt_fixture.py", "amqp_fixture.py", "tls-fixture.py"]:
         shutil.copy2(ROOT / "scripts" / filename, support / filename)
+    grpc_pin = (kit / "grpc-requirements.txt").read_text().strip()
     origin = {
         "project": "Rill",
         "sourceCommit": subprocess.check_output(
@@ -33,7 +34,7 @@ with tempfile.TemporaryDirectory(prefix="rill-kit-") as temp:
             subprocess.check_output(["git", "status", "--porcelain"], cwd=ROOT, text=True).strip()
         ),
         "data": "first-party synthetic verification materials; no user workspace or credentials",
-        "optionalDependency": "grpcio 1.80.0 is installed separately, not bundled",
+        "optionalDependency": f"{grpc_pin} is installed separately and is not bundled",
     }
     (kit / "ORIGIN.json").write_text(json.dumps(origin, indent=2) + "\n")
     manifest = "".join(
