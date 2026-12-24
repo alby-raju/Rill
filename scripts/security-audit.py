@@ -20,15 +20,16 @@ def main():
             raise ValueError("Expected an immutable Swift commit")
         names.append(pin["identity"] + "@" + revision)
         queries.append({"commit": revision})
-    for line in (ROOT / "requirements-dev.txt").read_text().splitlines():
-        if not line.strip() or line.startswith("#"):
-            continue
-        match = re.fullmatch(r"([A-Za-z0-9_.-]+)==([A-Za-z0-9_.+-]+)", line)
-        if not match:
-            raise ValueError("Expected a pinned development requirement")
-        name, version = match.groups()
-        names.append(name + "@" + version)
-        queries.append({"package": {"name": name, "ecosystem": "PyPI"}, "version": version})
+    for requirements in ("requirements-dev.txt", "verification/grpc-requirements.txt"):
+        for line in (ROOT / requirements).read_text().splitlines():
+            if not line.strip() or line.startswith("#"):
+                continue
+            match = re.fullmatch(r"([A-Za-z0-9_.-]+)==([A-Za-z0-9_.+-]+)", line)
+            if not match:
+                raise ValueError(f"Expected an exact Python pin in {requirements}")
+            name, version = match.groups()
+            names.append(name + "@" + version)
+            queries.append({"package": {"name": name, "ecosystem": "PyPI"}, "version": version})
     request = Request(
         "https://api.osv.dev/v1/querybatch",
         data=json.dumps({"queries": queries}).encode(),

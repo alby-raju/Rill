@@ -363,9 +363,9 @@ exit $errors
 
 
 ========================================================================
-grpc-swift-nio-transport 2.13.0
+grpc-swift-nio-transport 2.13.3
 https://github.com/grpc/grpc-swift-nio-transport.git
-Pinned revision: ab9fd93b1352f0cb720573ac03acf3ba997df017
+Pinned revision: 0895a88fdaaa549548ebab9c6a0571d5d499df5d
 
 --- LICENSE · SHA256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30 ---
 
@@ -4534,9 +4534,9 @@ FindZstd.cmake: git@github.com:facebook/folly.git 87f1a403b49552dae75ae94c8610dd
 
 
 ========================================================================
-swift-log 1.17.2
+swift-log 1.18.0
 https://github.com/apple/swift-log.git
-Pinned revision: c7413d967b97aae67c46452bf7645bdb7b200e8e
+Pinned revision: a8e21d20ba39cdcbd148faf0ea78c7c28206449c
 
 --- LICENSE.txt · SHA256 cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30 ---
 
@@ -6627,9 +6627,9 @@ Pinned revision: 0c0290ff6b24942dadb83a929ffaaa1481df04a2
 
 
 ========================================================================
-swift-protobuf 1.41.0
+swift-protobuf 1.43.0
 https://github.com/apple/swift-protobuf.git
-Pinned revision: fed2f76413026cb0ae90999a8c9116949dfe6aa6
+Pinned revision: 0c8bd809d31c7322762454fbc2395ce25d1e661f
 
 --- LICENSE.txt · SHA256 186c5f0192a754714a7e542233ddaaad28745626e0ad32e358d3f5af00afb84a ---
                                  Apache License
@@ -7833,9 +7833,9 @@ Pinned revision: 869129b7bf4ecc57b97d0193ad29690ca2134750
     otherwise be required by Sections 4(a), 4(b) and 4(d) of the License.
 
 ========================================================================
-Yams 6.2.2
+Yams 6.3.0
 https://github.com/jpsim/Yams.git
-Pinned revision: a27b21e0c81c5bf42049b897a62aaf387e80f279
+Pinned revision: a2bfbce1e81b25c497111762e8082d1062c9cee0
 
 --- LICENSE · SHA256 0354b0ea403d2e78059c5ae0510a2cfae9f8eb306fcef094ac9fff5b47e20bed ---
 The MIT License (MIT)
@@ -7862,14 +7862,14 @@ SOFTWARE.
 
 
 ========================================================================
-ZIPFoundation 0.9.20
+ZIPFoundation 0.9.21
 https://github.com/weichsel/ZIPFoundation.git
-Pinned revision: 22787ffb59de99e5dc1fbfe80b19c97a904ad48d
+Pinned revision: e7048f0569f0ba37df26f8357f560b9d25e9a284
 
---- LICENSE · SHA256 93a5b6f4c4fcfbca71aaf17f5758d249cf205d5d1c237becc37f14e43af09f6b ---
+--- LICENSE · SHA256 a1b3078a6d85d20b533ac9861f409f06f5f06b7b13ffd1b63d2734eb489ced83 ---
 MIT License
 
-Copyright (c) 2017-2025 Thomas Zoechling (https://www.peakstep.com)
+Copyright (c) 2017-2026 Thomas Zoechling (https://www.peakstep.com)
 
 Permission is hereby granted, free of charge, to any person obtaining a copy
 of this software and associated documentation files (the "Software"), to deal
