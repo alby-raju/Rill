@@ -6,7 +6,7 @@ Rill's original code is MIT licensed. Third-party libraries, vendored components
 
 | Dependency | Exact selection | Purpose / license |
 |---|---|---|
-| [Yams](https://github.com/jpsim/Yams) | 6.2.2 | YAML plus bundled libyaml; MIT |
+| [Yams](https://github.com/jpsim/Yams) | 6.3.0 | YAML plus bundled libyaml; MIT |
 | [ZIPFoundation](https://github.com/weichsel/ZIPFoundation) | 0.9.21 | Bounded archive adapter; MIT, privacy manifest retained |
 | [gRPC Swift](https://github.com/grpc/grpc-swift-2) | 2.4.4 | Native gRPC; Apache-2.0 |
 | [gRPC NIO transport](https://github.com/grpc/grpc-swift-nio-transport) | 2.13.3 | Native transport; Apache-2.0 and transitive notices |
@@ -30,6 +30,8 @@ SwiftPM resolves 26 pinned packages. Not every transitive source component is li
 [gRPC NIO transport 2.13.3](https://github.com/grpc/grpc-swift-nio-transport/releases/tag/2.13.3) was reviewed on 24 December 2026 at revision `0895a88fdaaa549548ebab9c6a0571d5d499df5d`. The 2.13 patch series fails calls on already-cancelled tasks, clears inactive connection timers and retries resolution when all addresses fail. The Swift 6.1 manifest supports macOS 15. Rill keeps its TLS, hostname and deadline checks. OSV reported no matches for this revision.
 
 [ZIPFoundation 0.9.21](https://github.com/weichsel/ZIPFoundation/releases/tag/0.9.21) was reviewed on 24 December 2026 at revision `e7048f0569f0ba37df26f8357f560b9d25e9a284`. This patch fixes malformed-archive loops and crashes, symlink containment and buffer lifetimes. Rill still rejects symlinks and ZIP64 before import. The Swift 5.9 and 6.4 manifests support macOS 15 and retain the privacy resource. The MIT notice now carries the 2026 copyright. OSV reported no matches for this revision.
+
+[Yams 6.3.0](https://github.com/jpsim/Yams/releases/tag/6.3.0) was reviewed on 24 December 2026 at revision `a2bfbce1e81b25c497111762e8082d1062c9cee0`. The encoder avoids anchor collisions and clears alias state after errors. The Swift 6 manifest retains the bundled CYaml target. Rill keeps separate alias policies for workspaces and API definitions. OSV reported no matches for this revision.
 
 The [dated dependency audit](dependency-audit.json) records published advisory-database matches by exact public revision as of its review date. It is not a continuing monitoring service or proof of vulnerability absence; vendored components need separate review.
 
