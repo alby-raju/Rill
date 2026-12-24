@@ -7833,9 +7833,9 @@ Pinned revision: 869129b7bf4ecc57b97d0193ad29690ca2134750
     otherwise be required by Sections 4(a), 4(b) and 4(d) of the License.
 
 ========================================================================
-Yams 6.2.2
+Yams 6.3.0
 https://github.com/jpsim/Yams.git
-Pinned revision: a27b21e0c81c5bf42049b897a62aaf387e80f279
+Pinned revision: a2bfbce1e81b25c497111762e8082d1062c9cee0
 
 --- LICENSE · SHA256 0354b0ea403d2e78059c5ae0510a2cfae9f8eb306fcef094ac9fff5b47e20bed ---
 The MIT License (MIT)

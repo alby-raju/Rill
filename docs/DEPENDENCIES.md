@@ -6,7 +6,7 @@ Rill's original code is MIT licensed. Third-party libraries, vendored components
 
 | Dependency | Exact selection | Purpose / license |
 |---|---|---|
-| [Yams](https://github.com/jpsim/Yams) | 6.2.2 | YAML plus bundled libyaml; MIT |
+| [Yams](https://github.com/jpsim/Yams) | 6.3.0 | YAML plus bundled libyaml; MIT |
 | [ZIPFoundation](https://github.com/weichsel/ZIPFoundation) | 0.9.20 | Bounded archive adapter; MIT, privacy manifest retained |
 | [gRPC Swift](https://github.com/grpc/grpc-swift-2) | 2.4.4 | Native gRPC; Apache-2.0 |
 | [gRPC NIO transport](https://github.com/grpc/grpc-swift-nio-transport) | 2.13.0 | Native transport; Apache-2.0 and transitive notices |
@@ -24,6 +24,8 @@ SwiftPM resolves 26 pinned packages. Not every transitive source component is li
 - The official protobuf compiler is built/bundled for the target CPU, invoked without a shell and bounded by time/output/import rules. Never run a user-specified plugin implicitly.
 - Native protocol adapters preserve TLS/hostname checks, deadlines, ownership and no hidden credential-bearing diagnostics. Kafka library allocation/decompression precedes Swift inspection in some paths; independently test real compressed batches and services.
 - Generated client programs are text templates, not app dependencies. CI installs pinned SDKs in isolated test environments. Review generated source before execution, especially URLs/bodies/uncommon headers.
+
+[Yams 6.3.0](https://github.com/jpsim/Yams/releases/tag/6.3.0) was reviewed on 24 December 2026 at revision `a2bfbce1e81b25c497111762e8082d1062c9cee0`. The encoder avoids anchor collisions and clears alias state after errors. The Swift 6 manifest retains the bundled CYaml target. Rill keeps separate alias policies for workspaces and API definitions. OSV reported no matches for this revision.
 
 The [dated dependency audit](dependency-audit.json) records published advisory-database matches by exact public revision as of its review date. It is not a continuing monitoring service or proof of vulnerability absence; vendored components need separate review.
 
