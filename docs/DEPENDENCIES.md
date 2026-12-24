@@ -10,7 +10,7 @@ Rill's original code is MIT licensed. Third-party libraries, vendored components
 | [ZIPFoundation](https://github.com/weichsel/ZIPFoundation) | 0.9.20 | Bounded archive adapter; MIT, privacy manifest retained |
 | [gRPC Swift](https://github.com/grpc/grpc-swift-2) | 2.4.4 | Native gRPC; Apache-2.0 |
 | [gRPC NIO transport](https://github.com/grpc/grpc-swift-nio-transport) | 2.13.0 | Native transport; Apache-2.0 and transitive notices |
-| [SwiftProtobuf](https://github.com/apple/swift-protobuf) | 1.41.0 | Models/compiler; Apache-2.0 with runtime exception |
+| [SwiftProtobuf](https://github.com/apple/swift-protobuf) | 1.43.0 | Models/compiler; Apache-2.0 with runtime exception |
 | [Swift Kafka client](https://github.com/swift-server/swift-kafka-client) | 1.0.0 | Native librdkafka wrapper; retain its graph's native/TLS/compression notices |
 | [Swift Log](https://github.com/apple/swift-log) | 1.17.2 | Logging interface; Apache-2.0 |
 
@@ -24,6 +24,8 @@ SwiftPM resolves 26 pinned packages. Not every transitive source component is li
 - The official protobuf compiler is built/bundled for the target CPU, invoked without a shell and bounded by time/output/import rules. Never run a user-specified plugin implicitly.
 - Native protocol adapters preserve TLS/hostname checks, deadlines, ownership and no hidden credential-bearing diagnostics. Kafka library allocation/decompression precedes Swift inspection in some paths; independently test real compressed batches and services.
 - Generated client programs are text templates, not app dependencies. CI installs pinned SDKs in isolated test environments. Review generated source before execution, especially URLs/bodies/uncommon headers.
+
+[SwiftProtobuf 1.43.0](https://github.com/apple/swift-protobuf/releases/tag/1.43.0) was reviewed on 24 December 2026 at revision `0c8bd809d31c7322762454fbc2395ce25d1e661f`. Since 1.41, the decoder rejects duplicate JSON fields and the runtime reduces work on deeply nested FieldMask and Any values. The Swift 6.2 package still builds the bundled compiler for the target CPU. Rill retains its import, time and output limits. OSV reported no matches for this revision.
 
 The [dated dependency audit](dependency-audit.json) records published advisory-database matches by exact public revision as of its review date. It is not a continuing monitoring service or proof of vulnerability absence; vendored components need separate review.
 
