@@ -20,6 +20,13 @@ Open **Workspace tools** from the sidebar or **Workspace → Browse Tools…**. 
 
 Default bounds include a 32 MiB workspace, 16 MiB HTTP response, 512 KiB preview, 32 MiB/50-entry session history and bounded durable snapshots. Preview and retention limits are distinct from transport acceptance; truncation must remain visible. Explicit raw exports can contain sensitive data.
 
+### Working with requests and responses
+
+- Switch between open requests to restore each one's latest response from session history. Editing a request, changing its environment or authentication context, closing the tab, clearing history, or reaching the retention limit can remove this association. Saved snapshots remain separate.
+- Select text in the response to copy a range. **Pretty JSON** indents the displayed prefix of an oversized response without completing partial strings or objects. **Export** writes the retained bytes unchanged.
+- Type in **Headers** to see matching standard and workspace names. Common headers offer suggested values. Rill never learns header value suggestions from earlier requests.
+- **Cookie Manager** explains whether a cookie matches the selected URL before redirects. Check the domain, path, and HTTPS requirement if a login works only with a manual header. An enabled `Cookie` header takes precedence over the session jar. The response's **Request** tab masks cookie values.
+
 ## Ad-hoc CLI requests
 
 The 0.4.6 preview adds method inference, localhost shortcuts, offline preview, query and nested JSON fields, file-backed headers, stdout streaming, JSON/XML formatting, explicit CONNECT and SOCKS5 proxies, redirect limits, strong-ETag download resume, and encrypted HTTPS sessions for selected headers and authorization. Cross-origin redirects stay blocked. Saved environments, auth and TLS profiles require an explicit workspace. See the [CLI guide](CLI.md#ad-hoc-http-requests-development-source).

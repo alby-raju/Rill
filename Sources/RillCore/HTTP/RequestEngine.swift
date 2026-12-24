@@ -427,13 +427,15 @@ public enum RequestEngine {
                 throw ContractError.requestRejected
             }
         }
+        let automaticCookies = request.value(forHTTPHeaderField: "Cookie") == nil ? cookieJar : nil
         try cookieJar?.prepare(&request, insecure: tlsProfile?.mode == .insecure)
         if scopedSession { addImplicitHeaders(to: &request) }
         let delegate = HTTPTransportDelegate(
             prepared: frozen, profile: tlsProfile, identity: identity,
             certificates: fileCredential?.1,
             identityPersistence: fileTLS == nil ? .forSession : .none,
-            followRedirects: followRedirects, transport: transport)
+            followRedirects: followRedirects, transport: transport,
+            automaticCookies: automaticCookies)
         // Keep challenge state and body replay isolated on the original path. For plain,
         // bodyless HTTP reads, the task delegate still enforces the same redirect policy.
         let pooled: URLSession?
@@ -599,6 +601,7 @@ final class HTTPTransportDelegate: NSObject, URLSessionDataDelegate, @unchecked 
     let certificates: [SecCertificate]?
     let identityPersistence: URLCredential.Persistence
     let followRedirects: Bool
+    private let automaticCookies: CookieJar?
     let transport: AdHocHTTPTransport
     let stream: HTTPResponseStream?
     private let redirectLock = NSLock()
@@ -607,7 +610,8 @@ final class HTTPTransportDelegate: NSObject, URLSessionDataDelegate, @unchecked 
         prepared: PreparedHTTPRequest, profile: TLSProfile?, identity: SecIdentity?,
         certificates: [SecCertificate]? = nil,
         identityPersistence: URLCredential.Persistence = .forSession,
-        followRedirects: Bool = true, transport: AdHocHTTPTransport = .init()
+        followRedirects: Bool = true, transport: AdHocHTTPTransport = .init(),
+        automaticCookies: CookieJar? = nil
     ) {
         self.prepared = prepared
         self.profile = profile
@@ -615,6 +619,7 @@ final class HTTPTransportDelegate: NSObject, URLSessionDataDelegate, @unchecked 
         self.certificates = certificates
         self.identityPersistence = identityPersistence
         self.followRedirects = followRedirects
+        self.automaticCookies = automaticCookies
         self.transport = transport
         stream = transport.stream.map(HTTPResponseStream.init)
     }
@@ -711,6 +716,9 @@ final class HTTPTransportDelegate: NSObject, URLSessionDataDelegate, @unchecked 
         }
         transport.traceRedirect?(
             HTTPRedirectHop(status: response.statusCode, number: number, decision: decision))
-        completionHandler(decision == .followed ? request : nil)
+        guard decision == .followed else { return completionHandler(nil) }
+        var next = request
+        automaticCookies?.applyCookies(to: &next)
+        completionHandler(next)
     }
 }

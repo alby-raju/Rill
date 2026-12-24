@@ -9,11 +9,17 @@ struct ResponseView: View {
     @ViewState<Bool> private var pretty = true
     @AppStorage("editorFontSize") private var fontSize = 12.0
     var body: some View {
+        GeometryReader { viewport in
+            pane(compact: viewport.size.height < 300 && viewport.size.width >= 540)
+        }
+    }
+    private func pane(compact: Bool) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 18) {
                 Text("RESPONSE").font(.system(size: 10, weight: .semibold, design: .monospaced))
                     .foregroundStyle(.secondary)
-                Spacer()
+                if compact, let exchange { validationBanner(exchange, compact: true) }
+                Spacer(minLength: 0)
                 if let exchange {
                     Label("HTTP \(exchange.status)", systemImage: "circle.fill").foregroundStyle(
                         exchange.status < 400 ? Color.green : Color.orange)
@@ -23,7 +29,7 @@ struct ResponseView: View {
                             fromByteCount: Int64(exchange.body.count), countStyle: .file))
                 }
             }.font(.system(size: 11, weight: .medium, design: .monospaced)).padding(.horizontal, 24)
-                .padding(.vertical, 16)
+                .padding(.vertical, compact ? 4 : 16)
             Divider()
             if running {
                 VStack(spacing: 12) {
@@ -31,35 +37,20 @@ struct ResponseView: View {
                     Text("Following the request…").font(.callout).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let exchange {
-                validationBanner(exchange)
-                RillTabs(
-                    titles: ["Body", "Headers", "Checks", "Request", "Timeline"],
-                    selection: $section
-                )
-                .padding(.horizontal, 15).accessibilityLabel("Response section")
+                if !compact { validationBanner(exchange) }
+                HStack(spacing: 0) {
+                    RillTabs(
+                        titles: ["Body", "Headers", "Checks", "Request", "Timeline"],
+                        selection: $section
+                    )
+                    .padding(.horizontal, 15).accessibilityLabel("Response section")
+                    if compact && section == "Body" {
+                        bodyControls(exchange, compact: true).fixedSize()
+                    }
+                }
                 GeometryReader { _ in
                     VStack(spacing: 0) {
-                        if section == "Body" {
-                            HStack {
-                                Toggle("Pretty JSON", isOn: $pretty).toggleStyle(.checkbox)
-                                Spacer()
-                                Button {
-                                    NSPasteboard.general.clearContents()
-                                    NSPasteboard.general.setString(
-                                        exchange.previewIsTruncated
-                                            ? exchange.text
-                                            : pretty ? exchange.prettyText : exchange.text,
-                                        forType: .string)
-                                } label: {
-                                    Label("Copy", systemImage: "doc.on.doc")
-                                }.help("Copy response body")
-                                Button {
-                                    export(exchange)
-                                } label: {
-                                    Label("Export", systemImage: "square.and.arrow.up")
-                                }.help("Export response")
-                            }.font(.caption).padding(.horizontal, 20).padding(.vertical, 8)
-                        }
+                        if !compact && section == "Body" { bodyControls(exchange, compact: false) }
                         if section == "Body" {
                             if exchange.previewIsTruncated {
                                 Text(
@@ -183,9 +174,27 @@ struct ResponseView: View {
         }
         #if DEBUG
             .onReceive(RillPreview.responseSections) { section = $0 }
+            .onReceive(RillPreview.responseFormatting) { pretty = $0 }
         #endif
     }
-    private func validationBanner(_ exchange: Exchange) -> some View {
+    private func bodyControls(_ exchange: Exchange, compact: Bool) -> some View {
+        HStack {
+            Toggle("Pretty JSON", isOn: $pretty).toggleStyle(.checkbox)
+            if !compact { Spacer() }
+            Button {
+                copyBody(exchange, formatted: pretty)
+            } label: {
+                Label("Copy", systemImage: "doc.on.doc")
+            }.help("Copy response body")
+            Button {
+                export(exchange)
+            } label: {
+                Label("Export", systemImage: "square.and.arrow.up")
+            }.help("Export response")
+        }.font(.caption).buttonStyle(RillButtonStyle(size: .compact))
+            .padding(.horizontal, compact ? 10 : 20).padding(.vertical, compact ? 0 : 8)
+    }
+    private func validationBanner(_ exchange: Exchange, compact: Bool = false) -> some View {
         let failed = exchange.checks.filter { !$0.passed }.count
         let color: Color = failed > 0 ? .red : exchange.checks.isEmpty ? .secondary : .green
         let title =
@@ -202,7 +211,7 @@ struct ResponseView: View {
             .foregroundStyle(color)
             Text(title).font(.caption.weight(.semibold)).foregroundStyle(color).lineLimit(1)
             Spacer(minLength: 6)
-            if !exchange.checks.isEmpty && section != "Checks" {
+            if !compact && !exchange.checks.isEmpty && section != "Checks" {
                 Button("Review checks") { section = "Checks" }.font(.caption)
             }
         }
@@ -215,9 +224,20 @@ struct ResponseView: View {
         )
         .padding(.horizontal, 10).padding(.vertical, 6)
         .background(color.opacity(0.07), in: RoundedRectangle(cornerRadius: 6))
-        .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 4)
+        .padding(.horizontal, compact ? 0 : 16).padding(.top, compact ? 0 : 8).padding(
+            .bottom, compact ? 0 : 4)
     }
 
+    private func copyBody(_ exchange: Exchange, formatted: Bool) {
+        Task {
+            let text = await Task.detached(priority: .userInitiated) {
+                formatted && !exchange.previewIsTruncated && exchange.bodyWasTruncated != true
+                    ? exchange.prettyText : exchange.text
+            }.value
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(text, forType: .string)
+        }
+    }
     private func exportPrepared(_ summary: PreparedRequestSummary) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "prepared-request.json"

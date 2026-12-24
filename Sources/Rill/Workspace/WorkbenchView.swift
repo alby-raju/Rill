@@ -141,7 +141,10 @@ struct WorkbenchView: View {
         .sheet(isPresented: $store.showEnvironments) {
             EnvironmentEditor().environmentObject(store)
         }
-        .sheet(isPresented: $store.showCookies) { CookieManagerView(jar: store.cookieJar) }
+        .sheet(isPresented: $store.showCookies) {
+            CookieManagerView(
+                jar: store.cookieJar, request: store.selected, environment: store.environment)
+        }
         .sheet(isPresented: $store.showToolBrowser, onDismiss: openPendingTool) {
             WorkspaceToolsBrowser { tool in
                 pendingTool = tool
@@ -640,7 +643,6 @@ struct RequestEditor: View {
 
             }
         }
-        .onChange(of: store.selection) { _, _ in store.response = nil }
         #if DEBUG
             .onReceive(RillPreview.requestSections) { section = $0 }
         #endif
@@ -723,6 +725,11 @@ struct FieldEditor: View {
     @Binding var fields: [Field]
     var noun: String
     var body: some View {
+        let headers = noun == "header"
+        let names = InputSuggestions.keys(
+            prefix: "", headers: headers, workspace: store.workspace,
+            drafts: headers ? store.editor.drafts.filter { $0.id != store.selection } : [])
+        let variables = InputSuggestions.variables(in: store.environment)
         ScrollView {
             VStack(spacing: 8) {
                 HStack {
@@ -733,24 +740,46 @@ struct FieldEditor: View {
                 ).padding(.leading, 28).padding(.trailing, 28)
                 ForEach(fields) { field in
                     let binding = $fields.element(field)
+                    let prefix = field.name.lowercased()
+                    let keys = names.filter { prefix.isEmpty || $0.lowercased().hasPrefix(prefix) }
+                    let values =
+                        headers
+                        ? InputSuggestions.headerValues(for: field.name, prefix: field.value) : []
                     HStack {
                         Toggle("Enabled", isOn: binding.enabled).labelsHidden().toggleStyle(
                             .checkbox)
                         TextField("Key", text: binding.name)
+                            .textInputSuggestions(keys.prefix(headers ? 20 : 0), id: \.self) {
+                                key in
+                                Text(key).textInputCompletion(key)
+                            }
                         Menu {
-                            ForEach(
-                                InputSuggestions.keys(
-                                    prefix: field.name, headers: noun == "header",
-                                    workspace: store.workspace), id: \.self
-                            ) { value in Button(value) { binding.wrappedValue.name = value } }
+                            ForEach(keys, id: \.self) { value in
+                                Button(value) { binding.wrappedValue.name = value }
+                            }
                         } label: {
                             Image(systemName: "chevron.down")
                         }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(
                             width: RillControlSize.compactIcon.height
                         ).help("Key suggestions")
                         TextField("Value or {{variable}}", text: binding.value)
+                            .textInputSuggestions {
+                                ForEach(values, id: \.self) { value in
+                                    Text(value).textInputCompletion(value)
+                                }
+                                ForEach(
+                                    variables.filter { headers && $0.hasPrefix(field.value) },
+                                    id: \.self
+                                ) {
+                                    variable in Text(variable).textInputCompletion(variable)
+                                }
+                            }
                         Menu {
-                            ForEach(InputSuggestions.variables(in: store.environment), id: \.self) {
+                            ForEach(values, id: \.self) { value in
+                                Button(value) { binding.wrappedValue.value = value }
+                            }
+                            if !values.isEmpty && !variables.isEmpty { Divider() }
+                            ForEach(variables, id: \.self) {
                                 value in Button(value) { binding.wrappedValue.value = value }
                             }
                         } label: {
@@ -758,7 +787,7 @@ struct FieldEditor: View {
                         }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(
                             width: RillControlSize.compactIcon.height
                         ).help(
-                            "Environment variables")
+                            "Value suggestions and environment variables")
                         Button {
                             fields.removeAll { $0.id == field.id }
                         } label: {

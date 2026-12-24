@@ -38,6 +38,38 @@ import XCTest
         XCTAssertThrowsError(
             try ResponseBudget(downloadBytes: 1, previewBytes: 8 * 1024 * 1024 + 1))
     }
+    func testLargeJSONPreviewIndentsOnlyTheVisiblePrefixAndRetainsRawBytes() {
+        let row = #"{"name":"braces: }, [ and \"quotes\"","price":1.00e2}"#
+        let raw = "[" + String(repeating: row + ",", count: 15000) + row + "]"
+        var response = exchange(raw)
+        XCTAssertTrue(response.previewIsTruncated)
+        let pretty = response.previewText(pretty: true)
+        XCTAssertTrue(pretty.hasPrefix("[\n  {\n    \"name\": "))
+        XCTAssertTrue(pretty.contains(#"braces: }, [ and \"quotes\""#))
+        XCTAssertTrue(pretty.contains("1.00e2"))
+        XCTAssertEqual(
+            response.previewText(pretty: false), String(raw.prefix(response.previewByteLimit)))
+        response.previewLimit = 1024 * 1024
+        XCTAssertFalse(response.previewIsTruncated)
+        let full = response.previewText(pretty: true)
+        XCTAssertTrue(full.hasSuffix("  }\n]"))
+        XCTAssertTrue(full.hasPrefix(pretty))
+        XCTAssertEqual(response.body, Data(raw.utf8))
+    }
+
+    func testPartialJSONNeverCompletesAStringOrCrashesOnInvalidNesting() {
+        var response = exchange(#"{"text":""# + String(repeating: "a", count: 500) + #""}"#)
+        response.previewLimit = 128
+        let partial = response.previewText(pretty: true)
+        XCTAssertTrue(partial.hasPrefix("{\n  \"text\": \""))
+        XCTAssertTrue(partial.hasSuffix("aaaa"))
+        for prefix in ["{}}", String(repeating: "[", count: ResourceLimits.jsonDepth + 1)] {
+            response.body = Data((prefix + String(repeating: "x", count: 500)).utf8)
+            response.previewLimit = 256
+            XCTAssertEqual(response.previewText(pretty: true), response.previewText(pretty: false))
+        }
+    }
+
     func testSnapshotOmitsBodiesAndMasksQueryHeadersAndCheckValues() throws {
         let result = ResponseInspection.snapshot(
             exchange("SEEDED_SECRET"), settings: ResponseSettings())

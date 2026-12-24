@@ -7,12 +7,12 @@
   {
     "id": "http",
     "title": "HTTP, credentials and TLS",
-    "body": "Use the method/URL bar, query fields and Headers/Auth/Body tabs. Cmd+Return sends; Cmd+period cancels. Bodies support raw text, forms, binary files and multipart. File uploads use bounded private snapshots and reject changed files. Credentials entered in Auth use Keychain; named secrets use {{secret:name}}. Headers, bodies, URLs and environment values stay plain text as entered. Environments can inherit and expand {{name}}. Missing/cyclic values fail before traffic. Select custom trust/client identities in TLS Profiles; insecure profiles need an explicit confirmation for each action."
+    "body": "Use the method/URL bar and the Headers, Auth and Body tabs. Type a header name for suggestions. Common headers also offer value suggestions. Cmd+Return sends and Cmd+period cancels. During this session, Workbench reuses matching cookies automatically. Cookie Manager explains domain, path and HTTPS requirements for the selected request. An explicit Cookie header takes precedence. Bodies support raw text, forms, binary files and multipart. File uploads use bounded private snapshots and reject changed files. Credentials entered in Auth use Keychain; named secrets use {{secret:name}}. Headers, bodies, URLs and environment values stay plain text as entered. Environments can inherit and expand {{name}}. Missing/cyclic values fail before traffic. Select custom trust/client identities in TLS Profiles; insecure profiles need an explicit confirmation for each action."
   },
   {
     "id": "response",
     "title": "Responses and history",
-    "body": "Responses show bounded JSON/XML/text/binary/image previews; HTML is source, never executed. Original bytes can be exported explicitly. Prepared-request inspection masks sensitive values. Session history is temporary by default; Settings can enable bounded redacted durable snapshots and opt-in bodies. Semantic JSON comparison preserves exact numbers and UTF-8 keys. Missing/truncated bodies cannot claim a complete comparison."
+    "body": "Switch between open requests to revisit their last response while it remains in session history. Editing the request or switching environments clears that association. Select text directly in the response. Pretty JSON formats even a partial preview. Export keeps the original retained bytes. XML, text, binary and images have bounded previews. HTML appears as source and never runs. Prepared-request inspection masks sensitive values. Session history is temporary by default. Settings can enable bounded redacted durable snapshots and opt-in bodies. Semantic JSON comparison preserves exact numbers and UTF-8 keys. Missing/truncated bodies cannot claim a complete comparison."
   },
   {
     "id": "recovery",

@@ -145,8 +145,14 @@ public struct Exchange: Codable, Identifiable, Equatable, Sendable {
     }
     public var previewIsTruncated: Bool { body.count > previewByteLimit }
     public func previewText(pretty: Bool) -> String {
-        guard !previewIsTruncated else {
-            return String(decoding: body.prefix(previewByteLimit), as: UTF8.self)
+        if previewIsTruncated || bodyWasTruncated == true {
+            let prefix = body.prefix(previewByteLimit)
+            if pretty, ResponseInspection.kind(self) == .json,
+                let formatted = try? JSONTextFormatter.previewPrefix(prefix)
+            {
+                return formatted
+            }
+            return String(decoding: prefix, as: UTF8.self)
         }
         return pretty ? prettyText : text
     }

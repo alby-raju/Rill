@@ -23,6 +23,7 @@ import SwiftUI
         }
         static let selectors = PassthroughSubject<WorkbenchSelector?, Never>()
         static let responseSections = PassthroughSubject<String, Never>()
+        static let responseFormatting = PassthroughSubject<Bool, Never>()
         static let requestSections = PassthroughSubject<String, Never>()
         static let selectAllRequests = PassthroughSubject<Void, Never>()
         private static weak var previewStore: WorkbenchStore?
@@ -32,7 +33,8 @@ import SwiftUI
         #if DEBUG
             if let state = argument("--ui-state"), argument("--ui-snapshot") != nil {
                 let store = WorkbenchStore(
-                    preview: ["blank", "intro"].contains(state) ? "empty" : state)
+                    preview: ["blank", "intro"].contains(state) ? "empty" : state,
+                    preferences: preferences)
                 previewStore = store
                 if state.hasPrefix("selector-environment") {
                     store.workspace.environments = (0..<12).map { index in
@@ -593,11 +595,91 @@ import SwiftUI
                     }
                 }
             }
+            try await verifyResponseInteraction(store, root: root, window: window, request: request)
             store.response = response(for: request, state: "response-failed")
             responseSections.send("Checks")
             print(
                 "RILL_TAB_RESIZE_OK orientation=\(vertical ? "horizontal" : "vertical") cases=\(count)"
             )
+        }
+        private static func verifyResponseInteraction(
+            _ store: WorkbenchStore, root: NSView, window: NSWindow, request: RequestDraft
+        ) async throws {
+            func findText(_ parent: NSView) -> NSTextView? {
+                if parent.identifier?.rawValue == "rill.response.text" {
+                    return parent as? NSTextView
+                }
+                for child in parent.subviews {
+                    if let view = findText(child) { return view }
+                }
+                return nil
+            }
+            func waitForBody(pretty: Bool) async throws -> NSTextView {
+                for _ in 0..<100 {
+                    try await Task.sleep(for: .milliseconds(30))
+                    root.layoutSubtreeIfNeeded()
+                    if let text = findText(root), !text.visibleRect.isEmpty,
+                        text.string.hasPrefix(pretty ? "[\n  {" : "[{"),
+                        text.string.hasSuffix("]"), text.string.utf8.count > 200_000,
+                        !text.isEditable, text.isSelectable
+                    {
+                        return text
+                    }
+                }
+                fputs("Missing large response body, pretty=\(pretty)\n", stderr)
+                throw CocoaError(.coderInvalidValue)
+            }
+            let context = ExecutionContext(request: request, environment: store.environment)
+            var large = response(for: request, state: "response-passed")
+            let row = #"{"id":12,"name":"sample"}"#
+            large.body = Data(("[" + String(repeating: row + ",", count: 12000) + row + "]").utf8)
+            store.recordResponse(large, context: context)
+            responseSections.send("Body")
+            _ = try await waitForBody(pretty: true)
+            responseFormatting.send(false)
+            _ = try await waitForBody(pretty: false)
+            responseFormatting.send(true)
+            let text = try await waitForBody(pretty: true)
+            guard window.makeFirstResponder(text) else { throw CocoaError(.coderInvalidValue) }
+            let range = NSRange(location: 7, length: 16)
+            text.setSelectedRange(range)
+            store.update(request)
+            store.togglePin(request.id)
+            try await Task.sleep(for: .milliseconds(80))
+            guard store.response?.id == large.id, findText(root) === text,
+                text.selectedRange() == range
+            else { throw CocoaError(.coderInvalidValue) }
+            store.togglePin(request.id)
+            store.newRequest()
+            guard store.response == nil, let other = store.selected, other.id != request.id else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            let second = response(for: other, state: "response-unchecked")
+            store.recordResponse(
+                second, context: ExecutionContext(request: other, environment: store.environment))
+            try await Task.sleep(for: .milliseconds(100))
+            store.selection = request.id
+            _ = try await waitForBody(pretty: true)
+            guard store.response?.id == large.id else { throw CocoaError(.coderInvalidValue) }
+            store.selection = other.id
+            guard store.response?.id == second.id else { throw CocoaError(.coderInvalidValue) }
+            var edited = other
+            edited.url = "https://api.example.test/edited"
+            store.update(edited)
+            store.selection = request.id
+            store.selection = other.id
+            guard store.response == nil else { throw CocoaError(.coderInvalidValue) }
+            store.responseSettings.sessionCount = 1
+            store.selection = request.id
+            guard store.response == nil else { throw CocoaError(.coderInvalidValue) }
+            store.recordResponse(large, context: context)
+            store.selection = other.id
+            let environment = RillCore.Environment(name: "Other synthetic environment")
+            store.workspace.environments = [environment]
+            store.workspace.selectedEnvironmentID = environment.id
+            store.selection = request.id
+            guard store.response == nil else { throw CocoaError(.coderInvalidValue) }
+            print("RILL_RESPONSE_INTERACTION_OK")
         }
         private static func finish(_ status: Int32) -> Never {
             UserDefaults.standard.removePersistentDomain(forName: preferenceDomain)

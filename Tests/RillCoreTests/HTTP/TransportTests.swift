@@ -50,6 +50,44 @@ import XCTest
         XCTAssertTrue(jar.cookies.isEmpty)
     }
 
+    func testWorkbenchLoginReplaysAndRotatesSessionAcrossNewRequests() async throws {
+        let jar = CookieJar()
+        var login = try draft("/echo/login")
+        login.method = .POST
+        _ = try await WorkflowEngine.execute(login, variables: [:], cookieJar: jar)
+        let session = try XCTUnwrap(jar.cookies.first { $0.name == "JSESSIONID" })
+        XCTAssertTrue(session.isHTTPOnly)
+        let next = try draft("/echo/account")
+        XCTAssertNotEqual(next.id, login.id)
+        let url = try XCTUnwrap(URL(string: next.url))
+        XCTAssertEqual(jar.match(session, for: url), .eligible)
+        XCTAssertEqual(
+            jar.match(session, for: URL(string: "https://example.invalid/echo")!), .differentHost)
+        XCTAssertEqual(
+            jar.match(session, for: URL(string: try draft("/echo-other").url)!), .differentPath)
+        let secure = try XCTUnwrap(jar.cookies.first { $0.name == "private" })
+        XCTAssertEqual(jar.match(secure, for: url), .requiresHTTPS)
+        let exchange = try await WorkflowEngine.execute(next, variables: [:], cookieJar: jar)
+            .exchange
+        let object = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: exchange.body) as? [String: Any])
+        let headers = try XCTUnwrap(object["headers"] as? [String: String])
+        XCTAssertEqual(
+            headers.first { $0.key.lowercased() == "cookie" }?.value, "JSESSIONID=initial")
+        let recorded = exchange.preparedRequest?.headers.first { $0.name.lowercased() == "cookie" }
+        XCTAssertEqual(recorded?.value, "[redacted]")
+        var manual = next
+        manual.headers = [Field(name: "cookie", value: "user=manual")]
+        let explicit = try await cookieHeader(manual, jar: jar)
+        XCTAssertEqual(explicit, "user=manual")
+        let rotated = try await cookieHeader(draft("/echo/rotate"), jar: jar)
+        XCTAssertEqual(rotated, "JSESSIONID=rotated")
+        let outside = try await cookieHeader(draft("/echo/leave"), jar: jar)
+        XCTAssertEqual(outside, "")
+        let again = try await cookieHeader(next, jar: jar)
+        XCTAssertEqual(again, "JSESSIONID=rotated")
+    }
+
     func testCookieJarCapturesRedirectCookiesAndSupportsRemoval() async throws {
         let jar = CookieJar()
         let redirect = try await cookieHeader(draft("/cookie/redirect"), jar: jar)

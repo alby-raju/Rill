@@ -3,11 +3,14 @@ import SwiftUI
 
 struct CookieManagerView: View {
     let jar: CookieJar
+    let request: RequestDraft?
+    let environment: RillCore.Environment?
     @SwiftUI.Environment(\.dismiss) private var dismiss
     @ViewState<[HTTPCookie]> private var cookies = []
     @ViewState<String> private var filter = ""
     @ViewState<Bool> private var showValues = false
     @ViewState<Bool> private var confirmingClear = false
+    @ViewState private var target: URL?
 
     private var visible: [HTTPCookie] {
         cookies.filter {
@@ -21,7 +24,7 @@ struct CookieManagerView: View {
             HStack {
                 RillToolHeading(
                     title: "Cookie Manager",
-                    subtitle: "Cookies collected by HTTP requests in this session.",
+                    subtitle: "Cookie scope for the selected request before redirects or scripts.",
                     icon: "tray.full")
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
@@ -81,6 +84,7 @@ struct CookieManagerView: View {
                 Text(cookie.name).font(.headline).lineLimit(1)
                 Text(cookie.domain + cookie.path)
                     .font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
+                Text(eligibility(cookie)).font(.callout)
                 HStack {
                     if cookie.isSecure { Text("Secure") }
                     if cookie.isHTTPOnly { Text("HttpOnly") }
@@ -106,7 +110,31 @@ struct CookieManagerView: View {
         }.padding(12).rillToolPanel()
     }
 
+    private func eligibility(_ cookie: HTTPCookie) -> String {
+        guard let request, let target else { return "Select a request with a resolvable HTTP URL." }
+        if request.headers.contains(where: { $0.enabled && $0.name.lowercased() == "cookie" }) {
+            return "The request’s Cookie header overrides automatic cookies."
+        }
+        switch jar.match(cookie, for: target) {
+        case .eligible: return "Matches the selected request"
+        case .differentHost: return "The request host is outside this cookie’s domain."
+        case .differentPath: return "The request path is outside this cookie’s path."
+        case .requiresHTTPS: return "This Secure cookie requires HTTPS."
+        case .expired: return "This cookie has expired."
+        case .excluded: return "The system cookie store excludes this cookie for the selected URL."
+        }
+    }
+
     private func refresh() {
+        target = nil
+        if let request,
+            let address = try? RequestEngine.resolve(
+                request.url, variables: WorkflowEngine.variables(in: environment)),
+            let url = URL(string: address.trimmingCharacters(in: .whitespacesAndNewlines)),
+            ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil
+        {
+            target = url
+        }
         cookies = jar.cookies.sorted {
             ($0.domain, $0.path, $0.name) < ($1.domain, $1.path, $1.name)
         }
