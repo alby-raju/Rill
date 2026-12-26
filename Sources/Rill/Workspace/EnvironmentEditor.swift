@@ -6,6 +6,7 @@ struct EnvironmentEditor: View {
     @SwiftUI.Environment(\.dismiss) var dismiss
     @ViewState private var selected: UUID?
     @ViewState private var pendingDeletion: RillCore.Environment?
+    @ViewState private var showTable = false
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             HStack {
@@ -13,6 +14,9 @@ struct EnvironmentEditor: View {
                     title: "Environments", subtitle: "Manage reusable variables and inheritance.",
                     icon: "square.stack.3d.up")
                 Spacer()
+                Button("All variables…") { showTable = true }
+                    .disabled(store.workspace.environments.isEmpty)
+                    .sheet(isPresented: $showTable) { EnvironmentTable().environmentObject(store) }
                 Button("Done") {
                     store.persist()
                     dismiss()
@@ -27,7 +31,8 @@ struct EnvironmentEditor: View {
                         LazyVStack(spacing: 5) {
                             ForEach(store.workspace.environments) { environment in
                                 SelectionRow(
-                                    title: environment.name,
+                                    title: environment.name
+                                        + (environment.isDefault == true ? " · Default" : ""),
                                     detail: "\(environment.variables.count) variables",
                                     icon: "square.stack.3d.up", selected: selected == environment.id
                                 ) { selected = environment.id }
@@ -102,7 +107,8 @@ struct EnvironmentEditor: View {
             suffix += 1
             name = "New environment \(suffix)"
         }
-        let environment = RillCore.Environment(name: name)
+        var environment = RillCore.Environment(name: name)
+        environment.parentID = store.workspace.environments.first { $0.isDefault == true }?.id
         store.workspace.environments.append(environment)
         selected = environment.id
         store.persist()
@@ -122,6 +128,38 @@ struct EnvironmentEditor: View {
             ) {
                 TextField("Environment name", text: environment.name)
                     .accessibilityLabel("Environment name")
+                HStack {
+                    Toggle(
+                        "Default",
+                        isOn: Binding(
+                            get: { original.isDefault == true },
+                            set: { value in
+                                store.attempt {
+                                    try WorkspaceOperations.setDefaultEnvironment(
+                                        value ? original.id : nil, in: &store.workspace)
+                                }
+                            })
+                    ).help("New and unparented environments inherit the default.")
+                    Toggle(
+                        "Local only",
+                        isOn: Binding(
+                            get: { original.isLocalOnly ?? true },
+                            set: { environment.wrappedValue.isLocalOnly = $0 })
+                    )
+                    .help("Exclude from HTTPie space exports unless explicitly selected.")
+                    Menu(original.color ?? "Color") {
+                        ForEach(WorkspaceIcon.colors, id: \.self) { color in
+                            Button(color) { environment.wrappedValue.color = color }
+                        }
+                    }.frame(maxWidth: 105)
+                    Button("Duplicate") {
+                        store.attempt {
+                            selected = try WorkspaceOperations.duplicateEnvironment(
+                                original.id, in: &store.workspace
+                            ).id
+                        }
+                    }
+                }
                 RillSelect(
                     title: "Inherits from",
                     value: store.workspace.environments.first {
@@ -134,7 +172,7 @@ struct EnvironmentEditor: View {
                         EnvironmentResolver.validParents(
                             for: original.id, in: store.workspace.environments)
                     ) { Text($0.name).tag(Optional($0.id)) }
-                }
+                }.disabled(original.isDefault == true)
             }
             FieldEditor(
                 fields: environment.variables, noun: "variable",
@@ -144,7 +182,7 @@ struct EnvironmentEditor: View {
             .rillToolPanel()
             RillNotice(
                 text:
-                    "Use {{name}} in URLs, headers, bodies or auth. Use named secrets for credentials.",
+                    "Use {{name}} in URLs, headers, bodies or auth. Masking hides the display only. Use named secrets for credentials.",
                 icon: "curlybraces")
             Button("Delete environment", systemImage: "trash", role: .destructive) {
                 pendingDeletion = original

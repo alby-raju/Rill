@@ -2,11 +2,20 @@ import AppKit
 import RillCore
 import SwiftUI
 
+private struct GraphQLHint {
+    let source: String
+    let candidates: [String]
+    let insert: @MainActor (String) -> Void
+}
+
 struct CodeEditor: View {
     @Binding var text: String
     var contentType: String
     var completions: [String]
+    var baseURL: String?
     var label = "Request body editor"
+    var graphQLSchema: GraphQLSchema?
+    @ViewState<GraphQLHint?> private var hint: GraphQLHint?
     @AppStorage("editorFontSize") private var fontSize = 12.0
     @AppStorage("editorWrap") private var wrap = true
     @ViewState<String> private var query = ""
@@ -25,7 +34,12 @@ struct CodeEditor: View {
                     Image(systemName: "chevron.down")
                 }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
                     .help("Find next").accessibilityLabel("Find next match")
-                Spacer()
+                MessageToolsButton(
+                    text: $text,
+                    kind: contentType.contains("xml")
+                        ? .xml : contentType.contains("html") ? .html : .json,
+                    baseURL: baseURL)
+                Spacer(minLength: 0)
                 Toggle("Wrap", isOn: $wrap).toggleStyle(.checkbox).controlSize(.small)
                 Button("A−") { fontSize = max(10, fontSize - 1) }.help("Decrease editor text size")
                     .accessibilityLabel("Decrease editor text size")
@@ -35,9 +49,20 @@ struct CodeEditor: View {
             Divider()
             NativeCodeEditor(
                 text: $text, contentType: contentType, fontSize: fontSize, wrap: wrap, query: query,
-                searchStep: searchStep, completions: completions
+                searchStep: searchStep, completions: completions, baseURL: baseURL,
+                graphQLSchema: graphQLSchema, hint: $hint
             )
             .accessibilityLabel(label)
+            if graphQLSchema != nil, let hint, hint.source == text {
+                ScrollView(.horizontal) {
+                    HStack {
+                        ForEach(hint.candidates, id: \.self) { item in
+                            Button(item) { hint.insert(item) }
+                                .accessibilityLabel("Complete with \(item)")
+                        }
+                    }.padding(.horizontal, 6)
+                }.frame(height: 30)
+            }
         }.background(RillPalette.canvas, in: RoundedRectangle(cornerRadius: 9))
             .clipShape(RoundedRectangle(cornerRadius: 9))
             .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(RillPalette.line))
@@ -53,6 +78,9 @@ private struct NativeCodeEditor: NSViewRepresentable {
     let query: String
     let searchStep: Int
     let completions: [String]
+    let baseURL: String?
+    let graphQLSchema: GraphQLSchema?
+    @Binding var hint: GraphQLHint?
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
@@ -91,6 +119,7 @@ private struct NativeCodeEditor: NSViewRepresentable {
         let coordinator = context.coordinator
         coordinator.parent = self
         guard let view = coordinator.view else { return }
+        (view as? MessageTextView)?.baseURL = baseURL
         if view.string != text {
             coordinator.applying = true
             let range = NSRange(location: 0, length: (view.string as NSString).length)
@@ -133,12 +162,66 @@ private struct NativeCodeEditor: NSViewRepresentable {
         var parent: NativeCodeEditor
         weak var view: NSTextView?
         var applying = false
+        var suggestionTask: Task<Void, Never>?
         var lastSearch = 0
         init(_ parent: NativeCodeEditor) { self.parent = parent }
         func textDidChange(_ notification: Notification) {
             guard !applying, let view else { return }
             parent.text = view.string
             highlight()
+            suggest(in: view)
+        }
+        private func suggest(in view: NSTextView) {
+            suggestionTask?.cancel()
+            guard let schema = parent.graphQLSchema else { return }
+            parent.hint = nil
+            let text = view.string
+            let selection = view.selectedRange()
+            guard !view.hasMarkedText(), selection.length == 0,
+                text.utf8.count <= 128 * 1024,
+                let end = Range(selection, in: text)?.lowerBound
+            else { return }
+            var start = end
+            while start > text.startIndex {
+                let previous = text.index(before: start)
+                let character = text[previous]
+                guard
+                    character.isASCII
+                        && (character.isLetter || character.isNumber || character == "_")
+                else { break }
+                start = previous
+            }
+            let partial = String(text[start..<end])
+            let before = String(text[..<start])
+            let replacement = NSRange(start..<end, in: text)
+            suggestionTask = Task { [weak self, weak view] in
+                try? await Task.sleep(for: .milliseconds(140))
+                guard !Task.isCancelled else { return }
+                let task = Task.detached(priority: .userInitiated) {
+                    schema.completions(before: before, prefix: partial)
+                }
+                let candidates = await withTaskCancellationHandler {
+                    await task.value
+                } onCancel: {
+                    task.cancel()
+                }
+                guard !Task.isCancelled, let self, let view,
+                    view.string == text, view.selectedRange() == selection,
+                    !candidates.isEmpty && candidates != [partial]
+                else { return }
+                parent.hint = GraphQLHint(source: text, candidates: candidates) {
+                    [weak self, weak view] item in
+                    guard let self, let view, view.string == text, view.selectedRange() == selection
+                    else { return }
+                    self.parent.hint = nil
+                    view.window?.makeFirstResponder(view)
+                    view.insertText(item, replacementRange: replacement)
+                }
+            }
+        }
+        func textViewDidChangeSelection(_ notification: Notification) {
+            guard !applying, parent.hint != nil else { return }
+            parent.hint = nil
         }
         func highlight() {
             guard let view, let storage = view.textStorage else { return }
@@ -150,6 +233,10 @@ private struct NativeCodeEditor: NSViewRepresentable {
                     .foregroundColor: NSColor.textColor,
                 ], range: range)
             if view.string.utf8.count <= 1024 * 1024 {
+                for link in MessageLink.find(in: view.string, baseURL: parent.baseURL) {
+                    storage.addAttribute(
+                        .underlineStyle, value: NSUnderlineStyle.single.rawValue, range: link.range)
+                }
                 var rules: [(String, NSColor)] = []
                 if parent.contentType.contains("json") {
                     rules = [
@@ -158,6 +245,16 @@ private struct NativeCodeEditor: NSViewRepresentable {
                             #"\b(?:true|false|null|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\b"#,
                             .systemOrange
                         ),
+                    ]
+                } else if parent.contentType.contains("graphql") {
+                    rules = [
+                        (
+                            #"\b(?:query|mutation|subscription|fragment|on|true|false|null)\b"#,
+                            .systemPurple
+                        ),
+                        (#"[$@][_A-Za-z][_A-Za-z0-9]*"#, .systemOrange),
+                        (#"\"(?:\\.|[^\"\\\r\n])*+\""#, .systemGreen),
+                        (#"#[^\r\n]*"#, .secondaryLabelColor),
                     ]
                 } else if parent.contentType.contains("xml") {
                     rules = [(#"</?[^>]+>"#, .systemBlue), (#"\"[^\"]*\""#, .systemGreen)]
@@ -183,6 +280,11 @@ private struct NativeCodeEditor: NSViewRepresentable {
         ) -> [String] {
             let prefix = (textView.string as NSString).substring(with: charRange).lowercased()
             let source = textView.string as NSString
+            if let schema = parent.graphQLSchema, charRange.location <= 128 * 1024 {
+                return schema.completions(
+                    before: source.substring(to: charRange.location),
+                    prefix: source.substring(with: charRange))
+            }
             let hasOpening =
                 charRange.location >= 2
                 && source.substring(with: NSRange(location: charRange.location - 2, length: 2))
@@ -203,7 +305,7 @@ private struct NativeCodeEditor: NSViewRepresentable {
     }
 }
 
-private final class CompletionTextView: NSTextView {
+private final class CompletionTextView: MessageTextView {
     override func keyDown(with event: NSEvent) {
         if event.keyCode == 49
             && event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .control

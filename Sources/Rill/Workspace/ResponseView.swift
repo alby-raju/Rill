@@ -12,18 +12,23 @@ struct ResponseView: View {
     @AppStorage("editorFontSize") private var fontSize = 12.0
     var body: some View {
         GeometryReader { viewport in
-            pane(compact: viewport.size.height < 300 && viewport.size.width >= 540)
+            pane(
+                compact: viewport.size.height < 300 && viewport.size.width >= 540,
+                narrow: viewport.size.width < 420)
         }
     }
-    private func pane(compact: Bool) -> some View {
+    private func pane(compact: Bool, narrow: Bool) -> some View {
         VStack(spacing: 0) {
-            HStack(spacing: 18) {
-                Text(workbench && !running && exchange == nil ? "LIVE PREVIEW" : "RESPONSE").font(
-                    .system(size: 10, weight: .semibold, design: .monospaced)
-                )
-                .foregroundStyle(.secondary)
+            HStack(spacing: narrow ? 10 : 18) {
+                if !narrow || exchange == nil {
+                    Text(workbench && !running && exchange == nil ? "LIVE PREVIEW" : "RESPONSE")
+                        .font(
+                            .system(size: 10, weight: .semibold, design: .monospaced)
+                        )
+                        .foregroundStyle(.secondary)
+                }
                 if compact, let exchange { validationBanner(exchange, compact: true) }
-                Spacer(minLength: 0)
+                if !narrow || exchange == nil { Spacer(minLength: 0) }
                 if let exchange {
                     Label("HTTP \(exchange.status)", systemImage: "circle.fill").foregroundStyle(
                         exchange.status < 400 ? Color.green : Color.orange)
@@ -31,6 +36,8 @@ struct ResponseView: View {
                     Text(
                         ByteCountFormatter.string(
                             fromByteCount: Int64(exchange.body.count), countStyle: .file))
+                    if narrow { Spacer(minLength: 0) }
+                    copyMenu(exchange)
                     if workbench {
                         Button {
                             store.makeResponseTest()
@@ -43,8 +50,10 @@ struct ResponseView: View {
                         .accessibilityLabel("Create test from this response")
                     }
                 }
-            }.font(.system(size: 11, weight: .medium, design: .monospaced)).padding(.horizontal, 24)
-                .padding(.vertical, compact ? 4 : 10)
+            }.font(.system(size: 11, weight: .medium, design: .monospaced)).lineLimit(1).padding(
+                .horizontal, narrow ? 15 : 24
+            )
+            .padding(.vertical, compact ? 4 : 10)
             Divider()
             if running {
                 VStack(spacing: 12) {
@@ -85,12 +94,18 @@ struct ResponseView: View {
                         } else if section == "Preview" && workbench {
                             LiveRequestPreview()
                         } else if section == "Headers" {
+                            messageTools(exchange.responseHeaderText, exchange)
                             List(exchange.headers) { field in
                                 HStack(alignment: .top) {
                                     Text(field.name).fontWeight(.medium).frame(
                                         width: 190, alignment: .leading)
                                     Text(field.value).textSelection(.enabled).frame(
                                         maxWidth: .infinity, alignment: .leading)
+                                    if let link = MessageLink.find(
+                                        in: field.value, baseURL: exchange.url
+                                    ).first {
+                                        linkButton(link.url, exchange)
+                                    }
                                     Button {
                                         NSPasteboard.general.clearContents()
                                         NSPasteboard.general.setString(
@@ -101,6 +116,9 @@ struct ResponseView: View {
                                 }.font(.system(size: 11, design: .monospaced))
                             }
                         } else if section == "Timeline" {
+                            messageTools(
+                                (exchange.events ?? []).map { $0.title }.joined(separator: "\n"),
+                                exchange)
                             ScrollView {
                                 VStack(alignment: .leading, spacing: 12) {
                                     ForEach(exchange.events ?? []) { event in
@@ -120,10 +138,19 @@ struct ResponseView: View {
                                 ).padding(20)
                             }
                         } else if section == "Request" {
+                            messageTools(
+                                exchange.url + "\n"
+                                    + (exchange.preparedRequest?.maskedMessage ?? ""), exchange)
                             ScrollView {
                                 VStack(alignment: .leading, spacing: 12) {
-                                    Text("Effective response URL: " + exchange.url).textSelection(
-                                        .enabled)
+                                    HStack {
+                                        Text("Effective response URL: " + exchange.url)
+                                            .textSelection(.enabled)
+                                        if let url = MessageLink.resolve(exchange.url, against: nil)
+                                        {
+                                            linkButton(url, exchange)
+                                        }
+                                    }
                                     if let summary = exchange.preparedRequest {
                                         Text(summary.method + " " + summary.url).textSelection(
                                             .enabled)
@@ -163,6 +190,8 @@ struct ResponseView: View {
                                 .font(.caption).foregroundStyle(.secondary)
                             }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
                         } else {
+                            messageTools(
+                                exchange.checks.map { $0.title }.joined(separator: "\n"), exchange)
                             List(exchange.checks) { check in
                                 Label(
                                     check.title,
@@ -187,6 +216,46 @@ struct ResponseView: View {
             .onReceive(RillPreview.responseFormatting) { pretty = $0 }
         #endif
     }
+    private func messageTools(_ text: String, _ exchange: Exchange) -> some View {
+        HStack {
+            Text("Search and filter").foregroundStyle(.secondary)
+            MessageToolsButton(readOnly: text, kind: .text, baseURL: exchange.url) {
+                store.responseLinkMenu($0, for: exchange)
+            }
+        }.font(.caption).padding(.horizontal, 20)
+    }
+
+    private func linkButton(_ url: URL, _ exchange: Exchange) -> some View {
+        Button {
+            store.responseLinkMenu(url, for: exchange).popUp(
+                positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        } label: {
+            Image(systemName: "link")
+        }
+        .buttonStyle(.plain).help("Link actions").accessibilityLabel("Link actions")
+    }
+
+    private func copyMenu(_ exchange: Exchange) -> some View {
+        Menu {
+            if let summary = exchange.preparedRequest {
+                Button("Copy prepared request headers (masked)") {
+                    MessageClipboard.copy(summary.maskedMessage)
+                }
+            }
+            Button("Copy response URL") { MessageClipboard.copy(exchange.url) }
+            Button("Copy response status and headers") {
+                MessageClipboard.copy(exchange.responseHeaderText)
+            }
+            Button("Copy retained response with headers") {
+                MessageClipboard.copyBytes { exchange.responseMessage }
+            }
+        } label: {
+            Image(systemName: "ellipsis.circle")
+        }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 16)
+            .help("Copy message details including response values").accessibilityLabel(
+                "Copy request or response")
+    }
+
     private func bodyControls(_ exchange: Exchange, compact: Bool) -> some View {
         HStack {
             Toggle("Pretty JSON", isOn: $pretty).toggleStyle(.checkbox)
@@ -245,13 +314,12 @@ struct ResponseView: View {
     }
 
     private func copyBody(_ exchange: Exchange, formatted: Bool) {
-        Task {
-            let text = await Task.detached(priority: .userInitiated) {
-                formatted && !exchange.previewIsTruncated && exchange.bodyWasTruncated != true
-                    ? exchange.prettyText : exchange.text
-            }.value
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.setString(text, forType: .string)
+        MessageClipboard.copyBytes {
+            guard formatted, !exchange.previewIsTruncated, exchange.bodyWasTruncated != true,
+                ResponseInspection.kind(exchange) == .json,
+                String(data: exchange.body, encoding: .utf8) != nil
+            else { return exchange.body }
+            return Data(exchange.prettyText.utf8)
         }
     }
     private func exportPrepared(_ summary: PreparedRequestSummary) {

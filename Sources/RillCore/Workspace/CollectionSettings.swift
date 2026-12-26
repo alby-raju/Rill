@@ -1,0 +1,124 @@
+import Foundation
+
+public struct WorkspaceIcon: Codable, Equatable, Sendable {
+    public static let colors = [
+        "gray", "green", "pink", "blue", "red", "orange", "purple", "aqua", "yellow",
+    ]
+    public static let names = [
+        "default", "circle", "triangle", "square", "rhombus", "hexagon", "heart", "star", "thumbUp",
+        "rocket", "cloud", "bulb", "diamond", "lock", "wrench", "hammer", "flame", "monitor",
+        "mobile", "globe", "database", "creditCard", "paperPencil", "bubble",
+    ]
+    public var name: String
+    public var color: String
+    public init(name: String = "default", color: String = "gray") {
+        self.name = name
+        self.color = color
+    }
+    public var valid: Bool { Self.colors.contains(color) && Self.names.contains(name) }
+}
+
+extension RequestDraft {
+    public var usesCollectionAuth: Bool {
+        inheritsCollectionAuth ?? (auth == .none && authProfileID == nil)
+    }
+    /// Keep the selected profile ID on the request so every sender (including
+    /// headless runs and live preview) resolves the same profile at send time.
+    public mutating func updateInheritedProfile(_ id: UUID?) {
+        guard usesCollectionAuth else { return }
+        if id != nil { inheritsCollectionAuth = true }
+        authProfileID = id
+    }
+}
+
+extension WorkspaceOperations {
+    public static func excludeMaskedValues(from workspace: inout Workspace) {
+        for i in workspace.environments.indices {
+            for j in workspace.environments[i].variables.indices
+            where workspace.environments[i].variables[j].isMasked == true {
+                workspace.environments[i].variables[j].value = ""
+                workspace.environments[i].variables[j].enabled = false
+            }
+        }
+    }
+    public static func excludeLocalEnvironments(from workspace: inout Workspace) {
+        let excluded = Set(workspace.environments.filter { $0.isLocalOnly == true }.map(\.id))
+        workspace.environments.removeAll { excluded.contains($0.id) }
+        if let id = workspace.selectedEnvironmentID, excluded.contains(id) {
+            workspace.selectedEnvironmentID = nil
+        }
+        for i in workspace.environments.indices {
+            if let parent = workspace.environments[i].parentID, excluded.contains(parent) {
+                workspace.environments[i].parentID = nil
+            }
+        }
+    }
+    public static func setCollectionProfile(
+        _ profile: UUID?, collection id: UUID, in workspace: inout Workspace
+    ) throws {
+        guard let index = workspace.collections.firstIndex(where: { $0.id == id }),
+            profile == nil || (workspace.authProfiles ?? []).contains(where: { $0.id == profile })
+        else { throw EditingError.missingItem }
+        workspace.collections[index].authProfileID = profile
+        for i in workspace.requests.indices where workspace.requests[i].collectionID == id {
+            workspace.requests[i].updateInheritedProfile(profile)
+        }
+    }
+    @discardableResult
+    public static func duplicateCollection(_ id: UUID, in workspace: inout Workspace) throws
+        -> RequestCollection
+    {
+        guard var copy = workspace.collections.first(where: { $0.id == id }) else {
+            throw EditingError.missingItem
+        }
+        copy.id = UUID()
+        copy.name += " copy"
+        let requests = workspace.requests.filter { $0.collectionID == id }.map { original in
+            var item = original
+            item.id = UUID()
+            item.collectionID = copy.id
+            return item
+        }
+        workspace.collections.append(copy)
+        workspace.requests.append(contentsOf: requests)
+        return copy
+    }
+    @discardableResult
+    public static func duplicateEnvironment(_ id: UUID, in workspace: inout Workspace) throws
+        -> Environment
+    {
+        guard var copy = workspace.environments.first(where: { $0.id == id }) else {
+            throw EditingError.missingItem
+        }
+        copy.id = UUID()
+        copy.isDefault = false
+        copy.name += " copy"
+        for i in copy.variables.indices { copy.variables[i].id = UUID() }
+        workspace.environments.append(copy)
+        return copy
+    }
+}
+
+extension WorkspaceOperations {
+    /// Use the existing parent chain as the single source of truth for fallback.
+    /// Explicit parent relationships survive switching the default.
+    public static func setDefaultEnvironment(_ id: UUID?, in workspace: inout Workspace) throws {
+        guard id == nil || workspace.environments.contains(where: { $0.id == id }) else {
+            throw EditingError.missingItem
+        }
+        let old = workspace.environments.first { $0.isDefault == true }?.id
+        var updated = workspace
+        for index in updated.environments.indices {
+            var item = updated.environments[index]
+            item.isDefault = item.id == id
+            if item.id == id {
+                item.parentID = nil
+            } else if item.parentID == old || item.parentID == nil {
+                item.parentID = id
+            }
+            updated.environments[index] = item
+        }
+        try WorkspaceFile.validate(updated)
+        workspace = updated
+    }
+}

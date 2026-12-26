@@ -78,6 +78,7 @@ public enum WorkspaceFile {
         }
         for request in workspace.requests {
             if let graphql = request.graphql { try GraphQL.validateStorage(graphql) }
+            if let inactive = request.inactiveGraphQL { try GraphQL.validateStorage(inactive) }
             if let link = request.apiLink {
                 guard sourceIDs.contains(link.sourceID), link.operationKey.utf8.count <= 8192,
                     link.baseline.count <= 2 * 1024 * 1024
@@ -96,6 +97,7 @@ public enum WorkspaceFile {
             else { throw WorkspaceError.invalidStructure }
             guard request.collectionID.map({ collections.contains($0) }) ?? true,
                 fieldsValid(request.headers), fieldsValid(request.parameters),
+                fieldsValid(request.pathParameters ?? []),
                 fieldsValid(request.formFields ?? []),
                 unique((request.multipartParts ?? []).map(\.id)),
                 request.timeout.isFinite, (1...300).contains(request.timeout)

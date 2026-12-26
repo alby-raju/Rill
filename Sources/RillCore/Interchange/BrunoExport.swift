@@ -50,7 +50,7 @@ public enum BrunoExporter {
             var secretNames: [String] = []
             var rows: [String] = []
             for field in environment.variables {
-                let secret = field.value.contains("secret:")
+                let secret = field.isMasked == true || field.value.contains("secret:")
                 if secret { secretNames.append(field.name) }
                 rows.append(
                     try fieldLine(

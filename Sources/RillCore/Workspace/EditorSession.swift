@@ -145,6 +145,8 @@ public struct EditorSessionState: Codable, Equatable, Sendable {
             }
             for index in updated.drafts.indices where selected.contains(updated.drafts[index].id) {
                 updated.drafts[index].collectionID = destination
+                updated.drafts[index].updateInheritedProfile(
+                    document.collections.first { $0.id == destination }?.authProfileID)
             }
         case .delete:
             document.requests.removeAll { selected.contains($0.id) }
@@ -162,6 +164,7 @@ public struct EditorSessionState: Codable, Equatable, Sendable {
         for index in drafts.indices {
             if drafts[index].collectionID.map({ !collections.contains($0) }) ?? false {
                 drafts[index].collectionID = nil
+                drafts[index].updateInheritedProfile(nil)
             }
         }
         let known = Set(workspace.requests.map(\.id) + drafts.map(\.id))

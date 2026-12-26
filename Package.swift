@@ -40,8 +40,10 @@ import PackageDescription
                         "-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks",
                     ])
                 ]),
+            .target(
+                name: "RillTransfer", linkerSettings: [.linkedLibrary("curl"), .linkedLibrary("z")]),
             .executableTarget(
-                name: "RillCLI", dependencies: ["RillCore"],
+                name: "RillCLI", dependencies: ["RillCore", "RillTransfer"],
                 linkerSettings: [
                     .unsafeFlags([
                         "-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks",

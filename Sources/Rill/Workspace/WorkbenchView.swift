@@ -172,6 +172,9 @@ struct WorkbenchView: View {
                 Text("API STUDIO").font(.system(size: 9, weight: .bold, design: .monospaced))
                     .foregroundStyle(.secondary)
             }.padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 22)
+            if store.allowsLocalSpaces {
+                LocalSpacesMenu().padding(.horizontal, 14).padding(.bottom, 8)
+            }
             HStack {
                 Image(systemName: "magnifyingglass")
                 TextField("Find a request", text: $store.search).textFieldStyle(.plain)
@@ -218,7 +221,7 @@ struct WorkbenchView: View {
                                         ? "chevron.down" : "chevron.right"
                                 )
                                 .font(.system(size: 9, weight: .semibold)).frame(width: 12)
-                                Image(systemName: "folder")
+                                WorkspaceIconView(icon: collection.icon)
                                 Text(collection.name)
                                 Spacer()
                             }.contentShape(Rectangle())
@@ -235,6 +238,8 @@ struct WorkbenchView: View {
                         .contextMenu {
                             Button("New request") { store.newRequest(in: collection.id) }
                             Button("Rename…") { store.renameCollection(collection) }
+                            Button("Duplicate collection") { store.duplicateCollection(collection) }
+                            CollectionSettingsMenu(collection: collection)
                             Divider()
                             Button("Delete collection…", role: .destructive) {
                                 store.deleteCollection(collection)
@@ -621,11 +626,7 @@ struct RequestEditor: View {
                 }.frame(width: RillControlWidth.selector)
             }.padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 12)
             HStack(spacing: RillSpacing.controls) {
-                RillSelect(
-                    title: "HTTP method", value: request.method.rawValue, selection: $request.method
-                ) { ForEach(HTTPMethod.allCases, id: \.self) { Text($0.rawValue).tag($0) } }.frame(
-                    width: RillControlWidth.method
-                ).foregroundStyle(methodColor(request.method))
+                HTTPMethodPicker(method: $request.method).frame(width: RillControlWidth.method)
                 Button {
                     urlFocused = true
                 } label: {
@@ -633,10 +634,28 @@ struct RequestEditor: View {
                 }
                 .buttonStyle(.plain).foregroundStyle(.secondary).keyboardShortcut("l")
                 .help("Focus URL (⌘L)").accessibilityLabel("Focus request URL")
-                TextField("https://api.example.com/v1/resources", text: $request.url)
-                    .textFieldStyle(.plain).font(.system(size: 13, design: .monospaced)).onSubmit {
-                        store.send()
-                    }.focused($urlFocused).accessibilityLabel("Request URL")
+                TextField(
+                    "https://api.example.com/v1/resources",
+                    text: Binding(
+                        get: { request.url },
+                        set: { value in
+                            let command = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if command.hasPrefix("curl ") || command.hasPrefix("/usr/bin/curl ")
+                                || command.hasPrefix("curl\t")
+                            {
+                                store.commandImportText = command
+                                store.showCommandImport = true
+                            } else {
+                                var edited = request
+                                edited.url = value
+                                RequestPathParameters.synchronize(&edited)
+                                request = edited
+                            }
+                        })
+                )
+                .textFieldStyle(.plain).font(.system(size: 13, design: .monospaced)).onSubmit {
+                    store.send()
+                }.focused($urlFocused).accessibilityLabel("Request URL")
                 VariableNavigator(address: $request.url)
                 Divider().frame(height: 20)
                 if store.running {
@@ -728,7 +747,7 @@ struct RequestEditor: View {
             GeometryReader { _ in
                 Group {
                     switch section {
-                    case "Parameters": FieldEditor(fields: $request.parameters, noun: "parameter")
+                    case "Parameters": RequestParametersView(request: $request)
                     case "Headers": FieldEditor(fields: $request.headers, noun: "header")
                     case "Body": BodyComposer(request: $request)
                     case "Auth":
@@ -819,32 +838,61 @@ struct FieldEditor: View {
                             }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(
                                 width: RillControlSize.compactIcon.height
                             ).help("Key suggestions")
-                            TextField("Value or {{variable}}", text: binding.value)
-                                .textInputSuggestions {
+                            if noun == "form field" {
+                                TextFileControl(name: binding.fileTextName, value: binding.value)
+                                    .frame(maxWidth: 120)
+                            }
+                            if field.isMasked == true {
+                                SecureField("Masked value", text: binding.value)
+                            } else {
+                                TextField("Value or {{variable}}", text: binding.value)
+                                    .textInputSuggestions {
+                                        ForEach(values, id: \.self) { value in
+                                            Text(value).textInputCompletion(value)
+                                        }
+                                        ForEach(
+                                            variables.filter {
+                                                headers && $0.hasPrefix(field.value)
+                                            },
+                                            id: \.self
+                                        ) {
+                                            variable in Text(variable).textInputCompletion(variable)
+                                        }
+                                    }
+                                Menu {
                                     ForEach(values, id: \.self) { value in
-                                        Text(value).textInputCompletion(value)
+                                        Button(value) { binding.wrappedValue.value = value }
                                     }
-                                    ForEach(
-                                        variables.filter { headers && $0.hasPrefix(field.value) },
-                                        id: \.self
-                                    ) {
-                                        variable in Text(variable).textInputCompletion(variable)
+                                    if !values.isEmpty && !variables.isEmpty { Divider() }
+                                    ForEach(variables, id: \.self) {
+                                        value in
+                                        Button(value) { binding.wrappedValue.value = value }
                                     }
+                                } label: {
+                                    Image(systemName: "curlybraces")
+                                }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(
+                                    width: RillControlSize.compactIcon.height
+                                ).help(
+                                    "Value suggestions and environment variables")
+                                MessageToolsButton(
+                                    text: binding.value, kind: .text, baseURL: store.selected?.url)
+                            }
+                            if noun == "variable" {
+                                Button {
+                                    binding.wrappedValue.isMasked =
+                                        field.isMasked == true ? nil : true
+                                } label: {
+                                    Image(systemName: field.isMasked == true ? "eye" : "eye.slash")
                                 }
-                            Menu {
-                                ForEach(values, id: \.self) { value in
-                                    Button(value) { binding.wrappedValue.value = value }
-                                }
-                                if !values.isEmpty && !variables.isEmpty { Divider() }
-                                ForEach(variables, id: \.self) {
-                                    value in Button(value) { binding.wrappedValue.value = value }
-                                }
-                            } label: {
-                                Image(systemName: "curlybraces")
-                            }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(
-                                width: RillControlSize.compactIcon.height
-                            ).help(
-                                "Value suggestions and environment variables")
+                                .buttonStyle(.plain)
+                                .help(
+                                    field.isMasked == true
+                                        ? "Reveal variable"
+                                        : "Mask variable. Values remain plain text in the workspace."
+                                )
+                                .accessibilityLabel(
+                                    field.isMasked == true ? "Reveal variable" : "Mask variable")
+                            }
                             Button {
                                 fields.removeAll { $0.id == field.id }
                             } label: {

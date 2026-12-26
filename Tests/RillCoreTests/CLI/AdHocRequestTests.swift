@@ -226,7 +226,7 @@ import XCTest
         XCTAssertEqual((object["items"] as? [[String: Any]])?.count, 2)
         for fields in [
             ["--json-field", "user=x", "--json-field", "user[name]=Ada"],
-            ["--json-field", "items[2]=gap"],
+            ["--json-field", "items[10000]=oversized"],
             ["--json-field", "value:=bad-json"],
             ["--json-field", "value=x", "--data", "other"],
         ] {
@@ -334,7 +334,10 @@ import XCTest
             ["request", "GET", "http://127.0.0.1:1/{{$guid}}"],
             ["request", "GET", "http://127.0.0.1:1", "--allow-insecure"],
             ["request", "GET", "http://127.0.0.1:1", "--timeout", "0.1"],
-            ["request", "GET", "http://127.0.0.1:1", "-H", "X-Test:a", "-H", "x-test:b"],
+            [
+                "request", "GET", "http://127.0.0.1:1", "-H", "Content-Length:1", "-H",
+                "content-length:2",
+            ],
             ["request", "POST", "http://127.0.0.1:1", "--data-file", file.path + ".missing"],
 
             ["request", "GET", "http://127.0.0.1:1", "--data", "private-payload"],
@@ -348,7 +351,7 @@ import XCTest
                 file.path, "--overwrite",
             ],
             ["request", "GET", "http://{{unresolved}}", "--json"],
-            ["request", "TRACE", "http://127.0.0.1:1"],
+            ["request", "BAD VERB", "http://127.0.0.1:1"],
         ]
         for args in commands {
             let result = try await cli(args)

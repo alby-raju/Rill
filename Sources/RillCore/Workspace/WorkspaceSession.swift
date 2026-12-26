@@ -174,6 +174,32 @@ public actor WorkspaceSession {
     }
     public func currentRevision() -> WorkspaceRevision? { revision }
 
+    /// Incoming sync records have fresh identities. Never bind an existing
+    /// credential to an incoming URL or delete a nonempty companion value.
+    public func applyFolderSync(_ plan: WorkspaceFolderSync, current: Workspace, recovery: URL)
+        throws -> (Workspace, FolderSyncLink)
+    {
+        guard let revision else { throw WorkspaceError.unavailable }
+        let (updated, link) = try plan.importing(current: current)
+        let retained = Set(updated.requests.map(\.id))
+        for (id, value) in credentials where !retained.contains(id) && !value.isEmpty {
+            throw WorkspaceError.conflict
+        }
+        for request in updated.requests where request.credential != (credentials[request.id] ?? "")
+        {
+            throw WorkspaceError.conflict
+        }
+        var disk = updated
+        disk.history = []
+        for i in disk.requests.indices { disk.requests[i].credential = "" }
+        try plan.validateRecovery(recovery)
+        try WorkspaceFolderSync.recover(current, to: recovery)
+        self.revision = try repository.commit(disk, expecting: revision)
+        credentials = Dictionary(
+            uniqueKeysWithValues: updated.requests.map { ($0.id, $0.credential) })
+        return (updated, link)
+    }
+
     public func restore(
         _ contents: BackupContents, retainingPreviousAt previous: URL, editor: EditorSessionState?
     ) throws -> Workspace {

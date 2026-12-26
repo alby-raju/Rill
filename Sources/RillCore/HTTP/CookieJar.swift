@@ -12,7 +12,7 @@ public final class CookieJar: Sendable {
 
     var hasSessionScope: Bool { scope != nil }
 
-    func prepare(_ request: inout URLRequest, insecure: Bool) throws {
+    package func prepare(_ request: inout URLRequest, insecure: Bool) throws {
         try scope?.prepare(&request, insecure: insecure)
         guard request.value(forHTTPHeaderField: "Cookie") == nil else { return }
         applyCookies(to: &request)
@@ -54,7 +54,7 @@ public final class CookieJar: Sendable {
         request.setValue(header, forHTTPHeaderField: "Cookie")
     }
 
-    func store(_ cookie: HTTPCookie) { storage?.setCookie(cookie) }
+    package func store(_ cookie: HTTPCookie) { storage?.setCookie(cookie) }
 
     public var cookies: [HTTPCookie] { storage?.cookies ?? [] }
 

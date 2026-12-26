@@ -56,6 +56,8 @@ public enum WorkspaceOperations {
         copy.id = UUID()
         copy.name += " copy"
         copy.collectionID = collectionID
+        copy.updateInheritedProfile(
+            workspace.collections.first { $0.id == collectionID }?.authProfileID)
         let anchor = workspace.requests.lastIndex { $0.collectionID == collectionID }
         workspace.requests.insert(copy, at: anchor.map { $0 + 1 } ?? workspace.requests.endIndex)
         return copy
@@ -70,6 +72,8 @@ public enum WorkspaceOperations {
         guard workspace.requests[index].collectionID != collectionID else { return }
         var request = workspace.requests.remove(at: index)
         request.collectionID = collectionID
+        request.updateInheritedProfile(
+            workspace.collections.first { $0.id == collectionID }?.authProfileID)
         let anchor = workspace.requests.lastIndex { $0.collectionID == collectionID }
         workspace.requests.insert(request, at: anchor.map { $0 + 1 } ?? workspace.requests.endIndex)
     }
@@ -96,6 +100,8 @@ public enum WorkspaceOperations {
         else { throw EditingError.missingItem }
         var request = workspace.requests.remove(at: source)
         request.collectionID = destination.collectionID
+        request.updateInheritedProfile(
+            workspace.collections.first { $0.id == destination.collectionID }?.authProfileID)
         let anchor = workspace.requests.firstIndex { $0.id == target }!
         workspace.requests.insert(request, at: anchor + (after ? 1 : 0))
     }

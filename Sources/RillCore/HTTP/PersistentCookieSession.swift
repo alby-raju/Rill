@@ -28,7 +28,7 @@ struct CookieSessionOrigin: Codable, Equatable, Sendable {
     var isValid: Bool {
         var components = URLComponents()
         components.scheme = scheme
-        components.host = host.contains(":") ? "[(host)]" : host
+        components.host = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
         components.port = port
         return components.url.flatMap(Self.init) == self
     }
@@ -40,7 +40,7 @@ struct CookieSessionOrigin: Codable, Equatable, Sendable {
     }
 }
 
-final class CookieSessionScope: Sendable {
+package final class CookieSessionScope: Sendable {
     private let bound: Mutex<CookieSessionOrigin?>
 
     private let headers: Mutex<[String: String]>
@@ -54,7 +54,14 @@ final class CookieSessionScope: Sendable {
 
     var storedHeaders: [String: String] { headers.withLock { $0 } }
 
-    static func validHeader(_ name: String) -> Bool {
+    fileprivate func replaceHeaders(_ values: [String: String]) throws {
+        guard origin?.scheme == "https", Self.validHeaders(values) else {
+            throw CookieSessionError.invalidHeaders
+        }
+        headers.withLock { $0 = values }
+    }
+
+    package static func validHeader(_ name: String) -> Bool {
         let blocked: Set<String> = [
             "host", "cookie", "set-cookie", "connection", "keep-alive", "te", "trailer",
             "transfer-encoding", "upgrade", "expect", "range", "if-range", "accept-encoding",
@@ -233,6 +240,23 @@ public final class PersistentCookieSession {
     }
 
     deinit { Darwin.close(descriptor) }
+
+    package var hasStoredSession: Bool { original != nil }
+    package var editingHeaders: [String: String] { scope.storedHeaders }
+
+    package func replaceHeaders(_ values: [String: String]) throws {
+        try scope.replaceHeaders(values)
+    }
+
+    /// Reject public, linked and ambiguous plaintext before opening the destination.
+    package static func editingInput(_ file: URL, json: Bool) throws -> Data {
+        var info = stat()
+        guard lstat(file.path, &info) == 0, info.st_mode & 0o7777 == 0o600,
+            let data = try BoundedFileInput.readPrivate(file, limit: json ? maximumBytes : 8194)
+        else { throw CookieSessionError.invalid }
+        if json { _ = try JSONValueParser(data).parse() }
+        return data
+    }
 
     public func save() throws {
         try Task.checkCancellation()

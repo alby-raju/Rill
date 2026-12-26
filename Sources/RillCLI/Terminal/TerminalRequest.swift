@@ -1,0 +1,241 @@
+import Darwin
+import Foundation
+import RillCore
+
+struct TerminalRequest {
+    var method: String
+    var url: URL
+    var fields: [Field] = []
+    var unset = Set<String>()
+    var body = TerminalBody()
+    var credentials: String?
+    var authType: String
+
+    func header(_ name: String) -> String? {
+        fields.first { $0.name.lowercased() == name.lowercased() }?.value
+    }
+    mutating func put(_ name: String, _ value: String, defaultOnly: Bool = false) throws {
+        let key = name.lowercased()
+        if defaultOnly && (header(key) != nil || unset.contains(key)) { return }
+        guard HTTPEncoding.isHeaderName(name),
+            !value.utf8.contains(where: { ($0 < 32 && $0 != 9) || $0 == 127 }),
+            value.utf8.count <= 64 * 1024,
+            header(key) == nil || HTTPEncoding.canCombine(key)
+        else { throw CLIError.usage("Invalid, ambiguous or repeated singleton header.") }
+        fields.append(Field(name: name, value: value))
+        unset.remove(key)
+    }
+    static func prompt(_ label: String) throws -> String {
+        var buffer = [CChar](repeating: 0, count: 4096)
+        guard readpassphrase(label, &buffer, buffer.count, RPP_REQUIRE_TTY) != nil else {
+            throw CLIError.usage("A controlling terminal is required for password input.")
+        }
+        return String(
+            decoding: buffer.prefix(while: { $0 != 0 }).map { UInt8(bitPattern: $0) }, as: UTF8.self
+        )
+    }
+
+    static func split(_ item: String) throws -> (String, String, String) {
+        var slash = false
+        for index in item.indices {
+            if slash {
+                slash = false
+                continue
+            }
+            if item[index] == "\\" {
+                slash = true
+                continue
+            }
+            if let separator = [":=@", "==@", ":=", "==", "=@", ":@", "=", "@", ":"].first(where: {
+                item[index...].hasPrefix($0)
+            }) {
+                return (
+                    String(item[..<index]), separator,
+                    String(item[index...].dropFirst(separator.count))
+                )
+            }
+        }
+        if item.hasSuffix(";") { return (String(item.dropLast()), ";", "") }
+        throw CLIError.usage("Expected an HTTP request item.")
+    }
+    static func unescape(_ key: String) -> String {
+        var escaped = false
+        var result = ""
+        for c in key {
+            if !escaped && c == "\\" {
+                escaped = true
+                continue
+            }
+            result.append(c)
+            escaped = false
+        }
+        return result
+    }
+
+    init(_ options: TerminalOptions) async throws {
+        var words = options.words[...]
+        guard var target = words.popFirst() else {
+            throw CLIError.usage("Expected [METHOD] URL [ITEM ...].")
+        }
+        var explicit: String?
+        if !words.isEmpty
+            && (HTTPMethod.allCases.contains { $0.rawValue == target.uppercased() }
+                || (target == target.uppercased() && !target.contains(".")
+                    && target.contains(where: \.isLetter))),
+            HTTPMethod(rawValue: target) != nil
+        {
+            explicit = target.uppercased()
+            target = words.removeFirst()
+        }
+        let address = try RillCLI.expandRequestURL(
+            target,
+            defaultScheme: options.value("default-scheme")
+                ?? (options.secureDefault ? "https" : "http"))
+        guard var components = URLComponents(string: address),
+            let scheme = components.scheme?.lowercased(),
+            ["http", "https"].contains(scheme), components.host?.isEmpty == false,
+            components.user == nil, components.password == nil, let initial = components.url
+        else { throw CLIError.usage("Expected an HTTP(S) URL without user information.") }
+        components.scheme = scheme
+        components.fragment = nil
+        url = initial
+        method = explicit ?? "GET"
+        authType = options.value("auth-type") ?? "basic"
+        var form: [TerminalBody.Part] = []
+        var json: [String] = []
+        var query = components.percentEncodedQuery
+        let isForm = options.has("form") || options.has("multipart")
+        let rawType =
+            isForm ? "application/x-www-form-urlencoded; charset=utf-8" : "application/json"
+        var bytes = 0
+        if let raw = options.value("raw") {
+            body.data = Data(raw.utf8)
+            body.contentType = rawType
+        }
+        for item in words {
+            try Task.checkCancellation()
+            let (rawKey, separator, rawValue) = try Self.split(item)
+            let key = Self.unescape(rawKey)
+            var value = rawValue
+            if separator.hasSuffix("@") && separator != "@" {
+                guard let text = String(data: try TerminalBody.file(rawValue), encoding: .utf8)
+                else {
+                    throw CLIError.usage("A field file must contain UTF-8 text.")
+                }
+                value = separator == ":@" ? text.trimmingCharacters(in: .newlines) : text
+            }
+            bytes += key.utf8.count + value.utf8.count
+            guard bytes <= 32 * 1024 * 1024 else { throw UploadError.tooLarge }
+            switch separator {
+            case ":", ":@", ";":
+                let lower = key.lowercased()
+                guard HTTPEncoding.isHeaderName(key),
+                    !["content-length", "transfer-encoding", "proxy-authorization"].contains(lower)
+                else { throw CLIError.usage("Invalid or transport-owned request header.") }
+                if separator == ":" && value.isEmpty {
+                    fields.removeAll { $0.name.lowercased() == lower }
+                    unset.insert(lower)
+                } else {
+                    try put(key, value)
+                }
+            case "==", "==@":
+                let pair = HTTPEncoding.component(key) + "=" + HTTPEncoding.component(value)
+                query = query.map { $0 + "&" + pair } ?? pair
+            case "@":
+                let part = try TerminalBody.part(key, value)
+                bytes += part.value.count
+                guard bytes <= 32 * 1024 * 1024 else { throw UploadError.tooLarge }
+                if key.isEmpty {
+                    guard !body.exists else { throw CLIError.usage("Choose one body source.") }
+                    body.data = part.value
+                    body.contentType = part.mime
+                } else {
+                    form.append(part)
+                }
+            default:
+                if isForm {
+                    guard !separator.hasPrefix(":") else {
+                        throw CLIError.usage("Forms require string fields.")
+                    }
+                    form.append(.init(name: key, value: Data(value.utf8)))
+                } else {
+                    json.append(rawKey + (separator.hasPrefix(":") ? ":=" : "=") + value)
+                }
+            }
+        }
+        components.percentEncodedQuery = query
+        guard let composed = components.url else { throw CLIError.usage("Invalid URL.") }
+        url = composed
+        if !options.has("ignore-stdin") && isatty(STDIN_FILENO) == 0 {
+            var info = stat()
+            let pipe = fstat(STDIN_FILENO, &info) == 0 && (info.st_mode & S_IFMT) == S_IFIFO
+            if pipe && options.has("chunked") && !options.has("offline") && !options.has("compress")
+                && !body.exists && form.isEmpty && json.isEmpty
+            {
+                body.streaming = true
+                body.contentType = rawType
+            } else {
+                let stdin = try await TerminalBody.stdin(options)
+                if !stdin.isEmpty {
+                    guard !body.exists else {
+                        throw CLIError.usage("Cannot combine stdin with another body.")
+                    }
+                    body.data = stdin
+                    body.contentType = rawType
+                }
+            }
+        }
+        guard [body.exists, !json.isEmpty, !form.isEmpty].filter({ $0 }).count <= 1 else {
+            throw CLIError.usage("Choose one body source. Use --form to mix text and files.")
+        }
+        if !json.isEmpty {
+            body.data = Data(try JSONRequestFields.body(json, preserveOrder: true).utf8)
+            body.contentType = "application/json"
+        } else if !form.isEmpty {
+            try body.setForm(form, options: options)
+        }
+        if explicit == nil && body.exists { method = "POST" }
+        if body.exists && options.has("compress") {
+            guard header("Content-Encoding") == nil else {
+                throw CLIError.usage("Compression owns Content-Encoding.")
+            }
+            try body.compress(force: options.count("compress") > 1)
+            if body.deflated { try put("Content-Encoding", "deflate") }
+        }
+        if let mime = body.contentType {
+            try put("Content-Type", mime, defaultOnly: true)
+            if options.has("chunked") {
+                try put("Transfer-Encoding", "chunked")
+            } else {
+                try put("Content-Length", String(body.data.count))
+            }
+        }
+        try put(
+            "Accept",
+            body.contentType == "application/json" || options.has("json")
+                ? "application/json, */*;q=0.5" : "*/*", defaultOnly: true)
+        try put("User-Agent", "Rill/" + RillVersion.number, defaultOnly: true)
+        try put("Host", (url.host() ?? "") + (url.port.map { ":\($0)" } ?? ""), defaultOnly: true)
+        if let auth = options.value("auth") {
+            guard header("Authorization") == nil else {
+                throw CLIError.usage("Choose one source for Authorization.")
+            }
+            if authType == "bearer" {
+                try put("Authorization", "Bearer " + auth)
+            } else {
+                let pair = auth.contains(":") ? auth : auth + ":" + (try Self.prompt("Password: "))
+                if authType == "digest" {
+                    credentials = pair
+                } else {
+                    try put("Authorization", "Basic " + Data(pair.utf8).base64EncodedString())
+                }
+            }
+        }
+    }
+
+    var startLine: String {
+        let path = url.path(percentEncoded: true)
+        return method + " " + (path.isEmpty ? "/" : path)
+            + (url.query(percentEncoded: true).map { "?" + $0 } ?? "") + " HTTP/1.1"
+    }
+}

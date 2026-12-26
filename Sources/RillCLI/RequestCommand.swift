@@ -189,7 +189,15 @@ extension RillCLI {
         draft.name = "Ad-hoc request"
         draft.method = method
         draft.url = requestURL
-        draft.headers = try args.fields("header") + headerInputs.map { try $0.field() }
+        draft.headers = try args.fields("header")
+        var headerNames = Set(draft.headers.map { $0.name.lowercased() })
+        for source in headerInputs {
+            let field = try source.field()
+            guard headerNames.insert(field.name.lowercased()).inserted else {
+                throw CLIError.usage("File-backed header names must be unique.")
+            }
+            draft.headers.append(field)
+        }
         draft.parameters = try (args.values["query-param"] ?? []).map { argument in
             guard let split = argument.firstIndex(of: "="), split != argument.startIndex else {
                 throw CLIError.usage("--query-param expects NAME=VALUE.")
@@ -413,7 +421,7 @@ extension RillCLI {
     private static func formInputsContainFiles(_ args: Arguments) -> Bool {
         (args.values["form"] ?? []).contains { $0.first(where: { $0 == "=" || $0 == "@" }) == "@" }
     }
-    private static func expandRequestURL(_ input: String, defaultScheme: String?) throws -> String {
+    static func expandRequestURL(_ input: String, defaultScheme: String?) throws -> String {
         if let defaultScheme, !["http", "https"].contains(defaultScheme) {
             throw CLIError.usage("--default-scheme expects http or https.")
         }

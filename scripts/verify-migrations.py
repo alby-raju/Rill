@@ -88,6 +88,10 @@ def fixtures(port):
                 "body": body,
             }
         )
+    # Use an active path row to reproduce Newman's percent-encoded segment. The
+    # existing raw query must still reach the server in its original order.
+    rows[0]["url"] = rows[0]["url"].replace("/lime%20tea?", "/:item?")
+    rows[0]["pathParams"] = [{"name": "item", "value": "lime tea", "enabled": True}]
     group = {"name": "PRIVATE_group", "auth": {"type": "none"}, "requests": rows[:1]}
     environment = {
         "name": "PRIVATE_env",
@@ -191,6 +195,10 @@ def verify(cli, root, server):
         if kind in {"httpie.workspace", "httpie.environment"}:
             variable = json.loads(saved)["environments"][0]["variables"][0]
             assert variable["value"] == "PRIVATE_value"
+        if kind in {"httpie.workspace", "httpie.collection"}:
+            imported = json.loads(saved)["requests"][0]
+            assert "/:item?" in imported["url"]
+            assert imported["pathParameters"][0]["value"] == "lime tea"
         if expected:
             assert run("run", native, "--format", "native", "--deadline", "10")["passed"]
             assert server.received == expected, (kind, server.received)
@@ -208,7 +216,8 @@ def verify(cli, root, server):
         {"auth": {"type": "PRIVATE_PROFILE"}},
         {"body": {"type": "PRIVATE_MODE"}},
         {"method": "GET"},
-        {"pathParams": [{"name": "PRIVATE_NAME", "value": "1", "enabled": True}]},
+        # An enabled row without a corresponding /:name segment is invalid.
+        {"pathParams": [{"name": "PRIVATE_UNBOUND", "value": "1", "enabled": True}]},
     ]:
         initial_entry = initial["entry"]
         document = {**initial, "entry": {**initial_entry, **change}}

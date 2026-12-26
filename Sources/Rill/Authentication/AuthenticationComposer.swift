@@ -11,80 +11,110 @@ struct AuthenticationComposer: View {
                     title: "Authentication", subtitle: "Choose how this request identifies itself.",
                     icon: "key.horizontal"
                 ) {
-                    HStack {
-                        Text("Profile").font(.caption).foregroundStyle(.secondary).frame(
-                            width: 80, alignment: .leading)
-                        RillSelect(
-                            title: "Authentication profile",
-                            value: request.authProfileID == nil
-                                ? "Request-specific auth"
-                                : (store.workspace.authProfiles ?? []).first(where: {
-                                    $0.id == request.authProfileID
-                                })?.name ?? "Missing profile", selection: $request.authProfileID
-                        ) {
-                            Text("Request-specific auth").tag(nil as UUID?)
-                            ForEach(store.workspace.authProfiles ?? []) {
-                                Text($0.name).tag(Optional($0.id))
-                            }
-                            if let id = request.authProfileID,
-                                !(store.workspace.authProfiles ?? []).contains(where: {
-                                    $0.id == id
-                                })
-                            {
-                                Text("Missing profile").tag(Optional(id))
-                            }
-                        }.frame(maxWidth: 330)
+                    if let group = store.workspace.collections.first(where: {
+                        $0.id == request.collectionID
+                    }) {
+                        Toggle(
+                            "Use collection authentication",
+                            isOn: Binding(
+                                get: { request.usesCollectionAuth },
+                                set: { enabled in
+                                    var edited = request
+                                    edited.inheritsCollectionAuth = enabled
+                                    edited.authProfileID = enabled ? group.authProfileID : nil
+                                    request = edited
+                                }))
+                        if request.usesCollectionAuth {
+                            Text(
+                                group.authProfileID.map { id in
+                                    store.workspace.authProfiles?.first(where: { $0.id == id })?
+                                        .name ?? "Missing profile"
+                                } ?? "No authentication configured for this collection"
+                            )
+                            .font(.caption).foregroundStyle(.secondary)
+                        }
                     }
-                    if request.authProfileID == nil {
+                    if request.collectionID == nil || !request.usesCollectionAuth {
                         HStack {
-                            Text("Method").font(.caption).foregroundStyle(.secondary).frame(
+                            Text("Profile").font(.caption).foregroundStyle(.secondary).frame(
                                 width: 80, alignment: .leading)
                             RillSelect(
-                                title: "Authentication method", value: request.auth.rawValue,
-                                selection: $request.auth
+                                title: "Authentication profile",
+                                value: request.authProfileID == nil
+                                    ? "Request-specific auth"
+                                    : (store.workspace.authProfiles ?? []).first(where: {
+                                        $0.id == request.authProfileID
+                                    })?.name ?? "Missing profile", selection: $request.authProfileID
                             ) {
-                                ForEach(AuthKind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                                Text("Request-specific auth").tag(nil as UUID?)
+                                ForEach(store.workspace.authProfiles ?? []) {
+                                    Text($0.name).tag(Optional($0.id))
+                                }
+                                if let id = request.authProfileID,
+                                    !(store.workspace.authProfiles ?? []).contains(where: {
+                                        $0.id == id
+                                    })
+                                {
+                                    Text("Missing profile").tag(Optional(id))
+                                }
                             }.frame(maxWidth: 330)
                         }
-                        if request.auth == .apiKey {
-                            TextField(
-                                "API key name",
-                                text: Binding(
-                                    get: { request.apiKeyName ?? "" },
-                                    set: { request.apiKeyName = $0 }))
-                            RillSelect(
-                                title: "API key location",
-                                value: (request.apiKeyLocation ?? .header).rawValue,
-                                selection: Binding(
-                                    get: { request.apiKeyLocation ?? .header },
-                                    set: { request.apiKeyLocation = $0 })
-                            ) {
-                                ForEach(APIKeyLocation.allCases, id: \.self) {
-                                    Text($0.rawValue).tag($0)
-                                }
-                            }.frame(width: 200)
-                        }
-                        if request.auth == .basic { TextField("Username", text: $request.username) }
-                        if request.auth != .none {
-                            SecureField(
-                                request.auth == .basic
-                                    ? "Password or {{secret:name}}" : "Token or {{secret:name}}",
-                                text: $request.credential)
-                            RillNotice(
-                                text:
-                                    "Credentials are saved in macOS Keychain. Use {{secret:name}} to reference a named secret.",
-                                icon: "lock.shield")
+                        if request.authProfileID == nil {
+                            HStack {
+                                Text("Method").font(.caption).foregroundStyle(.secondary).frame(
+                                    width: 80, alignment: .leading)
+                                RillSelect(
+                                    title: "Authentication method", value: request.auth.rawValue,
+                                    selection: $request.auth
+                                ) {
+                                    ForEach(AuthKind.allCases, id: \.self) {
+                                        Text($0.rawValue).tag($0)
+                                    }
+                                }.frame(maxWidth: 330)
+                            }
+                            if request.auth == .apiKey {
+                                TextField(
+                                    "API key name",
+                                    text: Binding(
+                                        get: { request.apiKeyName ?? "" },
+                                        set: { request.apiKeyName = $0 }))
+                                RillSelect(
+                                    title: "API key location",
+                                    value: (request.apiKeyLocation ?? .header).rawValue,
+                                    selection: Binding(
+                                        get: { request.apiKeyLocation ?? .header },
+                                        set: { request.apiKeyLocation = $0 })
+                                ) {
+                                    ForEach(APIKeyLocation.allCases, id: \.self) {
+                                        Text($0.rawValue).tag($0)
+                                    }
+                                }.frame(width: 200)
+                            }
+                            if request.auth == .basic {
+                                TextField("Username", text: $request.username)
+                            }
+                            if request.auth != .none {
+                                SecureField(
+                                    request.auth == .basic
+                                        ? "Password or {{secret:name}}"
+                                        : "Token or {{secret:name}}",
+                                    text: $request.credential)
+                                RillNotice(
+                                    text:
+                                        "Credentials are saved in macOS Keychain. Use {{secret:name}} to reference a named secret.",
+                                    icon: "lock.shield")
+                            } else {
+                                RillNotice(
+                                    text:
+                                        "This request does not add authentication. You can still configure headers manually.",
+                                    icon: "lock.open")
+                            }
                         } else {
                             RillNotice(
                                 text:
-                                    "This request does not add authentication. You can still configure headers manually.",
-                                icon: "lock.open")
+                                    "The selected profile supplies authentication. Request-specific settings are kept and remain inactive."
+                            )
                         }
-                    } else {
-                        RillNotice(
-                            text:
-                                "The selected profile supplies authentication. Request-specific settings are kept and remain inactive."
-                        )
                     }
                     Button {
                         store.showAuthentication = true

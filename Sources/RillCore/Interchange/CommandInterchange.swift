@@ -66,6 +66,9 @@ public enum CommandWords {
                         word.append(characters[index])
                         started = true
                     }
+                case "$" where index + 1 < characters.count && characters[index + 1] == "'":
+                    word += try ansiQuote(characters, index: &index)
+                    started = true
                 case "$", "`": throw CommandError.shellExpansion
                 case ";", "|", "&", "<", ">": throw CommandError.syntax
                 case "\n":
@@ -531,7 +534,12 @@ extension CommandImporter {
                 default: throw CommandError.unsupported(String(split[0].prefix(80)))
                 }
             } else if address == nil {
-                if method == nil, let parsed = HTTPMethod(rawValue: word.uppercased()) {
+                if method == nil, index + 1 < words.count,
+                    (HTTPMethod.allCases.contains { $0.rawValue == word.uppercased() }
+                        || (!word.contains(".") && word == word.uppercased()
+                            && word.contains(where: \.isLetter))),
+                    let parsed = HTTPMethod(rawValue: word.uppercased())
+                {
                     method = parsed
                 } else {
                     address = word
@@ -653,16 +661,19 @@ public enum CommandGenerator {
         secrets: NamedSecretResolver? = nil
     ) throws -> String {
         let prepared = try WorkflowEngine.prepare(
-            input, variables: WorkflowEngine.variables(in: inputEnvironment))
+            input,
+            variables: includeCredentials
+                ? WorkflowEngine.variables(in: inputEnvironment)
+                : VariableExpansion.previewValues(inputEnvironment))
         let draft = prepared.request
         guard draft.tlsProfileID == nil else {
             throw CommandError.unsupported(
                 "TLS profiles require separately configured CLI trust/identity options")
         }
-        if target == .httpie && draft.bodyMode == .binary {
+        if target == .httpie && draft.graphql == nil && draft.bodyMode == .binary {
             throw CommandError.unsupported("HTTPie binary file body snippets")
         }
-        guard draft.bodyMode != .multipart else {
+        guard draft.graphql != nil || draft.bodyMode != .multipart else {
             throw CommandError.unsupported(
                 "multipart snippets are a subsequent slice; export the prepared request for inspection"
             )
@@ -670,7 +681,23 @@ public enum CommandGenerator {
         let (frozen, headers) = try SnippetHeaders.freeze(
             prepared, profiles: profiles, secrets: secrets, includeCredentials: includeCredentials)
         defer { frozen.removeTemporaryBody() }
-        let request = frozen.request
+        return try render(
+            frozen.request, headers: headers, target: target,
+            binaryPath: draft.graphql == nil && draft.bodyMode == .binary
+                ? draft.binaryFile?.path : nil)
+    }
+
+    static func render(
+        _ request: URLRequest, headers: [String: [String]],
+        target: CommandTarget, binaryPath: String? = nil
+    ) throws -> String {
+        let method = request.httpMethod ?? "GET"
+        guard
+            target != .httpie
+                || method.utf8.allSatisfy({ (65...90).contains($0) || (97...122).contains($0) })
+        else {
+            throw CommandError.unsupported("HTTPie requires an alphabetic method")
+        }
         var words =
             target == .curl
             ? [
@@ -681,11 +708,11 @@ public enum CommandGenerator {
             ]
             : [
                 "http", "--ignore-stdin", "--ignore-netrc", "--timeout",
-                String(request.timeoutInterval), request.httpMethod ?? "GET",
+                String(request.timeoutInterval), CommandWords.quote(method),
                 CommandWords.quote(request.url!.absoluteString),
             ]
         for (name, value) in SnippetHeaders.ordered(headers) {
-            if name.lowercased() == "content-length" && draft.bodyMode == .binary { continue }
+            if name.lowercased() == "content-length" && binaryPath != nil { continue }
             let header = value.isEmpty ? name + ";" : name + ": " + value
             if target == .curl {
                 words += ["--header", CommandWords.quote(header)]
@@ -693,11 +720,11 @@ public enum CommandGenerator {
                 words.append(CommandWords.quote(header))
             }
         }
-        if draft.bodyMode == .binary {
-            guard target == .curl, let file = draft.binaryFile else {
+        if let binaryPath {
+            guard target == .curl else {
                 throw CommandError.unsupported("HTTPie binary file body snippets")
             }
-            words += ["--data-binary", CommandWords.quote("@" + file.path)]
+            words += ["--data-binary", CommandWords.quote("@" + binaryPath)]
         } else if let data = request.httpBody {
             guard data.count <= 1024 * 1024, let text = String(data: data, encoding: .utf8),
                 !text.contains("\0")

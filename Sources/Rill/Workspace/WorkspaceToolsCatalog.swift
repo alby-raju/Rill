@@ -102,7 +102,7 @@ struct WorkspaceTool: Identifiable {
                 ) { $0.exportWorkspace() },
                 WorkspaceTool(
                     title: "Workspace Integrations",
-                    detail: "Use Git, read-only sharing and local extensions.",
+                    detail: "Use Git, folder sync, read-only sharing and local extensions.",
                     icon: "point.3.connected.trianglepath.dotted"
                 ) { $0.showWorkspaceTools = true },
                 WorkspaceTool(

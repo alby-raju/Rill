@@ -16,6 +16,8 @@ struct ResponseSettingsView: View {
                 title: "Response limits", subtitle: "These limits apply from the next send.",
                 icon: "gauge.with.dots.needle.50percent"
             ) {
+                Toggle(
+                    "Follow same-origin redirects on Send", isOn: $store.followSameOriginRedirects)
                 Stepper(
                     "Download: \(store.responseSettings.downloadBytes / (1024 * 1024)) MiB",
                     value: mib(\.downloadBytes), in: 1...256)

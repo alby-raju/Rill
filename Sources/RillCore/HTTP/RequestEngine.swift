@@ -11,7 +11,7 @@ public enum RillError: LocalizedError {
         case .invalidLimits: "Response download limits must be between 1 byte and 256 MiB."
         case .invalidTimeout: "Request timeout must be between 1 and 300 seconds."
         case .duplicateHeader:
-            "Repeated request headers are not yet supported. Combine them explicitly only when permitted by the API."
+            "This header must occur only once. Check authentication, transport and content fields."
         case .invalidURL: "Enter a valid http:// or https:// URL."
         case .missingVariable(let name):
             "No value found for {{\(name)}} in the selected environment."
@@ -95,6 +95,21 @@ struct RequestHeaderEdit: Sendable {
     let value: String
 }
 
+private extension PreparedRequestSummary {
+    mutating func maskPathParameters(of draft: RequestDraft) {
+        guard
+            draft.pathParameters?.contains(where: { $0.enabled }) == true
+                || draft.url.contains("{{secret:")
+        else { return }
+        guard var parts = URLComponents(string: url) else {
+            url = "Unavailable"
+            return
+        }
+        parts.path = "/[redacted]"
+        url = parts.url?.absoluteString ?? "Unavailable"
+    }
+}
+
 public enum RequestEngine {
     public static func resolve(_ text: String, variables: [String: String]) throws -> String {
         try VariableExpansion.resolve(text, values: variables)
@@ -115,10 +130,20 @@ public enum RequestEngine {
         _ input: RequestDraft, environment: Environment?,
         profiles: [AuthenticationProfile] = []
     ) throws -> RequestPreview {
+        try readOnlyPreview(input, environment: environment, profiles: profiles).snapshot
+    }
+
+    static func readOnlyPreview(
+        _ input: RequestDraft, environment: Environment?, profiles: [AuthenticationProfile]
+    ) throws -> (
+        snapshot: RequestPreview, prepared: URLRequest, outcome: HookOutcome,
+        apiKey: APIKeyLocation?
+    ) {
         let outcome = try WorkflowEngine.prepare(
-            input, variables: WorkflowEngine.variables(in: environment))
+            input, variables: VariableExpansion.previewValues(environment))
         var draft = outcome.request
-        let upload = draft.bodyMode == .binary || draft.bodyMode == .multipart
+        let upload =
+            draft.graphql == nil && (draft.bodyMode == .binary || draft.bodyMode == .multipart)
         if upload { draft.bodyMode = RequestBodyMode.none }
         var deferred = false
         let prepared = try prepare(
@@ -129,13 +154,19 @@ public enum RequestEngine {
             return "rill-redacted.invalid"
         }
         var summary = PreparedRequestSummary(prepared)
+        summary.maskPathParameters(of: draft)
         // A custom API key may itself be named like an ordinarily visible header.
-        if let auth = try? AuthenticationProfiles.applying(to: draft, profiles: profiles),
-            auth.auth == .apiKey
-        {
-            for i in summary.headers.indices { summary.headers[i].value = "[redacted]" }
+        let auth = try AuthenticationProfiles.applying(to: draft, profiles: profiles)
+        let apiKey: APIKeyLocation? = auth.auth == .apiKey ? (auth.apiKeyLocation ?? .header) : nil
+        let supplied = Set(draft.headers.filter(\.enabled).map { $0.name.lowercased() })
+        let dynamic = supplied.contains { $0.contains("{{") }
+        for i in summary.headers.indices
+        where apiKey != nil || dynamic || supplied.contains(summary.headers[i].name.lowercased()) {
+            summary.headers[i].value = "[redacted]"
         }
-        return RequestPreview(summary: summary, deferredSecrets: deferred, deferredUpload: upload)
+        let snapshot = RequestPreview(
+            summary: summary, deferredSecrets: deferred, deferredUpload: upload)
+        return (snapshot, prepared, outcome, apiKey)
     }
 
     // Validate concrete inputs without asking any credential provider for a value.
@@ -184,7 +215,8 @@ public enum RequestEngine {
             }
             return result
         }
-        let address = try expand(draft.url).trimmingCharacters(in: .whitespacesAndNewlines)
+        let address = try RequestPathParameters.resolve(draft, expand: expand).trimmingCharacters(
+            in: .whitespacesAndNewlines)
         guard var components = URLComponents(string: address),
             ["http", "https"].contains(components.scheme?.lowercased() ?? ""),
             components.host?.isEmpty == false, components.user == nil, components.password == nil
@@ -225,13 +257,20 @@ public enum RequestEngine {
         for field in draft.headers where field.enabled && !field.name.isEmpty {
             let name = try expand(field.name)
             let value = try expand(field.value)
-            guard headerNames.insert(name.lowercased()).inserted else {
-                throw RillError.duplicateHeader
-            }
             guard HTTPEncoding.isHeaderName(name), !hasInvalidHeaderValue(value) else {
                 throw RillError.invalidHeader(name)
             }
-            request.setValue(value, forHTTPHeaderField: name)
+            let key = name.lowercased()
+            if headerNames.insert(key).inserted {
+                request.setValue(value, forHTTPHeaderField: name)
+            } else {
+                // Combine in entry order. Never combine framing, singleton or credential fields.
+                guard HTTPEncoding.canCombine(key), !(key == keyName.lowercased() && !keyInQuery),
+                    let first = request.value(forHTTPHeaderField: name),
+                    !first.isEmpty, !value.isEmpty, first.utf8.count + value.utf8.count <= 65534
+                else { throw RillError.duplicateHeader }
+                request.setValue(first + ", " + value, forHTTPHeaderField: name)
+            }
         }
         for edit in headerEdits {
             let key = edit.name.lowercased()
@@ -268,6 +307,13 @@ public enum RequestEngine {
             switch draft.bodyMode {
             case .none?: body = nil
             case .form?:
+                guard
+                    !(draft.formFields ?? []).contains(where: {
+                        $0.enabled && $0.fileTextName != nil
+                    })
+                else {
+                    throw UploadError.unavailable
+                }
                 let fields = try (draft.formFields ?? []).filter { $0.enabled && !$0.name.isEmpty }
                     .map {
                         HTTPEncoding.formComponent(try expand($0.name)) + "="
@@ -604,6 +650,10 @@ public enum RequestEngine {
                     headers: headers, body: data, checks: []))
         }
         var summary = PreparedRequestSummary(request)
+        summary.maskPathParameters(of: draft)
+        if (try? AuthenticationProfiles.applying(to: draft, profiles: profiles).auth) == .apiKey {
+            for index in summary.headers.indices { summary.headers[index].value = "[redacted]" }
+        }
         summary.tlsPolicy = tlsProfile?.mode.rawValue ?? TLSMode.system.rawValue
         let elapsed = ProcessInfo.processInfo.systemUptime - start
         return Exchange(

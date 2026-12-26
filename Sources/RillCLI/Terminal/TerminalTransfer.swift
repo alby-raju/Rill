@@ -1,0 +1,493 @@
+import Darwin
+import Foundation
+import RillCore
+import RillTransfer
+
+/// libcurl owns no Swift references. All callbacks run synchronously inside perform().
+final class TerminalTransfer {
+    let options: TerminalOptions
+    let request: TerminalRequest
+    let deadline: ContinuousClock.Instant
+    let limit: Int
+    var display: TerminalDisplay
+    var status = 0
+    var statusLine = ""
+    var headers: [Field] = []
+    var offset = 0
+    var body = Data()
+    var headerBytes = 0
+    var received = 0
+    var error: Error?
+    var stoppedEarly = false
+    var streaming = false
+    var redirect: URL?
+    var intermediate: [(String, [Field])] = []
+    var sink: ResponseFileSink?
+    var comparing: ResponseFileSink?
+    var prefix = 0
+    var lastProgress = 0
+    var selection: String {
+        if redirect != nil {
+            return options.value("history-print")
+                ?? (options.has("all") || options.has("verbose") ? options.selection : "")
+        }
+        return options.selection
+    }
+    func header(_ key: String) -> String? {
+        headers.first { $0.name.lowercased() == key.lowercased() }?.value
+    }
+
+    init(
+        _ options: TerminalOptions, request: TerminalRequest, display: TerminalDisplay,
+        deadline: ContinuousClock.Instant, sink: ResponseFileSink?
+    ) throws {
+        self.options = options
+        self.request = request
+        self.display = display
+        self.sink = sink
+        self.deadline = deadline
+        limit = try options.integer("max-headers", default: 100, range: 1...10000)
+    }
+
+    func acceptHeader(_ bytes: Data) throws {
+        try Task.checkCancellation()
+        headerBytes += bytes.count
+        guard headerBytes <= 1024 * 1024 else { throw RillError.responseTooLarge }
+        let line = String(decoding: bytes, as: UTF8.self).trimmingCharacters(in: .newlines)
+        if line.hasPrefix("HTTP/") {
+            if status != 0 {
+                guard intermediate.count < 32 else { throw RillError.responseTooLarge }
+                intermediate.append((statusLine, headers))
+                headers = []
+                body = Data()
+                received = 0
+            }
+            guard let number = line.split(separator: " ").dropFirst().first.flatMap({ Int($0) }),
+                (100...599).contains(number)
+            else { throw CLIError.runtime }
+            status = number
+            statusLine = line
+        } else if line.isEmpty && status >= 200 && status != 401 && status != 407 && received == 0
+            && !options.has("download") && !options.has("output")
+            && !options.selection.contains("b")
+            && !((options.value("history-print") ?? "").contains("b") && options.has("follow"))
+        {
+            // A headers-only exchange should not wait for a slow or infinite body.
+            try beginBody()
+            stoppedEarly = true
+        } else if let index = line.firstIndex(of: ":") {
+            let name = String(line[..<index])
+            guard HTTPEncoding.isHeaderName(name), headers.count < limit else {
+                throw CLIError.runtime
+            }
+            let value = line[line.index(after: index)...].trimmingCharacters(in: .whitespaces)
+            headers.append(Field(name: name, value: value))
+        }
+    }
+
+    func beginBody() throws {
+        if options.has("follow") && [301, 302, 303, 307, 308].contains(status),
+            let location = header("Location")
+        {
+            guard let target = URL(string: location, relativeTo: request.url)?.absoluteURL,
+                target.user == nil, target.password == nil,
+                ["http", "https"].contains(target.scheme?.lowercased())
+            else { throw CLIError.runtime }
+            redirect = target
+        }
+        try display.request(request, selection: selection)
+        let history =
+            options.value("history-print")
+            ?? (options.has("all") || options.has("verbose") ? options.selection : "")
+        if history.contains("h") {
+            for (line, fields) in intermediate { try display.headers(line, fields: fields) }
+        }
+        if selection.contains("h") { try display.headers(statusLine, fields: headers) }
+        let isDownload = options.has("download")
+        if redirect == nil && (options.has("output") || isDownload)
+            && (!isDownload || (200...299).contains(status))
+        {
+            if sink == nil && (options.has("output") || options.terminal) {
+                let name = options.value("output") ?? downloadName()
+                guard !name.isEmpty else { throw CLIError.usage("Use a nonempty output path.") }
+                let destination = URL(fileURLWithPath: name).standardizedFileURL
+                let inputs = [
+                    "cert", "cert-key", "netrc-file", "session", "session-read-only",
+                    "session-key-file", "verify", "proxy-ca-cert",
+                ]
+                for key in inputs {
+                    if let path = options.value(key),
+                        URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
+                            == destination.resolvingSymlinksInPath()
+                    {
+                        throw CLIError.usage("Output conflicts with an input file.")
+                    }
+                }
+                sink = try ResponseFileSink(
+                    destination: destination, overwrite: options.has("overwrite"), resumeETag: nil)
+            }
+            if let sink {
+                var combined: [String: String] = [:]
+                for field in headers {
+                    let key = field.name.lowercased()
+                    if combined[key] != nil
+                        && ["etag", "content-range", "content-encoding"].contains(key)
+                    {
+                        throw ResponseDownloadError.invalidResumeResponse
+                    }
+                    combined[key] = field.value
+                }
+                guard
+                    let response = HTTPURLResponse(
+                        url: request.url, statusCode: status, httpVersion: nil,
+                        headerFields: combined)
+                else { throw CLIError.runtime }
+                prefix = try sink.prepareResponse(response, limit: 256 * 1024 * 1024)
+            }
+        }
+        streaming =
+            !isDownload && sink == nil && selection.contains("b")
+            && (options.has("stream")
+                || header("Content-Type")?.lowercased().hasPrefix("text/event-stream") == true)
+    }
+
+    private func downloadName() -> String {
+        var candidate = request.url.lastPathComponent
+        if let disposition = header("Content-Disposition") {
+            for part in disposition.components(separatedBy: ";") {
+                let fragment = part.trimmingCharacters(in: .whitespaces)
+                if fragment.lowercased().hasPrefix("filename=") {
+                    candidate = String(fragment.dropFirst(9)).trimmingCharacters(
+                        in: CharacterSet(charactersIn: "\""))
+                }
+            }
+        }
+        let legal = candidate.unicodeScalars.allSatisfy {
+            $0.value >= 32 && $0.value != 127 && $0 != "/" && $0 != "\\" && $0 != ":"
+        }
+        if candidate.isEmpty || !legal || candidate.hasPrefix(".") || candidate.utf8.count > 220 {
+            candidate = "download"
+        }
+        var name = candidate
+        for index in 1...1000 {
+            if !FileManager.default.fileExists(atPath: name) { break }
+            name = candidate + "-" + String(index)
+        }
+        return name
+    }
+
+    func accept(_ chunk: Data) throws -> Bool {
+        try Task.checkCancellation()
+        if let comparing {
+            guard status == 206, received + chunk.count <= comparing.prefixSize else {
+                throw ResponseDownloadError.invalidResumeResponse
+            }
+            try comparing.comparePrefix(chunk)
+            received += chunk.count
+            return true
+        }
+        if received == 0 { try beginBody() }
+        if redirect != nil && !selection.contains("b") {
+            stoppedEarly = true
+            return false
+        }
+        let saving = options.has("download") && redirect == nil
+        if !saving && sink == nil && !selection.contains("b") {
+            stoppedEarly = true
+            return false
+        }
+        let maxBytes = saving || options.has("stream") ? 256 * 1024 * 1024 : 16 * 1024 * 1024
+        guard prefix + received + chunk.count <= maxBytes else { throw RillError.responseTooLarge }
+        received += chunk.count
+        if redirect == nil, let sink, !saving || (200...299).contains(status) {
+            try sink.write(chunk)
+        } else if saving {
+            if (200...299).contains(status) && !options.terminal && !options.has("output") {
+                try display.write(chunk)
+            }
+        } else if streaming {
+            try display.stream(chunk, mime: header("Content-Type"))
+        } else {
+            body.append(chunk)
+        }
+        if saving && !options.quiet && (lastProgress == 0 || received - lastProgress >= 256 * 1024)
+        {
+            try FileHandle.standardError.write(
+                contentsOf: Data("\rDownloaded \(prefix+received) bytes".utf8))
+            lastProgress = received
+        }
+        return true
+    }
+
+    func finish(elapsed: Double) throws {
+        guard status != 0 else { throw CLIError.runtime }
+        if let comparing {
+            let expected = "bytes 0-\(comparing.prefixSize-1)/"
+            guard status == 206, received == comparing.prefixSize,
+                let range = header("Content-Range"), range.hasPrefix(expected),
+                let total = Int(range.dropFirst(expected.count)), total > received,
+                total <= 256 * 1024 * 1024,
+                let tag = header("ETag"),
+                headers.filter({ $0.name.lowercased() == "etag" }).count == 1,
+                headers.filter({ $0.name.lowercased() == "content-range" }).count == 1
+            else { throw ResponseDownloadError.invalidResumeResponse }
+            try comparing.bindPrefix(etag: tag)
+            return
+        }
+        if received == 0 && !stoppedEarly { try beginBody() }
+        if redirect == nil, let sink, !options.has("download") || (200...299).contains(status) {
+            try sink.validateCompletion(received: received)
+            try sink.commit()
+        } else if streaming {
+            try display.stream(Data(), mime: header("Content-Type"), finish: true)
+        } else if selection.contains("b") && !body.isEmpty {
+            try display.body(body, mime: header("Content-Type"), response: true)
+        }
+        if options.has("download") && redirect == nil && !options.quiet {
+            try FileHandle.standardError.write(
+                contentsOf: Data("\rHTTP \(status) · \(prefix+received) bytes\n".utf8))
+        }
+        if selection.contains("m") {
+            try display.text(
+                String(
+                    format: "\nElapsed: %.3f s\nStatus: %d\nSize: %d bytes\n", elapsed, status,
+                    received))
+        }
+    }
+
+    private func input(_ pointer: UnsafeMutableRawPointer, count: Int) -> Int {
+        guard !Task.isCancelled else { return Int(CURL_READFUNC_ABORT) }
+        if !request.body.streaming {
+            let length = min(count, request.body.data.count - offset)
+            guard length > 0 else { return 0 }
+            request.body.data.copyBytes(
+                to: pointer.assumingMemoryBound(to: UInt8.self), from: offset..<(offset + length))
+            offset += length
+            return length
+        }
+        var descriptor = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+        while !Task.isCancelled && .now < deadline {
+            let ready = Darwin.poll(&descriptor, 1, 50)
+            if ready == 0 || (ready < 0 && errno == EINTR) { continue }
+            if ready < 0 { break }
+            let amount = Darwin.read(STDIN_FILENO, pointer, count)
+            if amount < 0 && errno == EINTR { continue }
+            guard amount >= 0, offset + amount <= 256 * 1024 * 1024 else { break }
+            offset += amount
+            return amount
+        }
+        return Int(CURL_READFUNC_ABORT)
+    }
+
+    func perform() throws {
+        try Task.checkCancellation()
+        let start = ContinuousClock.now
+        let duration = start.duration(to: deadline).components
+        let milliseconds =
+            Int(duration.seconds) * 1000 + Int(duration.attoseconds / 1_000_000_000_000_000)
+        guard milliseconds > 0, let easy = curl_easy_init() else { throw CLIError.runtime }
+        var list: UnsafeMutablePointer<curl_slist>?
+        defer {
+            curl_easy_cleanup(easy)
+            curl_slist_free_all(list)
+        }
+        func check(_ code: CURLcode) throws {
+            guard code == CURLE_OK else {
+                throw CLIError.usage("Transport option unavailable on this Mac.")
+            }
+        }
+        func text(_ key: CURLoption, _ value: String) throws {
+            guard !value.contains("\0") else { throw CLIError.usage("Invalid option value.") }
+            try check(rill_text(easy, key, value))
+        }
+        func number(_ key: CURLoption, _ value: Int) throws {
+            try check(rill_number(easy, key, value))
+        }
+        func append(_ line: String) throws {
+            guard let result = curl_slist_append(list, line) else { throw CLIError.runtime }
+            list = result
+        }
+        try text(CURLOPT_URL, request.url.absoluteString)
+        try text(CURLOPT_PROTOCOLS_STR, "http,https")
+        try number(CURLOPT_NOSIGNAL, 1)
+        try number(CURLOPT_TIMEOUT_MS, milliseconds)
+        try number(CURLOPT_FOLLOWLOCATION, 0)
+        try number(CURLOPT_SUPPRESS_CONNECT_HEADERS, 1)
+        try number(CURLOPT_HTTP_VERSION, rill_http11())
+        if options.has("path-as-is") { try number(CURLOPT_PATH_AS_IS, 1) }
+        if request.header("Accept-Encoding") == nil && !request.unset.contains("accept-encoding") {
+            try text(CURLOPT_ACCEPT_ENCODING, "")
+        }
+        try configureSecurity(text: text, number: number)
+        if request.body.exists {
+            try number(CURLOPT_UPLOAD, 1)
+            if !options.has("chunked") { try number(CURLOPT_INFILESIZE, request.body.data.count) }
+        }
+        if request.method == "HEAD" && !request.body.exists { try number(CURLOPT_NOBODY, 1) }
+        try text(CURLOPT_CUSTOMREQUEST, request.method)
+        for field in request.fields {
+            // Let libcurl frame the initial empty Digest challenge separately from a replayed upload.
+            if request.credentials != nil && field.name.lowercased() == "content-length" {
+                continue
+            }
+            try append(field.name + (field.value.isEmpty ? ";" : ": " + field.value))
+        }
+        for key in request.unset { try append(key + ":") }
+        if request.header("Expect") == nil { try append("Expect:") }
+        let context = Unmanaged.passUnretained(self).toOpaque()
+        try check(
+            rill_callbacks(
+                easy, context,
+                { bytes, size, items, context in
+                    guard let bytes, let context else { return 0 }
+                    let transfer = Unmanaged<TerminalTransfer>.fromOpaque(context)
+                        .takeUnretainedValue()
+                    do {
+                        let chunk = Data(bytes: bytes, count: size * items)
+                        return try transfer.accept(chunk) ? chunk.count : 0
+                    } catch {
+                        transfer.error = error
+                        return 0
+                    }
+                },
+                { bytes, size, items, context in
+                    guard let bytes, let context else { return 0 }
+                    let transfer = Unmanaged<TerminalTransfer>.fromOpaque(context)
+                        .takeUnretainedValue()
+                    do {
+                        try transfer.acceptHeader(Data(bytes: bytes, count: size * items))
+                        return transfer.stoppedEarly ? 0 : size * items
+                    } catch {
+                        transfer.error = error
+                        return 0
+                    }
+                },
+                { bytes, size, items, context in
+                    guard let bytes, let context else { return 0 }
+                    return Unmanaged<TerminalTransfer>.fromOpaque(context).takeUnretainedValue()
+                        .input(bytes, count: size * items)
+                },
+                { context, offset, origin in
+                    guard let context, origin == SEEK_SET else {
+                        return Int32(CURL_SEEKFUNC_CANTSEEK)
+                    }
+                    let transfer = Unmanaged<TerminalTransfer>.fromOpaque(context)
+                        .takeUnretainedValue()
+                    guard !transfer.request.body.streaming,
+                        (0...transfer.request.body.data.count).contains(Int(offset))
+                    else {
+                        return Int32(CURL_SEEKFUNC_CANTSEEK)
+                    }
+                    transfer.offset = Int(offset)
+                    return Int32(CURL_SEEKFUNC_OK)
+                }, { _, _, _, _, _ in Task.isCancelled ? 1 : 0 }, list))
+        let result = curl_easy_perform(easy)
+        try Task.checkCancellation()
+        if let error { throw error }
+        guard
+            result == CURLE_OK || (stoppedEarly && result == CURLE_WRITE_ERROR)
+                || (request.method == "HEAD" && status > 0 && result == CURLE_PARTIAL_FILE
+                    && received == 0)
+        else {
+            if options.has("debug") || options.has("traceback") {
+                let detail = String(cString: curl_easy_strerror(result))
+                try FileHandle.standardError.write(
+                    contentsOf: Data("libcurl \(result.rawValue): \(detail)\n".utf8))
+            }
+            throw CLIError.runtime
+        }
+        try finish(
+            elapsed: options.timeout - Double(milliseconds) / 1000
+                + start.duration(to: .now).secondsValue)
+    }
+
+    private func configureSecurity(
+        text: (CURLoption, String) throws -> Void, number: (CURLoption, Int) throws -> Void
+    ) throws {
+        let verification = options.value("verify") ?? "yes"
+        switch verification.lowercased() {
+        case "yes", "true": break
+        case "no", "false":
+            try number(CURLOPT_SSL_VERIFYPEER, 0)
+            try number(CURLOPT_SSL_VERIFYHOST, 0)
+        default: try text(CURLOPT_CAINFO, verification)
+        }
+        let tls: Int
+        switch options.value("ssl")?.lowercased() {
+        case nil, "auto", "ssl2.3": tls = Int(CURL_SSLVERSION_TLSv1_2)
+        case "tls1.2", "1.2": tls = Int(CURL_SSLVERSION_TLSv1_2 | CURL_SSLVERSION_MAX_TLSv1_2)
+        case "tls1.3", "1.3": tls = Int(CURL_SSLVERSION_TLSv1_3 | CURL_SSLVERSION_MAX_TLSv1_3)
+        default: throw CLIError.usage("Select tls1.2, tls1.3 or auto.")
+        }
+        try number(CURLOPT_SSLVERSION, tls)
+        if let ciphers = options.value("ciphers") {
+            guard !ciphers.isEmpty else { throw CLIError.usage("Supply a cipher list.") }
+            try text(CURLOPT_SSL_CIPHER_LIST, ciphers)
+        }
+        if let cert = options.value("cert") {
+            guard request.url.scheme == "https" else {
+                throw CLIError.usage("Client certificates require HTTPS.")
+            }
+            try text(CURLOPT_SSLCERT, cert)
+            if cert.lowercased().hasSuffix(".p12") || cert.lowercased().hasSuffix(".pfx") {
+                try text(CURLOPT_SSLCERTTYPE, "P12")
+            }
+            if let key = options.value("cert-key") { try text(CURLOPT_SSLKEY, key) }
+            if let pass = options.value("cert-key-pass") {
+                try text(
+                    CURLOPT_KEYPASSWD,
+                    pass == "-" ? TerminalRequest.prompt("Client key password: ") : pass)
+            } else if let source = try? BoundedFileInput.read(
+                URL(fileURLWithPath: options.value("cert-key") ?? cert), limit: 1024 * 1024),
+                source.range(of: Data("ENCRYPTED".utf8)) != nil
+            {
+                try text(CURLOPT_KEYPASSWD, TerminalRequest.prompt("Client key password: "))
+            }
+        }
+        if let credentials = request.credentials {
+            try number(CURLOPT_HTTPAUTH, Int(rill_digest()))
+            try text(CURLOPT_USERPWD, credentials)
+        } else if request.header("Authorization") == nil && !request.unset.contains("authorization")
+            && !options.has("ignore-netrc")
+        {
+            if let path = options.value("netrc-file") {
+                try text(CURLOPT_NETRC_FILE, path)
+                try number(CURLOPT_NETRC, rill_netrc_optional())
+            } else if request.url.scheme == "https"
+                && !["no", "false"].contains(verification.lowercased())
+            {
+                try number(CURLOPT_NETRC, rill_netrc_optional())
+            }
+        }
+        if let path = options.value("proxy-ca-cert") {
+            guard !path.isEmpty else { throw CLIError.usage("Supply a proxy CA file.") }
+            try text(CURLOPT_PROXY_CAINFO, path)
+        }
+        var proxies: [String: String] = [:]
+        for entry in options.settings["proxy"] ?? [] {
+            let split = entry.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
+            let scoped =
+                split.count == 2 && ["http", "https", "all"].contains(split[0])
+                && !split[1].hasPrefix("//")
+            let address = scoped ? String(split[1]) : entry
+            guard let proxy = URLComponents(string: address),
+                let scheme = proxy.scheme?.lowercased(),
+                ["http", "https", "socks5", "socks5h"].contains(scheme),
+                proxy.host?.isEmpty == false
+            else {
+                throw CLIError.usage("Invalid proxy URL.")
+            }
+            proxies[scoped ? String(split[0]) : "all"] = address
+        }
+        if let proxy = proxies[request.url.scheme ?? ""] ?? proxies["all"] {
+            try text(CURLOPT_PROXY, proxy)
+        }
+        if let bypass = options.settings["proxy-bypass"] {
+            try text(CURLOPT_NOPROXY, bypass.joined(separator: ","))
+        }
+    }
+}
+
+private extension Duration {
+    var secondsValue: Double { Double(components.seconds) + Double(components.attoseconds) / 1e18 }
+}

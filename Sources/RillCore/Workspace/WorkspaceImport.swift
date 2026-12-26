@@ -8,6 +8,12 @@ public enum WorkspaceImport {
         try WorkspaceFile.validate(incoming)
         try WorkspaceFile.validate(existing)
         var result = existing
+        if existing.collections.isEmpty && existing.requests.isEmpty
+            && existing.environments.isEmpty
+        {
+            result.name = incoming.name ?? existing.name
+            result.icon = incoming.icon ?? existing.icon
+        }
         var sourceIDs: [UUID: UUID] = [:]
         for var source in incoming.apiDefinitions ?? [] {
             let old = source.id
@@ -89,6 +95,9 @@ public enum WorkspaceImport {
         for var collection in incoming.collections {
             let original = collection.id
             collection.id = UUID()
+            if let id = collection.authProfileID {
+                collection.authProfileID = profileIDs[id] ?? UUID()
+            }
             collections[original] = collection.id
             result.collections.append(collection)
         }
@@ -101,6 +110,7 @@ public enum WorkspaceImport {
                 request.apiLink?.baseline = Data()
             }
             request.graphql?.introspectOnEndpointChange = false
+            request.inactiveGraphQL?.introspectOnEndpointChange = false
             request.preHook?.enabled = false
             request.postHook?.enabled = false
             if let id = request.tlsProfileID { request.tlsProfileID = tlsIDs[id] ?? UUID() }
@@ -109,6 +119,7 @@ public enum WorkspaceImport {
             request.body = rewrite(request.body)
             request.username = rewrite(request.username)
             request.contentType = rewrite(request.contentType)
+            request.binaryContentType = request.binaryContentType.map(rewrite)
             request.apiKeyName = request.apiKeyName.map(rewrite)
             func fields(_ fields: [Field]) -> [Field] {
                 fields.map { field in
@@ -120,6 +131,17 @@ public enum WorkspaceImport {
             }
             request.headers = fields(request.headers)
             request.parameters = fields(request.parameters)
+            request.pathParameters = request.pathParameters.map(fields)
+            if var gql = request.graphql {
+                gql.variables = rewrite(gql.variables)
+                gql.query = rewrite(gql.query)
+                request.graphql = gql
+            }
+            if var gql = request.inactiveGraphQL {
+                gql.variables = rewrite(gql.variables)
+                gql.query = rewrite(gql.query)
+                request.inactiveGraphQL = gql
+            }
             request.formFields = request.formFields.map(fields)
             request.multipartParts = request.multipartParts?.map { part in
                 var copy = part
@@ -134,6 +156,11 @@ public enum WorkspaceImport {
         let environmentIDs = Dictionary(
             uniqueKeysWithValues: incoming.environments.map { ($0.id, UUID()) })
         for var environment in incoming.environments {
+            if environment.isDefault == true
+                && existing.environments.contains(where: { $0.isDefault == true })
+            {
+                environment.isDefault = false
+            }
             environment.id = environmentIDs[environment.id]!
             environment.parentID = environment.parentID.flatMap { environmentIDs[$0] }
             environment.variables = environment.variables.map { field in

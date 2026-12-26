@@ -45,7 +45,7 @@ rill share-pull http://127.0.0.1:PORT/workspace --token-file ./share.token --des
 
 `--help` is the authoritative complete command/option list. `--workspace` defaults to the desktop workspace for saved-workspace commands; ad-hoc `request` only reads an explicitly supplied workspace. Use a copy for automation. Selection by name must be unambiguous; IDs avoid duplicate names. Environment inheritance, named secrets, authentication, TLS and runners use RillCore. Insecure TLS profiles additionally require `--allow-insecure` on each invocation. Read-only metadata commands do not need Keychain; execution and credential-bearing imports may prompt through macOS.
 
-Exit codes: 0 success; 2 usage/configuration; 3 runtime/transport; 4 failed checks; 130 cancellation. Ctrl+C cancels owned work; report flush uses a separate bounded task. Reports support JSON, Markdown, JUnit and Allure directories. Retry attempts are retained, while recovered retries do not make the final run fail. `--quiet` suppresses normal output. Payloads stay out of ordinary summaries; `--show-messages` explicitly displays stream content and `--output` explicitly saves raw output. Output files are exclusive unless `--overwrite` is supplied; the active workspace cannot be replaced by an output flag.
+The terminal commands `http` and `https` print raw messages and use [their own exit codes](#output-and-automation). Other commands return 0 on success, 2 for usage or configuration errors, 3 for runtime or transport errors, 4 for failed checks and 130 for cancellation. Ctrl+C cancels owned work; report flush uses a separate bounded task. Reports support JSON, Markdown, JUnit and Allure directories. Retry attempts are retained, while recovered retries do not make the final run fail. `--quiet` suppresses normal output. Payloads stay out of ordinary summaries; `--show-messages` explicitly displays stream content and `--output` explicitly saves raw output. Output files are exclusive unless `--overwrite` is supplied; the active workspace cannot be replaced by an output flag.
 
 Imports and API refresh preview by default; `--apply` persists reviewed results. Restore retains a pre-restore copy. Sharing strips bodies, field values, auth/TLS profiles, schemas, hooks and history, but names/hosts/paths remain visible. LAN sharing is explicit plaintext HTTP; use only a trusted network or a TLS reverse proxy. Tokens are required and are not printed. Git exports omit Keychain values and history but retain entered bodies, fields and environment values: review before committing. No remote Git commands run.
 
@@ -270,6 +270,58 @@ products="$(swift build --show-bin-path)"
 
 Use sanitized fixtures and explicitly supplied protected environment files for CI credentials. This example requires macOS; it does not establish Linux/Windows support.
 
+## HTTPie-style terminal commands
+
+These commands are in development source. Build the current checkout first. The previously published 0.4.6 archive predates them.
+
+```sh
+rill http --offline PROPFIND :8080/files X-Tag:one X-Tag:two
+rill http --offline -pB :8080/people '[0][name]=Ada' '[2][active]:=true'
+rill http --offline --multipart --boundary Demo :8080/upload title=Example 'part@./example.txt;filename=example.txt;type=text/plain'
+rill https --check-status -F --all -vv example.test/items tag==one tag==two
+rill http --manual
+rill httpie cli export-args
+```
+
+**Treat terminal output as private.** These commands can print URLs, cookies, credentials and complete messages, including in offline mode. Use `rill request` for a masked summary and an explicit workspace, saved auth profile or test creation. Flags depend on the command. For example, `-d` means download under `http` and data under `request`. Run [the loopback exercises](../scripts/test-http-terminal.py) against a built CLI to check behavior. The [runtime guide](TERMINAL-INTEGRATION.md) covers external HTTPie plugins, session upgrades and update checks.
+
+### Building requests
+
+- `http` and `https` choose the default scheme for a bare host or localhost shortcut. Set `--default-scheme` to override it. An explicit scheme wins. Use `--path-as-is` for paths containing literal dot segments. Only HTTP and HTTPS targets are accepted.
+- The default method is GET, or POST with a body. Supply an uppercase method before the URL for custom verbs. The terminal sender can transmit GET and HEAD bodies. The desktop and `request` use the separate URLSession body policy.
+- Use `Header:value`, `Header;` for empty, `Header:` to suppress, and `Header:@file` for UTF-8 file contents. Quote shell punctuation. Repeated ordinary headers are separate lines. Duplicate framing, credential and singleton fields are refused. Use `--max-headers` for the response count, 1–10,000, with a separate 1 MiB header byte limit.
+- Use `q==text`, `name=text` and `count:=42` for query, JSON string and typed JSON. The file forms are `==@`, `=@` and `:=@`. Use `[]` to append, `[3]` to index, `[\3]` for a numeric object key, and backslash escapes for brackets or separators in keys. Gaps become nulls. Conflicting assignments fail. The field builder limits paths to 32 levels, indices to 9,999 and the encoded body to 1 MiB.
+- Use `--raw TEXT`, `@file`, `-f` for forms, `--multipart` or `name@path` for file parts. Rill infers the file type from its extension. Override with `;type=` or `;filename=`. Input files must be regular files. A custom boundary may contain at most 70 token characters and must not occur in any part.
+- Input pipes and redirected files supply bytes automatically unless `-I` is set. Buffered input files and stdin have a 32 MiB limit. Use `--chunked` with a live pipe for streaming uploads up to 256 MiB. Streaming stdin cannot be replayed across redirects. Use `-x` for deflate when smaller, or `-xx` to force compression. Compression buffers the input.
+
+### Transport, authentication and sessions
+
+```sh
+rill https -A digest -a alice example.test/private
+rill https --verify ./ca.pem --cert ./client.pem --cert-key ./client.key --cert-key-pass - example.test/me
+rill https --session demo example.test/login
+rill https --session-read-only demo example.test/me
+```
+
+Use `-a USER` to prompt on a controlling terminal or supply `USER:PASSWORD` for Basic or Digest. A trailing colon represents an empty password. With `-A bearer`, pass the token alone. Values on the command line can appear in shell history or process listings. Automatic .netrc lookup is limited to verified HTTPS. Use `--ignore-netrc` or an explicit `--netrc-file`.
+
+Server verification is on. `--verify CA_FILE` sets custom roots. `--verify no` explicitly disables verification. TLS defaults to 1.2 or newer. `--ssl tls1.2`, `--ssl tls1.3` and `--ciphers LIST` depend on system libcurl and its TLS backend. Private keys may be in a combined PEM or separate file. Use a passphrase prompt for encrypted keys. Previously saved Keychain profiles are available through `request`.
+
+Repeat `--proxy http:http://localhost:8080` and `--proxy https:socks5://localhost:1080` to route by destination scheme. An unqualified proxy covers both schemes. The native terminal sender also uses libcurl proxy environment settings including `http_proxy`, `HTTPS_PROXY` and `NO_PROXY`. Use `--proxy-bypass` to set exclusions. Use `--proxy-ca-cert FILE` to provide private trust roots for an HTTPS proxy independently of server verification. The installed libcurl backend must support HTTPS proxies.
+
+Use `--session NAME` for an origin-specific file or `--session ./path` for an explicit one. `--session-read-only` requires an existing session. The session store encrypts cookies and eligible HTTPS request headers, including an explicit Authorization header. It never persists Digest passwords. The default key is a private file under the configuration directory. Use `--session-key-file` to select a separate protected key. Protect both files. These sessions stay bound to one origin. Use `rill httpie cli sessions --help` for [native masked inspection, edits and HTTPie JSON import](TERMINAL-INTEGRATION.md). Older HTTPie formats need an explicit runtime upgrade first.
+
+Redirects stop by default. Use `--follow` and `--max-redirects` (default 30, maximum 100). An eligible cross-origin GET or HEAD starts with a fresh header set, without auth, cookies, .netrc or a body. TLS downgrades, client identities, session state and nondefault trust prevent cross-origin forwarding. The request timeout spans the redirect chain and accepts positive values up to 300 seconds.
+
+### Output and automation
+
+- Interactive output includes response headers and body. A pipe receives body bytes by default. Choose message sections using `--print HBhbm` for request headers, request body, response headers, response body and metadata. Use `--history-print` for intermediate redirects. Other controls include `--all`, `-v`, `-vv`, `-q`, `-qq`, `-h`, `-b`, `-m`, `--debug` and `--traceback`.
+- Use `--pretty all|colors|format|none`, `--response-mime`, `--response-charset` and `--style auto|default|solarized|monokai|fruity|native|bw`. Styles are Rill color choices. `--format-options` accepts comma-separated `json.indent:4,json.sort_keys:true,headers.sort:true,xml.indent:2,json.format:true,xml.format:true`. Use `--sorted` or `--unsorted` to control ordering. `--stream` supports raw output or line-by-line formatting. Event streams also select streaming.
+- `--output FILE` writes a response atomically, up to 16 MiB. `--download` allows 256 MiB, reports progress on stderr and selects a nonconflicting name from Content-Disposition or the URL on a terminal. Redirected downloads without an output path stream to stdout. Existing files are protected unless `--overwrite` or an explicit resume is requested.
+- `--download --output FILE --continue` checks the existing prefix against the server and requires a strong ETag before requesting the suffix. Supply `--resume-etag '"tag"'` when you already know the original validator. Missing or invalid range evidence fails safely. Download continuation requires GET with redirects disabled.
+- `--check-status` and download mode return 3, 4 and 5 for HTTP 3xx, 4xx and 5xx. A redirect limit returns 6. Other command failures also use nonzero statuses. Cancellation returns 130.
+- Set `default_options` to a JSON string array in `~/.config/rill/http/config.json`. `RILL_HTTP_CONFIG_DIR` selects another directory. For example, `{"default_options":["--pretty=none","--ignore-netrc"]}`. Use `--no-OPTION` to reset a setting and `--no-config` to disregard defaults. Keep the directory private and trusted. Defaults can affect the destination proxy and credential handling.
+
 ## Ad-hoc HTTP requests (development source)
 
 ```sh
@@ -290,7 +342,7 @@ rill request GET '{{base}}/health' --workspace ./workspace.json \
   --environment Local --auth-profile Service --tls Corporate
 ```
 
-`request [METHOD] URL` uses the shared HTTP engine without creating a request or reading the desktop workspace. It accepts GET, POST, PUT, PATCH, DELETE, HEAD and OPTIONS (case-insensitive). Omit the method for GET, or POST when a body option is supplied, including an empty body. `:`, `:/health` and `:8080/health` expand to HTTP URLs on `localhost`. For a bare host, supply `--default-scheme https` or `--default-scheme http`, for example `rill request example.test/health --default-scheme https`. The option also selects the scheme for localhost shorthand and preserves explicitly written schemes. Scheme completion runs before variable expansion. If a variable supplies the entire URL, omit the option and include its scheme in the variable. Saved environments/authentication/TLS profiles require an explicit `--workspace`; only metadata is loaded, with named credentials resolved by the existing credential provider when needed. Nothing is saved back.
+`request [METHOD] URL` uses the shared HTTP engine without creating a request or reading the desktop workspace. It accepts the standard methods and custom HTTP tokens up to 64 ASCII bytes. Explicit methods are uppercased. Omit the method for GET, or POST when a body option is supplied, including an empty body. `:`, `:/health` and `:8080/health` expand to HTTP URLs on `localhost`. For a bare host, supply `--default-scheme https` or `--default-scheme http`, for example `rill request example.test/health --default-scheme https`. The option also selects the scheme for localhost shorthand and preserves explicitly written schemes. Scheme completion runs before variable expansion. If a variable supplies the entire URL, omit the option and include its scheme in the variable. Saved environments/authentication/TLS profiles require an explicit `--workspace`; only metadata is loaded, with named credentials resolved by the existing credential provider when needed. Nothing is saved back.
 
 Add `--offline` to preview preparation for a buffered request without sending it. The JSON summary shows the method, body size when known, and whether named credentials defer validation. Add `--raw-preview` to include the prepared URL, headers and base64 body. Raw preview can expose inline secrets and rejects requests that need named credentials. It represents the prepared request before transport adds its own headers. Offline mode supports inline, text-file and URL-encoded form bodies. Streaming uploads, sessions, explicit TLS options and response destinations require a live request.
 
@@ -298,7 +350,7 @@ Repeat `--query-param NAME=VALUE` to append query fields to a live request or of
 
 Repeat `--header-file NAME=FILE` to read individual header values from local files in live requests and offline previews. Each file must be a regular UTF-8 file of at most 8 KiB. Trailing CR and LF bytes are stripped. Embedded line breaks and template markers (`{{`) are rejected. Response destinations and cookie session paths must be distinct from these inputs. If you use `--raw-preview`, the preview includes the file-backed header values.
 
-Repeat `--json-field PATH=TEXT` or `--json-field PATH:=JSON` to compose a JSON object. For example, use `--json-field 'user[name]=Ada'` and `--json-field 'user[active]:=true'`. In array paths, `[]` appends and `[0]` addresses an index. Indices start at zero and cannot leave gaps. Quote bracket paths for your shell. Duplicate assignments and conflicting paths fail before sending. Values are literal, and typed values keep their JSON types. Use this option as the sole body source for a request, including offline previews.
+Repeat `--json-field PATH=TEXT` or `--json-field PATH:=JSON` to compose a JSON object. For example, use `--json-field 'user[name]=Ada'` and `--json-field 'user[active]:=true'`. In array paths, `[]` appends and `[0]` addresses an index. Indices start at zero and can leave null gaps. Top-level array paths and escaped object keys are supported. Quote bracket paths for your shell. Duplicate assignments and conflicting paths fail before sending. Values are literal, and typed values keep their JSON types. Use this option as the sole body source for a request, including offline previews.
 
 Use `--body-stdout` to pipe the raw response body into another command. Stdout contains only the buffered body bytes, including for HTTP error responses. Diagnostics stay on stderr, and the HTTP exit status is unchanged. This explicit raw output can contain sensitive data. Choose it as the sole response output mode.
 
@@ -326,7 +378,7 @@ rill request POST https://example.test/upload --form 'title=Example' --form 'fil
 rill request POST https://example.test/search --form 'q=Rill API' --form 'tag=swift' --form 'tag=cli'
 ```
 
-A form with only text fields is URL-encoded. Adding a `NAME@PATH` field or `--multipart` selects multipart. Repeated names and field order are preserved. Paths are literal and files must be regular files. The complete binary or multipart upload is limited to 256 MiB. Body modes are mutually exclusive. GET/HEAD bodies and repeated request headers are rejected.
+A form with only text fields is URL-encoded. Adding a `NAME@PATH` field or `--multipart` selects multipart. Repeated names and field order are preserved. Paths are literal and files must be regular files. The complete binary or multipart upload is limited to 256 MiB. Body modes are mutually exclusive. GET/HEAD bodies are rejected here. Repeated ordinary header values are combined in order. Sensitive, framing, singleton and file-backed headers must be unique.
 
 Temporary `--env-var key=value` overrides saved environment values. The last occurrence wins, including empty values. `--timeout` accepts 1–300 seconds. A saved insecure profile requires `--allow-insecure`. For headless mTLS, use [explicit file TLS options](#ca-trust-and-mutual-tls-from-files), including a single exact `--ssl-client-origin`. Choose either explicit file TLS or a saved `--tls` profile. Certificate maps are for collection file runs.
 

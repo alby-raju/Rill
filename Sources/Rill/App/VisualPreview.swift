@@ -2,6 +2,10 @@ import Combine
 import RillCore
 import SwiftUI
 
+#if DEBUG
+    @preconcurrency import ScreenCaptureKit
+#endif
+
 /// Debug-only, synthetic visual QA. Release builds never interpret preview arguments.
 @MainActor enum RillPreview {
     static var isRendering: Bool {
@@ -73,7 +77,7 @@ import SwiftUI
                 return store
             }
         #endif
-        return WorkbenchStore()
+        return WorkbenchStore(storageDirectory: LocalSpaces.startupDirectory)
     }
     static var section: String {
         #if DEBUG
@@ -447,10 +451,35 @@ import SwiftUI
                         "Stable tab menu: 30 live state updates, one menu build, Close All action passed (100 tabs)"
                     )
                 }
-                guard let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds) else {
-                    finish(1)
+                let bitmap: NSBitmapImageRep
+                if argument("--ui-window-preview") == "yes" {
+                    // NSView caching can omit composited SwiftUI layers. Only
+                    // capture the synthetic window owned by this debug process.
+                    let available = try await SCShareableContent.currentProcess
+                    guard
+                        let own = available.windows.first(where: {
+                            Int($0.windowID) == window.windowNumber
+                                && $0.owningApplication?.processID
+                                    == ProcessInfo.processInfo.processIdentifier
+                        })
+                    else { finish(1) }
+                    let config = SCStreamConfiguration()
+                    config.width = Int(own.frame.width)
+                    config.height = Int(own.frame.height)
+                    config.showsCursor = false
+                    config.ignoreShadowsSingleWindow = true
+                    let captured = try await SCScreenshotManager.captureImage(
+                        contentFilter: SCContentFilter(desktopIndependentWindow: own),
+                        configuration: config)
+                    bitmap = NSBitmapImageRep(cgImage: captured)
+                } else {
+                    guard let snapshot = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+                    else {
+                        finish(1)
+                    }
+                    view.cacheDisplay(in: view.bounds, to: snapshot)
+                    bitmap = snapshot
                 }
-                view.cacheDisplay(in: view.bounds, to: bitmap)
                 guard let data = bitmap.representation(using: .png, properties: [:]) else {
                     finish(1)
                 }

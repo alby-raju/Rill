@@ -27,7 +27,8 @@ fi
   echo "Expected Ruff $RILL_RUFF_VERSION." >&2
   exit 2
 }
-[[ "$("$RILL_SHFMT" --version)" == 'v3.14.1' ]] || {
+RILL_SHFMT_VERSION="$("$RILL_SHFMT" --version)"
+[[ "${RILL_SHFMT_VERSION#v}" == '3.14.1' ]] || {
   echo 'Expected shfmt v3.14.1.' >&2
   exit 2
 }
@@ -35,12 +36,12 @@ if [[ "$RILL_MODE" == '--check' ]]; then
   swift format lint --strict --recursive --configuration .swift-format Sources Tests Package.swift scripts/make-icon.swift
   "$RILL_RUFF" format --check scripts verification
   "$RILL_RUFF" check scripts verification
-  xcrun clang-format --dry-run --Werror Tests/BrokerSupport/KafkaFixture.c Tests/BrokerSupport/include/RillBrokerTestSupport.h verification/materials/echo.proto
+  xcrun clang-format --dry-run --Werror Sources/RillTransfer/Transfer.c Sources/RillTransfer/include/RillTransfer.h Tests/BrokerSupport/KafkaFixture.c Tests/BrokerSupport/include/RillBrokerTestSupport.h verification/materials/echo.proto
 else
   swift format format --in-place --recursive --configuration .swift-format Sources Tests Package.swift scripts/make-icon.swift
   "$RILL_RUFF" format scripts verification
   "$RILL_RUFF" check --fix scripts verification
-  xcrun clang-format -i Tests/BrokerSupport/KafkaFixture.c Tests/BrokerSupport/include/RillBrokerTestSupport.h verification/materials/echo.proto
+  xcrun clang-format -i Sources/RillTransfer/Transfer.c Sources/RillTransfer/include/RillTransfer.h Tests/BrokerSupport/KafkaFixture.c Tests/BrokerSupport/include/RillBrokerTestSupport.h verification/materials/echo.proto
 fi
 for RILL_SCRIPT in scripts/*.sh; do
   if [[ "$(head -1 "$RILL_SCRIPT")" == '#!/bin/zsh' ]]; then

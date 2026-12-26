@@ -6,22 +6,38 @@ typealias ViewState<Value> = SwiftUI.State<Value>
 
 @main struct RillApp: App {
     @NSApplicationDelegateAdaptor(RillAppDelegate.self) private var delegate
-    @StateObject private var store = RillPreview.makeStore()
+    @StateObject private var discovery = ReleaseDiscovery()
+    @ViewState private var showSuggestion = false
+    @StateObject private var spaces = LocalSpaces()
+    private var store: WorkbenchStore { spaces.store }
     @ViewState<String> private var settingsSection = "General"
     @AppStorage("appearance") private var appearance = "system"
     var body: some Scene {
         WindowGroup {
-            WorkbenchView().environmentObject(store).defaultAppStorage(RillPreview.preferences)
+            WorkbenchView().environmentObject(store).environmentObject(spaces)
+                .id(ObjectIdentifier(store)).defaultAppStorage(RillPreview.preferences)
                 // Give the window one toolbar surface. The native toolbar sidebar inset
                 // has a different edge from the resizable navigation column below.
                 .toolbarBackground(RillPalette.canvas, for: .windowToolbar)
                 .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
                 .onAppear {
                     delegate.store = store
+                    delegate.updates = discovery
                     if let url = RillResources.url(forResource: "Rill", withExtension: "icns") {
                         NSApplication.shared.applicationIconImage = NSImage(contentsOf: url)
                     }
                 }
+                .onChange(of: ObjectIdentifier(store)) { _, _ in
+                    delegate.store = store
+                    showSuggestion = false
+                }
+                .sheet(isPresented: $showSuggestion) {
+                    RequestSuggestionView().environmentObject(store)
+                }
+                .sheet(isPresented: $discovery.panel) {
+                    RillUpdateView(discovery: discovery)
+                }
+                .task(id: discovery.automatic) { await discovery.schedule() }
                 .preferredColorScheme(
                     RillPreview.scheme
                         ?? (appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
@@ -35,8 +51,18 @@ typealias ViewState<Value> = SwiftUI.State<Value>
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1440, height: 920)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Button(
+                    discovery.release?.isNewer == true
+                        ? "Rill Update Available…" : "Check for Updates…"
+                ) {
+                    discovery.panel = true
+                    Task { await discovery.check() }
+                }
+            }
             CommandGroup(replacing: .newItem) {
                 Button("New Request") { store.newRequest() }.keyboardShortcut("n")
+                Button("Draft from Description…") { showSuggestion = true }.disabled(!store.canEdit)
                 Button("New Collection") { store.newCollection() }.keyboardShortcut(
                     "n", modifiers: [.command, .shift])
                 Divider()
@@ -45,8 +71,13 @@ typealias ViewState<Value> = SwiftUI.State<Value>
                     Divider()
                     Button("Bruno File / Folder / ZIP…") { store.importForeign(.bruno) }
                     Button("HTTPie Desktop JSON…") { store.importForeign(.httpieDesktop) }
-                    Button("Insomnia JSON / YAML…") { store.importForeign(.insomnia) }
-                    Button("Postman JSON…") { store.importForeign(.postman) }
+                    Button("Insomnia JSON / YAML / ZIP…") { store.importForeign(.insomnia) }
+                    Button("Postman JSON / ZIP…") { store.importForeign(.postman) }
+                    Menu("Paste from Clipboard") {
+                        Button("HTTPie Desktop JSON…") { store.pasteForeign(.httpieDesktop) }
+                        Button("Insomnia JSON / YAML…") { store.pasteForeign(.insomnia) }
+                        Button("Postman JSON…") { store.pasteForeign(.postman) }
+                    }
                 }
                 Menu("Export Requests and Collections") {
                     Button("HTTPie Desktop JSON…") { store.exportHTTPie() }
@@ -177,6 +208,7 @@ typealias ViewState<Value> = SwiftUI.State<Value>
 
 @MainActor final class RillAppDelegate: NSObject, NSApplicationDelegate {
     weak var store: WorkbenchStore?
+    weak var updates: ReleaseDiscovery?
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         guard let store else { return .terminateNow }
         guard !store.importing else {
@@ -189,6 +221,7 @@ typealias ViewState<Value> = SwiftUI.State<Value>
         Task {
             let saved = await store.flushPendingChanges()
             if saved {
+                await updates?.finishAtCleanQuit()
                 sender.reply(toApplicationShouldTerminate: true)
                 return
             }

@@ -31,7 +31,9 @@ struct CommandExportView: View {
                     ForEach(CommandTarget.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }.pickerStyle(.segmented)
             }
-            Toggle("Include auth, cookie and API-key header values", isOn: $includeCredentials)
+            Toggle(
+                "Include auth, cookie, API-key and masked variable values",
+                isOn: $includeCredentials)
             Text(
                 "URL queries, bodies, file paths and uncommon headers may contain secrets even with masking enabled. Generation runs enabled native pre-hooks and resolves selected variables/secrets and may read selected files to freeze the request; it never sends traffic. Review before copying or sharing."
             ).font(.caption).foregroundStyle(.secondary)

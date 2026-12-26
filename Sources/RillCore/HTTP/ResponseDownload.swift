@@ -11,7 +11,7 @@ public enum ResponseDownloadError: Error {
     case unavailable, invalidResumeResponse
 }
 
-final class ResponseFileSink {
+package final class ResponseFileSink {
     private let destination: URL
     private let temporary: URL
     private let handle: FileHandle
@@ -19,10 +19,14 @@ final class ResponseFileSink {
     private let resume: ResumeSource?
     private var expectedSuffix: Int?
 
-    init(destination: URL, overwrite: Bool, resumeETag: String?) throws {
+    package init(
+        destination: URL, overwrite: Bool, resumeETag: String?, verifyExistingPrefix: Bool = false
+    ) throws {
         self.destination = destination
-        self.overwrite = overwrite || resumeETag != nil
-        resume = try resumeETag.map { try ResumeSource(destination, etag: $0) }
+        self.overwrite = overwrite || resumeETag != nil || verifyExistingPrefix
+        resume =
+            try (resumeETag != nil || verifyExistingPrefix)
+            ? ResumeSource(destination, etag: resumeETag) : nil
         temporary = destination.deletingLastPathComponent()
             .appendingPathComponent(".rill-download-" + UUID().uuidString)
         let descriptor = Darwin.open(
@@ -36,23 +40,43 @@ final class ResponseFileSink {
         try? FileManager.default.removeItem(at: temporary)
     }
 
-    func configure(_ request: inout URLRequest) throws {
+    package var prefixSize: Int { resume?.size ?? 0 }
+
+    /// Compare a bounded 0...N-1 range with the locked destination. A matching
+    /// strong validator is mandatory on the subsequent suffix request.
+    package func comparePrefix(_ bytes: Data) throws {
+        guard let resume, resume.etag == nil else {
+            throw ResponseDownloadError.invalidResumeResponse
+        }
+        try resume.compare(bytes)
+    }
+
+    package func bindPrefix(etag: String) throws {
+        guard let resume, resume.etag == nil else {
+            throw ResponseDownloadError.invalidResumeResponse
+        }
+        try resume.bind(etag)
+    }
+
+    package func configure(_ request: inout URLRequest) throws {
         guard let resume else { return }
+        guard let tag = resume.etag else { throw ResponseDownloadError.invalidResumeResponse }
         for name in ["Range", "If-Range", "Accept-Encoding"] {
             guard request.value(forHTTPHeaderField: name) == nil else {
                 throw ResponseDownloadError.unavailable
             }
         }
         request.setValue("bytes=\(resume.size)-", forHTTPHeaderField: "Range")
-        request.setValue(resume.etag, forHTTPHeaderField: "If-Range")
+        request.setValue(tag, forHTTPHeaderField: "If-Range")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
     }
 
-    func prepareResponse(_ response: HTTPURLResponse, limit: Int) throws -> Int {
+    package func prepareResponse(_ response: HTTPURLResponse, limit: Int) throws -> Int {
         guard let resume else { return 0 }
         if response.statusCode == 200 { return 0 }
         let encoding = response.value(forHTTPHeaderField: "Content-Encoding")?.lowercased()
-        guard response.statusCode == 206, encoding == nil || encoding == "identity",
+        guard resume.etag != nil, response.statusCode == 206,
+            encoding == nil || encoding == "identity",
             response.value(forHTTPHeaderField: "ETag") == resume.etag,
             let range = response.value(forHTTPHeaderField: "Content-Range"),
             range.hasPrefix("bytes "),
@@ -65,7 +89,7 @@ final class ResponseFileSink {
         return resume.size
     }
 
-    func validateCompletion(received: Int) throws {
+    package func validateCompletion(received: Int) throws {
         if let expectedSuffix, received != expectedSuffix {
             throw ResponseDownloadError.invalidResumeResponse
         }
@@ -90,7 +114,7 @@ final class ResponseFileSink {
         return count
     }
 
-    private func write(_ data: Data) throws {
+    package func write(_ data: Data) throws {
         do {
             try handle.write(contentsOf: data)
         } catch {
@@ -98,7 +122,7 @@ final class ResponseFileSink {
         }
     }
 
-    func commit() throws {
+    package func commit() throws {
         try Task.checkCancellation()
         do {
             try handle.synchronize()
@@ -117,17 +141,32 @@ final class ResponseFileSink {
 }
 
 private final class ResumeSource {
-    let etag: String
+    private(set) var etag: String?
     let size: Int
     private let info: stat
     private let source: URL
     private let handle: FileHandle
 
-    init(_ source: URL, etag: String) throws {
+    func compare(_ bytes: Data) throws {
+        guard try handle.read(upToCount: bytes.count) == bytes else {
+            throw ResponseDownloadError.invalidResumeResponse
+        }
+    }
+    func bind(_ tag: String) throws {
+        try Self.validateTag(tag)
+        try validate()
+        guard try handle.offset() == size else { throw ResponseDownloadError.invalidResumeResponse }
+        try handle.seek(toOffset: 0)
+        etag = tag
+    }
+    private static func validateTag(_ etag: String) throws {
         let bytes = etag.utf8
         guard (2...1024).contains(bytes.count), bytes.first == 34, bytes.last == 34,
             bytes.dropFirst().dropLast().allSatisfy({ $0 == 33 || (35...126).contains($0) })
         else { throw ResponseDownloadError.unavailable }
+    }
+    init(_ source: URL, etag: String?) throws {
+        if let etag { try Self.validateTag(etag) }
         let descriptor = Darwin.open(source.path, O_RDONLY | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC)
         guard descriptor >= 0 else { throw ResponseDownloadError.unavailable }
         let file = FileHandle(fileDescriptor: descriptor, closeOnDealloc: true)

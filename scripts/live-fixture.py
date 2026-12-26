@@ -44,6 +44,22 @@ class Handler(BaseHTTPRequestHandler):
         except (ValueError, UnicodeError):
             self.send_error(400)
             return
+        if self.path == "/suggest-redirect":
+            self.send_response(307)
+            self.send_header("Location", "/suggest")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if self.path == "/suggest":
+            if (
+                body != {"prompt": "List the sample items."}
+                or self.headers.get("Cookie")
+                or self.headers.get("Authorization")
+            ):
+                self.send_error(400)
+                return
+            self.json_response({"method": "GET", "url": "https://example.invalid/items"})
+            return
         if self.path == "/graphql-disabled":
             self.json_response({"errors": [{"message": "Introspection disabled"}]})
             return

@@ -4,21 +4,41 @@ import SwiftUI
 @MainActor
 private final class HTTPieSelection: ObservableObject {
     @Published var ids: Set<String>
+    @Published var shape = HTTPieDesktopDocument.Shape.automatic
+    @Published var embed = false
     init(_ ids: Set<String>) { self.ids = ids }
 }
 
 private struct HTTPiePicker: View {
     @ObservedObject var selection: HTTPieSelection
     let rows: [HTTPieDesktopDocument.Row]
+    var exporting = false
+    var canEmbed = false
+    @ViewState private var showPrivate = false
     @ViewState private var filter = ""
 
     var body: some View {
         let visible = rows.filter {
-            filter.isEmpty || $0.group.localizedCaseInsensitiveContains(filter)
-                || $0.name.localizedCaseInsensitiveContains(filter)
+            (!exporting || !$0.isPrivate || showPrivate)
+                && (filter.isEmpty || $0.group.localizedCaseInsensitiveContains(filter)
+                    || $0.name.localizedCaseInsensitiveContains(filter))
         }
         VStack(spacing: 8) {
-            TextField("Filter by collection, request or environment", text: $filter)
+            if exporting {
+                Picker("Export as", selection: $selection.shape) {
+                    ForEach(HTTPieDesktopDocument.Shape.allCases, id: \.self) {
+                        Text($0.rawValue).tag($0)
+                    }
+                }
+                HStack {
+                    Toggle("Show private items", isOn: $showPrivate)
+                        .onChange(of: showPrivate) { _, value in
+                            if !value { selection.ids.subtract(rows.filter(\.isPrivate).map(\.id)) }
+                        }
+                    Toggle("Embed environment values", isOn: $selection.embed).disabled(!canEmbed)
+                }
+            }
+            TextField("Filter items", text: $filter)
                 .textFieldStyle(.roundedBorder)
             List(visible) { row in
                 Toggle(
@@ -37,7 +57,8 @@ private struct HTTPiePicker: View {
                             systemName: row.isEnvironment ? "square.stack.3d.up" : "arrow.up.right"
                         )
                         .foregroundStyle(RillPalette.accent)
-                        Text(row.name).lineLimit(1)
+                        if row.isPrivate { Image(systemName: "lock") }
+                        Text(row.name).lineLimit(1).help(row.name)
                         Spacer()
                         Text(row.group).lineLimit(1).font(.caption).foregroundStyle(.secondary)
                     }
@@ -54,24 +75,33 @@ private struct HTTPiePicker: View {
 }
 
 extension WorkbenchStore {
-    func selectHTTPie(_ document: HTTPieDesktopDocument, exporting: Bool) throws -> Set<String>? {
+    func selectHTTPie(_ document: HTTPieDesktopDocument) throws -> Set<String>? {
         guard !document.rows.isEmpty else { throw HTTPieDesktopImportError.invalid }
-        let selection = HTTPieSelection(
-            Set(
-                document.rows.filter {
-                    !exporting || ($0.requestID != nil && $0.requestID == self.selection)
-                }.map(\.id)))
+        return chooseImport(
+            document.rows, title: "Choose HTTPie items",
+            description:
+                "Review the selected requests, collections and environments before applying them to the current workspace."
+        )
+    }
+    func selectDump(_ archive: ForeignDump) -> Set<String>? {
+        let rows = archive.members.map { HTTPieDesktopDocument.Row($0.id, "Document", $0.path) }
+        return chooseImport(
+            rows, title: "Choose ZIP documents",
+            description:
+                "\(archive.skipped) metadata or unrelated file(s) skipped. A failed document blocks the entire selection. No files are extracted."
+        )
+    }
+    private func chooseImport(
+        _ rows: [HTTPieDesktopDocument.Row], title: String, description: String
+    ) -> Set<String>? {
+        let selection = HTTPieSelection(Set(rows.map(\.id)))
         let alert = NSAlert()
-        alert.messageText = exporting ? "Export to HTTPie Desktop" : "Choose HTTPie items"
-        alert.informativeText =
-            exporting
-            ? "Includes current edits. Auth passwords and common credential fields are masked. URLs, bodies, custom fields and variables may contain private data. Checks, hooks, scripts and history stay in Rill."
-            : "Only selected requests and environments will be converted. Review the result before applying it."
+        alert.messageText = title
+        alert.informativeText = description
         alert.accessoryView = NSHostingView(
-            rootView: HTTPiePicker(selection: selection, rows: document.rows).frame(
-                width: 480, height: 288))
+            rootView: HTTPiePicker(selection: selection, rows: rows).frame(width: 480, height: 288))
         alert.addButton(withTitle: "Cancel")
-        let proceed = alert.addButton(withTitle: exporting ? "Save As…" : "Review…")
+        let proceed = alert.addButton(withTitle: "Review…")
         let observer = selection.$ids.sink { proceed.isEnabled = !$0.isEmpty }
         defer { observer.cancel() }
         guard alert.runModal() == .alertSecondButtonReturn, !selection.ids.isEmpty else {
@@ -83,17 +113,65 @@ extension WorkbenchStore {
     func exportHTTPie() {
         guard canEdit else { return }
         let document = HTTPieDesktopDocument(workspace: workspace, drafts: editor.drafts)
-        do {
-            guard let ids = try selectHTTPie(document, exporting: true) else { return }
+        let current = self.selection
+        let selection = HTTPieSelection(
+            Set(
+                document.rows.filter {
+                    !$0.isPrivate && $0.requestID != nil && $0.requestID == current
+                }.map(\.id)))
+        let alert = NSAlert()
+        alert.messageText = "Export to HTTPie Desktop"
+        alert.informativeText =
+            "Show private items to select drafts, unfiled requests and local environments. Auth passwords and common credential fields are masked. URLs, bodies, custom fields and ordinary environment values may contain private data. Uploads include names only."
+        alert.accessoryView = NSHostingView(
+            rootView: HTTPiePicker(
+                selection: selection, rows: document.rows,
+                exporting: true, canEmbed: environment != nil
+            ).frame(width: 510, height: 340))
+        alert.addButton(withTitle: "Cancel")
+        let save = alert.addButton(withTitle: "Save As…")
+        let copy = alert.addButton(withTitle: "Copy as JSON")
+        let observer = selection.$ids.sink { ids in
+            save.isEnabled = !ids.isEmpty
+            copy.isEnabled = !ids.isEmpty
+        }
+        defer { observer.cancel() }
+        let choice = alert.runModal()
+        guard choice == .alertSecondButtonReturn || choice == .alertThirdButtonReturn else {
+            return
+        }
+        let destination: URL?
+        if choice == .alertSecondButtonReturn {
             let panel = NSSavePanel()
             panel.allowedContentTypes = [.json]
             panel.nameFieldStringValue = "Rill.httpie.json"
             guard panel.runModal() == .OK, let url = panel.url else { return }
-            Task {
-                do { try await Task.detached { try document.export(ids, to: url) }.value } catch {
-                    self.error = error.localizedDescription
+            destination = url
+        } else {
+            destination = nil
+        }
+        let ids = selection.ids
+        let shape = selection.shape
+        let embedding = selection.embed ? environment : nil
+        Task {
+            do {
+                let bytes = try await Task.detached {
+                    guard let destination else {
+                        return try document.encoded(ids, shape: shape, embedding: embedding)
+                    }
+                    try document.export(ids, to: destination, shape: shape, embedding: embedding)
+                    return Data()
+                }.value
+                if destination == nil {
+                    NSPasteboard.general.clearContents()
+                    guard
+                        NSPasteboard.general.setString(
+                            String(decoding: bytes, as: UTF8.self), forType: .string)
+                    else {
+                        throw WorkspaceError.unavailable
+                    }
                 }
-            }
-        } catch { self.error = error.localizedDescription }
+            } catch { self.error = error.localizedDescription }
+        }
     }
 }

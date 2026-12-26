@@ -44,14 +44,15 @@ public enum WorkflowEngine {
         _ request: RequestDraft, variables: [String: String], budget: ResponseBudget = .standard,
         profiles: [AuthenticationProfile] = [], secrets: NamedSecretResolver? = nil,
         tlsProfiles: [TLSProfile] = [], definitions: [APIDefinitionSource] = [],
-        fileTLS: FileTLSConfiguration? = nil, cookieJar: CookieJar? = nil
+        fileTLS: FileTLSConfiguration? = nil, cookieJar: CookieJar? = nil,
+        followRedirects: Bool = true
     ) async throws -> WorkflowStepResult {
         try Task.checkCancellation()
         let prepared = try prepare(request, variables: variables)
         var exchange = try await RequestEngine.execute(
             prepared.request, environment: environment(prepared.variables), budget: budget,
             profiles: profiles, secrets: secrets, tlsProfiles: tlsProfiles,
-            definitions: definitions,
+            definitions: definitions, followRedirects: followRedirects,
             fileTLS: fileTLS, cookieJar: cookieJar
         )
         exchange.checks += prepared.checks

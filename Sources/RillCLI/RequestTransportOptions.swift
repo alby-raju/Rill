@@ -38,7 +38,7 @@ struct RequestTransportOptions {
         resumeETag = args.value("resume-etag")
     }
 
-    private static func writeStdout(_ data: Data, cancelled: @Sendable () -> Bool) throws {
+    static func writeStdout(_ data: Data, cancelled: @Sendable () -> Bool) throws {
         try data.withUnsafeBytes { bytes in
             guard let base = bytes.baseAddress else { return }
             var offset = 0

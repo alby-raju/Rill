@@ -5,13 +5,30 @@ public struct Field: Codable, Identifiable, Equatable, Sendable {
     public var enabled = true
     public var name: String
     public var value: String
+    public var fileTextName: String?
+    public var isMasked: Bool?
     public init(name: String = "", value: String = "") {
         self.name = name
         self.value = value
     }
 }
-public enum HTTPMethod: String, Codable, CaseIterable, Sendable {
-    case GET, POST, PUT, PATCH, DELETE, HEAD, OPTIONS
+/// Methods use HTTP token syntax. Codable keeps the original single-string wire format.
+public struct HTTPMethod: RawRepresentable, Codable, CaseIterable, Hashable, Sendable {
+    public let rawValue: String
+    public init?(rawValue: String) {
+        guard rawValue.utf8.count <= 64, HTTPEncoding.isHeaderName(rawValue) else { return nil }
+        self.rawValue = rawValue
+    }
+
+    public static let GET = Self(rawValue: "GET")!
+    public static let POST = Self(rawValue: "POST")!
+    public static let PUT = Self(rawValue: "PUT")!
+    public static let PATCH = Self(rawValue: "PATCH")!
+    public static let DELETE = Self(rawValue: "DELETE")!
+    public static let HEAD = Self(rawValue: "HEAD")!
+    public static let OPTIONS = Self(rawValue: "OPTIONS")!
+    /// Standard operations used for discovery in API definitions.
+    public static let allCases: [Self] = [.GET, .POST, .PUT, .PATCH, .DELETE, .HEAD, .OPTIONS]
 }
 public enum AuthKind: String, Codable, CaseIterable, Sendable {
     case none = "None", bearer = "Bearer token", basic = "Basic", apiKey = "API key"
@@ -68,16 +85,20 @@ public struct RequestDraft: Codable, Identifiable, Equatable, Sendable {
     public var url = ""
     public var headers: [Field] = []
     public var parameters: [Field] = []
+    public var pathParameters: [Field]?
     public var body = ""
+    public var hasTextAlternative: Bool?
     public var contentType = "application/json"
     public var bodyMode: RequestBodyMode?
     public var formFields: [Field]?
     public var multipartParts: [MultipartPart]?
     public var binaryFile: UploadFileReference?
+    public var binaryContentType: String?
     public var apiKeyName: String?
     public var apiKeyLocation: APIKeyLocation?
     public var tlsProfileID: UUID?
     public var authProfileID: UUID?
+    public var inheritsCollectionAuth: Bool?
     public var auth: AuthKind = .none
     public var username = ""
     public var credential = ""
@@ -86,6 +107,7 @@ public struct RequestDraft: Codable, Identifiable, Equatable, Sendable {
     public var assertions: [ResponseAssertion]?
     public var extractions: [ResponseExtraction]?
     public var graphql: GraphQLConfiguration?
+    public var inactiveGraphQL: GraphQLConfiguration?
     public var apiLink: APIRequestLink?
     public var preHook: RequestHook?
     public var postHook: RequestHook?
@@ -109,11 +131,16 @@ public struct RequestDraft: Codable, Identifiable, Equatable, Sendable {
 public struct RequestCollection: Codable, Identifiable, Equatable, Sendable {
     public var id = UUID()
     public var name: String
+    public var icon: WorkspaceIcon?
+    public var authProfileID: UUID?
     public init(name: String) { self.name = name }
 }
 public struct Environment: Codable, Identifiable, Equatable, Sendable {
     public var id = UUID()
     public var parentID: UUID?
+    public var isDefault: Bool?
+    public var isLocalOnly: Bool?
+    public var color: String?
     public var name: String
     public var variables: [Field] = []
     public init(name: String) { self.name = name }
@@ -186,6 +213,8 @@ public struct Exchange: Codable, Identifiable, Equatable, Sendable {
 }
 public struct Workspace: Codable, Equatable, Sendable {
     public var version = 1
+    public var name: String?
+    public var icon: WorkspaceIcon?
     public var storageRevision: UUID?
     public var collections: [RequestCollection] = []
     public var requests: [RequestDraft] = []

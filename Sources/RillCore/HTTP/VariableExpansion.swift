@@ -1,10 +1,23 @@
 import Foundation
 
 public enum VariableExpansion {
+    /// Capture complete runs so odd backslashes escape a token and pairs emit one slash.
+    static let template = try! NSRegularExpression(pattern: #"(?<!\\)(\\*+)(\{\{([^{}]+)\}\})"#)
+
+    /// Mask before recursive expansion and before pre-hooks, including values reached indirectly.
+    public static func previewValues(_ environment: Environment?) -> [String: String] {
+        var values = WorkflowEngine.variables(in: environment)
+        for field in environment?.variables ?? [] where field.enabled && field.isMasked == true {
+            values[field.name] = "rill-redacted.invalid"
+        }
+        return values
+    }
+
     public static func resolve(
-        _ text: String, values: [String: String], secretLookup: ((String) throws -> String)? = nil
+        _ text: String, values: [String: String], protected: Set<String> = [],
+        secretLookup: ((String) throws -> String)? = nil
     ) throws -> String {
-        let regex = try NSRegularExpression(pattern: #"\{\{([^{}]+)\}\}"#)
+        let regex = template
         var cache: [String: String] = [:]
         var visiting = Set<String>()
         var cachedBytes = 0
@@ -30,11 +43,22 @@ public enum VariableExpansion {
                     guard let match else { return }
                     substitutions += 1
                     guard substitutions <= 10000, let range = Range(match.range, in: input),
-                        let keyRange = Range(match.range(at: 1), in: input)
+                        let token = Range(match.range(at: 2), in: input),
+                        let keyRange = Range(match.range(at: 3), in: input)
                     else { throw EditingError.expansionLimit }
                     try append(String(input[previous..<range.lowerBound]))
+                    let slashes = match.range(at: 1).length
+                    if slashes > 0 {
+                        try append(String(repeating: "\\", count: slashes / 2))
+                        if slashes % 2 == 1 {
+                            try append(String(input[token]))
+                            previous = range.upperBound
+                            return
+                        }
+                    }
                     let key = String(input[keyRange]).trimmingCharacters(
                         in: .whitespacesAndNewlines)
+                    guard !protected.contains(key) else { throw VariableEditError.masked }
                     let value: String
                     if key.hasPrefix("$") {
                         value = try DynamicTemplates.generate(key)
