@@ -28,7 +28,7 @@ function waitForSyncServer(child) {
         let output = "";
         const timer = setTimeout(
             () => fail(new Error("Timed out waiting for the sync server")),
-            15000,
+            30000,
         );
         function cleanup() {
             clearTimeout(timer);
@@ -111,8 +111,17 @@ try {
     await once(echo, "listening");
     origin = "http://127.0.0.1:" + echo.address().port;
     args.push("--allow-origin", origin);
-    service = spawn("python3", args, {
-        env: { PATH: process.env.PATH, RILL_SYNC_INVITE: invite },
+    // Match AccountSyncTests on macOS. Resolve neither Homebrew shims nor
+    // personal Python packages when starting the loopback service.
+    const python =
+        process.platform === "darwin" ? "/usr/bin/python3" : "python3";
+    service = spawn(python, ["-I", ...args], {
+        env: {
+            HOME: root,
+            TMPDIR: root,
+            PATH: process.env.PATH,
+            RILL_SYNC_INVITE: invite,
+        },
         stdio: ["ignore", "pipe", "inherit"],
     });
     const url = await waitForSyncServer(service);

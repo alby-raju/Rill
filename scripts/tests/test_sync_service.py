@@ -1,4 +1,4 @@
-"""Exercise the account and browser service without network access."""
+"""Exercise the account and browser service without external network access."""
 
 import importlib.util
 import io
@@ -72,6 +72,19 @@ class ServiceTests(unittest.TestCase):
         self.assertEqual(body, sealed)
         self.assertNotIn("X-Rill-Legacy", fields)
         self.assertNotIn(self.key.encode(), self.database.read_bytes())
+
+    def test_loopback_startup_does_not_require_reverse_dns(self):
+        with patch("socket.getfqdn", side_effect=AssertionError("unexpected DNS lookup")):
+            with service.make_server(
+                "127.0.0.1",
+                0,
+                self.app,
+                server_class=service.WebServer,
+                handler_class=service.LocalHandler,
+            ) as server:
+                self.assertGreater(server.server_port, 0)
+                self.assertEqual(server.base_environ["SERVER_NAME"], "127.0.0.1")
+                self.assertEqual(server.base_environ["SERVER_PORT"], str(server.server_port))
 
     def test_revision_notification_and_deletion(self):
         _, headers = self.request(
