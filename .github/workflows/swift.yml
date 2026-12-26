@@ -84,8 +84,8 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
-    # Cold Intel native runtime + protoc + debug test compilation can exceed 30m.
-    timeout-minutes: 70
+    # A cold Intel build and installation can take 42m before measurement starts.
+    timeout-minutes: ${{ needs.plan.outputs.tier == 'nightly' && 70 || 120 }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     steps:
@@ -104,7 +104,7 @@ jobs:
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build
-          key: swift-debug-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          key: swift-debug-v3-${{ matrix.runner }}-${{ runner.arch }}-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
       - name: Restore pinned SwiftPM repositories on a cold build
         if: steps.cache.outputs.cache-hit != 'true'
         id: sources
@@ -121,7 +121,7 @@ jobs:
       - name: Validate documentation and capability records
         run: python3 scripts/check-docs.py
       - name: Check first-party formatting
-        if: matrix.runner == 'macos-15' && matrix.xcode == '26.3'
+        if: matrix.primary
         run: |
           python3 -m venv "$RUNNER_TEMP/format-tools"
           "$RUNNER_TEMP/format-tools/bin/pip" install -r requirements-dev.txt
@@ -143,17 +143,16 @@ jobs:
           echo "$RILL_FORMAT_SHA  $RUNNER_TEMP/shfmt" | shasum -a 256 -c -
           chmod +x "$RUNNER_TEMP/shfmt"
           RILL_RUFF="$RUNNER_TEMP/format-tools/bin/ruff" RILL_SHFMT="$RUNNER_TEMP/shfmt" bash scripts/format.sh --check
-      # HTTPie 3.2.4 derives its --ssl choices from legacy Python ssl constants.
       # Keep the system Python / OpenSSL for the actual Rill test servers.
       - name: Select a compatible Python for the HTTPie reference only
-        if: matrix.runner == 'macos-15' && matrix.xcode == '26.3'
+        if: matrix.primary
         id: reference
         uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
           python-version: '3.13'
           update-environment: false
       - name: Install isolated HTTPie reference client for terminal comparisons
-        if: matrix.runner == 'macos-15' && matrix.xcode == '26.3'
+        if: matrix.primary
         env:
           REFERENCE_PYTHON: ${{ steps.reference.outputs.python-path }}
         run: |
@@ -161,7 +160,7 @@ jobs:
           "$RUNNER_TEMP/reference-httpie/bin/pip" install --disable-pip-version-check httpie==3.2.4
           export HTTPIE_CONFIG_DIR="$RUNNER_TEMP/reference-preflight"
           "$RUNNER_TEMP/reference-httpie/bin/http" -I --ignore-netrc --pretty=none \
-            --offline --ssl=tls1.2 https://example.invalid/a
+            --offline https://example.invalid/a
           echo "RILL_TEST_HTTPIE_PATH=$RUNNER_TEMP/reference-httpie/bin/http" >> "$GITHUB_ENV"
       - name: Run unit and loopback integration tests
         env:
@@ -183,7 +182,7 @@ jobs:
           python3 scripts/verify-development-image.py --source-commit "$GITHUB_SHA" \
             dist/Rill-*-"$(uname -m)"-development.dmg > "$RUNNER_TEMP/installed-image.json"
       - name: Verify web workbench and native interoperability
-        if: matrix.runner == 'macos-15' && matrix.xcode == '26.3'
+        if: matrix.primary
         run: |
           npm ci --prefix web --ignore-scripts --no-audit --no-fund
           node --test scripts/web-*.test.mjs
@@ -224,7 +223,8 @@ jobs:
           retention-days: 14
       - name: Measure installed desktop, CLI, isolated workers and Allure on the full matrix
         if: (needs.plan.outputs.tier == 'weekly' || needs.plan.outputs.tier == 'release')
-        timeout-minutes: 20
+        # Five samples plus warmup for each format at 600, 5000 and 10000 requests.
+        timeout-minutes: 60
         run: |
           python3 scripts/benchmark-desktop.py --app dist/Rill.app --repetitions 5 \
             --output "$RUNNER_TEMP/performance-desktop.json"
@@ -248,7 +248,7 @@ jobs:
         if: (needs.plan.outputs.tier == 'weekly' || needs.plan.outputs.tier == 'release')
         run: bash scripts/render-ui-previews.sh --selectors
       - name: Upload synthetic generated programs
-        if: (needs.plan.outputs.tier == 'weekly' || needs.plan.outputs.tier == 'release') && matrix.runner == 'macos-15' && matrix.xcode == '26.3'
+        if: (needs.plan.outputs.tier == 'weekly' || needs.plan.outputs.tier == 'release') && matrix.primary
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: generated-client-fixtures

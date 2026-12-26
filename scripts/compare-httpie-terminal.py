@@ -11,6 +11,8 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from held_response import HeldResponse
+
 
 def run(command, environment, expected=0):
     result = subprocess.run(command, env=environment, capture_output=True, timeout=12)
@@ -24,17 +26,22 @@ def headers(data):
 
 def compare_stream(rill, httpie, base, environment):
     commands = (
-        [rill, "request", base + "/slow-chunks", "--stream"],
-        [httpie, "--ignore-stdin", "--body", "--pretty=none", "--stream", base + "/slow-chunks"],
+        [rill, "request"],
+        [httpie, "--ignore-stdin", "--body", "--pretty=none"],
     )
     for command in commands:
+        stream = HeldResponse(base)
         with subprocess.Popen(
-            command, env=environment, stdout=subprocess.PIPE, stderr=subprocess.PIPE
+            [*command, stream.url + "/chunks", "--stream"],
+            env=environment,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
         ) as child:
             try:
-                ready, _, _ = select.select([child.stdout], [], [], 4)
+                ready, _, _ = select.select([child.stdout], [], [], 8)
                 assert ready and os.read(child.stdout.fileno(), 1) == b"x"
                 assert child.poll() is None
+                stream.control("release")
                 tail, error = child.communicate(timeout=8)
                 assert child.returncode == 0 and tail == b"y", error
             finally:

@@ -13,9 +13,19 @@ actor AttemptCounter {
 actor ConcurrencyProbe {
     var active = 0
     var peak = 0
-    func enter() {
+    private var arrivals = 0
+    private let overlap = XCTestExpectation(description: "Second load request entered")
+    func enter() async {
         active += 1
         peak = max(peak, active)
+        arrivals += 1
+        // Hold the first request until another executor starts, even on a busy runner.
+        if arrivals == 1 {
+            let result = await XCTWaiter.fulfillment(of: [overlap], timeout: 5)
+            XCTAssertEqual(result, .completed)
+        } else if arrivals == 2 {
+            overlap.fulfill()
+        }
     }
     func leave() { active -= 1 }
     func maximum() -> Int { peak }
@@ -324,25 +334,28 @@ actor ConcurrencyProbe {
             requests: [], environment: nil, configuration: RunConfiguration())
         XCTAssertFalse(empty.passed)
         var config = RunConfiguration()
-        config.delayMilliseconds = 60_000
+        config.delayMilliseconds = 10_000
         let first = RequestDraft()
         let second = RequestDraft()
         let snapshot = config
+        let firstCompleted = expectation(description: "First request completed before pacing")
         let task = Task {
             try await CollectionRunner.run(
                 requests: [first, second], environment: nil, configuration: snapshot,
-                progress: { _ in },
+                progress: { progress in
+                    if progress.requestID == first.id { firstCompleted.fulfill() }
+                },
                 executor: { request, variables in
                     WorkflowStepResult(
                         exchange: Self.exchange(request), variables: variables, stop: false)
                 })
         }
-        try await Task.sleep(for: .milliseconds(30))
+        await fulfillment(of: [firstCompleted], timeout: 5)
         task.cancel()
         let report = try await task.value
         XCTAssertTrue(report.cancelled)
         XCTAssertFalse(report.passed)
-        XCTAssertTrue(report.outcomes.contains { $0.state == .cancelled })
+        XCTAssertEqual(report.outcomes.map(\.state), [.passed, .cancelled])
     }
     func testLoadPercentilesConcurrencyAndBudgetValidation() async throws {
         let report = LoadReport(
@@ -514,16 +527,18 @@ actor ConcurrencyProbe {
                 requests: [], environments: [], concurrency: 1, configuration: RunConfiguration())
             XCTFail("Empty matrices must fail validation")
         } catch { XCTAssertTrue(error is WorkflowError) }
+        let started = expectation(description: "Collection executor started")
         let task = Task {
             try await CollectionRunner.run(
                 requests: [RequestDraft()], environment: nil, configuration: RunConfiguration(),
                 executor: { request, variables in
-                    try await Task.sleep(for: .seconds(60))
+                    started.fulfill()
+                    try await Task.sleep(for: .seconds(10))
                     return WorkflowStepResult(
                         exchange: Self.exchange(request), variables: variables, stop: false)
                 })
         }
-        try await Task.sleep(for: .milliseconds(20))
+        await fulfillment(of: [started], timeout: 5)
         task.cancel()
         let cancelled = try await task.value
         XCTAssertTrue(cancelled.cancelled)
@@ -539,7 +554,6 @@ actor ConcurrencyProbe {
             request: RequestDraft(), environment: nil, configuration: config,
             executor: { request, variables in
                 await probe.enter()
-                try await Task.sleep(for: .milliseconds(15))
                 await probe.leave()
                 return WorkflowStepResult(
                     exchange: Self.exchange(request), variables: variables, stop: false)
@@ -549,16 +563,19 @@ actor ConcurrencyProbe {
         XCTAssertLessThanOrEqual(peak, 3)
         XCTAssertGreaterThan(peak, 1)
         let snapshot = config
+        let started = expectation(description: "Initial load requests started")
+        started.expectedFulfillmentCount = config.concurrency
         let task = Task {
             try await LoadRunner.run(
                 request: RequestDraft(), environment: nil, configuration: snapshot,
                 executor: { request, variables in
-                    try await Task.sleep(for: .seconds(60))
+                    started.fulfill()
+                    try await Task.sleep(for: .seconds(10))
                     return WorkflowStepResult(
                         exchange: Self.exchange(request), variables: variables, stop: false)
                 })
         }
-        try await Task.sleep(for: .milliseconds(20))
+        await fulfillment(of: [started], timeout: 5)
         task.cancel()
         let cancelled = try await task.value
         XCTAssertFalse(cancelled.passed)

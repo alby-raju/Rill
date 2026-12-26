@@ -65,8 +65,6 @@ import XCTest
             jar.match(session, for: URL(string: "https://example.invalid/echo")!), .differentHost)
         XCTAssertEqual(
             jar.match(session, for: URL(string: try draft("/echo-other").url)!), .differentPath)
-        // Foundation may discard a Secure cookie issued over HTTP. Either way
-        // the account request must send only the session cookie.
         let exchange = try await WorkflowEngine.execute(next, variables: [:], cookieJar: jar)
             .exchange
         let object = try XCTUnwrap(
@@ -125,18 +123,29 @@ import XCTest
         } catch RillError.responseTooLarge {}
     }
     func testCancellationInterruptsTransport() async throws {
-        let request = try draft("/slow")
-        let started = Date()
+        try await checkCancellation(whileWaitingFor: "headers")
+    }
+
+    private func checkCancellation(whileWaitingFor phase: String) async throws {
+        let path = "/hold/" + UUID().uuidString
+        let request = try draft(path + "/" + phase)
         let task = Task { try await RequestEngine.execute(request, environment: nil) }
-        try await Task.sleep(for: .milliseconds(100))
+        defer { task.cancel() }
+        // Wait for this request to reach the fixture, including a flushed first
+        // chunk in the body case. Exclude startup from cancellation latency.
+        let ready = try await RequestEngine.execute(draft(path + "/ready"), environment: nil)
+        XCTAssertEqual(ready.status, 204)
+        let started = ContinuousClock.now
         task.cancel()
         do {
             _ = try await task.value
-            XCTFail("Request was not cancelled")
+            XCTFail("Request was not cancelled while waiting for \(phase)")
         } catch is CancellationError {} catch let error as URLError {
             XCTAssertEqual(error.code, .cancelled)
         }
-        XCTAssertLessThan(Date().timeIntervalSince(started), 3)
+        XCTAssertLessThan(started.duration(to: .now), .seconds(3))
+        let released = try await RequestEngine.execute(draft(path + "/release"), environment: nil)
+        XCTAssertEqual(released.status, 204)
     }
     func testExactDownloadBudgetSucceedsForKnownUnknownAndChunkedLengths() async throws {
         let budget = try ResponseBudget(downloadBytes: 4096)
@@ -247,18 +256,7 @@ import XCTest
             _ = try await RequestEngine.execute(timeout, environment: nil)
             XCTFail("Stalled headers did not time out")
         } catch let error as URLError { XCTAssertEqual(error.code, .timedOut) }
-        let chunks = try draft("/slow-chunks")
-        let started = Date()
-        let task = Task { try await RequestEngine.execute(chunks, environment: nil) }
-        try await Task.sleep(for: .milliseconds(100))
-        task.cancel()
-        do {
-            _ = try await task.value
-            XCTFail("Stalled body was not cancelled")
-        } catch is CancellationError {} catch let error as URLError {
-            XCTAssertEqual(error.code, .cancelled)
-        }
-        XCTAssertLessThan(Date().timeIntervalSince(started), 3)
+        try await checkCancellation(whileWaitingFor: "chunks")
     }
 
 }

@@ -17,10 +17,13 @@ from pathlib import Path
 from socketserver import StreamRequestHandler, ThreadingTCPServer
 from urllib.parse import urlsplit
 
+from held_response import HeldResponse
+
 
 def check_stream(cli, base):
+    stream = HeldResponse(base)
     with subprocess.Popen(
-        [cli, "request", base + "/slow-chunks", "--stream"],
+        [cli, "request", stream.url + "/chunks", "--stream"],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
     ) as child:
@@ -31,6 +34,7 @@ def check_stream(cli, base):
             child.send_signal(signal.SIGINT)
             assert child.communicate(timeout=5)[0] == b""
             assert child.returncode == 130, "canceled streaming must exit 130"
+            stream.control("release")
         finally:
             if child.poll() is None:
                 child.kill()
@@ -50,6 +54,7 @@ def check_stream(cli, base):
 
 
 def check_resume_cancellation(cli, base):
+    resume = HeldResponse(base)
     with tempfile.TemporaryDirectory() as directory:
         destination = Path(directory) / "partial"
         destination.write_bytes(b"first-")
@@ -57,7 +62,7 @@ def check_resume_cancellation(cli, base):
             [
                 cli,
                 "request",
-                base + "/resume-slow",
+                resume.url + "/resume",
                 "--download",
                 destination,
                 "--resume-etag",
@@ -68,16 +73,11 @@ def check_resume_cancellation(cli, base):
         ) as child:
             try:
                 # A response marker is written only after a matching Range and If-Range arrive.
-                marker = subprocess.run(
-                    [cli, "request", base + "/resume-ready", "--body-stdout"],
-                    capture_output=True,
-                    timeout=5,
-                    check=True,
-                )
-                assert marker.stdout == b"ready"
+                resume.control("ready")
                 child.send_signal(signal.SIGINT)
                 child.communicate(timeout=5)
                 assert child.returncode == 130, "canceled resume must exit 130"
+                resume.control("release")
                 assert destination.read_bytes() == b"first-"
             finally:
                 if child.poll() is None:

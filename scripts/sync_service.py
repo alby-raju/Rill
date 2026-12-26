@@ -14,7 +14,7 @@ import subprocess
 import threading
 from contextlib import closing
 from pathlib import Path
-from socketserver import ThreadingMixIn
+from socketserver import TCPServer, ThreadingMixIn
 from urllib.parse import urlsplit
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
@@ -41,6 +41,13 @@ CSP = (
 class WebServer(ThreadingMixIn, WSGIServer):
     daemon_threads = True
     slots = threading.BoundedSemaphore(64)
+
+    def server_bind(self):
+        # Only the numeric loopback address is served. HTTPServer would wait
+        # for a reverse DNS lookup before WSGI could signal readiness.
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+        self.setup_environ()
 
     def process_request(self, request, client_address):
         if not self.slots.acquire(blocking=False):

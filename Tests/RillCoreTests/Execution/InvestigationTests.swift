@@ -64,15 +64,17 @@ import XCTest
         XCTAssertEqual(report.timedOut, true)
         XCTAssertFalse(report.cancelled)
         XCTAssertEqual(report.outcomes.last?.failureKind, .deadline)
+        let started = expectation(description: "Executor started before external cancellation")
         let task = Task {
             try await CollectionRunner.run(
                 requests: [RequestDraft()], environment: nil, configuration: RunConfiguration(),
                 executor: { request, _ in
+                    started.fulfill()
                     try await Task.sleep(for: .seconds(10))
                     return Self.result(request)
                 })
         }
-        try await Task.sleep(for: .milliseconds(20))
+        await fulfillment(of: [started], timeout: 5)
         task.cancel()
         let cancelled = try await task.value
         XCTAssertTrue(cancelled.cancelled)
