@@ -242,17 +242,32 @@ struct ResponseView: View {
                     MessageClipboard.copy(summary.maskedMessage)
                 }
             }
+            Button("Copy status code") { MessageClipboard.copy(String(exchange.status)) }
             Button("Copy response URL") { MessageClipboard.copy(exchange.url) }
             Button("Copy response status and headers") {
                 MessageClipboard.copy(exchange.responseHeaderText)
             }
+            Button("Copy retained body bytes") {
+                MessageClipboard.copyBytes { exchange.body }
+            }
             Button("Copy retained response with headers") {
                 MessageClipboard.copyBytes { exchange.responseMessage }
             }
+            Divider()
+            Button("Export status and headers…") {
+                MessageClipboard.export("response-headers.txt") {
+                    Data(exchange.responseHeaderText.utf8)
+                }
+            }
+            Button("Export retained response with headers…") {
+                MessageClipboard.export("response.http") { exchange.responseMessage }
+            }
+            Button("Export retained body…") { export(exchange) }
+            if exchange.bodyWasTruncated == true { Text("Only retained bytes are available.") }
         } label: {
             Image(systemName: "ellipsis.circle")
         }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 16)
-            .help("Copy message details including response values").accessibilityLabel(
+            .help("Copy or export message details including response values").accessibilityLabel(
                 "Copy request or response")
     }
 
@@ -333,12 +348,6 @@ struct ResponseView: View {
         }
     }
     private func export(_ exchange: Exchange) {
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = "response.bin"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        do { try exchange.body.write(to: url, options: .atomic) } catch {
-            let alert = NSAlert(error: error)
-            alert.runModal()
-        }
+        MessageClipboard.export("response.bin") { exchange.body }
     }
 }

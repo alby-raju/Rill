@@ -44,7 +44,7 @@ struct MessageToolsButton: View {
         }
     }
     private var title: String {
-        editable ? "Search, replace and filter…" : "Search and filter…"
+        editable ? "Search, replace and filter…" : "Search, replace a copy and filter…"
     }
 }
 
@@ -59,6 +59,11 @@ private struct MessageTools: View {
         var regex = false
         var matchCase = false
 
+        static func == (a: Self, b: Self) -> Bool {
+            a.kind == b.kind && a.regex == b.regex && a.matchCase == b.matchCase
+                && a.query.utf8.elementsEqual(b.query.utf8)
+                && a.path.utf8.elementsEqual(b.path.utf8) && a.text.utf8.elementsEqual(b.text.utf8)
+        }
         func inspect() throws -> MessageSearch {
             let result: String
             if path.isEmpty {
@@ -115,8 +120,25 @@ private struct MessageTools: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(editable ? "Find and replace" : "Search and filter").font(.title2.bold())
+                Text(editable ? "Find and replace" : "Inspect a copy").font(.title2.bold())
                 Spacer()
+                Button("Reset") {
+                    input.text = original
+                    input.path = ""
+                    hasEdits = false
+                    nextOffset = nil
+                    index = 0
+                }.disabled((!hasEdits && input.path.isEmpty) || replacing)
+                Button("Copy match") {
+                    if let result, let selection {
+                        MessageClipboard.copy((result.text as NSString).substring(with: selection))
+                    }
+                }.disabled(selection == nil)
+                Button("Export…") {
+                    if let result {
+                        MessageClipboard.export("result.txt") { Data(result.text.utf8) }
+                    }
+                }.disabled(!ready || result == nil)
                 Button("Copy result") {
                     if let result { MessageClipboard.copy(result.text) }
                 }.disabled(!ready || result == nil)
@@ -168,29 +190,38 @@ private struct MessageTools: View {
                 }
                 .accessibilityLabel("Next match").disabled(selection == nil)
             }
-            if editable {
-                HStack {
-                    TextField(
-                        input.regex
-                            ? "Replace with · $0 whole match, $1 first group" : "Replace with",
-                        text: $replacement)
-                    Button("Replace") { replace(all: false) }
-                    Button("Replace all") { replace(all: true) }
-                }.disabled(selection == nil || !input.path.isEmpty)
-            }
+            HStack {
+                TextField(
+                    input.regex
+                        ? "Replace with · $0 whole match, $1 first group" : "Replace with",
+                    text: $replacement)
+                Button("Replace") { replace(all: false) }
+                Button("Replace all") { replace(all: true) }
+            }.disabled(selection == nil || !input.path.isEmpty)
             if let error {
                 Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
             } else if !ready {
                 ProgressView().controlSize(.small)
-            } else if editable && !input.path.isEmpty {
-                Text("Filtered results are read-only. Clear the filter to replace text.")
-                    .foregroundStyle(.secondary)
+            } else if !input.path.isEmpty {
+                HStack {
+                    Text("Clear the filter to replace source text.").foregroundStyle(.secondary)
+                    Button("Work on filtered result") {
+                        guard let result else { return }
+                        input.text = result.text
+                        input.path = ""
+                        hasEdits = !input.text.utf8.elementsEqual(original.utf8)
+                    }
+                }
+            } else if !editable {
+                Text(
+                    "Replacements affect this temporary copy only. Copy or export to keep your changes."
+                ).foregroundStyle(.secondary)
             } else {
                 Text(
                     "⌘-click or right-click a link for actions. Copying includes the displayed values."
                 ).foregroundStyle(.secondary)
             }
-            if let result {
+            if let result, ready {
                 ResponseTextView(
                     text: result.text, fontSize: fontSize, findTrigger: 0,
                     highlight: input.kind == .json && !input.path.isEmpty, baseURL: baseURL,
@@ -269,6 +300,20 @@ private struct MessageTools: View {
 }
 
 @MainActor enum MessageClipboard {
+    static func export(_ name: String, bytes: @escaping @Sendable () -> Data) {
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = name
+        panel.message =
+            "The exported data can contain private values. Choose a private destination."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        Task {
+            do {
+                try await Task.detached(priority: .userInitiated) {
+                    try MessageExport.write(bytes(), to: url)
+                }.value
+            } catch { NSAlert(error: error).runModal() }
+        }
+    }
     static func copyBytes(_ bytes: @escaping @Sendable () -> Data) {
         Task {
             let (data, text) = await Task.detached(priority: .userInitiated) {

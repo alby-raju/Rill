@@ -101,7 +101,6 @@ public enum BrunoExporter {
         }
         let mode = draft.bodyMode ?? (draft.body.isEmpty ? .none : .text)
         guard mode == .none || mode == .text,
-            mode == .none || (draft.method != .GET && draft.method != .HEAD),
             !draft.body.contains("\r"), draft.body.utf8.count <= 1024 * 1024
         else { throw ForeignExportError.unsupported }
         var auth = "none"

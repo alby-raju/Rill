@@ -178,13 +178,28 @@ struct AuthenticationManager: View {
                         TextField("Username", text: profile.username)
                     }
                     if profile.wrappedValue.kind != .none {
-                        if let variable = profile.wrappedValue.credentialVariable {
-                            Text("Credential from environment variable {{" + variable + "}}")
+                        if let variable = profile.wrappedValue.credentialVariable,
+                            profile.wrappedValue.oauth == nil
+                        {
+                            TextField(
+                                "Environment variable name",
+                                text: Binding(
+                                    get: { profile.wrappedValue.credentialVariable ?? "" },
+                                    set: { profile.wrappedValue.credentialVariable = $0 }))
+                            if !ResponseRules.validVariable(variable) {
+                                Text("Enter a variable name without braces.").font(.caption)
+                                    .foregroundStyle(.orange)
+                            }
                             Button("Use a named secret instead") {
                                 profile.wrappedValue.credentialVariable = nil
                             }
                         } else {
                             TextField("Secret name", text: profile.secretName)
+                            if profile.wrappedValue.oauth == nil {
+                                Button("Use environment variable") {
+                                    profile.wrappedValue.credentialVariable = ""
+                                }
+                            }
                         }
                     }
                     if profile.wrappedValue.kind == .apiKey {

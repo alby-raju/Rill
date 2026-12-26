@@ -161,11 +161,16 @@ public struct EditorSessionState: Codable, Equatable, Sendable {
 
     public mutating func reconcile(with workspace: Workspace) throws {
         let collections = Set(workspace.collections.map(\.id))
+        let parents = Dictionary(
+            workspace.collections.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         for index in drafts.indices {
             if drafts[index].collectionID.map({ !collections.contains($0) }) ?? false {
                 drafts[index].collectionID = nil
-                drafts[index].updateInheritedProfile(nil)
             }
+            // A saved collection's auth can change while a draft checkpoint is
+            // offline. Never revive a stale inherited credential on recovery.
+            let group = drafts[index].collectionID.flatMap { parents[$0] }
+            drafts[index].updateInheritedProfile(group?.authProfileID)
         }
         let known = Set(workspace.requests.map(\.id) + drafts.map(\.id))
         openTabs.removeAll { !known.contains($0) }

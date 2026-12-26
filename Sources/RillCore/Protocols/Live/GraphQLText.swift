@@ -80,9 +80,7 @@ struct GraphQLToken {
                     }
                 }
                 guard closed,
-                    block
-                        || (try? JSONDecoder().decode(
-                            String.self, from: Data(bytes[start..<i]))) != nil
+                    block || stringValue(String(decoding: bytes[start..<i], as: UTF8.self)) != nil
                 else {
                     throw GraphQLDiagnostic(
                         line: startLine, message: "Invalid or unfinished string.")

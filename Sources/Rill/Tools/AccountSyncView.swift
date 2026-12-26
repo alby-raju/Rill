@@ -1,0 +1,210 @@
+import RillCore
+import SwiftUI
+
+struct AccountSyncView: View {
+    @EnvironmentObject private var store: WorkbenchStore
+    @SwiftUI.Environment(\.dismiss) private var dismiss
+    @ObservedObject var controller: AccountController
+    @ViewState private var server = ""
+    @ViewState private var space = "default"
+    @ViewState private var token = ""
+    @ViewState private var create = false
+    @ViewState private var selection = FolderSelection()
+    @ViewState private var confirmDelete = false
+    @ViewState private var confirmTransfer = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack {
+                RillToolHeading(
+                    title: "Account sync",
+                    subtitle: "Optional for this workspace. You can always work offline.",
+                    icon: "arrow.triangle.2.circlepath")
+                Spacer()
+                if controller.busy { ProgressView().controlSize(.small) }
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                    .disabled(controller.busy || !controller.newKey.isEmpty)
+            }
+            if !controller.status.isEmpty { Text(controller.status).bold().textSelection(.enabled) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if !controller.newKey.isEmpty {
+                        Text(
+                            "Save this account key in your password manager now. Anyone with it can access every space on this account. It is shown only once."
+                        )
+                        Text(verbatim: controller.newKey).monospaced().textSelection(.enabled)
+                        Button("I saved my key") { controller.newKey = "" }
+                    } else if controller.connected {
+                        connected
+                    } else {
+                        signIn
+                    }
+                }.padding(4).frame(maxWidth: .infinity, alignment: .leading)
+            }.disabled(controller.busy || !store.canEdit)
+        }
+        .padding(RillSpacing.sheet).frame(width: 740, height: 580).rillToolControls()
+        .interactiveDismissDisabled(controller.busy || !controller.newKey.isEmpty)
+        .onAppear {
+            controller.reviewing = true
+            selection =
+                controller.link?.selection.available(in: store.workspace) ?? FolderSelection()
+        }
+        .task { await controller.identify() }
+        .onDisappear {
+            controller.reviewing = false
+            controller.invalidate()
+            token = ""
+        }
+        .onChange(of: selection) { _, new in
+            if let link = controller.link, new != link.selection && controller.automatic {
+                controller.setAutomatic(false)
+            }
+            if let review = controller.review, review.plan.selection != new {
+                controller.invalidate()
+            }
+        }
+        .confirmationDialog(
+            "Permanently delete all remote spaces for this account? Other devices will lose access. Local data stays on each Mac.",
+            isPresented: $confirmDelete, titleVisibility: .visible
+        ) {
+            Button("Delete remote account", role: .destructive) {
+                Task {
+                    await controller.disconnect(delete: true)
+                    selection = FolderSelection()
+                }
+            }
+        }
+        .confirmationDialog(
+            "Transfer the reviewed selection? Rill backs up replaced data. Review ordinary fields and bodies for secrets before publishing.",
+            isPresented: $confirmTransfer, titleVisibility: .visible
+        ) {
+            Button("Transfer") {
+                Task {
+                    await controller.apply(store)
+                    selection = controller.link?.selection ?? selection
+                }
+            }
+        }
+    }
+
+    private var signIn: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Picker("Account", selection: $create) {
+                Text("Sign in").tag(false)
+                Text("Create with invitation").tag(true)
+            }.pickerStyle(.segmented)
+            RillSection(
+                title: create ? "Create an account" : "Connect a workspace",
+                subtitle: create
+                    ? "Ask your server operator for an invitation. Save the account key you receive."
+                    : "Use the same server, space and account key on each Mac.",
+                icon: "person.crop.circle"
+            ) {
+                Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
+                    GridRow {
+                        Text("Server")
+                        TextField("https://sync.example.org", text: $server).accessibilityLabel(
+                            "Server")
+                    }
+                    GridRow {
+                        Text("Space")
+                        TextField("Space name", text: $space).accessibilityLabel(
+                            "Remote space name")
+                    }
+                    GridRow {
+                        Text(create ? "Invitation" : "Account key")
+                        SecureField(
+                            create ? "Invitation from the operator" : "Your private key",
+                            text: $token)
+                    }
+                }
+                HStack {
+                    Spacer()
+                    Button(create ? "Create account" : "Sign in") {
+                        Task {
+                            await controller.connect(
+                                server: server, space: space, token: token, create: create)
+                            token = ""
+                        }
+                    }.buttonStyle(.borderedProminent).disabled(
+                        token.isEmpty || server.isEmpty || space.isEmpty)
+                }
+            }
+            RillSection(
+                title: "What gets shared",
+                subtitle: "Signing in saves access in Keychain. You choose what to publish.",
+                icon: "lock.shield"
+            ) {
+                Text(
+                    "Choose a server you trust. Its operator can read published URLs, fields and bodies. Local-only environments, credentials in Keychain, drafts, hooks and history stay on this Mac."
+                )
+                Text("Review the first transfer before enabling automatic sync.").foregroundStyle(
+                    .secondary)
+            }
+        }.onChange(of: create) { _, _ in token = "" }
+    }
+
+    @ViewBuilder private var connected: some View {
+        HStack {
+            Text(controller.destination).lineLimit(1).textSelection(.enabled)
+            Spacer()
+            Button("Sign out") {
+                Task {
+                    await controller.disconnect(delete: false)
+                    selection = FolderSelection()
+                }
+            }
+            Button("Delete account…", role: .destructive) { confirmDelete = true }.disabled(
+                controller.destination.isEmpty)
+        }
+        if let link = controller.link {
+            Text("Last transfer \(link.date.formatted())")
+            Toggle(
+                "Sync saved changes automatically while this workspace is open",
+                isOn: Binding(get: { controller.automatic }, set: controller.setAutomatic)
+            )
+            .disabled(selection != link.selection || controller.destination.isEmpty)
+            if selection != link.selection {
+                Text(
+                    "Automatic sync is paused. Publish or import the reviewed selection to change this link."
+                )
+            }
+            Text(
+                "Checks every 15 seconds. Changes to the linked selection, including future requests and plain text, transfer both ways. Conflicts, private local data and unsaved drafts pause automatic replacement."
+            ).font(.caption)
+        }
+        SyncSelection(selection: $selection)
+        HStack {
+            Button("Check for changes") {
+                Task { await controller.check(store, selection: selection) }
+            }
+            Button("Show recovery copies") { NSWorkspace.shared.open(store.syncRecovery) }
+                .disabled(!FileManager.default.fileExists(atPath: store.syncRecovery.path))
+            Spacer()
+            if let plan = controller.review?.plan, plan.status.canPublish || plan.status.canImport {
+                Button(
+                    plan.status.canPublish
+                        ? "Publish selection…"
+                        : plan.keepsBoth ? "Keep both copies…" : "Apply server changes…"
+                ) { confirmTransfer = true }
+                .disabled(
+                    !store.persistenceAvailable || store.dirtyCount > 0 || store.running
+                        || store.hasUnsavedChanges || (plan.status.canPublish && selection.isEmpty))
+            }
+        }
+        if store.dirtyCount != 0 || store.hasUnsavedChanges {
+            Text("Save or discard pending edits before syncing.")
+        }
+        if let plan = controller.review?.plan, plan.status.canImport {
+            Text(
+                plan.keepsBoth
+                    ? "Keeps local items and links a fresh copy of the incoming selection."
+                    : "Replaces linked items after making a local backup.")
+        }
+        if !controller.preview.isEmpty {
+            Text("Review transfer").font(.headline)
+            Text(verbatim: controller.preview).font(.system(.caption, design: .monospaced))
+                .textSelection(.enabled)
+        }
+    }
+}

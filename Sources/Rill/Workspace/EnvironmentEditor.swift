@@ -108,6 +108,7 @@ struct EnvironmentEditor: View {
             name = "New environment \(suffix)"
         }
         var environment = RillCore.Environment(name: name)
+        environment.isLocalOnly = true
         environment.parentID = store.workspace.environments.first { $0.isDefault == true }?.id
         store.workspace.environments.append(environment)
         selected = environment.id

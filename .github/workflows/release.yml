@@ -50,6 +50,8 @@ jobs:
       - run: bash scripts/test.sh
       - run: python3 scripts/collect-dependency-notices.py --check
       - run: bash scripts/release-artifacts.sh
+        env:
+          RILL_RELEASE_TAG: ${{ inputs.tag }}
       - name: Verify the exact installed CLI archive with mTLS
         run: |
           python3 scripts/verify-installed-cli-tls.py --source-commit "$GITHUB_SHA" \

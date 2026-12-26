@@ -32,6 +32,14 @@ cat > "$RILL_APP/Contents/Info.plist" <<'PLIST'
 <key>NSAppTransportSecurity</key><dict><key>NSAllowsArbitraryLoads</key><true/></dict>
 </dict></plist>
 PLIST
+if [[ -n "${RILL_RELEASE_TAG:-}" ]]; then
+  RILL_TAG_PATTERN='^v0\.4\.6(-dev\.[1-9][0-9]{0,8})?$'
+  [[ "$RILL_RELEASE_TAG" =~ "$RILL_TAG_PATTERN" ]] || {
+    echo 'Release tag does not match this build.' >&2
+    exit 1
+  }
+  plutil -insert RillReleaseTag -string "$RILL_RELEASE_TAG" "$RILL_APP/Contents/Info.plist"
+fi
 for RILL_RESOURCE in "$RILL_BIN"/*.bundle(N); do
   ditto "$RILL_RESOURCE" "$RILL_APP/Contents/Resources/${RILL_RESOURCE:t}"
 done

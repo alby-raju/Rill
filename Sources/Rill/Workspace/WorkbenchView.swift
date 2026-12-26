@@ -634,14 +634,37 @@ struct RequestEditor: View {
                 }
                 .buttonStyle(.plain).foregroundStyle(.secondary).keyboardShortcut("l")
                 .help("Focus URL (⌘L)").accessibilityLabel("Focus request URL")
+                .contextMenu {
+                    Picker("Default URL scheme", selection: $store.defaultRequestScheme) {
+                        Text("HTTPS").tag("https")
+                        Text("HTTP").tag("http")
+                    }
+                }
+                if !request.url.isEmpty && !request.url.contains("://")
+                    && !request.url.hasPrefix("{{")
+                {
+                    Menu(store.defaultRequestScheme + "://") {
+                        Button("HTTPS") { store.defaultRequestScheme = "https" }
+                        Button("HTTP") { store.defaultRequestScheme = "http" }
+                    }.menuStyle(.borderlessButton).fixedSize()
+                        .help("Choose the default scheme for bare hosts and localhost shortcuts")
+                }
+                Button("cURL") {
+                    store.commandImportText = ""
+                    store.showCommandImport = true
+                }
+                .buttonStyle(.plain).font(.caption)
+                .help("Enter a cURL or HTTPie command and review it as a new request")
+                .accessibilityLabel("Enter a cURL or HTTPie command")
                 TextField(
                     "https://api.example.com/v1/resources",
                     text: Binding(
                         get: { request.url },
                         set: { value in
                             let command = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if command.hasPrefix("curl ") || command.hasPrefix("/usr/bin/curl ")
-                                || command.hasPrefix("curl\t")
+                            if command.range(
+                                of: #"^(?:/usr/bin/)?(?:curl|http|https)\s"#,
+                                options: .regularExpression) != nil
                             {
                                 store.commandImportText = command
                                 store.showCommandImport = true

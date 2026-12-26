@@ -7,6 +7,7 @@ struct TerminalRequest {
     var url: URL
     var fields: [Field] = []
     var unset = Set<String>()
+    var defaults = Set<String>()
     var body = TerminalBody()
     var credentials: String?
     var authType: String
@@ -23,6 +24,7 @@ struct TerminalRequest {
             header(key) == nil || HTTPEncoding.canCombine(key)
         else { throw CLIError.usage("Invalid, ambiguous or repeated singleton header.") }
         fields.append(Field(name: name, value: value))
+        if defaultOnly { defaults.insert(key) }
         unset.remove(key)
     }
     static func prompt(_ label: String) throws -> String {
@@ -58,18 +60,49 @@ struct TerminalRequest {
         if item.hasSuffix(";") { return (String(item.dropLast()), ";", "") }
         throw CLIError.usage("Expected an HTTP request item.")
     }
-    static func unescape(_ key: String) -> String {
+    // A backslash quotes request-item separators only. Keep literal backslashes
+    // in text, paths, typed JSON escapes and all file contents.
+    static func unescape(_ input: String, jsonKey: Bool = false) -> String {
         var escaped = false
         var result = ""
-        for c in key {
-            if !escaped && c == "\\" {
+        var bracket = false
+        for c in input {
+            if escaped {
+                let separator = "=:@;".contains(c)
+                if jsonKey {
+                    // The JSON path parser consumes a second layer of escapes.
+                    result.append("\\")
+                    if c == "\\" {
+                        result += "\\\\"
+                    } else if !separator && !"[]".contains(c) && !(bracket && c.isNumber) {
+                        result.append("\\")
+                    }
+                } else if !separator {
+                    result.append("\\")
+                }
+                escaped = false
+            } else if c == "\\" {
                 escaped = true
                 continue
+            } else if c == "[" || c == "]" {
+                bracket = c == "["
             }
             result.append(c)
-            escaped = false
         }
+        if escaped { result += jsonKey ? "\\\\" : "\\" }
         return result
+    }
+
+    private static func normalizedPath(_ path: String) -> String {
+        // Match libcurl's dot-segment removal without decoding %2F or
+        // collapsing consecutive slashes.
+        guard path.hasPrefix("/") else { return path }
+        var parts: [Substring] = []
+        for part in path.dropFirst().split(separator: "/", omittingEmptySubsequences: false) {
+            if part == ".." { _ = parts.popLast() } else if part != "." { parts.append(part) }
+        }
+        if path.hasSuffix("/..") || path.hasSuffix("/.") { parts.append("") }
+        return "/" + parts.joined(separator: "/")
     }
 
     init(_ options: TerminalOptions) async throws {
@@ -98,6 +131,9 @@ struct TerminalRequest {
         else { throw CLIError.usage("Expected an HTTP(S) URL without user information.") }
         components.scheme = scheme
         components.fragment = nil
+        if !options.has("path-as-is") {
+            components.percentEncodedPath = Self.normalizedPath(components.percentEncodedPath)
+        }
         url = initial
         method = explicit ?? "GET"
         authType = options.value("auth-type") ?? "basic"
@@ -116,9 +152,9 @@ struct TerminalRequest {
             try Task.checkCancellation()
             let (rawKey, separator, rawValue) = try Self.split(item)
             let key = Self.unescape(rawKey)
-            var value = rawValue
+            var value = separator == "@" ? rawValue : Self.unescape(rawValue)
             if separator.hasSuffix("@") && separator != "@" {
-                guard let text = String(data: try TerminalBody.file(rawValue), encoding: .utf8)
+                guard let text = String(data: try TerminalBody.file(value), encoding: .utf8)
                 else {
                     throw CLIError.usage("A field file must contain UTF-8 text.")
                 }
@@ -159,7 +195,9 @@ struct TerminalRequest {
                     }
                     form.append(.init(name: key, value: Data(value.utf8)))
                 } else {
-                    json.append(rawKey + (separator.hasPrefix(":") ? ":=" : "=") + value)
+                    json.append(
+                        Self.unescape(rawKey, jsonKey: true)
+                            + (separator.hasPrefix(":") ? ":=" : "=") + value)
                 }
             }
         }
@@ -215,6 +253,10 @@ struct TerminalRequest {
             body.contentType == "application/json" || options.has("json")
                 ? "application/json, */*;q=0.5" : "*/*", defaultOnly: true)
         try put("User-Agent", "Rill/" + RillVersion.number, defaultOnly: true)
+        if options.has("offline") {
+            try put("Accept-Encoding", "gzip, deflate", defaultOnly: true)
+            try put("Connection", "keep-alive", defaultOnly: true)
+        }
         try put("Host", (url.host() ?? "") + (url.port.map { ":\($0)" } ?? ""), defaultOnly: true)
         if let auth = options.value("auth") {
             guard header("Authorization") == nil else {

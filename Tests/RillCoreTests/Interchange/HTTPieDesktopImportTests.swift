@@ -146,16 +146,22 @@ final class HTTPieDesktopImportTests: XCTestCase {
             try HTTPieDesktopImporter.parse(
                 Data(repeating: 32, count: ResourceLimits.workspaceBytes + 1)))
     }
-    func testEmptyGETTextBodyReusesPostmanNormalization() throws {
-        var source = request(["type": "text", "text": ["format": "application/json", "value": ""]])
-        source["method"] = "GET"
-        let result = try HTTPieDesktopImporter.parse(document(source, kind: "request"))
-        XCTAssertEqual(result.workspace.requests.first?.bodyMode, RequestBodyMode.none)
-        XCTAssertTrue(result.warnings.contains { $0.contains("explicitly empty") })
-        source["body"] = [
-            "type": "text", "text": ["format": "application/json", "value": "payload"],
-        ]
-        XCTAssertThrowsError(try HTTPieDesktopImporter.parse(document(source, kind: "request")))
+    func testImportedReadPayloadsPreserveExplicitEmptyText() throws {
+        for method in ["GET", "HEAD"] {
+            for value in ["", " ", "payload"] {
+                var source = request([
+                    "type": "text", "text": ["format": "application/json", "value": value],
+                ])
+                source["method"] = method
+                let result = try HTTPieDesktopImporter.parse(document(source, kind: "request"))
+                let imported = try XCTUnwrap(result.workspace.requests.first)
+                XCTAssertEqual(imported.method.rawValue, method)
+                XCTAssertEqual(imported.bodyMode, .text)
+                XCTAssertEqual(
+                    try RequestEngine.prepare(imported, environment: nil).httpBody, Data(value.utf8)
+                )
+            }
+        }
     }
 
     func testRepeatedStandaloneCollectionRoundTripPreservesNameAndTextMultipart() throws {

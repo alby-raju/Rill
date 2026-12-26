@@ -211,9 +211,6 @@ extension RillCLI {
             throw CLIError.usage("--timeout must be between 1 and 300 seconds.")
         }
         if hasBody {
-            guard method != .GET && method != .HEAD else {
-                throw CLIError.usage("GET/HEAD bodies are not supported; no payload was discarded.")
-            }
             do {
                 if let fields = args.values["json-field"] {
                     draft.bodyMode = .text

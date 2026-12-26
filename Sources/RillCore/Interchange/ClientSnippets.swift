@@ -91,6 +91,12 @@ public enum ClientSnippetGenerator {
         -> String
     {
         try Task.checkCancellation()
+        if request.body != nil, ["GET", "HEAD"].contains(request.method.uppercased()),
+            target == .fetch || target == .okhttp
+        {
+            throw CommandError.unsupported(
+                "This SDK prohibits GET and HEAD bodies. Select cURL, HTTPX or Java HTTP Client.")
+        }
         if target == .fetch || target == .axios {
             guard
                 !request.headers.keys.contains(where: {

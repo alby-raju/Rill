@@ -176,6 +176,13 @@ public actor WorkspaceSession {
 
     /// Incoming sync records have fresh identities. Never bind an existing
     /// credential to an incoming URL or delete a nonempty companion value.
+    public func requireCurrentRevision() throws {
+        guard let revision else { throw WorkspaceError.unavailable }
+        try repository.withSnapshot { snapshot in
+            guard snapshot.revision == revision else { throw WorkspaceError.conflict }
+        }
+    }
+
     public func applyFolderSync(_ plan: WorkspaceFolderSync, current: Workspace, recovery: URL)
         throws -> (Workspace, FolderSyncLink)
     {

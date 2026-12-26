@@ -17,7 +17,7 @@ def main():
     tag = sys.argv[1]
     version_source = Path("Sources/RillCore/Support/RillVersion.swift").read_text()
     version = re.search(r'"(\d+\.\d+\.\d+)"', version_source).group(1)
-    if not re.fullmatch(r"v" + re.escape(version) + r"-dev\.[1-9][0-9]*", tag):
+    if not re.fullmatch(r"v" + re.escape(version) + r"-dev\.[1-9][0-9]{0,8}", tag):
         raise ValueError("Tag must match the source version: v" + version + "-dev.N")
     if os.environ["GITHUB_REF"] != "refs/heads/main":
         raise ValueError("Release workflow must run on main")

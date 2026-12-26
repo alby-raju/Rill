@@ -7,6 +7,7 @@ typealias ViewState<Value> = SwiftUI.State<Value>
 @main struct RillApp: App {
     @NSApplicationDelegateAdaptor(RillAppDelegate.self) private var delegate
     @StateObject private var discovery = ReleaseDiscovery()
+    @ViewState private var showAccount = false
     @ViewState private var showSuggestion = false
     @StateObject private var spaces = LocalSpaces()
     private var store: WorkbenchStore { spaces.store }
@@ -30,6 +31,13 @@ typealias ViewState<Value> = SwiftUI.State<Value>
                 .onChange(of: ObjectIdentifier(store)) { _, _ in
                     delegate.store = store
                     showSuggestion = false
+                    showAccount = false
+                }
+                .task(id: ObjectIdentifier(store)) {
+                    if store.allowsLocalSpaces { await store.accountSync.monitor(store) }
+                }
+                .sheet(isPresented: $showAccount) {
+                    AccountSyncView(controller: store.accountSync).environmentObject(store)
                 }
                 .sheet(isPresented: $showSuggestion) {
                     RequestSuggestionView().environmentObject(store)
@@ -63,6 +71,8 @@ typealias ViewState<Value> = SwiftUI.State<Value>
             CommandGroup(replacing: .newItem) {
                 Button("New Request") { store.newRequest() }.keyboardShortcut("n")
                 Button("Draft from Description…") { showSuggestion = true }.disabled(!store.canEdit)
+                Button("Account Sync…") { showAccount = true }
+                    .disabled(!store.allowsLocalSpaces || !store.canEdit)
                 Button("New Collection") { store.newCollection() }.keyboardShortcut(
                     "n", modifiers: [.command, .shift])
                 Divider()

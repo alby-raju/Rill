@@ -101,15 +101,26 @@ public struct CommandImport: Sendable {
     public var warnings: [String]
 }
 public enum CommandImporter {
-    public static func parse(_ text: String) throws -> CommandImport {
+    public static func parse(_ text: String, selectedFiles: [CommandFileInput: Data] = [:]) throws
+        -> CommandImport
+    {
         var words = try CommandWords.parse(text)
         guard !words.isEmpty else { throw CommandError.syntax }
         let command = URL(fileURLWithPath: words.removeFirst()).lastPathComponent
+        var files = CommandFileInputs(selections: selectedFiles)
+        var result: CommandImport
         switch command {
-        case "curl": return try curl(words)
-        case "http", "https": return try httpie(words, secure: command == "https")
+        case "curl": result = try curl(words, inputs: &files)
+        case "http", "https": result = try httpie(words, secure: command == "https", inputs: &files)
         default: throw CommandError.unsupported("command name")
         }
+        guard files.used == Set(selectedFiles.keys) else { throw CommandError.invalidRequest }
+        if !files.used.isEmpty {
+            result.warnings.insert(
+                "Selected UTF-8 files were converted to request data. Review the imported fields for private values.",
+                at: 0)
+        }
+        return result
     }
     static func reference(_ path: String) throws -> UploadFileReference {
         guard !path.isEmpty, path != "-", !path.contains("\0") else {
@@ -200,11 +211,7 @@ public enum CommandImporter {
             request.apiKeyLocation = .header
             request.credential = field.value
         }
-        let hasBody =
-            request.bodyMode == .binary || request.bodyMode == .multipart
-            || request.bodyMode == .form || request.bodyMode == .text
-        guard !hasBody || (request.method != .GET && request.method != .HEAD),
-            (1...300).contains(request.timeout)
+        guard (1...300).contains(request.timeout)
         else { throw CommandError.invalidRequest }
         request.name = "Imported " + request.method.rawValue + " request"
         if request.binaryFile != nil
@@ -214,11 +221,13 @@ public enum CommandImporter {
                 "File paths were not read. Select each referenced file locally before sending.")
         }
         warnings.append(
-            "Unspecified defaults use Rill headers and transport, not CLI defaults. No shell, file contents or network request was executed; URLs, headers and bodies may contain secrets."
+            "Unspecified defaults use Rill headers and transport, not CLI defaults. No command was executed or traffic sent; URLs, headers and bodies may contain secrets."
         )
         return CommandImport(request: request, warnings: warnings)
     }
-    private static func curl(_ original: [String]) throws -> CommandImport {
+    private static func curl(_ original: [String], inputs: inout CommandFileInputs) throws
+        -> CommandImport
+    {
         var words: [String] = []
         let attached: Set<String> = ["-X", "-H", "-d", "-u", "-m", "-F", "-T", "-A", "-e"]
         for word in original {
@@ -242,6 +251,7 @@ public enum CommandImporter {
         var explicitMethod: HTTPMethod?
         var address: String?
         var globoff = false
+        var defaultScheme = "http"
         var get = false
         var binary: UploadFileReference?
         var upload = false
@@ -271,7 +281,15 @@ public enum CommandImporter {
                 address = try argument()
             case "-H", "--header":
                 let value = try argument()
-                if value.hasSuffix(";"), !value.contains(":") {
+                if value.hasPrefix("@") {
+                    let contents = try inputs.text(
+                        String(value.dropFirst()), at: index, for: "cURL headers")
+                    for line in contents.split(whereSeparator: { $0.isNewline }) {
+                        try header(
+                            CommandFileInputs.literal(String(line)), into: &request,
+                            allowListFields: true)
+                    }
+                } else if value.hasSuffix(";"), !value.contains(":") {
                     try header(
                         String(value.dropLast()) + ":", into: &request, allowListFields: true)
                 } else {
@@ -323,9 +341,22 @@ public enum CommandImporter {
                     throw CommandError.unsupported("mixed JSON data options")
                 }
                 if value.hasPrefix("@") && option != "--data-raw" {
-                    guard ["--data-binary", "--json"].contains(option), binary == nil, data.isEmpty
-                    else { throw CommandError.unsupported("file stripping or combined file data") }
-                    binary = try reference(String(value.dropFirst()))
+                    guard binary == nil else {
+                        throw CommandError.unsupported("combined file data")
+                    }
+                    let path = String(value.dropFirst())
+                    if ["--data-binary", "--json"].contains(option) && !get {
+                        guard data.isEmpty else {
+                            throw CommandError.unsupported("combined file data")
+                        }
+                        binary = try reference(path)
+                    } else {
+                        var text = try inputs.text(path, at: index, for: "cURL data")
+                        if ["-d", "--data", "--data-ascii"].contains(option) {
+                            text = text.filter { !$0.isNewline }
+                        }
+                        data.append(CommandFileInputs.literal(text))
+                    }
                 } else {
                     guard binary == nil else {
                         throw CommandError.unsupported("combined file data")
@@ -342,10 +373,16 @@ public enum CommandImporter {
                         (equal == value.startIndex ? "" : String(value[...equal]))
                             + HTTPEncoding.component(String(value[value.index(after: equal)...])))
                 } else {
-                    guard !value.contains("@") else {
-                        throw CommandError.unsupported("encoded file contents")
+                    if let at = value.firstIndex(of: "@") {
+                        let field = String(value[..<at])
+                        let contents = try inputs.text(
+                            String(value[value.index(after: at)...]), at: index,
+                            for: "URL-encoded data")
+                        data.append(
+                            (field.isEmpty ? "" : field + "=") + HTTPEncoding.component(contents))
+                    } else {
+                        data.append(HTTPEncoding.component(value))
                     }
-                    data.append(HTTPEncoding.component(value))
                 }
             case "-T", "--upload-file":
                 guard binary == nil, data.isEmpty else {
@@ -362,6 +399,8 @@ public enum CommandImporter {
                     "Rill follows same-origin redirects only; cross-origin redirects stop for inspection."
                 )
             case "-g", "--globoff": globoff = true
+            case "--proto-default": defaultScheme = try argument().lowercased()
+            case "--path-as-is": break
             case "-q", "--disable", "-s", "--silent", "-S", "--show-error": break
             case "--":
                 index += 1
@@ -381,8 +420,8 @@ public enum CommandImporter {
             index += 1
         }
         guard let address else { throw CommandError.invalidRequest }
-        request.url = address
-        if !globoff, let components = URLComponents(string: address),
+        request.url = try Self.address(address, scheme: defaultScheme)
+        if !globoff, let components = URLComponents(string: request.url),
             (components.path + (components.query ?? "")).contains(where: { "{}[]".contains($0) })
         {
             throw CommandError.unsupported(
@@ -479,7 +518,9 @@ public enum CommandImporter {
 }
 
 extension CommandImporter {
-    private static func httpie(_ words: [String], secure: Bool) throws -> CommandImport {
+    private static func httpie(_ words: [String], secure: Bool, inputs: inout CommandFileInputs)
+        throws -> CommandImport
+    {
         var request = RequestDraft()
         var warnings: [String] = []
         var method: HTTPMethod?
@@ -488,6 +529,9 @@ extension CommandImporter {
         var files: [(MultipartPart, Int)] = []
         var raw: String?
         var form = false
+        var multipart = false
+        var defaultScheme = secure ? "https" : "http"
+        var binary: UploadFileReference?
         var authType = "basic"
         var auth: String?
         var index = 0
@@ -505,7 +549,14 @@ extension CommandImporter {
                 }
                 switch split[0] {
                 case "-f", "--form": form = true
-                case "-j", "--json": form = false
+                case "--multipart":
+                    form = true
+                    multipart = true
+                case "-j", "--json":
+                    form = false
+                    multipart = false
+                case "--path-as-is": break
+                case "--default-scheme": defaultScheme = try argument().lowercased()
                 case "--raw":
                     guard raw == nil else { throw CommandError.unsupported("multiple raw bodies") }
                     raw = try argument()
@@ -514,7 +565,7 @@ extension CommandImporter {
                         throw CommandError.unsupported("multiple auth options")
                     }
                     auth = try argument()
-                case "--auth-type":
+                case "-A", "--auth-type":
                     authType = try argument().lowercased()
                     guard ["basic", "bearer"].contains(authType) else {
                         throw CommandError.unsupported("auth type")
@@ -547,44 +598,47 @@ extension CommandImporter {
             } else if word.hasSuffix(";"), HTTPEncoding.isHeaderName(String(word.dropLast())) {
                 try header(String(word.dropLast()) + ":", into: &request, allowListFields: true)
             } else {
-                let operators = ["==", ":=", "=", ":", "@"]
-                let matches = operators.compactMap { op -> (String, Range<String.Index>)? in
-                    word.range(of: op).map { (op, $0) }
-                }.sorted {
-                    $0.1.lowerBound == $1.1.lowerBound
-                        ? $0.0.count > $1.0.count : $0.1.lowerBound < $1.1.lowerBound
+                let (key, op, source, rawKey) = try requestItem(word)
+                var value = source
+                if op.hasSuffix("@") && op != "@" {
+                    let contents = try inputs.text(
+                        source, at: index, for: "HTTPie " + op + " value")
+                    let literal = op == ":@" ? contents.trimmingCharacters(in: .newlines) : contents
+                    value =
+                        (op == ":@" || op == "==@" || form)
+                        ? CommandFileInputs.literal(literal) : literal
                 }
-                guard let (op, range) = matches.first else {
-                    throw CommandError.unsupported("HTTPie item")
-                }
-                let key = String(word[..<range.lowerBound])
-                let value = String(word[range.upperBound...])
-                guard !key.isEmpty, !key.contains("\\") else {
-                    throw CommandError.unsupported("empty/escaped item keys")
+                guard !key.isEmpty || op == "@" else {
+                    throw CommandError.unsupported("empty item name")
                 }
                 switch op {
-                case "==": request.parameters.append(Field(name: key, value: value))
-                case ":":
-                    guard !value.isEmpty else { throw CommandError.unsupported("header removal") }
-                    try header(key + ":" + value, into: &request, allowListFields: true)
-                case "@": files.append((try Self.form(key + "=@" + value, literal: false), index))
-                default:
-                    guard !key.contains("["), !key.contains("]") else {
-                        throw CommandError.unsupported("nested JSON field syntax")
+                case "==", "==@": request.parameters.append(Field(name: key, value: value))
+                case ":", ":@":
+                    guard !value.isEmpty || op == ":@" else {
+                        throw CommandError.unsupported("header removal")
                     }
-                    if op == ":=" { _ = try JSONTextFormatter.pretty(value) }
-                    fields.append((key, value, op == ":=", index))
+                    try header(key + ":" + value, into: &request, allowListFields: true)
+                case "@":
+                    let part = try Self.form("file=@" + value, literal: false)
+                    if key.isEmpty {
+                        guard binary == nil else {
+                            throw CommandError.unsupported("multiple file bodies")
+                        }
+                        binary = part.file
+                        request.binaryContentType = part.contentType
+                    } else {
+                        var named = part
+                        named.name = key
+                        files.append((named, index))
+                    }
+                default:
+                    fields.append((form ? key : rawKey, value, op.hasPrefix(":"), index))
                 }
             }
             index += 1
         }
-        guard var address else { throw CommandError.invalidRequest }
-        if !address.contains("://") {
-            address =
-                (secure ? "https://" : "http://") + (address.hasPrefix(":") ? "localhost" : "")
-                + address
-        }
-        request.url = address
+        guard let address else { throw CommandError.invalidRequest }
+        request.url = try Self.address(address, scheme: defaultScheme)
         if let auth {
             if authType == "bearer" {
                 request.auth = .bearer
@@ -598,14 +652,20 @@ extension CommandImporter {
                 request.credential = String(auth[auth.index(after: colon)...])
             }
         }
-        guard raw == nil || (fields.isEmpty && files.isEmpty) else {
+        guard
+            [raw != nil, binary != nil, !fields.isEmpty || !files.isEmpty].filter({ $0 }).count <= 1
+        else {
             throw CommandError.unsupported("raw and structured body combination")
         }
         if let raw {
             request.bodyMode = .text
             request.body = raw
-        } else if !files.isEmpty {
-            guard form, !fields.contains(where: { $0.2 }) else {
+            if form { request.contentType = "application/x-www-form-urlencoded" }
+        } else if let binary {
+            request.bodyMode = .binary
+            request.binaryFile = binary
+        } else if !files.isEmpty || (multipart && !fields.isEmpty) {
+            guard (form || fields.isEmpty), !fields.contains(where: { $0.2 }) else {
                 throw CommandError.unsupported("file upload without form mode or typed JSON form")
             }
             request.bodyMode = .multipart
@@ -626,24 +686,10 @@ extension CommandImporter {
                 request.bodyMode = .form
                 request.formFields = fields.map { Field(name: $0.0, value: $0.1) }
             } else {
-                guard Set(fields.map(\.0)).count == fields.count else {
-                    throw CommandError.unsupported("duplicate JSON keys")
-                }
-                warnings.append(
-                    "Structured HTTPie JSON is reconstructed; whitespace may differ from CLI output."
-                )
                 request.bodyMode = .text
                 request.contentType = "application/json"
-                request.body =
-                    "{"
-                    + (try fields.map { field in
-                        let key = String(decoding: try JSONEncoder().encode(field.0), as: UTF8.self)
-                        let value =
-                            field.2
-                            ? field.1
-                            : String(decoding: try JSONEncoder().encode(field.1), as: UTF8.self)
-                        return key + ":" + value
-                    }).joined(separator: ",") + "}"
+                request.body = try JSONRequestFields.body(
+                    fields.map { $0.0 + ($0.2 ? ":=" : "=") + $0.1 }, preserveOrder: true)
             }
         } else {
             request.bodyMode = RequestBodyMode.none

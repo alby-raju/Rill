@@ -84,6 +84,8 @@ import XCTest
                 [":8080/{{path}}", "--env-var", "path=items", "--data", ""],
                 "POST", "http://localhost:8080/items"
             ),
+            (["GET", ":/", "-d", "a"], "GET", "http://localhost/"),
+            (["HEAD", ":/", "-d", ""], "HEAD", "http://localhost/"),
             (["patch", ":/items", "--data", "a"], "PATCH", "http://localhost/items"),
             (["https://example.test/", "--stdin"], "POST", "https://example.test/"),
         ]
@@ -95,7 +97,7 @@ import XCTest
             XCTAssertEqual(preview["method"] as? String, method)
             XCTAssertEqual(preview["url"] as? String, url)
         }
-        for operands in [[":0/"], [":65536/"], [":80@localhost/"], ["GET", ":/", "-d", "a"]] {
+        for operands in [[":0/"], [":65536/"], [":80@localhost/"]] {
             let result = try await cli(["request"] + operands + ["--offline"])
             XCTAssertEqual(result.status, 2)
             XCTAssertTrue(result.output.isEmpty)
@@ -340,7 +342,7 @@ import XCTest
             ],
             ["request", "POST", "http://127.0.0.1:1", "--data-file", file.path + ".missing"],
 
-            ["request", "GET", "http://127.0.0.1:1", "--data", "private-payload"],
+            ["request", "GET", "http://127.0.0.1:1", "--data", "private-payload", "--form", "x=2"],
             ["request", "POST", "http://127.0.0.1:1", "--data", "a", "--data-file", file.path],
             ["request", "GET", "http://127.0.0.1:1", "--report", file.path],
             ["request", "GET", "http://127.0.0.1:1", "--env-var", "private-invalid"],

@@ -62,7 +62,17 @@ import XCTest
         draft.headers = []
         draft.method = .GET
         draft.body = "body"
-        XCTAssertThrowsError(try FrozenClientRequest.capture(draft, environment: nil))
+        XCTAssertEqual(
+            try FrozenClientRequest.capture(draft, environment: nil).body, Data("body".utf8))
+        for method in [HTTPMethod.GET, .HEAD] {
+            draft.method = method
+            let frozen = try FrozenClientRequest.capture(draft, environment: nil)
+            for target in [ClientTarget.okhttp, .fetch] {
+                XCTAssertThrowsError(try ClientSnippetGenerator.generate(frozen, target: target))
+            }
+            XCTAssertTrue(
+                try ClientSnippetGenerator.generate(frozen, target: .httpx).contains("Ym9keQ=="))
+        }
     }
     func testCustomAPIKeyMaskingAndTargetRepresentability() throws {
         var draft = RequestDraft()

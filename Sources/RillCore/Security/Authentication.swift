@@ -63,7 +63,7 @@ public enum AuthenticationProfiles {
         if profile.kind == .none {
             result.credential = ""
         } else if profile.oauth == nil, let variable = profile.credentialVariable {
-            guard RequestPathParameters.valid(variable) else {
+            guard ResponseRules.validVariable(variable) else {
                 throw AuthenticationError.invalidName
             }
             result.credential = "{{" + variable + "}}"

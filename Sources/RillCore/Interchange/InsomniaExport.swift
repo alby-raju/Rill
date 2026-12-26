@@ -13,9 +13,6 @@ public enum InsomniaExporter {
                 (draft.foreignScripts ?? []).allSatisfy({ !$0.enabled })
             else { throw ForeignExportError.unsupported }
             let mode = draft.bodyMode ?? (draft.body.isEmpty ? .none : .text)
-            guard mode == .none || (draft.method != .GET && draft.method != .HEAD) else {
-                throw ForeignExportError.unsupported
-            }
             var sensitive: Set<String> = [
                 "authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key",
                 "api-key",

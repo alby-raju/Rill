@@ -50,6 +50,27 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
+        if self.path == "/api/generate":
+            if (
+                set(body) != {"prompt", "model", "stream", "system", "format"}
+                or body["model"] != "test:1"
+                or not body["system"]
+                or body["stream"] is not False
+                or body["format"] != "json"
+                or self.headers.get("Authorization")
+                or self.headers.get("Cookie")
+            ):
+                self.send_error(400)
+                return
+            self.json_response(
+                {
+                    "response": json.dumps(
+                        {"url": "https://example.test/", "method": "POST", "body": body["prompt"]}
+                    ),
+                    "done": True,
+                }
+            )
+            return
         if self.path == "/suggest":
             if (
                 body != {"prompt": "List the sample items."}

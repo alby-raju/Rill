@@ -1,5 +1,7 @@
 # Development builds and release preparation
 
+The release workflow passes the validated tag to packaging as `RILL_RELEASE_TAG`. The app records it in `RillReleaseTag` for update comparisons. Untagged local builds use the development sequence in `RillVersion.swift`. This metadata grants no signing or install authority. See [updates and recovery](WORKBENCH-TOOLS.md#updates-and-recovery).
+
 **The current published preview is [0.4.6-dev.1](https://github.com/alby-raju/Rill/releases/tag/v0.4.6-dev.1) (build 13), targeting macOS 15+.** Packages are architecture-specific. CI validates Apple Silicon and Intel source/toolchains; that is not a fresh-installed-artifact result on every supported OS.
 
 Paid Developer ID signing/notarization are **deferred at the owner's request**. Do not describe an ad-hoc development package as a notarized public release. No membership purchase is needed to build/test locally, and publication is a deliberate maintainer step after successful CI and review.

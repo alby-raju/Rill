@@ -6,7 +6,7 @@ public enum RillError: LocalizedError {
     public var errorDescription: String? {
         switch self {
         case .unsupportedBodyMethod:
-            "GET and HEAD bodies are not supported by this transport. Choose None or another method."
+            "Downloads require GET."
         case .invalidAPIKey: "Enter a nonempty API-key name."
         case .invalidLimits: "Response download limits must be between 1 byte and 256 MiB."
         case .invalidTimeout: "Request timeout must be between 1 and 300 seconds."
@@ -326,9 +326,6 @@ public enum RequestEngine {
             }
         }
         if let body {
-            guard draft.method != .GET && draft.method != .HEAD else {
-                throw RillError.unsupportedBodyMethod
-            }
             request.httpBody = body
             let type =
                 draft.graphql != nil
@@ -393,9 +390,6 @@ public enum RequestEngine {
         }
         guard draft.graphql == nil && (draft.bodyMode == .multipart || draft.bodyMode == .binary)
         else { return PreparedHTTPRequest(request: try prepareHeaders(draft)) }
-        guard draft.method != .GET && draft.method != .HEAD else {
-            throw RillError.unsupportedBodyMethod
-        }
         guard
             draft.bodyMode != .multipart
                 || !headerEdits.contains(where: { $0.name.lowercased() == "content-type" })
@@ -514,6 +508,29 @@ public enum RequestEngine {
             identityPersistence: fileTLS == nil ? .forSession : .none,
             followRedirects: followRedirects, transport: transport,
             automaticCookies: automaticCookies)
+        // CFNetwork rejects GET payloads and can drop a HEAD payload after
+        // advertising its length. Use the same frozen bytes and origin policy.
+        if (draft.method == .GET || draft.method == .HEAD),
+            request.httpBody != nil || frozen.temporaryBody != nil
+        {
+            let start = ProcessInfo.processInfo.systemUptime
+            let received = try await PayloadReadTransport.run(
+                request, delegate: delegate, jar: automaticCookies,
+                budget: budget, headersOnly: headersOnly, download: download)
+            let http = received.http
+            if headersOnly || download != nil || transport.stream != nil {
+                return Exchange(
+                    requestID: draft.id, requestName: draft.name, method: draft.method,
+                    url: http.url?.absoluteString ?? "", status: http.statusCode,
+                    duration: ProcessInfo.processInfo.systemUptime - start,
+                    headers: headersOnly ? received.headers : [], body: Data(), checks: [],
+                    originalBodyBytes: received.count)
+            }
+            return completed(
+                draft, request: request, http: http, headers: received.headers,
+                data: received.body, start: start, headersElapsed: received.headersAt - start,
+                profiles: profiles, contract: contract, tlsProfile: tlsProfile, budget: budget)
+        }
         // Keep challenge state and body replay isolated on the original path. For plain,
         // bodyless HTTP reads, the task delegate still enforces the same redirect policy.
         let pooled: URLSession?
@@ -612,6 +629,18 @@ public enum RequestEngine {
                 data.append(byte)
             }
         } catch { try transportFailure(error) }
+        return completed(
+            draft, request: request, http: http, headers: headers, data: data,
+            start: start, headersElapsed: headersElapsed, profiles: profiles, contract: contract,
+            tlsProfile: tlsProfile, budget: budget)
+    }
+
+    private static func completed(
+        _ draft: RequestDraft, request: URLRequest, http: HTTPURLResponse,
+        headers: [Field], data: Data, start: Double, headersElapsed: Double,
+        profiles: [AuthenticationProfile],
+        contract: APIContractContext?, tlsProfile: TLSProfile?, budget: ResponseBudget
+    ) -> Exchange {
         var checks: [CheckResult] = []
         if !draft.expectedStatus.isEmpty {
             checks.append(

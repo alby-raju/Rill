@@ -111,7 +111,45 @@ class Handler(BaseHTTPRequestHandler):
     do_DELETE = do_echo
     do_OPTIONS = do_echo
 
+    def do_HEAD(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        if not 0 <= length <= 1024 * 1024:
+            self.send_error(413)
+            return
+        data = self.rfile.read(length)
+        self.send_response(200)
+        self.send_header("X-Received-Length", self.headers.get("Content-Length", "absent"))
+        self.send_header("X-Received-Bytes", hashlib.sha256(data).hexdigest())
+        self.send_header("Content-Length", "10000")
+        self.end_headers()
+
     def do_GET(self):
+        if self.path.startswith(
+            ("/chunked/", "/bytes/", "/unknown/", "/resume", "/echo/payload-other")
+        ):
+            self.rfile.read(int(self.headers.get("Content-Length", "0")))
+        if self.path in ("/payload-204", "/payload-205", "/payload-coding"):
+            self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            self.send_response(200 if self.path.endswith("coding") else int(self.path[-3:]))
+            if self.path.endswith("coding"):
+                self.send_header("Content-Encoding", "gzip")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if self.path == "/echo/payload-redirect":
+            self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            self.send_response(307)
+            self.send_header("Location", "/echo/result")
+            self.send_header("Set-Cookie", "payload=yes; Path=/echo")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if self.path == "/echo/payload-other":
+            self.send_response(307)
+            self.send_header("Location", "https://example.invalid/other")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if self.path == "/echo/rotate":
             self.send_response(302)
             self.send_header(

@@ -11,16 +11,28 @@ public struct RillRelease: Sendable {
 
 public enum RillUpdates {
     public static let releases = URL(string: "https://github.com/alby-raju/Rill/releases")!
-    // Match the most recent published artifact for the bundled development version.
-    public static let currentTag = "v\(RillVersion.number)-dev.1"
+    public static let currentTag = installedTag(
+        Bundle.main.object(forInfoDictionaryKey: "RillReleaseTag") as? String)
 
-    public static func latest(stableOnly: Bool = false) async throws -> RillRelease? {
-        let url = URL(string: "https://api.github.com/repos/alby-raju/Rill/releases?per_page=30")!
+    static func installedTag(_ bundled: String?) -> String {
+        let base = "v" + RillVersion.number
+        if let bundled, version(bundled) != nil,
+            bundled == base || bundled.hasPrefix(base + "-dev.")
+        {
+            return bundled
+        }
+        return base + (RillVersion.developmentSequence.map { "-dev.\($0)" } ?? "")
+    }
+
+    public static func latest(stableOnly: Bool = false, requireImage: Bool = false) async throws
+        -> RillRelease?
+    {
+        let url = URL(string: "https://api.github.com/repos/alby-raju/Rill/releases?per_page=100")!
         var request = URLRequest(url: url, timeoutInterval: 15)
         request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         request.setValue("Rill/\(RillVersion.number)", forHTTPHeaderField: "User-Agent")
         let data = try await IsolatedService.read(request, limit: 2 * 1024 * 1024)
-        return try parse(data, stableOnly: stableOnly)
+        return try parse(data, stableOnly: stableOnly, requireImage: requireImage)
     }
 
     private struct Entry: Decodable {
@@ -51,7 +63,10 @@ public enum RillUpdates {
 
     /// Reconstruct links from a strict version grammar and the known repository. A remote
     /// title, URL, asset name or release description may never become an executable instruction.
-    static func parse(_ data: Data, installed: String = currentTag, stableOnly: Bool = false) throws
+    static func parse(
+        _ data: Data, installed: String = currentTag, stableOnly: Bool = false,
+        requireImage: Bool = false
+    ) throws
         -> RillRelease?
     {
         guard data.count <= 2 * 1024 * 1024, let current = version(installed) else {
@@ -66,14 +81,17 @@ public enum RillUpdates {
             guard let number = version(entry.tag_name), entry.prerelease == (number[3] != Int.max),
                 best?.lexicographicallyPrecedes(number) ?? true
             else { continue }
+            let image =
+                entry.immutable == true && !entry.prerelease
+                ? SignedReleaseImage.candidate(tag: entry.tag_name, assets: entry.assets ?? [])
+                : nil
+            guard !requireImage || image != nil else { continue }
             best = number
             release = RillRelease(
                 tag: entry.tag_name,
                 url: releases.appendingPathComponent("tag").appendingPathComponent(entry.tag_name),
                 isNewer: current.lexicographicallyPrecedes(number), isPreview: entry.prerelease,
-                image: entry.immutable == true && !entry.prerelease
-                    ? SignedReleaseImage.candidate(tag: entry.tag_name, assets: entry.assets ?? [])
-                    : nil)
+                image: image)
         }
         return release
     }
@@ -93,11 +111,21 @@ final class IsolatedService: NSObject, URLSessionTaskDelegate, Sendable {
     static func read(_ request: URLRequest, limit: Int, loopbackOnly: Bool = false) async throws
         -> Data
     {
+        let (response, data) = try await exchange(request, limit: limit, loopbackOnly: loopbackOnly)
+        guard response.statusCode == 200 else { throw URLError(.badServerResponse) }
+        return data
+    }
+
+    static func exchange(_ request: URLRequest, limit: Int, loopbackOnly: Bool) async throws -> (
+        HTTPURLResponse, Data
+    ) {
         try Task.checkCancellation()
         let config = HTTPClientConfiguration.make()
         config.requestCachePolicy = .reloadIgnoringLocalCacheData
         config.timeoutIntervalForResource = request.timeoutInterval
         config.httpCookieStorage = nil
+        config.urlCache = nil
+        config.urlCredentialStorage = nil
         if loopbackOnly {
             config.connectionProxyDictionary = [
                 "HTTPEnable": false, "HTTPSEnable": false, "SOCKSEnable": false,
@@ -109,7 +137,7 @@ final class IsolatedService: NSObject, URLSessionTaskDelegate, Sendable {
         defer { session.invalidateAndCancel() }
         let (bytes, response) = try await session.bytes(for: request)
         guard let response = response as? HTTPURLResponse,
-            response.url == request.url, response.statusCode == 200,
+            response.url == request.url,
             response.expectedContentLength <= limit
         else { throw URLError(.badServerResponse) }
         var data = Data()
@@ -118,6 +146,6 @@ final class IsolatedService: NSObject, URLSessionTaskDelegate, Sendable {
             guard data.count < limit else { throw WorkflowError.limit }
             data.append(byte)
         }
-        return data
+        return (response, data)
     }
 }

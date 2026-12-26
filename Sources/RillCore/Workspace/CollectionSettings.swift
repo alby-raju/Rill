@@ -26,6 +26,14 @@ extension RequestDraft {
     /// headless runs and live preview) resolves the same profile at send time.
     public mutating func updateInheritedProfile(_ id: UUID?) {
         guard usesCollectionAuth else { return }
+        if collectionID == nil, inheritsCollectionAuth == true {
+            // A dormant Basic/Bearer credential must not start sending merely
+            // because an inheriting request was moved to Unfiled.
+            auth = .none
+            inheritsCollectionAuth = nil
+            authProfileID = nil
+            return
+        }
         if id != nil { inheritsCollectionAuth = true }
         authProfileID = id
     }
@@ -42,7 +50,7 @@ extension WorkspaceOperations {
         }
     }
     public static func excludeLocalEnvironments(from workspace: inout Workspace) {
-        let excluded = Set(workspace.environments.filter { $0.isLocalOnly == true }.map(\.id))
+        let excluded = Set(workspace.environments.filter { $0.isLocalOnly != false }.map(\.id))
         workspace.environments.removeAll { excluded.contains($0.id) }
         if let id = workspace.selectedEnvironmentID, excluded.contains(id) {
             workspace.selectedEnvironmentID = nil

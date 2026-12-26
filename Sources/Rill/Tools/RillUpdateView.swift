@@ -47,7 +47,7 @@ import SwiftUI
             let delay = last + 86_400 - Date().timeIntervalSince1970
             if delay <= 0 || delay > 86_400 {
                 if !checking && worker == nil {
-                    await check()
+                    await check(scheduled: true)
                 } else {
                     try? await Task.sleep(for: .seconds(5))
                 }
@@ -57,19 +57,22 @@ import SwiftUI
         }
     }
 
-    func check() async {
+    func check(scheduled: Bool = false) async {
         guard enabled, !checking, worker == nil, !quitting else { return }
         checking = true
         defer { checking = false }
         RillPreview.preferences.set(Date().timeIntervalSince1970, forKey: "lastRillUpdateAttempt")
         do {
-            let update = try await RillUpdates.latest(stableOnly: automaticInstall)
+            let installing = scheduled && automaticInstall
+            let update = try await RillUpdates.latest(
+                stableOnly: installing, requireImage: installing)
             try Task.checkCancellation()
             release = update
             if let update {
                 status =
                     update.isNewer ? "A newer release is available." : "No newer version found."
-                if automaticInstall && automatic && update.isNewer && update.hasSignedImageCandidate
+                if installing && automaticInstall && automatic && update.isNewer
+                    && update.hasSignedImageCandidate
                 {
                     prepare(release: update, scheduled: true)
                 }
@@ -159,7 +162,7 @@ struct RillUpdateView: View {
         VStack(alignment: .leading, spacing: 15) {
             RillToolHeading(
                 title: "Rill updates",
-                subtitle: "Installed \(RillVersion.number) · build \(RillVersion.build)",
+                subtitle: "Installed \(RillUpdates.currentTag) · build \(RillVersion.build)",
                 icon: "arrow.triangle.2.circlepath")
             if discovery.checking {
                 ProgressView("Checking public GitHub releases…")

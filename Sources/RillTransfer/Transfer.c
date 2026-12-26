@@ -14,6 +14,13 @@ CURLcode rill_text(CURL *easy, CURLoption option, const char *value) {
             return result;                                                                         \
     } while (0)
 
+CURLcode rill_wire_headers(CURL *easy, void *context, curl_debug_callback debug) {
+    SET(CURLOPT_DEBUGFUNCTION, debug);
+    SET(CURLOPT_DEBUGDATA, context);
+    SET(CURLOPT_VERBOSE, 1L);
+    return CURLE_OK;
+}
+
 CURLcode rill_callbacks(CURL *easy, void *context, curl_write_callback write,
                         curl_write_callback header, curl_read_callback read,
                         curl_seek_callback seek, curl_xferinfo_callback progress,

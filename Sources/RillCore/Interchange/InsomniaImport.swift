@@ -13,7 +13,7 @@ public enum InsomniaImportError: LocalizedError {
 }
 public enum InsomniaImporter {
     public static func load(from url: URL) throws -> ForeignWorkspaceImport {
-        try parse(WorkspaceFile.readBounded(from: url))
+        try parse(BoundedFileInput.read(url, limit: ResourceLimits.workspaceBytes))
     }
     public static func parse(_ input: Data) throws -> ForeignWorkspaceImport {
         guard input.count <= ResourceLimits.workspaceBytes else { throw WorkspaceError.tooLarge }

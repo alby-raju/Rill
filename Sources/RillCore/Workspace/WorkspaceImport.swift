@@ -101,6 +101,7 @@ public enum WorkspaceImport {
             collections[original] = collection.id
             result.collections.append(collection)
         }
+        let inherited = Dictionary(uniqueKeysWithValues: result.collections.map { ($0.id, $0) })
         for var request in incoming.requests {
             request.id = UUID()
             request.collectionID = request.collectionID.flatMap { collections[$0] }
@@ -115,6 +116,8 @@ public enum WorkspaceImport {
             request.postHook?.enabled = false
             if let id = request.tlsProfileID { request.tlsProfileID = tlsIDs[id] ?? UUID() }
             if let id = request.authProfileID { request.authProfileID = profileIDs[id] ?? UUID() }
+            request.updateInheritedProfile(
+                request.collectionID.flatMap { inherited[$0]?.authProfileID })
             request.url = rewrite(request.url)
             request.body = rewrite(request.body)
             request.username = rewrite(request.username)

@@ -106,7 +106,8 @@ public enum ForeignImportFormat: String, Sendable {
         "Insomnia JSON / YAML", bruno = "Bruno file / folder / ZIP"
     public func load(from url: URL) throws -> ForeignWorkspaceImport {
         if (self == .postman || self == .insomnia) && url.pathExtension.lowercased() == "zip" {
-            let dump = try ForeignDump(WorkspaceFile.readBounded(from: url), format: self)
+            let dump = try ForeignDump(
+                BoundedFileInput.read(url, limit: ResourceLimits.workspaceBytes), format: self)
             return try dump.imported(Set(dump.members.map(\.id)))
         }
         return switch self {

@@ -106,7 +106,7 @@ public struct RenderedHTML: Sendable {
 public enum MessageMarkup {
     // The DOM and evaluator are scoped to the calling task. No global entity
     // loader, XPath extension functions or shared error handlers are installed.
-    fileprivate static func read<T>(_ source: String, html: Bool, body: (xmlDocPtr) throws -> T)
+    static func read<T>(_ source: String, html: Bool, body: (xmlDocPtr) throws -> T)
         throws -> T
     {
         guard source.utf8.count <= 2 * 1024 * 1024 else { throw MessageToolError.limit }
@@ -148,7 +148,7 @@ public enum MessageMarkup {
         return try body(document)
     }
 
-    fileprivate static func attribute(_ name: String, in node: xmlNodePtr) -> String? {
+    static func attribute(_ name: String, in node: xmlNodePtr) -> String? {
         guard let attribute = xmlHasProp(node, name), let text = attribute.pointee.children,
             text.pointee.type == XML_TEXT_NODE, text.pointee.next == nil
         else { return nil }

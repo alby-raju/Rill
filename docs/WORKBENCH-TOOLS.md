@@ -6,16 +6,32 @@ In the request’s GraphQL tab, turn on **Use GraphQL JSON POST**. Supply an ope
 
 - Use **Load schema JSON offline** for an introspection result containing `data.__schema.types` or `__schema.types`. The editor accepts an 8 MiB snapshot. Old name-only snapshots can be browsed, but cannot supply missing return or input types.
 - **Introspect endpoint** makes an explicit request using the selected connection settings. Opting into endpoint-change introspection also sends those settings to edited endpoints while the editor is visible. Imports disable it. The editor stops using a snapshot when the endpoint changes.
-- Type in a selection, argument, input object, enum or variable position for suggestions. Press Control-Space to request completion. The manual schema-name search remains available. Context completion examines at most 128 KiB before the cursor.
-- Local checks report syntax, roots, nested fields, input types, required arguments, variable values, fragment references and selection errors. These checks are advisory. The server determines custom scalar coercion, custom directive behavior, field merging and execution. Queries are bounded to 1 MiB, 32,768 tokens and 64 levels per selection or value. Formatting requires parseable GraphQL. Unresolved templates can prevent checking or formatting.
+- Type in a selection, argument, input object, enum, directive, variable or fragment position. Press Control-Space to request suggestions. The editor follows the parent type, ignores aliases, filters impossible fragment types and checks argument and variable compatibility. Completion examines up to 128 KiB around the caret. Schema-name search remains available.
+- Open **Checks…** for diagnostics with line numbers. Local checks cover syntax, operation roots, subscription rules, fields, required inputs, OneOf objects, variable values, fragments and selection sets. They also compare merged response keys, including argument order, return shapes and mutually exclusive branches. Introspected directives are checked for location, repeatability, arguments and variable use.
+- **Checks…** also lets you choose a local input rule per custom scalar, including UUID, timestamp, absolute URL, number, string, Boolean, array or object. Rill recognizes selected UUID and timestamp specification URLs without fetching them. Other scalar types default to server-defined behavior. Overrides last until the schema reloads. Introspection cannot provide arbitrary server coercion code or directive execution logic. The server makes the final decision.
+- For an older endpoint that rejects newer introspection fields, enable **Use legacy introspection** under **Checks…** and explicitly request the schema again. This omits OneOf, scalar specification URLs and directive repeatability. Queries are bounded to 1 MiB, 32,768 tokens and 64 levels per selection or value, with additional work limits on fragment expansion. Formatting requires parseable GraphQL. Unresolved templates can prevent checking or formatting.
 
 ## Request preview
 
-Open **Preview** and select Summary, Raw HTTP, Body, cURL, HTTPie or a client language. Edits refresh the selected representation after a short delay. Use **Copy** for the current text or the search button to inspect its contents. Control-click or Command-click links to open, copy or create a draft. Relative links use the prepared preview URL. Select Body for filters that expect a complete JSON or XML document.
+Open **Preview** and select Summary, Raw HTTP, Body, cURL, HTTPie or a client language. Edits refresh the selected view after a short delay. **Copy** and **Export…** use the displayed text. Select Body to filter a JSON, XML or HTML document.
 
-Raw HTTP illustrates HTTP/1.1 before the transport adds cookies or negotiates the actual protocol. The preview runs native preparation locally. It never sends traffic, reads Keychain or opens an upload. Files are represented by placeholders. Generated multipart boundaries, dynamic values and actual transfer headers can differ. Client examples omit TLS profiles. Inline previews are limited to 1 MiB of body data and 2 MiB of rendered text.
+The automatic preview runs native preparation locally without sending traffic, reading Keychain, consulting cookies or opening uploads. It uses file placeholders. Query values, custom headers and body data are masked by default. Hostnames and literal paths remain visible. **Reveal values** can expose sensitive request data. Named secrets, masked variables and credential headers stay masked. Client examples omit TLS profiles. Live previews allow up to 1 MiB of inline body data and 2 MiB of rendered text.
 
-By default, query values, custom headers and the body are masked. Hostnames and literal paths remain visible. **Reveal values** can expose sensitive request data. Named secrets, masked environment variables and credential headers stay masked. Review every snippet before copying it. The separate **Generate Command** workflow can explicitly read selected files and credentials.
+### Capture all prepared bytes
+
+1. Choose **Complete request…** and inspect the draft address and selected file paths.
+2. Choose **Read files and credentials, then reveal** only when it is safe to display private data. Rill prepares one local snapshot including eligible cookies, credentials, masked variables and enabled uploads. The request stays unsent. The same bytes and multipart boundary are reused across all views. A changed or unavailable upload fails preparation.
+3. Use **Copy** or **Export** for the complete HTTP message, headers, body bytes or displayed text. Copy also offers the request line and URL. Binary and large bodies appear in reversible base64 pages. **Body bytes** and **HTTP message** always include all original body bytes across pages. Search applies to the displayed page. Inline client and shell snippets have a 1 MiB body limit and decline unsupported TLS profiles. Binary shell examples use the macOS base64 decoder.
+4. Close the snapshot when done. Draft and workspace changes dismiss it. Copied values and exported files remain available outside the app. Keep them private.
+
+Both views show the prepared HTTP/1.1 representation. A later send can change dynamic values, cookies, multipart boundaries, transport headers or the negotiated protocol. A response transcript also reflects the status, headers and body retained by the application. Truncated history cannot restore omitted data.
+
+## Inspect and transform messages
+
+- Use the response actions menu to copy the URL, status, status and headers, retained body or complete retained response. Export the headers, body or retained message separately. Text selections can be copied directly. Control-click or Command-click links in request previews and responses to copy the resolved URL, open it, create a clean draft, duplicate the current draft or duplicate a saved request in its collection. Check the destination before duplicating credentials. Relative links use the prepared request URL or final response URL.
+- Choose **Render** for complete HTML responses up to 2 MiB. Toggle it off for source. The offscreen parser rebuilds tables, headings, lists and other document structures with an allowlist of local CSS. The isolated web view disables page JavaScript and persistent website storage. Scripts, forms, remote resources, frames, custom fonts and network-bearing styles are excluded. Images use alternative text. Links open the action menu. **Reader** uses native text layout without document styles.
+- The magnifying-glass tool supports literal or regular-expression search, case matching, previous and next matches and one or all replacements. Use `$0` for a whole match, `$1` through `$99` for captures and `$$` for a literal dollar. Apply changes to editable text explicitly. For received messages, the tool edits a temporary copy. Copy a match, copy all results or export the result before closing. Received bytes remain unchanged.
+- Filter a complete document with JSONPath such as `$.items[?(@.price < 10)].name`, XML XPath such as `//item/@id` or HTML XPath such as `//a/@href`. **Work on filtered result** turns that output into the working copy. **Reset** restores the opening text. Search is bounded to 16 MiB and 50,000 matches. JSONPath allows 8 MiB documents, XML and HTML XPath allow 2 MiB. Query and time limits apply. External entities, DTDs and extension functions are unavailable.
 
 ## Variables
 
@@ -27,9 +43,17 @@ Choose the braces button beside the URL or press Option-Command-V. Use the arrow
 
 ## Draft from a description
 
-**File → Draft from Description** is optional and requires a separately configured local provider. No model or hosted account comes with Rill. Enter an HTTP or HTTPS loopback address with an explicit port and path, for example `http://127.0.0.1:8080/suggest`. Only `127.0.0.1` and `[::1]` are accepted. Credentials, query strings, fragments and redirects are refused. **Remember endpoint** saves the validated address on this Mac. **Forget** removes it.
+![Provider choice and editable request in a synthetic workspace](images/request-suggestion.png)
 
-**Generate** sends one JSON POST containing only your prompt. The app does not attach a workspace, cookies or credentials. A local provider may log or forward your prompt according to its configuration. Review that provider before use and omit secrets.
+In **File → Draft from Description**, choose a provider before generating a request. No model or hosted account comes with Rill.
+
+- **Apple Intelligence** uses an available [on-device language model](https://developer.apple.com/documentation/foundationmodels/generating-content-and-performing-tasks-with-foundation-models) on a compatible Mac running macOS 26 or later.
+- **Ollama** uses the [generate endpoint](https://docs.ollama.com/api/generate), normally `http://127.0.0.1:11434/api/generate`. Enter the name of an installed model. Rill requests one JSON response with streaming disabled. Rill supplies instructions for the request format.
+- **Custom endpoint** accepts the prompt contract below. Enter an HTTP or HTTPS loopback address with an explicit port and path, for example `http://127.0.0.1:8080/suggest`.
+
+For network providers, only `127.0.0.1` and `[::1]` are accepted. Credentials, query strings, fragments and redirects are refused. **Remember endpoint** saves the address, provider type and model name on this Mac. **Forget** removes them.
+
+For a custom endpoint, **Generate** sends one JSON POST containing only your prompt. The app does not attach a workspace, cookies or credentials. A local provider may log or forward your prompt according to its configuration. Review that provider before use and omit secrets.
 
 ```json
 {"prompt":"List the sample items."}
@@ -50,11 +74,11 @@ Only `method` and `url` are required. For a text payload use string fields `body
 
 ## Updates and recovery
 
-**Rill → Check for Updates** reads the project's public [GitHub releases](https://github.com/alby-raju/Rill/releases). It compares numeric version components and development sequence numbers for the most recent 30 entries. It ignores drafts, invalid version tags and links supplied by release descriptions. The app displays the installed version and build. Automatic daily checks are off by default.
+**Rill → Check for Updates** reads the project's public [GitHub releases](https://github.com/alby-raju/Rill/releases). It compares numeric version components and development sequence numbers for up to 100 recent entries. It ignores drafts, invalid version tags and links supplied by release descriptions. The app displays the installed version and build. Automatic daily checks are off by default.
 
 Development builds cannot install upgrades automatically. Use the [release verification guide](RELEASE.md) for a manual install. Keep your previous app and make a workspace backup before switching versions. App recovery does not restore data or credentials.
 
-On an eligible Developer ID build, installation is a **second opt-in**. It requires a user-owned, writable `Rill.app` directly in `/Applications` or `~/Applications`. The updater never requests administrator privileges. Automatic installation considers only a newer stable version with an immutable GitHub release and an architecture-matched, SHA-256-described signed disk image. The updater verifies the digest, publisher, code signatures, notarization, Gatekeeper assessment, app identity, architecture and version. Publisher verification can contact Apple. A failed verification stops installation. Pending installations can be canceled before quitting.
+On an eligible Developer ID build, installation is a **second opt-in**. It requires a user-owned, writable `Rill.app` directly in `/Applications` or `~/Applications`. The updater never requests administrator privileges. Automatic installation considers only a newer stable version with an immutable GitHub release and an architecture-matched, SHA-256-described signed disk image. The updater verifies the digest, publisher, code signatures, notarization, Gatekeeper assessment, app identity, architecture and version. Publisher verification can contact Apple. Scheduled checks skip releases missing an eligible installer. Manual checks show the newest matching version even when it lacks an installer. A failed verification stops installation. Pending installations can be canceled before quitting.
 
 The switch occurs only at a clean quit after workspace and draft saves succeed. The app exchanges directories atomically, retains the previous copy in the displayed hidden recovery folder and reverses the exchange if post-install verification fails. After a successful switch, **Restore previous app** verifies the retained copy and schedules the reverse exchange for the next clean quit. If the new app cannot start, use Finder’s **Go to Folder** with the recovery folder path recorded before quitting, then restore the retained app manually. Never delete the only working copy.
 

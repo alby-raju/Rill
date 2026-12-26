@@ -64,44 +64,51 @@ Use HTTPie Terminal 3.2.4 and documented desktop workflows as the references. [H
 
 Compare behavior against [HTTPie Terminal 3.2.4](https://httpie.io/docs/cli) and [Web and Desktop](https://httpie.io/docs/desktop). The earlier workflow samples do not establish parity. A box closes only when every listed behavior is available and has evidence. Keep deliberate safety differences, partial coverage, optional integrations and hosted dependencies visible. Local scope excludes operating a hosted service and Windows/Linux clients.
 
-The [item-by-item evidence and limits](docs/HTTPIE-COVERAGE.md) distinguish native behavior, integration paths and work still open. Use the [terminal guide](docs/CLI.md#httpie-style-terminal-commands), [workbench guide](docs/WORKBENCH-TOOLS.md) and [desktop exchange guide](docs/DESKTOP-EXCHANGE.md) for the development build.
+The [item-by-item evidence and limits](docs/HTTPIE-COVERAGE.md) distinguish native behavior, integration paths and external acceptance. Each check here covers implementation in the macOS development source. Release and independent interoperability checks remain separate below. Use the [terminal guide](docs/CLI.md#httpie-style-terminal-commands), [workbench guide](docs/WORKBENCH-TOOLS.md) and [desktop exchange guide](docs/DESKTOP-EXCHANGE.md) for the development build.
 
 ### Requests and transport
 
-- [ ] **HTTP-01** Custom methods in desktop, CLI, saved requests, command import and export. Distinguish GET/HEAD bodies from empty and omitted payloads.
+- [x] **HTTP-01** Custom methods in desktop, CLI, saved requests, command import and export. Distinguish GET/HEAD bodies from empty and omitted payloads.
 - [x] **HTTP-02** Repeated fields as individual terminal headers and ordered merged desktop values, header file input, empty values, default removal and adjustable response header limits. Reject ambiguous framing and credential fields.
-- [ ] **HTTP-03** Bare hosts, default schemes, localhost shortcuts, literal paths, repeated query parameters, synchronized editable path variables and HTTPie request-item syntax with escaping and file-backed values.
+- [x] **HTTP-03** Bare hosts, default schemes, localhost shortcuts, literal paths, repeated query parameters, synchronized editable path variables and HTTPie request-item syntax with escaping and file-backed values.
 - [x] **HTTP-04** Typed nested JSON, root arrays, sparse indices, numeric object keys, escaped delimiters, raw JSON, raw text, automatic piped input and binary stdin streaming.
 - [x] **HTTP-05** Forms, manual multipart boundaries, per-part types, MIME inference, filenames, file uploads, raw files, compressed request bodies and chunked transfer.
-- [ ] **HTTP-06** Digest, Basic, Bearer, interactive password entry, .netrc selection and opt-out, external authentication plugins and collection authentication defaults.
-- [ ] **HTTP-07** TLS version and cipher selection, custom CA and system trust, combined or split PEM files, encrypted keys, interactive key passphrases and non-interactive equivalents. Keep verified TLS as the default.
-- [ ] **HTTP-08** HTTP, HTTPS and SOCKS proxies, per-scheme routing, environment settings, bypass and authentication.
-- [ ] **HTTP-09** Named, path and read-only sessions, cookie scope, custom header and auth reuse, session import, editing and upgrades. Keep credentials scoped and private.
+- [x] **HTTP-06** Digest, Basic, Bearer, interactive password entry, .netrc selection and opt-out, external authentication plugins and collection authentication defaults.
+- [x] **HTTP-07** TLS version and cipher selection, custom CA and system trust, combined or split PEM files, encrypted keys, interactive key passphrases and non-interactive equivalents. Keep verified TLS as the default.
+- [x] **HTTP-08** HTTP, HTTPS and SOCKS proxies, per-scheme routing, environment settings, bypass and authentication.
+- [x] **HTTP-09** Named, path and read-only sessions, cookie scope, custom header and auth reuse, session import, editing and upgrades. Keep credentials scoped and private.
 - [x] **HTTP-10** Redirect preferences, hop limits, history output, method changes, safe cross-origin handling and configurable timeout. Never forward origin credentials or unreviewed custom headers to a different origin.
 
 ### Terminal and tooling
 
-- [ ] **TERM-01** Full offline HTTP transcript with multipart and binary handling, selectable request, response, intermediate headers, bodies and metadata, verbose levels, quiet levels, redirected and interactive defaults.
-- [ ] **TERM-02** Styles, terminal colors, MIME and charset overrides, sorted and unsorted output, indentation and formatting controls, binary detection and formatted streaming including SSE.
+- [x] **TERM-01** Full offline HTTP transcript with multipart and binary handling, selectable request, response, intermediate headers, bodies and metadata, verbose levels, quiet levels, redirected and interactive defaults.
+- [x] **TERM-02** Styles, terminal colors, MIME and charset overrides, sorted and unsorted output, indentation and formatting controls, binary detection and formatted streaming including SSE.
 - [x] **TERM-03** Output files, safe automatic download names, progress while piping, validated continuation, atomic completion and cancellation.
-- [ ] **TERM-04** HTTP class exit statuses, short and long aliases, defaults, per-option resets, help, manual, version, debug, tracebacks, parser export and update checks.
+- [x] **TERM-04** HTTP class exit statuses, short and long aliases, defaults, per-option resets, help, manual, version, debug, tracebacks, parser export and update checks.
 - [x] **TERM-05** Explicitly trusted HTTPie plugin environment with authentication, formatting, conversion and transport hooks, listing, installation, upgrade and removal. Never execute a plugin from imported data.
 
 ### Desktop editing, inspection and portability
 
-- [ ] **DESK-01** Multi-body editing, inactive-body retention, GraphQL formatting, automatic and offline schema loading, type-aware completion and query validation.
-- [ ] **DESK-02** Live raw request and client command previews, explicit sensitive-data handling, whole-message and part copying, export and interactive links with relative URL resolution, opening, duplication and draft actions.
-- [ ] **DESK-03** Isolated rendered HTML and source toggle, regular expression search and replace, JSONPath and XPath panel filters for JSON, XML and HTML.
-- [ ] **DESK-04** Shared variable definitions, default and inherited environments, local-only and no-environment modes, masked tokens, recursive resolution, escaped templates, inline values, rename across references and definition navigation.
-- [ ] **DESK-05** Independent spaces with switching, tab and draft recovery, duplicate requests, collections and environments, inherited collection auth and per-request overrides.
-- [ ] **DESK-06** Selective HTTPie file and clipboard exchange preserving paths, alternate bodies, environments, metadata, icons, drafts, credentials and file references within trust constraints. Document any lossy conversions, unsupported native settings and nonportable secrets.
-- [ ] **DESK-07** cURL paste and input mode, ANSI-C quoting and Postman/Insomnia dump ZIP selection, preview and import.
+- [x] **DESK-01** Multi-body editing, inactive-body retention, GraphQL formatting, automatic and offline schema loading, type-aware completion and query validation.
+- [x] **DESK-02** Live raw request and client command previews, explicit sensitive-data handling, whole-message and part copying, export and interactive links with relative URL resolution, opening, duplication and draft actions.
+- [x] **DESK-03** Isolated rendered HTML and source toggle, regular expression search and replace, JSONPath and XPath panel filters for JSON, XML and HTML.
+- [x] **DESK-04** Shared variable definitions, default and inherited environments, local-only and no-environment modes, masked tokens, recursive resolution, escaped templates, inline values, rename across references and definition navigation.
+- [x] **DESK-05** Independent spaces with switching, tab and draft recovery, duplicate requests, collections and environments, inherited collection auth and per-request overrides.
+- [x] **DESK-06** Selective HTTPie file and clipboard exchange preserving paths, alternate bodies, environments, metadata, icons, drafts, credentials and file references within trust constraints. Document any lossy conversions, unsupported native settings and nonportable secrets.
+- [x] **DESK-07** cURL paste and input mode, ANSI-C quoting and Postman/Insomnia dump ZIP selection, preview and import.
 
 ### Separate services and distribution
 
-- [ ] **SERVICE-01** Account onboarding, offline storage, optional sync, local-only exclusions, conflict recovery, manual synchronization and status. Hosted web and mobile clients require their own distribution and data-handling decisions.
-- [ ] **SERVICE-02** Optional natural-language requests, editable suggestions, regenerate and save workflows with an explicitly configured provider.
-- [ ] **SERVICE-03** Desktop version discovery, check for updates, trusted downloads, automatic upgrades and recovery. Keep publication and signing approval separate.
+- [x] **SERVICE-01** Account onboarding, offline storage, optional sync, local-only exclusions, conflict recovery, manual synchronization and status. Hosted web and mobile clients require their own distribution and data-handling decisions.
+- [x] **SERVICE-02** Optional natural-language requests, editable suggestions, regenerate and save workflows with an explicitly configured provider.
+- [x] **SERVICE-03** Desktop version discovery, check for updates, trusted downloads, automatic upgrades and recovery. Keep publication and signing approval separate.
+
+### External acceptance still required
+
+- [ ] Verify the owner's independent workspace suite, private CA and mTLS service, and system-trusted deployment proxy. Repeat plugin flows with approved third-party packages.
+- [ ] Exchange the supported files and clipboard data with installed HTTPie Desktop. Verify focus, accessibility, credential recovery, application restart and switching on independent Macs.
+- [ ] Exercise the [account service](docs/ACCOUNT-SYNC.md) over a deployed HTTPS origin on two Macs, including real Keychain recovery. Evaluate generated drafts with installed models.
+- [ ] Verify publisher-signed and notarized upgrades and rollback on both architectures. Record the hosted build, security and release evidence on the exact candidate revision.
 
 ## Delivery and acceptance policy
 

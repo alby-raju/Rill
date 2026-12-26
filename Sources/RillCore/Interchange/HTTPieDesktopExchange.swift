@@ -24,6 +24,7 @@ public struct HTTPieDesktopDocument: Sendable {
         }
     }
     public let rows: [Row]
+    public private(set) var hasEditingData = false
     private let source: Data?
     private let native: Workspace?
     private typealias Object = [String: Any]
@@ -59,13 +60,17 @@ public struct HTTPieDesktopDocument: Sendable {
         native = workspace
     }
 
-    public init(url: URL) throws { try self.init(data: WorkspaceFile.readBounded(from: url)) }
+    public init(url: URL) throws {
+        try self.init(data: BoundedFileInput.read(url, limit: ResourceLimits.workspaceBytes))
+    }
     public init(data: Data) throws {
         source = data
         native = nil
         var items: [Row] = []
         _ = try Self.filtered(data, selected: nil) { items.append($0) }
         rows = items
+        hasEditingData =
+            (try JSONSerialization.jsonObject(with: data) as? Object)?["rillEditing"] != nil
     }
 
     private static func filtered(_ data: Data, selected: Set<String>?, collect: (Row) -> Void)
@@ -141,22 +146,29 @@ public struct HTTPieDesktopDocument: Sendable {
             throw HTTPieDesktopImportError.invalid
         }
     }
-    public func imported(_ ids: Set<String>) throws -> ForeignWorkspaceImport {
+    public func imported(_ ids: Set<String>, restoreEditingData: Bool = false) throws
+        -> ForeignWorkspaceImport
+    {
         try check(ids)
         guard let source else { throw HTTPieDesktopImportError.invalid }
-        return try HTTPieDesktopImporter.parse(Self.filtered(source, selected: ids) { _ in })
+        return try HTTPieDesktopImporter.parse(
+            Self.filtered(source, selected: ids) { _ in }, restoreEditingData: restoreEditingData)
     }
     public func export(
         _ ids: Set<String>, to url: URL, shape: Shape = .automatic,
-        embedding variables: Environment? = nil
+        embedding variables: Environment? = nil, includeEditingData: Bool = false
     ) throws {
-        try WorkspaceFile.atomicWrite(encoded(ids, shape: shape, embedding: variables), to: url)
+        try WorkspaceFile.atomicWrite(
+            encoded(
+                ids, shape: shape, embedding: variables, includeEditingData: includeEditingData),
+            to: url)
     }
     public enum Shape: String, CaseIterable, Sendable {
         case automatic = "Automatic", collection = "Collection", workspace = "Workspace"
     }
     public func encoded(
-        _ ids: Set<String>, shape: Shape = .automatic, embedding variables: Environment? = nil
+        _ ids: Set<String>, shape: Shape = .automatic, embedding variables: Environment? = nil,
+        includeEditingData: Bool = false
     ) throws -> Data {
         try check(ids)
         guard let native else { throw ForeignExportError.unsupported }
@@ -165,16 +177,26 @@ public struct HTTPieDesktopDocument: Sendable {
             ids.contains("environment/" + $0.id.uuidString)
         }
         let groups = Dictionary(grouping: requests, by: \.collectionID)
+        var protected = Set((native.authProfiles ?? []).compactMap(\.credentialVariable))
+        for request in native.requests where request.auth != .none {
+            let value = request.credential
+            if value.hasPrefix("{{"), value.hasSuffix("}}") {
+                let name = String(value.dropFirst(2).dropLast(2))
+                if ResponseRules.validVariable(name) { protected.insert(name) }
+            }
+        }
+        let extras = includeEditingData ? HTTPieEditingData(environments: selected) : nil
         let context = Encoder(
             workspace: native,
             variables: variables.map { environment in
                 var visible = environment
                 visible.variables.removeAll {
-                    $0.isMasked == true || HTTPEncoding.isSensitiveField($0.name)
+                    $0.isMasked == true || protected.contains($0.name)
+                        || HTTPEncoding.isSensitiveField($0.name)
                         || $0.value.contains("secret:")
                 }
                 return WorkflowEngine.variables(in: visible)
-            }, selected: Set(selected.map(\.id)))
+            }, selected: Set(selected.map(\.id)), extras: extras, protected: protected)
         let entry: Object
         let kind: String
         let hasEmpty = ids.contains { $0.hasPrefix("empty/") }
@@ -225,18 +247,21 @@ public struct HTTPieDesktopDocument: Sendable {
                 entry = object
             }
         }
+        var envelope: Object = [
+            "entry": entry,
+            "meta": [
+                "format": "httpie", "version": "1.0.0", "contentType": kind,
+                "source": Self.exportSource,
+            ],
+        ]
+        envelope["rillEditing"] = extras?.object
         let result = try JSONSerialization.data(
-            withJSONObject: [
-                "entry": entry,
-                "meta": [
-                    "format": "httpie", "version": "1.0.0", "contentType": kind,
-                    "source": Self.exportSource,
-                ],
-            ], options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
+            withJSONObject: envelope,
+            options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         guard result.count <= ResourceLimits.workspaceBytes else {
             throw ForeignExportError.tooLarge
         }
-        _ = try HTTPieDesktopImporter.parse(result)
+        _ = try HTTPieDesktopImporter.parse(result, restoreEditingData: includeEditingData)
         return result
     }
 
@@ -244,15 +269,18 @@ public struct HTTPieDesktopDocument: Sendable {
         let workspace: Workspace
         let variables: [String: String]?
         let selected: Set<UUID>
+        let extras: HTTPieEditingData?
+        let protected: Set<String>
 
         func text(_ raw: String) throws -> String {
             guard let variables else { return raw }
             return try VariableExpansion.resolve(raw, values: variables)
         }
         func environment(_ source: Environment, base: UUID?) throws -> Object {
-            guard source.variables.allSatisfy(\.enabled) else {
+            guard extras != nil || source.variables.allSatisfy(\.enabled) else {
                 throw HTTPieDesktopImportError.unsupportedEnvironment
             }
+            let original = source
             var source = source
             if let parent = source.parentID, parent != base {
                 var ancestor: UUID? = parent
@@ -265,18 +293,22 @@ public struct HTTPieDesktopDocument: Sendable {
                 }
                 source = try EnvironmentResolver.resolve(source.id, in: workspace.environments)
             }
-            let variables: [Object] = source.variables.map { field in
+            func variable(_ field: Field) -> Object {
                 let masked =
-                    field.isMasked == true || field.value.contains("secret:")
+                    field.isMasked == true || protected.contains(field.name)
+                    || field.value.contains("secret:")
                     || HTTPEncoding.isSensitiveField(field.name)
                 return ["name": field.name, "value": masked ? "" : field.value, "isSecret": masked]
             }
+            let variables = source.variables.filter(\.enabled).map(variable)
+            let disabled = original.variables.filter { !$0.enabled }.map(variable)
             var object: Object = [
                 "name": source.name, "variables": variables,
                 "isLocalOnly": source.isLocalOnly ?? true,
                 "isDefault": source.isDefault ?? false,
             ]
             object["color"] = source.color
+            try extras?.appendEnvironment(original, disabled: disabled, to: &object)
             return object
         }
         func effective(_ draft: RequestDraft) throws -> RequestDraft {
@@ -311,7 +343,7 @@ public struct HTTPieDesktopDocument: Sendable {
             // Keep symbolic environment references, never look up or include a password.
             let password =
                 draft.credential.range(
-                    of: #"^\{\{[a-zA-Z0-9_-]+\}\}$"#, options: .regularExpression) == nil
+                    of: #"^\{\{[a-zA-Z0-9_.-]{1,128}\}\}$"#, options: .regularExpression) == nil
                 ? "" : draft.credential
             var auth: Object = [
                 "type": apiKey ? "apiKey" : draft.auth == .basic ? "basic" : "bearer",
@@ -371,33 +403,39 @@ public struct HTTPieDesktopDocument: Sendable {
                 throw ForeignExportError.unsupported
             }
             let multipart = mode == .multipart || (mode != .form && r.multipartParts != nil)
-            if multipart {
-                let parts: [Object] = try (r.multipartParts ?? []).map { part in
-                    try Task.checkCancellation()
-                    if part.kind == .file {
-                        guard let file = part.file else { throw ForeignExportError.unsupported }
-                        let filename =
+            func formObject(_ multipart: Bool) throws -> Object {
+                if multipart {
+                    let parts: [Object] = try (r.multipartParts ?? []).map { part in
+                        try Task.checkCancellation()
+                        if part.kind == .file {
+                            guard let file = part.file else { throw ForeignExportError.unsupported }
+                            let filename =
+                                part.filename.isEmpty
+                                ? URL(fileURLWithPath: file.path).lastPathComponent : part.filename
+                            return [
+                                "type": "file", "name": try text(part.name),
+                                "enabled": part.enabled,
+                                "file": ["name": URL(fileURLWithPath: filename).lastPathComponent],
+                            ]
+                        }
+                        guard part.kind == .text, part.contentType == "text/plain",
+                            part.file == nil,
                             part.filename.isEmpty
-                            ? URL(fileURLWithPath: file.path).lastPathComponent : part.filename
-                        return [
-                            "type": "file", "name": try text(part.name), "enabled": part.enabled,
-                            "file": ["name": URL(fileURLWithPath: filename).lastPathComponent],
-                        ]
+                        else { throw ForeignExportError.unsupported }
+                        var item = Field(name: part.name, value: part.value)
+                        item.enabled = part.enabled
+                        item.fileTextName = part.fileTextName
+                        return try field(item, form: true)
                     }
-                    guard part.kind == .text, part.contentType == "text/plain", part.file == nil,
-                        part.filename.isEmpty
-                    else { throw ForeignExportError.unsupported }
-                    var item = Field(name: part.name, value: part.value)
-                    item.enabled = part.enabled
-                    item.fileTextName = part.fileTextName
-                    return try field(item, form: true)
+                    return ["isMultipart": true, "fields": parts]
                 }
-                body["form"] = ["isMultipart": true, "fields": parts]
-            } else if mode == .form || r.formFields != nil {
-                body["form"] = [
+                return [
                     "isMultipart": false,
                     "fields": try (r.formFields ?? []).map { try field($0, form: true) },
                 ]
+            }
+            if multipart || mode == .form || r.formFields != nil {
+                body["form"] = try formObject(multipart)
             }
             switch mode {
             case .none: break
@@ -412,13 +450,27 @@ public struct HTTPieDesktopDocument: Sendable {
             } else {
                 auth = try authentication(r)
             }
-            return [
+            var object: Object = [
                 "name": r.name, "method": r.method.rawValue, "url": address,
                 "headers": try r.headers.map { try field($0) },
                 "queryParams": try r.parameters.map { try field($0) },
                 "pathParams": try (r.pathParameters ?? []).map { try field($0) },
                 "auth": auth, "body": body,
             ]
+            if let extras {
+                var metadata: Object = ["timeout": r.timeout, "mode": mode.rawValue]
+                if r.formFields != nil && r.multipartParts != nil {
+                    metadata["otherForm"] = try formObject(!multipart)
+                }
+                if r.binaryFile != nil { metadata["binaryType"] = r.binaryContentType }
+                metadata["partTypes"] = r.multipartParts?.map(\.contentType)
+                if let gql = r.graphql ?? r.inactiveGraphQL, !gql.operationName.isEmpty {
+                    metadata["query"] = try text(gql.query)
+                    metadata["operation"] = gql.operationName
+                }
+                try extras.append(metadata, to: &object)
+            }
+            return object
         }
     }
 }

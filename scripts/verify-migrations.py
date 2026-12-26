@@ -51,8 +51,10 @@ class Capture(BaseHTTPRequestHandler):
         self.send_response(200)
         self.send_header("Content-Length", "2")
         self.end_headers()
-        self.wfile.write(b"{}")
+        if self.command != "HEAD":
+            self.wfile.write(b"{}")
 
+    do_HEAD = do_GET
     do_POST = do_GET
 
     def log_message(self, *args):
@@ -215,7 +217,7 @@ def verify(cli, root, server):
         {"tlsProfile": "PRIVATE_SETTING"},
         {"auth": {"type": "PRIVATE_PROFILE"}},
         {"body": {"type": "PRIVATE_MODE"}},
-        {"method": "GET"},
+        {"method": "BAD METHOD"},
         # An enabled row without a corresponding /:name segment is invalid.
         {"pathParams": [{"name": "PRIVATE_UNBOUND", "value": "1", "enabled": True}]},
     ]:
@@ -243,6 +245,30 @@ def verify(cli, root, server):
     assert result["requests"] == 40
     assert native.read_bytes() == empty and not server.received
     print("PASS five rejected HTTPie imports and 40-entry read-only HAR preview")
+
+    for method in ("GET", "HEAD"):
+        for mode, value in [("omitted", None), ("empty", ""), ("payload", "PRIVATE_☕")]:
+            body = (
+                {"type": "none"}
+                if value is None
+                else {"type": "text", "text": {"value": value, "format": "text/plain"}}
+            )
+            entry = {**initial["entry"], "method": method, "body": body}
+            source = root / f"{method}-{mode}.httpie.json"
+            source.write_text(json.dumps({**initial, "entry": entry}), encoding="utf-8")
+            native = root / f"{method}-{mode}.json"
+            run("init", "--workspace", native)
+            run("collection-import", source, "--format", "httpie", "--workspace", native, "--apply")
+            saved = native.read_bytes()
+            draft = json.loads(saved)["requests"][0]
+            assert draft["bodyMode"] == ("None" if value is None else "Raw text")
+            server.received.clear()
+            assert run("run", native, "--format", "native", "--deadline", "10")["passed"]
+            assert server.received == [
+                (method, "/catalog", "second", "" if value is None else "text/plain", value or "")
+            ]
+            assert native.read_bytes() == saved
+        print(f"PASS {method} omitted, empty and nonempty HTTPie payloads through saved runs")
 
 
 def verify_bodies(cli, httpie, root, server):
@@ -318,7 +344,7 @@ def verify_bodies(cli, httpie, root, server):
         print(f"PASS HTTPie Terminal 3.2.4 {kind}")
     server.received.clear()
     for args in [
-        [cli, "request", "GET", target, "--data", "PRIVATE_BODY"],
+        [cli, "request", "GET", target, "--data", "PRIVATE_BODY", "--binary-file", payload.name],
         [*native, "--data", "PRIVATE_BODY", "--form", "field=yes"],
         [*native, "--multipart"],
         [*native, "--binary-file", payload.name, "--offline"],

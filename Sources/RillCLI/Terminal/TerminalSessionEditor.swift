@@ -73,6 +73,8 @@ enum TerminalSessionEditor {
 
         var headers: [String: String] = [:]
         var cookies: [HTTPCookie] = []
+        var digest: String?
+        var extraValues: [String: [String]] = [:]
         let key = options["--name"] ?? ""
         let path = options["--path"] ?? "/"
         let existing = action == "inspect" || action.hasPrefix("remove-")
@@ -87,7 +89,7 @@ enum TerminalSessionEditor {
             // Let TerminalSession apply its input/key/lock alias protection.
             tokens.append("--output=" + file)
             if action == "import" {
-                (headers, cookies) = try decode(data, host: host)
+                (headers, cookies, digest) = try decode(data, host: host, extras: &extraValues)
             } else {
                 var bytes = data
                 if bytes.last == 10 {
@@ -108,18 +110,21 @@ enum TerminalSessionEditor {
         let parsed = try TerminalOptions("https", tokens)
         let request = try await TerminalRequest(parsed)
         guard request.url == url else { throw invalid }
-        let session = try TerminalSession(parsed, request: request)
+        let session = try TerminalSession(parsed, request: request, editing: action != "inspect")
         guard let encrypted = session.encrypted, !existing || encrypted.hasStoredSession,
             action != "import" || !encrypted.hasStoredSession
         else { throw invalid }
         var probe = URLRequest(url: url)
         try encrypted.jar.prepare(&probe, insecure: false)
         var edited = encrypted.editingHeaders
+        if action != "import" { extraValues = encrypted.extraValues }
+        if action.hasSuffix("-header") { extraValues.removeValue(forKey: key.lowercased()) }
         switch action {
         case "inspect": break
         case "remove-header":
             guard HTTPEncoding.isHeaderName(key),
                 edited.removeValue(forKey: key.lowercased()) != nil
+                    || (key.lowercased() == "authorization" && encrypted.digest != nil)
             else { throw invalid }
         case "set-cookie", "remove-cookie":
             let matches = session.jar.cookies.filter { $0.name == key && $0.path == path }
@@ -132,14 +137,25 @@ enum TerminalSessionEditor {
         if action != "inspect" {
             edited.merge(headers) { _, new in new }
             try encrypted.replaceHeaders(edited)
+            if action == "import"
+                || key.lowercased() == "authorization" && action.hasSuffix("-header")
+            {
+                try encrypted.replaceDigest(digest)
+            }
+            try encrypted.replaceExtras(extraValues)
             let expected = session.jar.cookies.count + cookies.count
             guard expected <= 128 else { throw invalid }
             for item in cookies { session.jar.store(item) }
             guard session.jar.cookies.count == expected else { throw invalid }
             try encrypted.save()
         }
+        if encrypted.digest != nil { edited["authorization"] = "[redacted]" }
         let report: [String: Any] = [
-            "headers": edited.keys.sorted().map { ["name": $0, "value": "[redacted]"] },
+            "headers": edited.keys.sorted().flatMap { key in
+                Array(
+                    repeating: ["name": key, "value": "[redacted]"],
+                    count: 1 + (extraValues[key]?.count ?? 0))
+            },
             "cookies": session.jar.cookies.map(\.name).sorted().map {
                 ["name": $0, "value": "[redacted]"]
             },
@@ -169,7 +185,7 @@ enum TerminalSessionEditor {
     ) throws {
         let key = name.lowercased()
         guard HTTPEncoding.isHeaderName(name), CookieSessionScope.validHeader(key),
-            !["accept", "user-agent"].contains(key), headers[key] == nil,
+            headers[key] == nil,
             headers.count < 32, !value.isEmpty, value.utf8.count <= 8192,
             !value.utf8.contains(where: { $0 < 32 || $0 == 127 })
         else { throw invalid }
@@ -199,27 +215,44 @@ enum TerminalSessionEditor {
         return result
     }
 
-    private static func decode(_ data: Data, host: String) throws -> (
-        [String: String], [HTTPCookie]
-    ) {
+    private static func decode(_ data: Data, host: String, extras: inout [String: [String]]) throws
+        -> (
+            [String: String], [HTTPCookie], String?
+        )
+    {
         guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any],
             Set(object.keys) == ["__meta__", "headers", "cookies", "auth"],
             let metadata = object["__meta__"] as? [String: String],
             metadata["httpie"] == "3.2.4",
             Set(metadata.keys).isSubset(of: ["httpie", "about", "help"]),
-            let fields = object["headers"] as? [[String: String]],
+            let fields = object["headers"] as? [[String: String]], fields.count <= 32,
             let auth = object["auth"] as? [String: Any],
             let records = object["cookies"] as? [[String: Any]], records.count <= 128
         else { throw invalid }
         var headers: [String: String] = [:]
         for field in fields {
-            guard field.count == 2, let name = field["name"], let value = field["value"],
-                name.lowercased() != "authorization"
-            else { throw invalid }
-            try insert(name, value, into: &headers)
+            guard field.count == 2, let name = field["name"], let value = field["value"] else {
+                throw invalid
+            }
+            let key = name.lowercased()
+            if headers[key] != nil {
+                guard HTTPEncoding.canCombine(key), !value.isEmpty, value.utf8.count <= 8192,
+                    !value.utf8.contains(where: { $0 < 32 || $0 == 127 })
+                else { throw invalid }
+                extras[key, default: []].append(value)
+            } else {
+                try insert(name, value, into: &headers)
+            }
         }
+        var digest: String?
         if let value = try authorization(auth) {
-            try insert("authorization", value, into: &headers)
+            guard headers["authorization"] == nil, fields.count < 32 else { throw invalid }
+            if auth["type"] as? String == "digest" {
+                guard headers.count < 32, value.utf8.count <= 8192 else { throw invalid }
+                digest = value
+            } else {
+                try insert("authorization", value, into: &headers)
+            }
         }
         var cookies: [HTTPCookie] = []
         for record in records {
@@ -255,7 +288,7 @@ enum TerminalSessionEditor {
                 try cookie(
                     name, value, host: host, path: path, secure: secure.boolValue, expiry: expiry))
         }
-        return (headers, cookies)
+        return (headers, cookies, digest)
     }
 
     private static func authorization(_ auth: [String: Any]) throws -> String? {
@@ -272,7 +305,9 @@ enum TerminalSessionEditor {
         {
             return "Bearer " + token
         }
-        guard auth["type"] as? String == "basic" else { throw invalid }
+        guard let type = auth["type"] as? String, ["basic", "digest"].contains(type) else {
+            throw invalid
+        }
         let pair: String
         if auth.count == 2, let raw = auth["raw_auth"] as? String, raw.contains(":"),
             !raw.contains("\\")
@@ -286,6 +321,6 @@ enum TerminalSessionEditor {
             throw invalid
         }
         guard pair.utf8.allSatisfy({ (32...126).contains($0) }) else { throw invalid }
-        return "Basic " + Data(pair.utf8).base64EncodedString()
+        return type == "digest" ? pair : "Basic " + Data(pair.utf8).base64EncodedString()
     }
 }

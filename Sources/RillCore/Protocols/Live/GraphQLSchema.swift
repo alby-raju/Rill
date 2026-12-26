@@ -5,18 +5,34 @@ public struct GraphQLSchema: Sendable {
     struct Input: Sendable {
         let type: String
         let hasDefault: Bool
+        var strictVariable = false
         var required: Bool { type.hasSuffix("!") && !hasDefault }
     }
     struct Field: Sendable {
         var type: String
         var arguments: [String: Input] = [:]
     }
+    struct Directive: Sendable {
+        let locations: Set<String>
+        let arguments: [String: Input]
+        let repeatable: Bool
+    }
+    static let standardDirectives: [String: Directive] = {
+        let rule = Directive(
+            locations: ["FIELD", "FRAGMENT_SPREAD", "INLINE_FRAGMENT"],
+            arguments: ["if": Input(type: "Boolean!", hasDefault: false)], repeatable: false)
+        return ["skip": rule, "include": rule]
+    }()
+    var scalarOverrides: [String: GraphQLScalarRule] = [:]
+    let directives: [String: Directive]
     struct TypeInfo: Sendable {
         var kind: String
         var fields: [String: Field] = [:]
         var inputs: [String: Input] = [:]
         var values: Set<String> = []
         var possible: Set<String> = []
+        var specification: String?
+        var oneOf = false
         var composite: Bool { ["OBJECT", "INTERFACE", "UNION"].contains(kind) }
     }
     let roots: [String: String]
@@ -80,6 +96,10 @@ public struct GraphQLSchema: Sendable {
                 entry.fields[fieldName] = try Field(
                     type: reference(field["type"]), arguments: inputs(field["args"]?.array))
             }
+            if let url = type["specifiedByURL"]?.string, url.utf8.count <= 8192 {
+                entry.specification = url
+            }
+            entry.oneOf = type["isOneOf"]?.bool == true
             entry.inputs = try inputs(type["inputFields"]?.array)
             entry.values = try Set((type["enumValues"]?.array ?? []).map(name))
             entry.possible = try Set((type["possibleTypes"]?.array ?? []).map(name))
@@ -94,6 +114,19 @@ public struct GraphQLSchema: Sendable {
                 roots[op] = conventional
             }
         }
+        var rules = Self.standardDirectives
+        var seen = Set<String>()
+        for directive in schema["directives"]?.array ?? [] {
+            let key = try name(directive)
+            guard seen.insert(key).inserted, let locations = directive["locations"]?.array else {
+                throw GraphQLError.unavailableSchema
+            }
+            rules[key] = try Directive(
+                locations: Set(locations.compactMap(\.string)),
+                arguments: inputs(directive["args"]?.array),
+                repeatable: directive["isRepeatable"]?.bool == true)
+        }
+        self.directives = rules
         self.names = names.sorted()
         self.roots = roots
         self.types = types
@@ -104,11 +137,26 @@ public struct GraphQLSchema: Sendable {
     }
 
     /// Input ends just before the partial word at the caret, even in an unfinished document.
-    public func completions(before: String, prefix: String) -> [String] {
+    public func completions(before: String, prefix: String, after: String = "") -> [String] {
         guard before.utf8.count <= 128 * 1024, let tokens = try? GraphQLToken.read(before),
-            tokens.last?.kind != .comment || before.last?.isNewline == true
+            tokens.last?.kind != .comment
+                || before.utf8.dropFirst(tokens.last?.offset ?? 0).contains(where: {
+                    $0 == 10 || $0 == 13
+                })
         else { return [] }
         let parser = GraphQLDocument(tokens: tokens, schema: self, cursor: true)
+        if before.trimmingCharacters(in: .whitespacesAndNewlines).hasSuffix("..."),
+            after.utf8.count <= 128 * 1024,
+            let tail = try? GraphQLToken.read(after).filter({ $0.kind != .comment })
+        {
+            for i in tail.indices
+            where i + 3 < tail.count && tail[i].text == "fragment"
+                && tail[i + 1].kind == .name && tail[i + 2].text == "on"
+                && tail[i + 3].kind == .name
+            {
+                parser.laterFragments[tail[i + 1].text] = tail[i + 3].text
+            }
+        }
         try? parser.parse()
         return parser.suggestions.filter { $0.hasPrefix(prefix) }.sorted().prefix(100).map { $0 }
     }

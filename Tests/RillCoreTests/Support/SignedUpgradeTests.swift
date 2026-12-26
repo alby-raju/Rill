@@ -15,6 +15,7 @@ final class SignedUpgradeTests: XCTestCase, @unchecked Sendable {
 
     private func release(
         immutable: Bool = true, host: String = "github.com",
+        newerMissingImage: Bool = false, automatic: Bool = false,
         digest: String = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     )
         throws -> RillRelease
@@ -30,8 +31,30 @@ final class SignedUpgradeTests: XCTestCase, @unchecked Sendable {
                 ]
             ],
         ]
-        return try XCTUnwrap(RillUpdates.parse(JSONSerialization.data(withJSONObject: [entry])))
+        var entries = [entry]
+        if newerMissingImage {
+            entries.append(["tag_name": "v2.2.0", "draft": false, "prerelease": false])
+        }
+        return try XCTUnwrap(
+            RillUpdates.parse(
+                JSONSerialization.data(withJSONObject: entries), requireImage: automatic))
     }
+    func testDiscoveryUsesInstalledChannelAndFindsInstallableReleaseBehindMissingImage() throws {
+        let stable = "v" + RillVersion.number
+        XCTAssertEqual(RillUpdates.installedTag(stable), stable)
+        XCTAssertEqual(RillUpdates.installedTag(stable + "-dev.42"), stable + "-dev.42")
+        for invalid in ["v9.9.9", stable + "-dev.0", stable + "/test"] {
+            XCTAssertEqual(RillUpdates.installedTag(invalid), RillUpdates.installedTag(nil))
+        }
+        XCTAssertEqual(try release(newerMissingImage: true).tag, "v2.2.0")
+        XCTAssertEqual(try release(newerMissingImage: true, automatic: true).tag, "v2.1.6")
+        XCTAssertNil(
+            try RillUpdates.parse(
+                Data(
+                    #"[{"tag_name":"v2.1.6","draft":false,"prerelease":false,"immutable":false}]"#
+                        .utf8), requireImage: true))
+    }
+
     func testImmutableArchSpecificMetadataAndExactArtifactHash() throws {
         XCTAssertFalse(SignedUpgrade.canOffer)
         XCTAssertFalse(try release(immutable: false).hasSignedImageCandidate)

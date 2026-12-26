@@ -8,6 +8,7 @@ struct BodyComposer: View {
         Binding(
             get: { request.bodyMode ?? .text },
             set: { next in
+                if request.bodyMode == .text || next == .text { request.hasTextAlternative = true }
                 if next == .binary && request.binaryContentType == nil {
                     request.binaryContentType = "application/octet-stream"
                 } else if request.bodyMode == .binary && request.binaryContentType == nil {
@@ -27,14 +28,6 @@ struct BodyComposer: View {
                 RillSelect(title: "Body type", value: mode.wrappedValue.rawValue, selection: mode) {
                     ForEach(RequestBodyMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
                 }.frame(width: RillControlWidth.selector)
-            }
-            if (request.method == .GET || request.method == .HEAD)
-                && request.bodyMode != RequestBodyMode.none
-            {
-                RillNotice(
-                    text:
-                        "\(request.method.rawValue) sends no body. Your payload settings are kept for other methods."
-                )
             }
             switch request.bodyMode {
             case .none?:

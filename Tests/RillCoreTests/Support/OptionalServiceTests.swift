@@ -81,6 +81,34 @@ final class OptionalServiceTests: XCTestCase, @unchecked Sendable {
             try RequestSuggestion.draft(#"{"method":"GET","url":"http://x:y@example.test"}"#))
     }
 
+    func testModelRequestRegenerationEditingAndIsolation() async throws {
+        guard let base = ProcessInfo.processInfo.environment["RILL_TEST_LIVE_URL"] else {
+            throw XCTSkip("Requires the loopback service from scripts/test.sh.")
+        }
+        let url = base + "/api/generate"
+        XCTAssertThrowsError(
+            try RequestSuggestion.providerRequest(endpoint: url, prompt: "items", provider: .ollama)
+        )
+        XCTAssertThrowsError(
+            try RequestSuggestion.providerRequest(endpoint: url, prompt: "items", provider: .device)
+        )
+        XCTAssertThrowsError(
+            try RequestSuggestion.draft(
+                #"{"method":"GET","url":"https://example.test?api_key=bad"}"#))
+        for text in ["first", "second"] {
+            let reply = try await RequestSuggestion.generate(
+                endpoint: url, prompt: text, provider: .ollama, model: "test:1")
+            XCTAssertEqual(try RequestSuggestion.draft(reply).body, text)
+            let draft = try RequestSuggestion.draft(
+                reply.replacingOccurrences(of: text, with: "edited"))
+            var editor = EditorSessionState()
+            let workspace = Workspace.starter
+            try editor.update(draft, savedIn: workspace)
+            XCTAssertEqual(editor.request(draft.id, in: workspace)?.body, "edited")
+            XCTAssertNil(draft.collectionID)
+            XCTAssertFalse(workspace.requests.contains(where: { $0.id == draft.id }))
+        }
+    }
     func testPromptOnlyLoopbackProviderDoesNotFollowRedirects() async throws {
         guard let base = ProcessInfo.processInfo.environment["RILL_TEST_LIVE_URL"] else {
             throw XCTSkip("Requires the loopback service from scripts/test.sh.")

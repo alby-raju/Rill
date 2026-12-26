@@ -4,8 +4,8 @@ set -euo pipefail
 RILL_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$RILL_ROOT"
 RILL_MODE="${1:-}"
-if [[ "$RILL_MODE" != "" && "$RILL_MODE" != "--screenshots" && "$RILL_MODE" != "--selectors" ]]; then
-  echo 'Usage: bash scripts/render-ui-previews.sh [--screenshots|--selectors]' >&2
+if [[ "$RILL_MODE" != "" && "$RILL_MODE" != "--screenshots" && "$RILL_MODE" != "--selectors" && "$RILL_MODE" != "--services" ]]; then
+  echo 'Usage: bash scripts/render-ui-previews.sh [--screenshots|--selectors|--services]' >&2
   exit 2
 fi
 swift build --product Rill
@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 executable, root, mode = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
-destination = root / ("docs/images" if mode == "--screenshots" else "dist/ui-review")
+destination = root / ("docs/images" if mode in ("--screenshots","--services") else "dist/ui-review")
 destination.mkdir(parents=True, exist_ok=True)
 states = [
     ("selector-layout-accessible", "dark", 1050),
@@ -25,6 +25,8 @@ states = [
     ("selector-layout", "light", 1440),
     ("selector-environment", "dark", 1050),
     ("selector-environment", "light", 1440),
+    ("account-sync", "light", 1050),
+    ("request-suggestion", "dark", 1050),
     ("workspace-tools", "dark", 1050),
     ("authentication-profiles", "light", 1050),
     ("authentication-secrets", "light", 1050),
@@ -54,13 +56,15 @@ states = [
 ]
 if mode == "--screenshots":
     states = [("response-passed", "dark", 1440), ("empty", "light", 1050)]
+elif mode == "--services":
+    states = [("account-sync","light",1050), ("request-suggestion","dark",1050), ("environment-editor","light",1050)]
 elif mode == "--selectors":
     states = [state for state in states if state[0].startswith("selector-")]
 for state, theme, width in states:
     name = (
         {"response-passed": "workbench-dark", "empty": "welcome-light"}[state]
         if mode == "--screenshots"
-        else f"{state}-{theme}"
+        else state if mode=="--services" else f"{state}-{theme}"
     )
     target = destination / (name + ".png")
     subprocess.run(
@@ -73,8 +77,8 @@ for state, theme, width in states:
             "--ui-width",
             str(width),
             "--ui-height",
-            "700" if state.startswith("selector-") else "920",
-            *(["--ui-window-preview", "yes"] if mode == "--screenshots" else []),
+            "700" if state.startswith("selector-") else "750" if mode == "--services" else "920",
+            *(["--ui-window-preview", "yes"] if mode in ("--screenshots","--services") else []),
             "--ui-snapshot",
             str(target),
         ],

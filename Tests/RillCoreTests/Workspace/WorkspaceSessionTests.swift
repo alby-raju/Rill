@@ -105,9 +105,14 @@ final class TestCredentials: CredentialStore, @unchecked Sendable {
         let first = WorkspaceSession(url: file, credentials: credentials)
         let second = WorkspaceSession(url: file, credentials: credentials)
         var a = try await first.open()
-        var b = try await second.open()
+        let b = try await second.open()
+        try await second.requireCurrentRevision()
         a.requests[0].credential = "new-secret"
         try await first.save(a)
+        do {
+            try await second.requireCurrentRevision()
+            XCTFail("A stale session was allowed to publish")
+        } catch { XCTAssertEqual(error as? WorkspaceError, .conflict) }
         do {
             try await second.save(b)
             XCTFail("Stale credential write was accepted")

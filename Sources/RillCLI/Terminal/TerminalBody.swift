@@ -24,7 +24,19 @@ struct TerminalBody {
     }
 
     static func part(_ name: String, _ source: String) throws -> Part {
-        let components = source.components(separatedBy: ";")
+        var components: [String] = []
+        var item = ""
+        var escaped = false
+        for character in source {
+            if character == ";" && !escaped {
+                components.append(TerminalRequest.unescape(item))
+                item = ""
+            } else {
+                item.append(character)
+            }
+            escaped = !escaped && character == "\\"
+        }
+        components.append(TerminalRequest.unescape(item))
         let path = components[0]
         let url = URL(fileURLWithPath: path)
         let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType
@@ -111,7 +123,7 @@ struct TerminalBody {
         var descriptor = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
         while true {
             try Task.checkCancellation()
-            guard .now < deadline else { throw CLIError.usage("Standard input timed out.") }
+            guard .now < deadline else { throw TerminalFailure.timeout }
             let ready = poll(&descriptor, 1, 0)
             if ready == 0 {
                 try await Task.sleep(for: .milliseconds(10))
