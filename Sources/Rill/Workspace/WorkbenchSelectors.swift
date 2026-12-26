@@ -82,6 +82,12 @@ struct EnvironmentSelectionPanel: View {
             if store.workspace.environments.count > 5 {
                 TextField("Find environment", text: $search).textFieldStyle(RillTextFieldStyle())
                     .focused($searchFocused).onAppear { searchFocused = true }
+                    .onSubmit {
+                        guard !search.isEmpty, matches.count == 1, let match = matches.first
+                        else { return }
+                        choose(match.id)
+                    }
+                    .accessibilityHint("Press Return to select a single matching environment")
             }
             ScrollView {
                 LazyVStack(spacing: 3) {

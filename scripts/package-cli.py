@@ -110,6 +110,12 @@ def main() -> None:
             "dirtySource": bool(run("git", "-C", str(ROOT), "status", "--porcelain").strip()),
             "architecture": platform.machine(),
             "signing": "ad-hoc development; not notarized",
+            "packageResolvedSHA256": hashlib.sha256(
+                (ROOT / "Package.resolved").read_bytes()
+            ).hexdigest(),
+            "noticesSHA256": hashlib.sha256(
+                (ROOT / "THIRD_PARTY_NOTICES.txt").read_bytes()
+            ).hexdigest(),
             "verification": ["relocated doctor", "signature", "protobuf includes", "loopback HTTP"],
         }
         (DIST / (name + ".provenance.json")).write_text(

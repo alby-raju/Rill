@@ -193,6 +193,143 @@ def corpus(base: str) -> list[tuple[str, dict, dict, bool, list[str]]]:
     )
     return [
         (
+            "bracket-header-and-alias",
+            collection(
+                [
+                    item(
+                        "Read token",
+                        base + "/read-header",
+                        [
+                            event(
+                                "const reply = pm.response.json(); pm.environment.set('seen', reply['seen']['x-case-value']); pm.test('payload', function () { pm.response.to.have.header('X-Token'); pm.expect(reply.token).to.eql('synthetic-token'); });"
+                            )
+                        ],
+                        {"X-Case-Value": "field"},
+                    ),
+                    item("Write", base + "/write-header", headers={"X-Case-Echo": "{{seen}}"}),
+                ]
+            ),
+            {},
+            True,
+            ["seen"],
+        ),
+        (
+            "nested-truthy",
+            collection(
+                [
+                    item(
+                        "Choose",
+                        base + "/truth",
+                        [
+                            event(
+                                "if (!pm.environment.get('missing')) { if (pm.variables.get('sw') !== 'yes') { pm.environment.set('branch', 'inner'); } else { pm.environment.set('branch', 'else'); } }",
+                                "prerequest",
+                            ),
+                            event(test()),
+                        ],
+                        {"X-Case-Branch": "{{branch}}"},
+                    )
+                ]
+            ),
+            {"sw": "no"},
+            True,
+            ["branch"],
+        ),
+        (
+            "failed-callback-continues",
+            collection(
+                [
+                    item(
+                        "Multiple",
+                        base + "/multi",
+                        [
+                            event(
+                                "pm.test('fail', function () { pm.expect(pm.response.json().token).to.equal('wrong'); pm.response.to.have.status(404); }); "
+                                + test()
+                                + " pm.environment.set('continued', 'true');"
+                            )
+                        ],
+                    )
+                ]
+            ),
+            {},
+            False,
+            ["continued"],
+        ),
+        (
+            "nested-inherited-header",
+            collection(
+                [
+                    {
+                        "name": "Outer",
+                        "event": [event("pm.environment.set('part', 'outer');", "prerequest")],
+                        "item": [
+                            {
+                                "name": "Inner",
+                                "event": [
+                                    event(
+                                        "pm.request.headers.upsert({value:pm.environment.get('part') + '-inner',key:'X-Case-Scope'});",
+                                        "prerequest",
+                                    )
+                                ],
+                                "item": [item("First", base + "/nested")],
+                            }
+                        ],
+                    }
+                ],
+                [event("pm.environment.set('part', 'root');", "prerequest")],
+            ),
+            {},
+            True,
+            ["part"],
+        ),
+        (
+            "final-branch-wins",
+            collection(
+                [
+                    item(
+                        "Dispatch",
+                        base + "/dispatch",
+                        [
+                            event(
+                                test()
+                                + " pm.execution.setNextRequest(null); pm.execution.setNextRequest('Finish');"
+                            )
+                        ],
+                    ),
+                    item("Unused", base + "/never"),
+                    item("Finish", base + "/finish"),
+                ]
+            ),
+            {},
+            True,
+            [],
+        ),
+        (
+            "scoped-read-empty",
+            collection(
+                [
+                    item(
+                        "Empty",
+                        base + "/empty",
+                        [
+                            event(
+                                "pm.environment.set('fallback', ''); pm.environment.set('copy', pm.collectionVariables.get('fallback'));",
+                                "prerequest",
+                            ),
+                            event(
+                                "pm.test('empty override', () => { pm.expect(pm.environment.get('fallback')).to.equal(''); });"
+                            ),
+                        ],
+                        {"X-Case-Value": "x{{fallback}}y", "X-Case-Copy": "{{copy}}"},
+                    )
+                ]
+            ),
+            {},
+            True,
+            ["copy", "fallback"],
+        ),
+        (
             "header-mutations",
             collection(
                 [
@@ -281,6 +418,90 @@ def values(path: Path) -> dict:
     }
 
 
+def inventory(cli, collection_file, env, *, translate, valid):
+    result = subprocess.run(
+        [
+            cli,
+            "preflight",
+            collection_file,
+            "--environment-file",
+            env,
+            "--script-inventory",
+            "--json",
+            *(["--translate-scripts"] if translate else []),
+        ],
+        capture_output=True,
+        timeout=15,
+    )
+    assert result.returncode == (0 if valid else 2), result.stderr
+    assert b"PRIVATE" not in result.stdout + result.stderr
+    report = json.loads(result.stdout)
+    assert not report["sendsRequests"] and report["passed"] == valid
+    return report["checks"]["scriptInventory"]["sources"]
+
+
+def verify_statements(cli, source, env, reference):
+    for translate in (False, True):
+        sources = inventory(cli, source, env, translate=translate, valid=translate)
+        positions = []
+        for block in sources:
+            for construct in block["constructs"]:
+                assert construct["classification"] == ("translated" if translate else "recognized")
+                positions.append(
+                    f"{block['location']} {construct['line']}:{construct['byteColumn']} {construct['code']}"
+                )
+        assert positions == reference["statements"], (positions, reference["statements"])
+
+
+def verify_blockers(cli, source, env, base):
+    # Grammar recognition can survive a rejected plan, but translation cannot.
+    first = "pm.environment.unset('PRIVATE');"
+    prefix = "/* π */  "
+    for unsupported in [
+        "pm.sendRequest('PRIVATE');",
+        "pm.variables.clear();",
+        "pm.iterationData.set('PRIVATE', 'value');",
+        "pm.vault.get('PRIVATE');",
+        "require('PRIVATE');",
+        "pm.test.skip('PRIVATE', function(){});",
+        "pm.request.body.update('PRIVATE');",
+        "pm.environment.clear();",
+        "pm.PRIVATE();",
+        "@",
+        "`PRIVATE`",
+    ]:
+        source.write_text(
+            json.dumps(
+                collection(
+                    [
+                        item("First", base + "/first"),
+                        item(
+                            "Later", base + "/later", [event(first + "\r\n" + prefix + unsupported)]
+                        ),
+                    ]
+                )
+            )
+        )
+        blocks = inventory(cli, source, env, translate=True, valid=False)
+        assert blocks[0]["constructs"][0]["classification"] == "recognized"
+        assert blocks[1]["location"] == "/item/1/event/0"
+        assert blocks[1]["constructs"] == [
+            {
+                "classification": "recognized",
+                "code": "pm.environment.unset",
+                "line": 1,
+                "byteColumn": 1,
+            },
+            {
+                "classification": "unsupported",
+                "code": "script.unsupportedSyntax",
+                "line": 2,
+                "byteColumn": 1 + len(prefix.encode()),
+            },
+        ], (unsupported, blocks[1])
+    print("PASS 11 unsupported constructs with exact CRLF and UTF-8 byte positions")
+
+
 def run(cli: Path) -> None:
     baseline = json.loads((HERE / "reference.json").read_text())
     cases = baseline["cases"]
@@ -316,6 +537,9 @@ def run(cli: Path) -> None:
                         }
                     )
                 )
+                Fixture.records.clear()
+                verify_statements(cli, collection_file, env, reference)
+                assert not Fixture.records, "Offline inspection sent traffic"
                 expected_wire = reference["wire"]
                 rill_report, rill_env = root / "rill.json", root / "rill-env.json"
                 Fixture.records.clear()
@@ -370,6 +594,9 @@ def run(cli: Path) -> None:
                 print(
                     f"PASS {name}: {len(actual_wire)} HTTP requests, {checks} checks, {failed} failures"
                 )
+            Fixture.records.clear()
+            verify_blockers(cli, collection_file, env, base)
+            assert not Fixture.records
             # Unknown and remote source must fail before even the first request.
             for source in [
                 event("unknownPrivateCall('private-source');"),

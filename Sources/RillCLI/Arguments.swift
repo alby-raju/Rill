@@ -7,6 +7,7 @@ struct Arguments: Sendable {
     var command = "help", operands: [String] = [], values: [String: [String]] = [:],
         flags: Set<String> = []
     var referencedRunInputs: [URL] = []
+    var configuredOverrideCount = 0
     static let booleanOptions: Set<String> = Set([
         "quiet", "detail", "json", "apply", "continue-on-failure", "allow-insecure",
         "allow-lan", "overwrite", "show-messages", "help", "version", "insecure",
@@ -14,7 +15,7 @@ struct Arguments: Sendable {
         "include-system-roots", "cookies", "script-inventory", "translate-scripts", "dry-run",
         "multipart", "offline", "raw-preview", "stdin", "no-follow", "body-stdout", "pretty-json",
         "pretty-xml",
-        "headers-stdout", "from-har",
+        "headers-stdout", "from-har", "all-saved",
     ]).union(RequestTransportOptions.flags)
     static let valueOptions: Set<String> = Set([
         "color", "workspace", "environment", "tls", "iterations", "delay", "retries",
@@ -30,10 +31,11 @@ struct Arguments: Sendable {
         "client-secret-name", "scope", "save-secret", "plugins-dir", "trust-file", "plugin",
         "service", "wait", "send", "auth-profile", "proto-include", "collection",
         "environment-file", "env-var", "ssl-client-cert", "ssl-client-key", "folder",
+        "folder-pointer",
         "iteration-data", "iteration-data-format", "globals", "export-environment", "export-scope",
         "ca-cert", "ssl-client-p12", "ssl-passphrase-file", "ssl-client-origin", "ssl-client-map",
         "binary-file", "form", "download", "attachments", "session", "session-key-file",
-        "request-id",
+        "request-id", "execution-limit",
     ]).union(RequestTransportOptions.values)
     init(_ input: [String]) throws {
         guard input.count <= 512, input.reduce(0, { $0 + $1.utf8.count }) <= 2 * 1024 * 1024 else {
@@ -109,12 +111,14 @@ struct Arguments: Sendable {
             throw CLIError.usage("Comparison rules require report-diff.")
         }
         let preflightOnly: Set<String> = [
-            "environment-file", "env-var", "ssl-client-cert", "ssl-client-key", "folder", "globals",
+            "environment-file", "env-var", "ssl-client-cert", "ssl-client-key", "folder",
+            "folder-pointer", "globals",
         ]
         let allowedInputs: Set<String> =
             command == "run"
             ? [
-                "env-var", "environment-file", "folder", "ssl-client-cert", "ssl-client-key",
+                "env-var", "environment-file", "folder", "folder-pointer", "ssl-client-cert",
+                "ssl-client-key",
                 "globals",
             ]
             : command == "request" ? ["env-var", "ssl-client-cert", "ssl-client-key"] : []
@@ -196,8 +200,21 @@ struct Arguments: Sendable {
         if command != "run", flags.contains("dry-run") {
             throw CLIError.usage("--dry-run is supported only by file runs.")
         }
-        if command != "run", flags.contains("cookies") {
-            throw CLIError.usage("--cookies is supported only by file runs.")
+        let savedRun = ["run-request", "run-collection", "run-folder", "contract-check"].contains(
+            command)
+        if !savedRun, command != "run", flags.contains("cookies") {
+            throw CLIError.usage("--cookies requires a file or saved request/collection run.")
+        }
+        if !savedRun, value("execution-limit") != nil {
+            throw CLIError.usage("--execution-limit requires a saved request/collection run.")
+        }
+        if flags.contains("all-saved") {
+            guard command == "run-collection", operands.isEmpty,
+                value("workspace")?.isEmpty == false
+            else {
+                throw CLIError.usage(
+                    "Use run-collection --all-saved --workspace FILE without a collection operand.")
+            }
         }
         if command != "run", value("export-environment") != nil || value("export-scope") != nil {
             throw CLIError.usage("--export-environment is supported only by file runs.")
@@ -219,6 +236,7 @@ struct Arguments: Sendable {
         }
         if flags.contains("version") { command = "version" }
     }
+    var folderSelected: Bool { value("folder") != nil || value("folder-pointer") != nil }
     func value(_ name: String) -> String? { values[name]?.first }
     func required(_ name: String) throws -> String {
         guard let value = value(name), !value.isEmpty else {
@@ -244,6 +262,12 @@ struct Arguments: Sendable {
         configuration.delayMilliseconds = try integer("delay", default: 0)
         configuration.retryDelayMilliseconds = try integer("retry-delay", default: 0)
         configuration.stopOnFailure = !flags.contains("continue-on-failure")
+        configuration.cookieSession = flags.contains("cookies")
+        configuration.executionLimit = try integer(
+            "execution-limit", default: configuration.executionLimit)
+        guard (1...10_000).contains(configuration.executionLimit) else {
+            throw CLIError.usage("--execution-limit requires 1 to 10000 attempts.")
+        }
         return configuration
     }
     func seconds(_ name: String = "timeout", default fallback: Double = 30) throws -> Double {
@@ -399,6 +423,7 @@ let usage = """
 
       preflight FILE               Offline Postman v2 collection inspection; sends no requests
           --folder /Parent/Child   Exact folder names; escape ~ as ~0 and / as ~1
+          --folder-pointer /item/1/item/0   Alternative zero-based folder indices
           --translate-scripts      Validate the finite native script subset; never evaluate JavaScript
           --script-inventory       Redacted source locations, inheritance counts and lexical API hints
           --globals FILE           Postman globals JSON; lower precedence than collection variables
@@ -407,6 +432,7 @@ let usage = """
           --json                   Structured diagnostics; exit 2 for blocked inputs
       run COLLECTION.json          Run Postman v2 (default) or native inputs without desktop setup
           --folder /Parent/Child   Selected subtree; inherited scripts/settings still checked
+          --folder-pointer /item/1/item/0   Alternative zero-based folder indices from HTML reports
           --format native          Read a native Rill workspace file without opening Keychain
           --collection NAME_OR_ID --environment NAME_OR_ID   Native selection
           --allow-insecure         Native insecure profiles require explicit opt-in
@@ -437,7 +463,7 @@ let usage = """
           --output FILE --timeout SECONDS   Explicit last-response export and request timeout
           --json | --detail        Unsupported scripts/inputs block before traffic
       project-inspect FILE         Read JSON request pointers with line and byte locations
-      project-diff BEFORE AFTER    Compare native or Postman JSON field changes without values
+      project-diff BEFORE AFTER    Compare like JSON formats without showing values
       report-diff BEFORE AFTER     Compare versioned reports/raw snapshots; --metadata-only
           --ignore-json POINTER --ignore-header NAME (repeatable) --strict-headers
           --latency-percent N --latency-floor MS --json; unknown data cannot prove equality
@@ -480,6 +506,8 @@ let usage = """
       list | search TEXT           List saved IDs/names; search metadata
       run-request NAME_OR_ID       Run one saved request through shared workflow engine
       run-collection NAME_OR_ID    Run a collection; run-folder is an alias
+      run-collection --all-saved --workspace FILE   Everything in the saved workspace
+          --cookies --execution-limit N   Saved runs use a private jar and 1–10000 attempt budget when selected
       backup --output FILE        Credential-omitting native backup
       restore FILE --apply         Restore with a retained pre-restore backup
       diagnostics --output FILE   Allowlisted support data

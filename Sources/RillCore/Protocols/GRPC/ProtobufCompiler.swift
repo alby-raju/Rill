@@ -1,13 +1,20 @@
 import Foundation
 
 public enum ProtobufCompiler {
+    /// Resolve an installer or Homebrew link before looking for the packaged compiler.
+    /// The directory containing the link may also contain unrelated host tools.
+    private static var resourceDirectories: [URL] {
+        guard
+            let directory = Bundle.main.executableURL?.resolvingSymlinksInPath()
+                .deletingLastPathComponent()
+        else { return [] }
+        return [
+            directory.deletingLastPathComponent().appendingPathComponent("Resources"), directory,
+        ]
+    }
+
     public static func bundledExecutable() throws -> URL {
-        let candidates = [
-            Bundle.main.resourceURL?.appendingPathComponent("protoc"),
-            Bundle.main.executableURL?.deletingLastPathComponent().appendingPathComponent("protoc"),
-            Bundle.main.executableURL?.deletingLastPathComponent().deletingLastPathComponent()
-                .appendingPathComponent("Resources/protoc"),
-        ].compactMap { $0 }
+        let candidates = resourceDirectories.map { $0.appendingPathComponent("protoc") }
         guard
             let url = candidates.first(where: {
                 FileManager.default.isExecutableFile(atPath: $0.path)
@@ -19,11 +26,9 @@ public enum ProtobufCompiler {
         _ source: URL, importRoots: [URL] = [], compiler: URL? = nil, wellKnownRoot: URL? = nil
     ) async throws -> ProtobufSchema {
         let executable = try compiler ?? bundledExecutable()
-        let includeCandidates = [
-            Bundle.main.resourceURL?.appendingPathComponent("protobuf-includes"),
-            Bundle.main.executableURL?.deletingLastPathComponent().deletingLastPathComponent()
-                .appendingPathComponent("Resources/protobuf-includes"),
-        ].compactMap { $0 }
+        let includeCandidates = resourceDirectories.map {
+            $0.appendingPathComponent("protobuf-includes")
+        }
         let bundledIncludes =
             wellKnownRoot
             ?? includeCandidates.first { FileManager.default.fileExists(atPath: $0.path) }
@@ -49,9 +54,12 @@ public enum ProtobufCompiler {
             attributes: [.posixPermissions: 0o700])
         defer { try? FileManager.default.removeItem(at: temporary) }
         let output = temporary.appendingPathComponent("schema.desc")
+        // protoc matches --proto_path textually. Use the same spelling for a source
+        // under a linked directory, including the /private/var and /var aliases.
+        let input = root.appendingPathComponent(source.lastPathComponent)
         let arguments =
             ["--descriptor_set_out=" + output.path, "--include_imports"]
-            + roots.map { "--proto_path=" + $0.path } + [source.path]
+            + roots.map { "--proto_path=" + $0.path } + [input.path]
         let result = try await BoundedProcess.run(
             executable: executable, arguments: arguments, directory: root, timeout: 10,
             outputLimit: 65536, diagnosticsLimit: 65536,

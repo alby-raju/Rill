@@ -166,6 +166,85 @@ public enum PostmanImporter {
                 "Nested folders become collection breadcrumbs; grouping-only parents are omitted. Supported inherited auth is flattened onto each request; future parent edits do not propagate."
             )
         }
+        /// The Postman collection SDK serializes Url without a raw string.
+        /// Accept literal HTTP(S) components only. Never reinterpret credentials,
+        /// unbound path variables, fragments, or delimiters hidden in a segment.
+        func sdkAddress(_ address: [String: Any], into result: inout RequestDraft) throws {
+            let allowed: Set<String> = ["protocol", "host", "port", "path", "query", "variable"]
+            guard Set(address.keys).isSubset(of: allowed),
+                let scheme = address["protocol"] as? String, ["http", "https"].contains(scheme),
+                let host = address["host"] as? [String], !host.isEmpty, host.count <= 127,
+                host.allSatisfy({ label in
+                    (1...63).contains(label.utf8.count) && !label.hasPrefix("-")
+                        && !label.hasSuffix("-")
+                        && label.utf8.allSatisfy {
+                            (48...57).contains($0) || (65...90).contains($0)
+                                || (97...122).contains($0) || $0 == 45
+                        }
+                }), host.joined(separator: ".").utf8.count <= 253,
+                address["variable"] == nil || (address["variable"] as? [Any])?.isEmpty == true
+            else { throw PostmanImportError.unsupported }
+            var url = scheme + "://" + host.joined(separator: ".")
+            if let port = address["port"] {
+                guard let text = port as? String, let number = UInt16(text), number > 0,
+                    String(number) == text
+                else { throw PostmanImportError.unsupported }
+                url += ":" + text
+            }
+            if let path = address["path"] {
+                guard let segments = path as? [String], segments.count <= 10_000,
+                    segments.allSatisfy({ segment in
+                        guard !segment.contains(where: { "/?#\\".contains($0) }),
+                            let decoded = segment.removingPercentEncoding
+                        else { return false }
+                        return decoded != "." && decoded != ".."
+                    })
+                else { throw PostmanImportError.unsupported }
+                if !segments.isEmpty { url += "/" + segments.joined(separator: "/") }
+            }
+            if let query = address["query"] {
+                guard let rows = query as? [[String: Any]], rows.count <= 10_000 else {
+                    throw PostmanImportError.unsupported
+                }
+                let hasDisabled = rows.contains { $0["disabled"] as? Bool == true }
+                var pairs: [String] = []
+                for row in rows {
+                    try Task.checkCancellation()
+                    guard let key = row["key"] as? String, !key.isEmpty,
+                        !key.contains(where: { "&=#".contains($0) }),
+                        row["value"] is NSNull || row["value"] is String
+                    else { throw PostmanImportError.unsupported }
+                    if let flag = row["disabled"] {
+                        guard let number = flag as? NSNumber,
+                            CFGetTypeID(number) == CFBooleanGetTypeID()
+                        else { throw PostmanImportError.unsupported }
+                    }
+                    let value = row["value"] as? String
+                    guard value?.contains(where: { "&#".contains($0) }) != true else {
+                        throw PostmanImportError.unsupported
+                    }
+                    if hasDisabled {
+                        // Keep disabled rows editable without double-encoding active ones.
+                        guard let name = key.removingPercentEncoding,
+                            let value, let text = value.removingPercentEncoding,
+                            HTTPEncoding.component(name) == key,
+                            HTTPEncoding.component(text) == value
+                        else { throw PostmanImportError.unsupported }
+                        var field = Field(name: name, value: text)
+                        field.enabled = row["disabled"] as? Bool != true
+                        result.parameters.append(field)
+                    } else {
+                        pairs.append(key + (value.map { "=" + $0 } ?? ""))
+                    }
+                }
+                if !pairs.isEmpty { url += "?" + pairs.joined(separator: "&") }
+            }
+            guard url.utf8.count <= 16_384,
+                let parsed = URL(string: url, encodingInvalidCharacters: false),
+                parsed.absoluteString == url, parsed.host == host.joined(separator: ".")
+            else { throw PostmanImportError.unsupported }
+            result.url = url
+        }
         func request(_ value: Any?, inherited: [String: Any]?) throws -> RequestDraft {
             let object: [String: Any]
             if let value = value as? String {
@@ -212,7 +291,11 @@ public enum PostmanImporter {
                     warnings.insert(
                         "Raw URL spelling is authoritative; query metadata is not appended twice.")
                 }
-                if address["variable"] != nil { throw PostmanImportError.unsupported }
+                if address["variable"] != nil && (address["variable"] as? [Any])?.isEmpty != true {
+                    throw PostmanImportError.unsupported
+                }
+            } else if let address = object["url"] as? [String: Any], address["raw"] == nil {
+                try sdkAddress(address, into: &result)
             } else {
                 throw PostmanImportError.unsupported
             }

@@ -48,12 +48,12 @@ extension RillCLI {
                 || (args.value("collection") == nil && args.value("environment") == nil
                     && !args.flags.contains("allow-insecure")),
             format != "native"
-                || (args.value("folder") == nil && args.value("environment-file") == nil
+                || (!args.folderSelected && args.value("environment-file") == nil
                     && args.value("globals") == nil && args.value("attachments") == nil
                     && !args.flags.contains("translate-scripts"))
         else {
             throw CLIError.usage(
-                "Postman runs use --folder/--globals/--environment-file/--attachments; native runs use --collection/--environment and optional --allow-insecure. Choose --format postman|native explicitly; no requests sent."
+                "Postman runs use --folder/--folder-pointer/--globals/--environment-file/--attachments; native runs use --collection/--environment and optional --allow-insecure. Choose --format postman|native explicitly; no requests sent."
             )
         }
         var config = RunConfiguration()
@@ -94,29 +94,33 @@ extension RillCLI {
         }
         if !dryRun { try validateFileRunOutputs(args) }
         let iterationData: IterationData?
-        do {
-            iterationData = try args.value("iteration-data").map { path in
-                let name =
-                    args.value("iteration-data-format")
-                    ?? URL(fileURLWithPath: path).pathExtension.lowercased()
-                guard let format = IterationData.Format(rawValue: name) else {
-                    throw CLIError.usage(
-                        "Iteration data needs a .json/.csv extension or --iteration-data-format json|csv. No requests sent; path omitted."
-                    )
-                }
-                return try IterationData(
+        let iterationFormat: IterationData.Format?
+        if let path = args.value("iteration-data") {
+            let name =
+                args.value("iteration-data-format")
+                ?? URL(fileURLWithPath: path).pathExtension.lowercased()
+            guard let format = IterationData.Format(rawValue: name) else {
+                throw CLIError.usage(
+                    "Iteration data needs a .json/.csv extension or --iteration-data-format json|csv. No requests sent; path omitted."
+                )
+            }
+            do {
+                let data = try IterationData(
                     data: BoundedFileInput.read(
                         URL(fileURLWithPath: path), limit: IterationData.maximumBytes),
                     format: format)
+                iterationData = data
+                iterationFormat = format
+                config.iterations = data.rows.count
+            } catch is CancellationError { throw CancellationError() } catch {
+                throw CLIError.usage(
+                    "Could not read bounded UTF-8 JSON/CSV iteration rows. Check shape, unique variable names, quoting and row/value limits. No requests sent; data content omitted."
+                )
             }
-        } catch is CancellationError { throw CancellationError() } catch let error as CLIError {
-            throw error
-        } catch {
-            throw CLIError.usage(
-                "Could not read bounded UTF-8 JSON/CSV iteration rows. Check shape, unique variable names, quoting and row/value limits. No requests sent; data content omitted."
-            )
+        } else {
+            iterationData = nil
+            iterationFormat = nil
         }
-        if let iterationData { config.iterations = iterationData.rows.count }
         let planningTLS = dryRun ? try tlsOptions.planningTLS(args) : nil
         let fileTLS = dryRun ? nil : try tlsOptions.load(args)
         let plan: FileRunPlan
@@ -140,6 +144,7 @@ extension RillCLI {
                             try BoundedFileInput.read(
                                 URL(fileURLWithPath: $0), limit: ResourceLimits.workspaceBytes)
                         }, overrides: args.variableOverrides(), folder: args.value("folder"),
+                        folderPointer: args.value("folder-pointer"),
                         iterationData: iterationData, fileTLS: fileTLS,
                         globals: try args.value("globals").map {
                             try BoundedFileInput.read(
@@ -235,7 +240,7 @@ extension RillCLI {
                 )
             }
             try args.text(
-                "Rill file run · \(format) · \(args.value("folder") != nil ? "selected folder" : args.value("collection") != nil ? "selected collection" : "entire file") · \(requests.count) requests · \(config.iterations) iterations · \(plan.policy)"
+                "Rill file run · \(format) · \(args.folderSelected ? "selected folder" : args.value("collection") != nil ? "selected collection" : "entire file") · \(requests.count) requests · \(config.iterations) iterations · \(plan.policy)"
             )
         }
         let environmentExport: CollectionRunner.EnvironmentExport? =
@@ -244,12 +249,32 @@ extension RillCLI {
                     try args.write(try FinalEnvironmentExport.encode(values), to: path)
                 }
             }
+        config.cookieSession = args.flags.contains("cookies")
         let report = try await plan.run(
             configuration: config, timeout: args.value("timeout") == nil ? nil : timeout,
             exportEnvironment: environmentExport,
-            environmentOnly: args.value("export-scope") != nil,
-            cookieJar: args.flags.contains("cookies") ? CookieJar() : nil)
-        try await reports(report, arguments: args)
+            environmentOnly: args.value("export-scope") != nil)
+        var reproduction: RunReproduction
+        switch plan {
+        case .postman(let postman):
+            reproduction = RunReproduction(
+                target: .postman(folder: postman.folderIndices), configuration: config)
+            reproduction.translateScripts = postman.translatesScripts
+        case .native(let native):
+            reproduction = RunReproduction(
+                target: .native(collection: native.selectedCollectionID), configuration: config,
+                environmentID: native.selectedEnvironmentID)
+        }
+        reproduction.inputs = Set(
+            RunReproduction.Input.allCases.filter { args.value($0.rawValue) != nil })
+        reproduction.iterationFormat = iterationFormat
+        reproduction.timeout = args.value("timeout") == nil ? nil : timeout
+        reproduction.configuredOverrides = args.configuredOverrideCount
+        reproduction.explicitOverrides =
+            (args.values["env-var"]?.count ?? 0) - args.configuredOverrideCount
+        reproduction.includeSystemRoots = args.flags.contains("include-system-roots")
+        reproduction.reviewTLS = !args.flags.isDisjoint(with: ["allow-insecure", "insecure"])
+        try await reports(report, arguments: args, reproduction: reproduction)
         if let output = args.value("comparison-output") {
             try args.write(try RunSnapshotFile.encode(report), to: output)
         }
@@ -286,7 +311,7 @@ extension RillCLI {
                     passed: report.passed, cancelled: report.cancelled, exhausted: report.exhausted,
                     timedOut: report.timedOut ?? false,
                     attempts: report.outcomes.filter { $0.state != .notRun }.count,
-                    folderSelected: args.value("folder") != nil,
+                    folderSelected: args.folderSelected,
                     collectionSelected: args.value("collection") != nil, inputFormat: format,
                     iterationDataRows: iterationData?.rows.count,
                     globalsSupplied: args.value("globals") != nil,
@@ -349,7 +374,7 @@ extension RillCLI {
         switch error {
         case .invalidPath:
             .usage(
-                "--folder requires an absolute, case-sensitive folder path such as /Parent/Child (escape ~ as ~0 and / as ~1), up to 32 levels and 4096 UTF-8 bytes. No requests sent; path omitted."
+                "Choose --folder /Parent/Child (case-sensitive, escape ~ as ~0 and / as ~1, up to 4096 UTF-8 bytes) or --folder-pointer /item/1/item/0 (zero-based indices). Both support 1–32 levels. No requests sent; path omitted."
             )
         case .missingOrAmbiguous:
             .usage(
@@ -437,7 +462,7 @@ private enum FileRunPlan {
         }
         return OfflineRunPlan(
             passed: attachments.allSatisfy(\.bound), inputFormat: format,
-            selection: args.value("folder") != nil
+            selection: args.folderSelected
                 ? "folder" : args.value("collection") != nil ? "collection" : "entireFile",
             environmentSource: environment, iterations: configuration.iterations,
             baseSteps: steps.count * configuration.iterations, retries: configuration.retries,
@@ -447,21 +472,19 @@ private enum FileRunPlan {
 
     func run(
         configuration: RunConfiguration, timeout: Double?,
-        exportEnvironment: CollectionRunner.EnvironmentExport?, environmentOnly: Bool,
-        cookieJar: CookieJar?
+        exportEnvironment: CollectionRunner.EnvironmentExport?, environmentOnly: Bool
     ) async throws -> RunReport {
         switch self {
         case .postman(let plan):
             try await plan.run(
                 configuration: configuration, timeout: timeout,
                 exportEnvironment: exportEnvironment,
-                cookieJar: cookieJar, environmentOnly: environmentOnly
+                environmentOnly: environmentOnly
             )
         case .native(let plan):
             try await plan.run(
                 configuration: configuration, timeout: timeout,
-                exportEnvironment: exportEnvironment,
-                cookieJar: cookieJar
+                exportEnvironment: exportEnvironment
             )
         }
     }

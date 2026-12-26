@@ -44,7 +44,7 @@ private enum ProjectCommand {
                 "Invalid project input \(invalid.file), line \(invalid.line), byte \(invalid.byteColumn)."
         }
         return
-            "Use project-inspect FILE or project-diff BEFORE AFTER with bounded native or Postman v2 JSON."
+            "Use project-inspect FILE or project-diff BEFORE AFTER with matching native, Postman, HTTPie Desktop, Insomnia v4 or HAR 1.2 JSON (up to 8 MiB per file)."
     }
 }
 

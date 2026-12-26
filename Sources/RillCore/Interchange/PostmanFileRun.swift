@@ -12,6 +12,7 @@ public struct PostmanFileRun: Sendable {
     public let attachmentSlots: [PostmanAttachmentSlot]
     private let planningOnly: Bool
     public let sourceLocations: [String: String]
+    public let folderIndices: [Int]
     public let environment: Environment
     public let secrets: NamedSecretResolver
     public var scriptsMayChangeOrder: Bool {
@@ -27,7 +28,7 @@ public struct PostmanFileRun: Sendable {
 
     public static func prepare(
         collection: Data, environment inputEnvironment: Data? = nil,
-        overrides: [String: String] = [:], folder: String? = nil,
+        overrides: [String: String] = [:], folder: String? = nil, folderPointer: String? = nil,
         iterationData: IterationData? = nil, fileTLS: FileTLSConfiguration? = nil,
         globals: Data? = nil, translateScripts: Bool = false, planningOnly: Bool = false,
         attachmentFiles: [String: URL] = [:]
@@ -40,7 +41,8 @@ public struct PostmanFileRun: Sendable {
             overrides.reduce(0, { $0 + $1.key.utf8.count + $1.value.utf8.count })
                 <= ResourceLimits.workspaceBytes
         else { throw PostmanFileRunError.invalidOverrides }
-        let selection = try PostmanFolderSelection.prepare(collection, folder: folder)
+        let selection = try PostmanFolderSelection.prepare(
+            collection, folder: folder, folderPointer: folderPointer)
         let scriptPlan = translateScripts ? try PostmanScriptPlan.prepare(selection) : nil
         if let scriptPlan, !scriptPlan.writes.isDisjoint(with: overrides.keys) {
             throw PostmanScriptPlanError(
@@ -163,7 +165,8 @@ public struct PostmanFileRun: Sendable {
         return Self(
             requests: requests, deferredRequestPositions: deferredRequestPositions,
             attachmentSlots: attachmentSlots,
-            planningOnly: planningOnly, sourceLocations: sourceLocations, environment: environment,
+            planningOnly: planningOnly, sourceLocations: sourceLocations,
+            folderIndices: selection.originalIndices, environment: environment,
             secrets: secrets,
             iterationData: iterationData,
             iterationOverrides: iterationData == nil ? [:] : overrides,

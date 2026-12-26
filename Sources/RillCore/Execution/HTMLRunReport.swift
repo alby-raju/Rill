@@ -3,7 +3,9 @@ import Foundation
 
 extension RunReportExporter {
     /// Called only after the shared report allowlist and resource validation.
-    static func writeHTML(_ report: RunReport, write: (String) throws -> Void) throws {
+    static func writeHTML(
+        _ report: RunReport, reproduction: RunReproduction?, write: (String) throws -> Void
+    ) throws {
         let script = """
             const state = document.getElementById('state');
             const search = document.getElementById('search');
@@ -24,11 +26,30 @@ extension RunReportExporter {
             search.addEventListener('input', filter);
             group.addEventListener('change', filter);
             filter();
+            const copy = document.getElementById('copy');
+            if (copy) {
+              copy.hidden = false;
+              copy.addEventListener('click', async () => {
+                const command = document.getElementById('command');
+                const result = document.getElementById('copied');
+                try {
+                  await navigator.clipboard.writeText(command.textContent);
+                  result.textContent = 'Command copied';
+                } catch {
+                  window.getSelection().selectAllChildren(command);
+                  result.textContent = 'Command selected. Use Copy to copy the selection.';
+                }
+              });
+            }
             """
         let digest = Data(SHA256.hash(data: Data(script.utf8))).base64EncodedString()
         let peak = max(report.outcomes.map(\.duration).max() ?? 0, 0.000001)
         func source(_ outcome: RunAttempt) -> String {
-            report.sources?[outcome.requestID.uuidString] ?? "Saved requests"
+            if let pointer = report.sources?[outcome.requestID.uuidString] { return pointer }
+            if let index = reproduction?.savedPositions[outcome.requestID] {
+                return "/requests/\(index)"
+            }
+            return "Saved requests"
         }
         func folder(_ source: String) -> String {
             let tokens = source.split(separator: "/")
@@ -69,6 +90,7 @@ extension RunReportExporter {
             th, td { text-align: left; padding: .75rem; border-bottom: 1px solid #8885; white-space: nowrap; }
             th { font-weight: 500; } thead th { font-weight: 700; }
             code { font-size: .8rem; } td:last-child { min-width: 10rem; }
+            pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 1rem; background: #8882; }
             .bar { display: block; height: .3rem; background: #169b84; margin-bottom: .3rem; }
             tr[data-state="failed"] td:nth-child(6) { font-weight: 700; }
             [hidden] { display: none; }
@@ -91,19 +113,25 @@ extension RunReportExporter {
             """
         try write(header)
         for outcome in report.outcomes { try write(row(outcome)) }
-        let command: String
-        if let source = report.contractSourceID {
-            command = "rill contract-run \(source.uuidString) --workspace './workspace.json'"
+        try write("</tbody></table></div>")
+        if let reproduction {
+            let template = try reproduction.template()
+            try write(
+                """
+                <h2>Reproduce this run</h2>
+                <p>Use the same inputs, credentials and Rill version. Set each RILL_ shell variable to the original input in Bash or Zsh. Paths, labels, variable values and output destinations are omitted. Check the target before running this command. It sends real requests.</p>
+                """)
+            for note in template.notes { try write("<p>\(xml(note))</p>") }
+            try write(
+                """
+                <pre><code id="command">\(xml(template.command))</code></pre>
+                <div class="controls"><button type="button" id="copy" hidden>Copy command</button><span role="status" id="copied"></span></div>
+                """)
         } else {
-            let format = report.sourceFormat == "native-id-v1" ? "native" : "postman"
-            command = "rill run './collection.json' --format \(format) --config './run-config.json'"
+            try write(
+                "<p>The original selection and execution options are unavailable. Refer to the original run instructions before sending requests.</p>"
+            )
         }
-        let footer = """
-            </tbody></table></div>
-            <p>Source pointers use original structural indices; folder labels and file paths are omitted. To reproduce, retain the original collection, run config, data and credential inputs. Example paths below are placeholders; this report does not embed credentials or the full invocation.</p>
-            <pre><code>\(xml(command))</code></pre>
-            <script>\(script)</script></body></html>
-            """
-        try write(footer)
+        try write("<script>\(script)</script></body></html>")
     }
 }

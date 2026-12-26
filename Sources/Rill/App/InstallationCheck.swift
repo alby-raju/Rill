@@ -31,15 +31,26 @@ import SwiftUI
     static func verifyIfRequested() async {
         guard enabled else { return }
         var success = false
+        var stage = "window startup"
         do {
+            var windowReady: Date?
             for _ in 0..<100 {
-                if store?.loading == false { break }
+                if store?.loading == false,
+                    NSApp.windows.contains(where: {
+                        $0.isVisible && $0.contentView != nil && $0.canBecomeMain
+                    })
+                {
+                    windowReady = Date()
+                    break
+                }
                 try await Task.sleep(for: .milliseconds(50))
             }
+            guard let ready = windowReady else { throw CocoaError(.coderInvalidValue) }
+            stage = "bundled resources"
             try await Task.sleep(for: .milliseconds(800))
-            guard store?.loading == false, store?.error == nil,
-                NSApplication.shared.windows.contains(where: {
-                    $0.isVisible && $0.contentView != nil
+            guard let store, !store.loading, store.error == nil,
+                let window = NSApplication.shared.windows.first(where: {
+                    $0.isVisible && $0.contentView != nil && $0.canBecomeMain
                 }),
                 let icon = RillResources.url(forResource: "Rill", withExtension: "icns"),
                 NSImage(contentsOf: icon) != nil,
@@ -48,15 +59,22 @@ import SwiftUI
             let sections = try JSONDecoder().decode(
                 [HelpSection].self, from: Data(contentsOf: help))
             guard !sections.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+            stage = "workspace upgrade and recovery"
+            try await checkRecovery(in: directory)
+            stage = "mock replay"
+            try await checkMocks(in: window, store: store)
+            stage = "workbench interaction"
+            try await checkWorkbench(in: window, store: store, ready: ready)
             print(
-                "RILL_INSTALLATION_OK version=\(RillVersion.number) build=\(RillVersion.build) window=ready icon=loaded help=\(sections.count)"
+                "RILL_INSTALLATION_OK version=\(RillVersion.number) build=\(RillVersion.build) window=ready icon=loaded help=\(sections.count) recovery=verified"
             )
             success = true
         } catch {
             fputs(
-                "Rill installation verification failed: window or bundled resources unavailable.\n",
+                "Rill installation verification failed: \(stage).\n",
                 stderr)
         }
+        await store?.mockSessions.stopAll()
         UserDefaults.standard.removePersistentDomain(forName: domain)
         try? FileManager.default.removeItem(at: directory)
         exit(success ? 0 : 1)

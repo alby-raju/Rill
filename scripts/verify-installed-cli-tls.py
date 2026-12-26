@@ -16,6 +16,9 @@ from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from installed_shells import verify_shells
+from installed_workflows import run as run_workflows
+
 OVERRIDES = ("runLinks", "runDelivery", "runManagementExtras", "runCleanup")
 REQUESTS_PER_GROUP = 150
 TOTAL_REQUESTS = len(OVERRIDES) * REQUESTS_PER_GROUP
@@ -147,8 +150,31 @@ def check_archive(archive, root, expected_source=None):
             "CLI archive source does not match the expected revision.",
         )
     subprocess.run(["ditto", "-x", "-k", str(archive), str(root)], check=True, timeout=60)
-    binary = root / archive.stem / "bin" / "rill"
-    subprocess.run(["codesign", "--verify", "--strict", binary], check=True, timeout=10)
+    installation = root / archive.stem
+    binary = installation / "bin" / "rill"
+    for executable in (binary, installation / "Resources" / "protoc"):
+        subprocess.run(["codesign", "--verify", "--strict", executable], check=True, timeout=10)
+        subprocess.run(
+            ["lipo", "-verify_arch", platform.machine(), executable], check=True, timeout=10
+        )
+    version = subprocess.check_output([binary, "--version"], timeout=10, text=True).strip()
+    require(
+        archive.stem == f"RillCLI-{version}-{platform.machine()}-development",
+        "CLI archive version mismatch.",
+    )
+    for key, name in (
+        ("packageResolvedSHA256", "Package.resolved"),
+        ("noticesSHA256", "THIRD_PARTY_NOTICES.txt"),
+    ):
+        actual = digest(installation / name)
+        # Accept older standalone provenance only outside an exact-revision check.
+        if expected_source is not None or key in provenance:
+            require(provenance.get(key) == actual, f"CLI provenance mismatch for {name}.")
+        if expected_source is not None:
+            require(
+                digest(Path(__file__).resolve().parents[1] / name) == actual,
+                f"CLI source mismatch for {name}.",
+            )
     doctor = subprocess.check_output([binary, "doctor", "--json"], timeout=10)
     require(json.loads(doctor)["passed"], "Relocated CLI doctor failed.")
     return binary, provenance["sourceCommit"], checksum
@@ -262,12 +288,19 @@ def main():
         "archive", type=Path, help="trusted CLI ZIP with checksum and provenance sidecars"
     )
     parser.add_argument("--source-commit", help="require the archive's exact source revision")
+    parser.add_argument(
+        "--fish", type=Path, help="also verify completions with this Fish executable"
+    )
     args = parser.parse_args()
     require_desktop_closed()
     with tempfile.TemporaryDirectory(prefix="Rill installed TLS ") as temporary:
         root = Path(temporary)
         binary, source, checksum = check_archive(args.archive.resolve(), root, args.source_commit)
+        shells = verify_shells(binary, root, args.fish.resolve(strict=True) if args.fish else None)
+        workspace = workspace_snapshot()
         elapsed = run_acceptance(binary, root)
+        workflows = run_workflows(binary, root, root / "TLS inputs")
+        require(workspace == workspace_snapshot(), "Default workspace metadata changed.")
     require_desktop_closed()
     print(
         json.dumps(
@@ -275,6 +308,8 @@ def main():
                 "sourceCommit": source,
                 "archiveSHA256": checksum,
                 "macOS": platform.mac_ver()[0],
+                "shells": shells,
+                "workflows": workflows,
                 "architecture": platform.machine(),
                 "tlsProvider": ssl.OPENSSL_VERSION,
                 "requests": TOTAL_REQUESTS,

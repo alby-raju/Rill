@@ -28,7 +28,7 @@ extension ClientSnippetGenerator {
         let method = string(request.method)
         let url = string(request.url)
         let body = encoded(request.body ?? Data())
-        let headers = request.headers.sorted { $0.key.lowercased() < $1.key.lowercased() }
+        let headers = SnippetHeaders.ordered(request.headerValues)
         let ms = String(Int(request.timeout * 1000))
         let note =
             "Frozen bytes; redirects disabled. URL/body/headers may contain secrets. SDK defaults, URL normalization and timeout semantics differ from Rill."
@@ -69,7 +69,7 @@ extension ClientSnippetGenerator {
                 """
         case .okhttp:
             let assignments = headers.map {
-                "        builder.header(\(string($0.key)), \(string($0.value)));"
+                "        builder.addHeader(\(string($0.key)), \(string($0.value)));"
             }.joined(separator: "\n")
             // OkHttp requires a body for these methods even when the native draft has none.
             let needsBody =
@@ -107,7 +107,7 @@ extension ClientSnippetGenerator {
                 """
         case .go:
             let assignments = headers.map {
-                "    request.Header.Set(\(string($0.key)), \(string($0.value)))"
+                "    request.Header.Add(\(string($0.key)), \(string($0.value)))"
             }.joined(separator: "\n")
             return """
                 // Go 1.24+: save as request.go; go run request.go
@@ -151,9 +151,10 @@ extension ClientSnippetGenerator {
                 }
                 """
         case .csharp:
-            let assignments = headers.map { key, value in
-                "if (!request.Headers.TryAddWithoutValidation(\(string(key)), \(string(value)))) { request.Content ??= new ByteArrayContent(Array.Empty<byte>()); if (!request.Content.Headers.TryAddWithoutValidation(\(string(key)), \(string(value)))) throw new Exception(\"Unsupported header\"); }"
-            }.joined(separator: "\n")
+            let assignments = request.headers.sorted { $0.key.lowercased() < $1.key.lowercased() }
+                .map { key, value in
+                    "if (!request.Headers.TryAddWithoutValidation(\(string(key)), \(string(value)))) { request.Content ??= new ByteArrayContent(Array.Empty<byte>()); if (!request.Content.Headers.TryAddWithoutValidation(\(string(key)), \(string(value)))) throw new Exception(\"Unsupported header\"); }"
+                }.joined(separator: "\n")
             return """
                 // .NET 10 console project; replace Program.cs; dotnet run.
                 // \(note)

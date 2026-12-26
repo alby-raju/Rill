@@ -89,16 +89,22 @@ public enum RunReportExporter {
     /// Share encoders with the desktop's in-memory exports. CLI files publish in a
     /// single atomic move, keeping just a small buffer and one encoded row at a time.
     public static func writeReport(
-        _ report: RunReport, format: RunReportFormat, to url: URL, overwrite: Bool = false
+        _ report: RunReport, format: RunReportFormat, to url: URL, overwrite: Bool = false,
+        reproduction: RunReproduction? = nil
     ) throws {
         try validate(report)
         try Task.checkCancellation()
         try WorkspaceFile.atomicWrite(to: url, replaceExisting: overwrite) { file in
-            try stream(report, format: format) { try file.write(contentsOf: $0) }
+            try stream(report, format: format, reproduction: reproduction) {
+                try file.write(contentsOf: $0)
+            }
             try Task.checkCancellation()
         }
     }
-    static func stream(_ report: RunReport, format: RunReportFormat, write: (Data) throws -> Void)
+    static func stream(
+        _ report: RunReport, format: RunReportFormat, reproduction: RunReproduction? = nil,
+        write: (Data) throws -> Void
+    )
         throws
     {
         var remaining = ResourceLimits.workspaceBytes
@@ -116,7 +122,7 @@ public enum RunReportExporter {
         func text(_ value: String) throws { try append(Data(value.utf8)) }
         switch format {
         case .ndjson: try encodeNDJSON(report, write: append)
-        case .html: try writeHTML(sanitized(report), write: text)
+        case .html: try writeHTML(sanitized(report), reproduction: reproduction, write: text)
         case .json:
             var metadata = report
             metadata.outcomes = []
@@ -174,44 +180,14 @@ public enum RunReportExporter {
         }
         if !buffer.isEmpty { try write(buffer) }
     }
-    public static func files(_ report: RunReport, format: RunReportFormat) throws -> [String: Data]
-    {
+    public static func files(
+        _ report: RunReport, format: RunReportFormat, reproduction: RunReproduction? = nil
+    ) throws -> [String: Data] {
         try validate(report)
         let files: [String: Data]
         if format == .allure {
-            let safe = sanitized(report)
             var results: [String: Data] = [:]
-            for outcome in safe.outcomes {
-                let status =
-                    outcome.state == .passed
-                    ? "passed" : outcome.state == .failed ? "failed" : "skipped"
-                let start = Int64((outcome.started ?? safe.started).timeIntervalSince1970 * 1000)
-                let object: [String: Any] = [
-                    "uuid": outcome.id.uuidString,
-                    "name": "Request " + outcome.requestID.uuidString,
-                    "fullName": "rill." + outcome.requestID.uuidString,
-                    "status": status, "stage": "finished", "start": start,
-                    "stop": start + Int64(outcome.duration * 1000),
-                    "labels": [["name": "framework", "value": "Rill"]],
-                    "statusDetails": [
-                        "message": status == "passed" ? "" : "Execution unsuccessful or not run"
-                    ],
-                ]
-                results[outcome.id.uuidString + "-result.json"] = try JSONSerialization.data(
-                    withJSONObject: object, options: [.sortedKeys])
-            }
-            if !safe.passed && !safe.outcomes.contains(where: { $0.state == .failed }) {
-                let id = UUID().uuidString
-                results[id + "-result.json"] = try JSONSerialization.data(
-                    withJSONObject: [
-                        "uuid": id, "name": "Unsuccessful Rill run", "status": "failed",
-                        "stage": "finished",
-                        "statusDetails": [
-                            "message": "Empty, cancelled or exhausted runs cannot pass"
-                        ],
-                    ], options: [.sortedKeys])
-            }
-
+            try forEachAllureResult(report) { name, data in results[name] = data }
             files = results
         } else {
             let names: [RunReportFormat: String] = [
@@ -219,7 +195,7 @@ public enum RunReportExporter {
             ]
             guard let suffix = names[format] else { throw WorkflowError.invalidConfiguration }
             var data = Data()
-            try stream(report, format: format) { data.append($0) }
+            try stream(report, format: format, reproduction: reproduction) { data.append($0) }
             files = ["rill-run." + suffix: data]
         }
         guard files.count <= 20_000, files.values.reduce(0, { $0 + $1.count }) <= 32 * 1024 * 1024

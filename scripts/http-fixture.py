@@ -91,6 +91,11 @@ class Handler(BaseHTTPRequestHandler):
                 "method": self.command,
                 "path": self.path,
                 "headers": dict(self.headers),
+                **(
+                    {"accept": self.headers.get_all("Accept", [])}
+                    if self.path == "/echo/repeated"
+                    else {}
+                ),
                 "body": base64.b64encode(payload).decode(),
             }
         ).encode()

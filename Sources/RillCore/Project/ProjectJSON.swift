@@ -42,6 +42,10 @@ struct JSONValueParser {
     // Opt in only for read-only project diagnostics. Never collect arbitrary
     // input keys or values in a location or error message.
     var sourceOffsets: [String: Int]?
+    private static let structuralKeys: Set<String> = [
+        "requests", "item", "values", "log", "entries", "resources", "entry",
+        "collections", "drafts", "environments", "variables",
+    ]
     init(_ data: Data, preserveNumberSpelling: Bool = false) throws {
         guard data.count <= 8 * 1024 * 1024 else { throw ComparisonError.limit }
         bytes = Array(data)
@@ -71,9 +75,9 @@ struct JSONValueParser {
         guard nodes <= 100_000, depth <= 128 else { throw ComparisonError.limit }
         whitespace()
         guard index < bytes.count else { throw ComparisonError.unsupported }
+        if let location, sourceOffsets != nil { sourceOffsets?[location] = index }
         switch bytes[index] {
         case 123:
-            if let location, sourceOffsets != nil { sourceOffsets?[location] = index }
             index += 1
             var object: [JSONKey: JSONValue] = [:]
             if take(125) { return .object(object) }
@@ -82,9 +86,7 @@ struct JSONValueParser {
                 let key = JSONKey(try string())
                 guard object[key] == nil, take(58) else { throw ComparisonError.unsupported }
                 var child: String?
-                if let location, key.bytes.count <= 8,
-                    (key.text == "requests" || key.text == "item")
-                {
+                if let location, key.bytes.count <= 12, Self.structuralKeys.contains(key.text) {
                     child = location + "/" + key.text
                 }
                 object[key] = try value(depth: depth + 1, location: child)

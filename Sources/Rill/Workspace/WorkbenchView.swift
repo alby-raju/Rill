@@ -441,7 +441,7 @@ struct WorkbenchView: View {
     private var tabbar: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
+                LazyHStack(spacing: 6) {
                     ForEach(store.editor.openTabs, id: \.self) { id in
                         if let request = store.editor.request(id, in: store.workspace) {
                             HStack(spacing: 8) {
@@ -510,7 +510,11 @@ struct WorkbenchView: View {
             }.onChange(of: store.selection, initial: true) { _, id in
                 if let id { proxy.scrollTo(id, anchor: nil) }
             }
-        }.modifier(RillGlassSurface(role: .toolbar, cornerRadius: 0))
+        }
+        // A horizontal lazy stack otherwise competes with the editor for vertical
+        // space. Reserve one compact control, 4 pt above and below, and a 6 pt gap.
+        .frame(height: RillControlSize.compact.height + 14)
+        .modifier(RillGlassSurface(role: .toolbar, cornerRadius: 0))
     }
     private var topbar: some View {
         HStack {

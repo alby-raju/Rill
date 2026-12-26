@@ -234,6 +234,57 @@ import SwiftUI
                                     throw CocoaError(.coderInvalidValue)
                                 }
                             }
+                        } else {
+                            selectors.send(.environment)
+                            try await Task.sleep(for: .milliseconds(350))
+                            guard let store = previewStore,
+                                let editor = window.firstResponder as? NSTextView,
+                                editor.isFieldEditor, editor.string.isEmpty,
+                                let target = store.workspace.environments.last
+                            else {
+                                fputs("Environment search did not receive keyboard focus\n", stderr)
+                                throw CocoaError(.coderInvalidValue)
+                            }
+                            func submit() throws {
+                                guard
+                                    let enter = NSEvent.keyEvent(
+                                        with: .keyDown, location: .zero, modifierFlags: [],
+                                        timestamp: ProcessInfo.processInfo.systemUptime,
+                                        windowNumber: window.windowNumber, context: nil,
+                                        characters: "\r", charactersIgnoringModifiers: "\r",
+                                        isARepeat: false, keyCode: 36)
+                                else { throw CocoaError(.coderInvalidValue) }
+                                window.sendEvent(enter)
+                            }
+                            let previous = store.workspace.selectedEnvironmentID
+                            editor.insertText(
+                                "environment 1", replacementRange: NSRange(location: 0, length: 0))
+                            try await Task.sleep(for: .milliseconds(100))
+                            try submit()
+                            try await Task.sleep(for: .milliseconds(200))
+                            guard find(root) != nil,
+                                store.workspace.selectedEnvironmentID == previous,
+                                let active = window.firstResponder as? NSTextView,
+                                active.string == "environment 1"
+                            else {
+                                fputs("Ambiguous search changed selection or lost focus\n", stderr)
+                                throw CocoaError(.coderInvalidValue)
+                            }
+                            active.insertText(
+                                "1",
+                                replacementRange: NSRange(
+                                    location: active.string.utf16.count, length: 0))
+                            try await Task.sleep(for: .milliseconds(100))
+                            try submit()
+                            try await settleDismissal()
+                            guard find(root) == nil,
+                                store.workspace.selectedEnvironmentID == target.id
+                            else {
+                                fputs(
+                                    "Keyboard selection of the matching environment failed\n",
+                                    stderr)
+                                throw CocoaError(.coderInvalidValue)
+                            }
                         }
                         print("RILL_SELECTOR_INTERACTIONS_OK state=\(state)")
                         selectors.send(state.hasPrefix("selector-layout") ? .layout : .environment)
@@ -542,6 +593,16 @@ import SwiftUI
             func position() -> CGFloat {
                 vertical
                     ? split.arrangedSubviews[0].frame.width : split.arrangedSubviews[0].frame.height
+            }
+            // A flexible tab strip once consumed half the free window height.
+            // Verify room for the 140/180 pt panes, scaling down when WindowServer
+            // clamps the window, before deriving targets from the split itself.
+            let requiredHeight = min(140 + 180, root.bounds.height * 0.5)
+            guard split.bounds.height >= requiredHeight else {
+                fputs(
+                    "Editor collapsed: \(split.bounds.size) in \(root.bounds.size), need \(requiredHeight) pt\n",
+                    stderr)
+                throw CocoaError(.coderInvalidValue)
             }
             // WindowServer may clamp the requested window to the runner's display.
             // Choose two legal positions from the actual viewport using the app's

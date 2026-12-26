@@ -4,33 +4,21 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
-import math
-import os
 import platform
 import re
 import socket
-import statistics
 import subprocess
 import tempfile
 import threading
 import time
 import uuid
-from contextlib import contextmanager
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
-
-
-def hardware_value(name: str) -> str | None:
-    try:
-        return subprocess.check_output(
-            ["/usr/sbin/sysctl", "-n", name], stderr=subprocess.DEVNULL, timeout=5, text=True
-        ).strip()
-    except (OSError, subprocess.SubprocessError):
-        return None
+from performance import record_for, summarize
 
 
 def workloads(count: int) -> tuple[dict, dict]:
@@ -178,7 +166,10 @@ def measure(executable: str, arguments: list[str]) -> dict:
 
 def measure_run(executable: str, collection: Path, server: BenchmarkServer, report: Path | None):
     arguments = ["run", str(collection), "--translate-scripts", "--json"]
-    if report:
+    if report and report.suffix == ".allure":
+        report.mkdir()
+        arguments += ["--allure", str(report)]
+    elif report:
         arguments += ["--report", str(report), "--report-format", report.suffix[1:]]
     with server.lock:
         before, connections = server.requests, server.connections
@@ -188,7 +179,25 @@ def measure_run(executable: str, collection: Path, server: BenchmarkServer, repo
             raise RuntimeError("The loopback workload did not receive every request in order.")
         sample["connections"] = server.connections - connections
     sample["responseBytes"] = len(server.body) * server.count
-    if report:
+    if report and report.suffix == ".allure":
+        results = list(report.iterdir())
+        if len(results) != server.count:
+            raise RuntimeError("Incorrect Allure file count.")
+        sample["reportFiles"] = len(results)
+        sample["reportBytes"] = sum(file.stat().st_size for file in results)
+        requests = set()
+        for file in results:
+            item = json.loads(file.read_text(encoding="utf-8"))
+            if (
+                item.get("status") != "passed"
+                or file.name != item["uuid"] + "-result.json"
+                or item["fullName"] in requests
+            ):
+                raise RuntimeError("Invalid or duplicate Allure result.")
+            requests.add(item["fullName"])
+            file.unlink()
+        report.rmdir()
+    elif report:
         sample["reportBytes"] = report.stat().st_size
         with report.open(encoding="utf-8") as handle:
             if report.suffix == ".json":
@@ -207,20 +216,72 @@ def measure_run(executable: str, collection: Path, server: BenchmarkServer, repo
     return sample
 
 
-def summarize(count: int, operation: str, first: dict, samples: list[dict]) -> dict:
-    times = sorted(sample["seconds"] for sample in samples)
-    median = statistics.median(times)
-    p95 = times[math.ceil(len(times) * 0.95) - 1]
-    print(f"{count} {operation}: median={median:.3f}s p95={p95:.3f}s", flush=True)
-    return {
-        "requests": count,
-        "operation": operation,
-        "firstInvocation": first,
-        "repeatedSamples": samples,
-        "medianSeconds": median,
-        "p95Seconds": p95,
-        "maximumPeakRSSBytes": max(sample["peakRSSBytes"] for sample in samples),
-    }
+def isolated_runs(executable: str, root: Path, repetitions: int):
+    """Compare four disjoint 150-GET files, each with its own endpoint and ordered lane."""
+    count = 150
+    with ExitStack() as stack:
+        servers = []
+        files = []
+        for index in range(4):
+            _, postman = workloads(600)
+            postman["item"] = postman["item"][:count]
+            path = root / f"lane-{index}.json"
+            server = stack.enter_context(run_fixture(postman, count, path))
+            # The transport-only comparison has no script, mutable state or dependency edges.
+            del postman["event"]
+            for item in postman["item"]:
+                item["request"]["header"] = [{"key": "X-Rill-Benchmark", "value": "1"}]
+            path.write_text(json.dumps(postman), encoding="utf-8")
+            servers.append(server)
+            files.append(path)
+
+        def sample(client: str, workers: int) -> dict:
+            def lane(index):
+                server = servers[index]
+                with server.lock:
+                    before, connections = server.requests, server.connections
+                if client == "curl":
+                    port = server.server_address[1]
+                    result = measure(
+                        "/usr/bin/curl",
+                        [
+                            "--disable",
+                            "--fail",
+                            "--silent",
+                            "--noproxy",
+                            "*",
+                            "--header",
+                            "X-Rill-Benchmark: 1",
+                            f"http://127.0.0.1:{port}/synthetic/[0-{count - 1}]",
+                        ],
+                    )
+                else:
+                    result = measure(executable, ["run", str(files[index]), "--json"])
+                with server.lock:
+                    if server.requests - before != count:
+                        raise RuntimeError("Incomplete or reordered isolated lane.")
+                    result["connections"] = server.connections - connections
+                return result
+
+            start = time.perf_counter()
+            with ThreadPoolExecutor(max_workers=workers) as pool:
+                lanes = list(pool.map(lane, range(len(files))))
+            return {
+                "seconds": time.perf_counter() - start,
+                "peakRSSBytes": (sum if workers > 1 else max)(
+                    entry["peakRSSBytes"] for entry in lanes
+                ),
+                "peakIsUpperBound": workers > 1,
+                "connections": sum(entry["connections"] for entry in lanes),
+                "responseBytes": sum(count * len(server.body) for server in servers),
+                "lanes": lanes,
+            }
+
+        for client in ("curl", "rill"):
+            for workers in (1, 4):
+                first = sample(client, workers)
+                repeated = [sample(client, workers) for _ in range(repetitions)]
+                yield summarize(count * 4, f"{client}Independent{workers}", first, repeated)
 
 
 def main() -> None:
@@ -229,9 +290,22 @@ def main() -> None:
     parser.add_argument("--output", required=True, type=Path, help="New JSON result file")
     parser.add_argument("--repetitions", type=int, choices=range(3, 11), default=5)
     parser.add_argument(
+        "--requests", type=int, choices=(600, 5000, 10000), help="Repeat only one workload size"
+    )
+    parser.add_argument(
         "--include-runs", action="store_true", help="Also measure loopback runs and reports"
     )
+    parser.add_argument(
+        "--include-allure", action="store_true", help="Measure multi-file Allure output separately"
+    )
+    parser.add_argument(
+        "--include-isolation",
+        action="store_true",
+        help="Measure serial and four-process independent files with Rill and curl",
+    )
     args = parser.parse_args()
+    if args.include_isolation and args.requests not in (None, 600):
+        parser.error("The isolation experiment uses four groups of 150 requests.")
     if platform.system() != "Darwin":
         parser.error(
             "This baseline uses macOS time -l; it does not establish portable CLI support."
@@ -239,31 +313,19 @@ def main() -> None:
     if args.output.exists():
         parser.error("Output exists; choose a new result file.")
     executable = str(args.cli.resolve(strict=True))
-    record = {
-        "schemaVersion": 1,
-        "sourceCommit": subprocess.check_output(
-            ["git", "-C", str(ROOT), "rev-parse", "HEAD"], text=True
-        ).strip(),
-        "dirtySource": bool(
-            subprocess.check_output(["git", "-C", str(ROOT), "status", "--porcelain"]).strip()
-        ),
-        "binarySHA256": hashlib.sha256(Path(executable).read_bytes()).hexdigest(),
-        "version": subprocess.check_output([executable, "--version"], text=True).strip(),
-        "hardware": {
-            "architecture": platform.machine(),
-            "logicalCPUs": os.cpu_count(),
-            "processorModel": hardware_value("machdep.cpu.brand_string"),
-            "physicalMemoryBytes": int(memory)
-            if (memory := hardware_value("hw.memsize"))
-            else None,
-        },
-        "os": platform.mac_ver()[0],
-        "conditions": "Release executable, separate process per sample; first invocation and repeated OS-cache samples. Caches are not flushed. No Keychain, personal workspace or external traffic.",
-        "measurements": [],
-    }
+    record = record_for(
+        Path(executable),
+        subprocess.check_output([executable, "--version"], text=True).strip(),
+        "Release executable, separate process per sample; first invocation and repeated OS-cache samples. Caches are not flushed. No Keychain, personal workspace or external traffic.",
+    )
     with tempfile.TemporaryDirectory(prefix="rill-benchmark-") as temporary:
         root = Path(temporary)
-        for count in (600, 5000, 10000):
+        if args.include_isolation:
+            record["curlVersion"] = subprocess.check_output(
+                ["/usr/bin/curl", "--disable", "--version"], text=True
+            ).splitlines()[0]
+            record["measurements"].extend(isolated_runs(executable, root, args.repetitions))
+        for count in [args.requests] if args.requests else [600, 5000, 10000]:
             native, postman = workloads(count)
             workspace = root / f"native-{count}.json"
             collection = root / f"postman-{count}.json"
@@ -307,13 +369,17 @@ def main() -> None:
                 record["measurements"].append(
                     summarize(count, "scriptInventoryAndTranslation", first, samples)
                 )
-            if args.include_runs:
-                with run_fixture(postman, count, collection) as server:
-                    for operation, report in (
-                        ("postmanRun", None),
+            if args.include_runs or args.include_allure:
+                outputs = [("postmanRun", None)]
+                if args.include_runs:
+                    outputs += [
                         ("postmanRunJSON", root / "run.json"),
                         ("postmanRunNDJSON", root / "run.ndjson"),
-                    ):
+                    ]
+                if args.include_allure:
+                    outputs.append(("postmanRunAllure", root / "run.allure"))
+                with run_fixture(postman, count, collection) as server:
+                    for operation, report in outputs:
                         first = measure_run(executable, collection, server, report)
                         samples = [
                             measure_run(executable, collection, server, report)

@@ -18,6 +18,10 @@ entry marks the first parser rejection in that block. The parser stops there and
 the separate lexical hints may still identify APIs farther down. A recognized prefix
 alone cannot authorize a partial run. External scripts stay blocked.
 
+An unknown call points to its identifier. A complete call remains visible if the token after
+its semicolon cannot be lexed. The [reference comparison](../scripts/script-conformance/README.md)
+checks positions against an independent parser and execution against recorded Newman traffic.
+
 ## Inspect a collection offline
 
 ```sh

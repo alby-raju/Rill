@@ -89,7 +89,13 @@ extension RillCLI {
             uniqueKeysWithValues: selected.map { index, request in
                 (request.id.uuidString, "/requests/\(index)")
             })
-        try await reports(report, arguments: args)
+        var reproduction = RunReproduction(
+            target: .contract(
+                source: sourceID, requests: selectedIDs.isEmpty ? [] : requests.map(\.id)),
+            configuration: configuration, environmentID: environment?.id)
+        if args.value("tls") != nil { reproduction.tlsProfileID = requests.first?.tlsProfileID }
+        reproduction.reviewTLS = args.flags.contains("allow-insecure")
+        try await reports(report, arguments: args, reproduction: reproduction)
         if let path = args.value("comparison-output") {
             try args.write(try RunSnapshotFile.encode(report), to: path)
         }

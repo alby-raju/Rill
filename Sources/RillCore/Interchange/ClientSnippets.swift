@@ -11,7 +11,9 @@ public enum ClientTarget: String, CaseIterable, Sendable {
 public struct FrozenClientRequest: Sendable {
     public let method: String
     public let url: String
-    public let headers: [String: String]
+    /// Only explicitly list-valued fields can have more than one value.
+    public let headerValues: [String: [String]]
+    public var headers: [String: String] { headerValues.mapValues { $0.joined(separator: ", ") } }
     public let body: Data?
     public let timeout: Double
     public static let bodyLimit = 1024 * 1024
@@ -25,7 +27,6 @@ public struct FrozenClientRequest: Sendable {
         let prepared = try WorkflowEngine.prepare(
             input, variables: WorkflowEngine.variables(in: inputEnvironment))
         let draft = prepared.request
-        let environment = WorkflowEngine.environment(prepared.variables)
         guard draft.tlsProfileID == nil else {
             throw CommandError.unsupported("client TLS profiles")
         }
@@ -40,8 +41,9 @@ public struct FrozenClientRequest: Sendable {
             else { throw CommandError.tooLarge }
             size += file.byteCount
         }
-        let frozen = try RequestEngine.freeze(
-            draft, environment: environment, profiles: profiles, secrets: secrets)
+        let (frozen, fields) = try SnippetHeaders.freeze(
+            prepared, profiles: profiles, secrets: secrets, includeCredentials: includeCredentials,
+            forClient: true)
         defer { frozen.removeTemporaryBody() }
         try Task.checkCancellation()
         let request = frozen.request
@@ -60,44 +62,15 @@ public struct FrozenClientRequest: Sendable {
         guard (body?.count ?? 0) <= bodyLimit, let url = request.url?.absoluteString,
             url.utf8.count <= 256 * 1024
         else { throw CommandError.tooLarge }
-        var headers = request.allHTTPHeaderFields ?? [:]
-        guard headers.count <= 1000,
-            headers.reduce(0, { $0 + $1.key.utf8.count + $1.value.utf8.count }) <= 256 * 1024
-        else { throw CommandError.tooLarge }
-        let effective = try AuthenticationProfiles.applying(to: draft, profiles: profiles)
-        let values = prepared.variables
-        let customKey =
-            effective.auth == .apiKey && effective.apiKeyLocation != .query
-            ? try VariableExpansion.resolve(
-                effective.apiKeyName ?? "", values: values,
-                secretLookup: { name in
-                    guard let secrets else { throw AuthenticationError.missingSecret }
-                    return try secrets.resolve(name)
-                }
-            ).trimmingCharacters(in: .whitespacesAndNewlines).lowercased() : ""
-        let sensitive: Set<String> = [
-            "authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key", "api-key",
-            "x-auth-token", customKey,
-        ]
-        for (key, value) in headers {
-            let lower = key.lowercased()
-            guard
-                !["host", "connection", "transfer-encoding", "expect", "upgrade", "trailer"]
-                    .contains(lower),
-                value.unicodeScalars.allSatisfy({ $0.value >= 32 && $0.value < 127 }),
-                value == value.trimmingCharacters(in: .whitespacesAndNewlines)
-            else { throw CommandError.unsupported("transport-owned or non-ASCII client header") }
-            if lower == "content-length" {
-                guard Int(value) == (body?.count ?? 0) else {
-                    throw CommandError.unsupported("mismatched Content-Length")
-                }
-                headers.removeValue(forKey: key)
-            } else if !includeCredentials && sensitive.contains(lower) {
-                headers[key] = "[REDACTED]"
+        var headers = fields
+        if let (key, values) = fields.first(where: { $0.key.lowercased() == "content-length" }) {
+            guard Int(values[0]) == (body?.count ?? 0) else {
+                throw CommandError.unsupported("mismatched Content-Length")
             }
+            headers.removeValue(forKey: key)
         }
         return Self(
-            method: request.httpMethod ?? "GET", url: url, headers: headers, body: body,
+            method: request.httpMethod ?? "GET", url: url, headerValues: headers, body: body,
             timeout: request.timeoutInterval)
     }
 }
@@ -141,6 +114,13 @@ public enum ClientSnippetGenerator {
         let result: String
         switch target {
         case .requests, .httpx:
+            let pythonHeaders =
+                target == .requests
+                ? headers
+                : "["
+                    + (try SnippetHeaders.ordered(request.headerValues).map {
+                        "(" + (try literal($0.key)) + ", " + (try literal($0.value)) + ")"
+                    }).joined(separator: ", ") + "]"
             let setup =
                 target == .requests
                 ? "# python -m pip install requests\nimport requests"
@@ -162,7 +142,7 @@ public enum ClientSnippetGenerator {
                 \(setup)
                 import base64
                 import sys
-                headers = \(headers)
+                headers = \(pythonHeaders)
                 body = \(pythonBody)
                 with \(client) as client:
                     \(target == .requests ? "client.trust_env = False" : "# trust_env is configured in the constructor")

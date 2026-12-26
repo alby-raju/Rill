@@ -116,7 +116,9 @@ public enum CommandImporter {
         return UploadFileReference(
             path: path, byteCount: 0, modificationDate: .distantPast, fileID: 0)
     }
-    static func header(_ value: String, into request: inout RequestDraft) throws {
+    static func header(
+        _ value: String, into request: inout RequestDraft, allowListFields: Bool = false
+    ) throws {
         guard !value.hasPrefix("@"), let colon = value.firstIndex(of: ":") else {
             throw CommandError.unsupported("header files, unset headers or malformed header")
         }
@@ -126,11 +128,15 @@ public enum CommandImporter {
         guard HTTPEncoding.isHeaderName(name),
             !body.unicodeScalars.contains(where: {
                 ($0.value < 32 && $0.value != 9) || $0.value == 127
-            }),
-            !request.headers.contains(where: {
+            })
+        else { throw CommandError.unsupported("invalid header") }
+        if !allowListFields,
+            request.headers.contains(where: {
                 $0.name.caseInsensitiveCompare(name) == .orderedSame
             })
-        else { throw CommandError.unsupported("invalid or repeated header") }
+        {
+            throw CommandError.unsupported("repeated header")
+        }
         request.headers.append(Field(name: name, value: body))
         if name.lowercased() == "content-type" { request.contentType = body }
     }
@@ -263,13 +269,14 @@ public enum CommandImporter {
             case "-H", "--header":
                 let value = try argument()
                 if value.hasSuffix(";"), !value.contains(":") {
-                    try header(String(value.dropLast()) + ":", into: &request)
+                    try header(
+                        String(value.dropLast()) + ":", into: &request, allowListFields: true)
                 } else {
                     guard let colon = value.firstIndex(of: ":"),
                         !value[value.index(after: colon)...].trimmingCharacters(in: .whitespaces)
                             .isEmpty
                     else { throw CommandError.unsupported("header removal") }
-                    try header(value, into: &request)
+                    try header(value, into: &request, allowListFields: true)
                 }
             case "-A", "--user-agent":
                 let value = try argument()
@@ -426,6 +433,7 @@ public enum CommandImporter {
             explicitMethod
             ?? (get
                 ? .GET : upload ? .PUT : request.bodyMode == RequestBodyMode.none ? .GET : .POST)
+        request.headers = try SnippetHeaders.combined(request.headers)
         return try finalize(request, warnings: warnings)
     }
     private static func form(_ value: String, literal: Bool) throws -> MultipartPart {
@@ -529,7 +537,7 @@ extension CommandImporter {
                     address = word
                 }
             } else if word.hasSuffix(";"), HTTPEncoding.isHeaderName(String(word.dropLast())) {
-                try header(String(word.dropLast()) + ":", into: &request)
+                try header(String(word.dropLast()) + ":", into: &request, allowListFields: true)
             } else {
                 let operators = ["==", ":=", "=", ":", "@"]
                 let matches = operators.compactMap { op -> (String, Range<String.Index>)? in
@@ -550,7 +558,7 @@ extension CommandImporter {
                 case "==": request.parameters.append(Field(name: key, value: value))
                 case ":":
                     guard !value.isEmpty else { throw CommandError.unsupported("header removal") }
-                    try header(key + ":" + value, into: &request)
+                    try header(key + ":" + value, into: &request, allowListFields: true)
                 case "@": files.append((try Self.form(key + "=@" + value, literal: false), index))
                 default:
                     guard !key.contains("["), !key.contains("]") else {
@@ -633,6 +641,7 @@ extension CommandImporter {
             request.bodyMode = RequestBodyMode.none
         }
         request.method = method ?? (request.bodyMode == RequestBodyMode.none ? .GET : .POST)
+        request.headers = try SnippetHeaders.combined(request.headers)
         return try finalize(request, warnings: warnings)
     }
 }
@@ -646,7 +655,6 @@ public enum CommandGenerator {
         let prepared = try WorkflowEngine.prepare(
             input, variables: WorkflowEngine.variables(in: inputEnvironment))
         let draft = prepared.request
-        let environment = WorkflowEngine.environment(prepared.variables)
         guard draft.tlsProfileID == nil else {
             throw CommandError.unsupported(
                 "TLS profiles require separately configured CLI trust/identity options")
@@ -659,8 +667,8 @@ public enum CommandGenerator {
                 "multipart snippets are a subsequent slice; export the prepared request for inspection"
             )
         }
-        let frozen = try RequestEngine.freeze(
-            draft, environment: environment, profiles: profiles, secrets: secrets)
+        let (frozen, headers) = try SnippetHeaders.freeze(
+            prepared, profiles: profiles, secrets: secrets, includeCredentials: includeCredentials)
         defer { frozen.removeTemporaryBody() }
         let request = frozen.request
         var words =
@@ -668,38 +676,16 @@ public enum CommandGenerator {
             ? [
                 "curl", "--disable", "--globoff", "--request",
                 CommandWords.quote(request.httpMethod ?? "GET"), "--url",
-                CommandWords.quote(request.url!.absoluteString),
+                CommandWords.quote(request.url!.absoluteString), "--max-time",
+                String(request.timeoutInterval),
             ]
             : [
-                "http", "--ignore-stdin", "--ignore-netrc", request.httpMethod ?? "GET",
+                "http", "--ignore-stdin", "--ignore-netrc", "--timeout",
+                String(request.timeoutInterval), request.httpMethod ?? "GET",
                 CommandWords.quote(request.url!.absoluteString),
             ]
-        let knownSecrets: Set<String> = [
-            "authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key", "api-key",
-            "x-auth-token",
-        ]
-        let effective = try AuthenticationProfiles.applying(to: draft, profiles: profiles)
-        let variables = prepared.variables
-        let keyName =
-            effective.auth == .apiKey
-            ? try VariableExpansion.resolve(
-                effective.apiKeyName ?? "", values: variables,
-                secretLookup: { name in
-                    guard let secrets else { throw AuthenticationError.missingSecret }
-                    return try secrets.resolve(name)
-                }
-            ).trimmingCharacters(in: .whitespacesAndNewlines) : ""
-        words += [target == .curl ? "--max-time" : "--timeout", String(request.timeoutInterval)]
-        for (name, original) in (request.allHTTPHeaderFields ?? [:]).sorted(by: {
-            $0.key.lowercased() < $1.key.lowercased()
-        }) {
+        for (name, value) in SnippetHeaders.ordered(headers) {
             if name.lowercased() == "content-length" && draft.bodyMode == .binary { continue }
-            let customKey =
-                effective.auth == .apiKey && effective.apiKeyLocation != .query
-                && name.caseInsensitiveCompare(keyName) == .orderedSame
-            let value =
-                !includeCredentials && (knownSecrets.contains(name.lowercased()) || customKey)
-                ? "[REDACTED]" : original
             let header = value.isEmpty ? name + ";" : name + ": " + value
             if target == .curl {
                 words += ["--header", CommandWords.quote(header)]

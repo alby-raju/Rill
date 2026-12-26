@@ -141,4 +141,150 @@ final class HTTPieDesktopImportTests: XCTestCase {
         XCTAssertThrowsError(try HTTPieDesktopImporter.parse(document(source, kind: "request")))
     }
 
+    func testRepeatedStandaloneCollectionRoundTripPreservesNameAndTextMultipart() throws {
+        var field = MultipartPart()
+        field.name = "tag"
+        field.value = "one"
+        var disabled = MultipartPart()
+        disabled.name = "tag"
+        disabled.value = "two"
+        disabled.enabled = false
+        var sensitive = MultipartPart()
+        sensitive.name = "password"
+        sensitive.value = "PRIVATE_PART"
+        let group = RequestCollection(name: "Sample")
+        var upload = RequestDraft(collectionID: group.id)
+        upload.url = "https://example.test"
+        upload.method = .POST
+        upload.bodyMode = .multipart
+        upload.multipartParts = [field, disabled, sensitive]
+        var other = RequestDraft(collectionID: group.id)
+        other.url = "https://example.test/other"
+        other.auth = .apiKey
+        other.apiKeyName = "X-Partner"
+        other.apiKeyLocation = .header
+        other.headers = [Field(name: "x-partner", value: "PRIVATE_HEADER")]
+        other.credential = "PRIVATE_CREDENTIAL"
+        var workspace = Workspace()
+        workspace.collections = [group]
+        workspace.requests = [upload, other]
+        for _ in 1...2 {
+            let exporter = HTTPieDesktopDocument(workspace: workspace)
+            let data = try exporter.encoded(Set(exporter.rows.map(\.id)))
+            XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("PRIVATE_"))
+            XCTAssertEqual(try ProjectAudit.inspect(data).format, "httpie.collection")
+            workspace = try HTTPieDesktopImporter.parse(data).workspace
+            XCTAssertEqual(workspace.collections.map(\.name), ["Sample"])
+            XCTAssertEqual(workspace.requests[0].bodyMode, .multipart)
+            XCTAssertEqual(workspace.requests[0].multipartParts?.map(\.value), ["one", "two", ""])
+            XCTAssertEqual(
+                workspace.requests[0].multipartParts?.map(\.enabled), [true, false, false])
+            XCTAssertEqual(workspace.requests[1].auth, .apiKey)
+            XCTAssertEqual(workspace.requests[1].headers.first?.enabled, false)
+        }
+    }
+
+    func testUnsupportedSelectionDoesNotReplaceExistingFileOrBlockPortableRows() throws {
+        let target = FileManager.default.temporaryDirectory.appendingPathComponent(
+            UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: target) }
+        let prior = Data("prior contents".utf8)
+        try prior.write(to: target)
+        var portable = RequestDraft()
+        portable.url = "https://example.test"
+        portable.method = .POST
+        var unsupported: [RequestDraft] = []
+        func add(_ configure: (inout RequestDraft) -> Void) {
+            var value = portable
+            value.id = UUID()
+            configure(&value)
+            unsupported.append(value)
+        }
+        add { $0.authProfileID = UUID() }
+        add { $0.tlsProfileID = UUID() }
+        add { $0.bodyMode = .binary }
+        add { $0.url = "https://user:PRIVATE_PASSWORD@example.test" }
+        add { draft in
+            draft.auth = .apiKey
+            draft.apiKeyName = "partner"
+            draft.apiKeyLocation = .query
+            draft.url = "https://example.test/?partner=PRIVATE_KEY"
+        }
+        add { draft in
+            draft.bodyMode = .multipart
+            var part = MultipartPart()
+            part.kind = .file
+            draft.multipartParts = [part]
+        }
+        add { draft in
+            draft.bodyMode = .text
+            draft.contentType = "application/octet-stream"
+            draft.body = "PRIVATE_BODY"
+        }
+        add { draft in
+            var gql = GraphQLConfiguration()
+            gql.operationName = "Named"
+            draft.graphql = gql
+        }
+        var inherited = Environment(name: "Inherited")
+        inherited.parentID = UUID()
+        var disabled = Environment(name: "Disabled")
+        var off = Field(name: "off", value: "PRIVATE_VALUE")
+        off.enabled = false
+        disabled.variables = [off]
+        var workspace = Workspace()
+        workspace.requests = [portable] + unsupported
+        workspace.environments = [inherited, disabled]
+        let exporter = HTTPieDesktopDocument(workspace: workspace)
+        let first = exporter.rows[0].id
+        for row in exporter.rows.dropFirst() {
+            XCTAssertThrowsError(try exporter.export([first, row.id], to: target))
+            XCTAssertEqual(try Data(contentsOf: target), prior)
+        }
+        try exporter.export([first], to: target)
+        let imported = try HTTPieDesktopImporter.load(from: target)
+        XCTAssertEqual(imported.workspace.requests.map(\.url), [portable.url])
+    }
+
+    func testRejectNumericFlagsAndUnsupportedGraphQLOperation() throws {
+        var malformed = request()
+        malformed["queryParams"] = [["name": "arg", "value": "v", "enabled": 1]]
+        XCTAssertThrowsError(try HTTPieDesktopImporter.parse(document(malformed, kind: "request")))
+        let environment: [String: Any] = [
+            "variables": [["name": "key", "value": "v", "isSecret": 0]]
+        ]
+        XCTAssertThrowsError(
+            try HTTPieDesktopImporter.parse(document(environment, kind: "environment")))
+        let graphQL = request([
+            "type": "graphql",
+            "graphql": [
+                "query": "query A { x } query B { y }", "variables": "{}", "operationName": "A",
+            ],
+        ])
+        XCTAssertThrowsError(try HTTPieDesktopImporter.parse(document(graphQL, kind: "request")))
+    }
+
+    func testMixedWorkspaceDoesNotAccumulateSyntheticGroups() throws {
+        let groups = [RequestCollection(name: "One"), RequestCollection(name: "One")]
+        var workspace = Workspace()
+        workspace.collections = groups
+        workspace.requests = groups.map { RequestDraft(collectionID: $0.id) } + [RequestDraft()]
+        for index in workspace.requests.indices {
+            workspace.requests[index].url = "https://example.test/\(index)"
+        }
+        for _ in 1...2 {
+            let writer = HTTPieDesktopDocument(workspace: workspace)
+            let data = try writer.encoded(Set(writer.rows.map(\.id)))
+            let reader = try HTTPieDesktopDocument(data: data)
+            let unfiled = try reader.imported(["d/0"]).workspace
+            XCTAssertNil(unfiled.requests.first?.collectionID)
+            XCTAssertTrue(unfiled.collections.isEmpty)
+            workspace = try reader.imported(Set(reader.rows.map(\.id))).workspace
+            XCTAssertEqual(workspace.collections.map(\.name), ["One", "One"])
+            XCTAssertEqual(workspace.requests[0].collectionID, workspace.collections[0].id)
+            XCTAssertEqual(workspace.requests[1].collectionID, workspace.collections[1].id)
+            XCTAssertNil(workspace.requests[2].collectionID)
+        }
+    }
+
 }

@@ -3,6 +3,7 @@ import Foundation
 /// Positions, not display names, identify rows. Filter the source before translating
 /// inherited auth or creating secret descriptors for imported environments.
 public struct HTTPieDesktopDocument: Sendable {
+    static let exportSource = "Rill"
     public struct Row: Identifiable, Sendable {
         public let id: String
         public let group: String
@@ -191,7 +192,10 @@ public struct HTTPieDesktopDocument: Sendable {
         let result = try JSONSerialization.data(
             withJSONObject: [
                 "entry": entry,
-                "meta": ["format": "httpie", "version": "1.0.0", "contentType": kind],
+                "meta": [
+                    "format": "httpie", "version": "1.0.0", "contentType": kind,
+                    "source": Self.exportSource,
+                ],
             ], options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes])
         guard result.count <= ResourceLimits.workspaceBytes else {
             throw ForeignExportError.tooLarge
@@ -205,9 +209,18 @@ public struct HTTPieDesktopDocument: Sendable {
         guard r.authProfileID == nil, r.tlsProfileID == nil else {
             throw ForeignExportError.unsupported
         }
+        let keyName = r.auth == .apiKey ? r.apiKeyName?.lowercased() : nil
+        if let url = URLComponents(string: r.url) {
+            guard url.user == nil, url.password == nil,
+                keyName == nil
+                    || !((url.queryItems ?? []).contains { $0.name.lowercased() == keyName })
+            else { throw ForeignExportError.unsupported }
+        }
         func fields(_ source: [Field], form: Bool = false) -> [Object] {
             source.map {
-                let masked = HTTPEncoding.isSensitiveField($0.name) || $0.value.contains("secret:")
+                let masked =
+                    HTTPEncoding.isSensitiveField($0.name) || $0.value.contains("secret:")
+                    || $0.name.lowercased() == keyName
                 var field: Object = [
                     "enabled": $0.enabled && !masked, "name": $0.name,
                     "value": masked ? "" : $0.value,
@@ -240,7 +253,21 @@ public struct HTTPieDesktopDocument: Sendable {
                         "isMultipart": false, "fields": fields(r.formFields ?? [], form: true),
                     ],
                 ]
-            case .multipart, .binary: throw ForeignExportError.unsupported
+            case .multipart:
+                let parts = try (r.multipartParts ?? []).map { part in
+                    try Task.checkCancellation()
+                    guard part.kind == .text, part.contentType == "text/plain", part.file == nil,
+                        part.filename.isEmpty
+                    else { throw ForeignExportError.unsupported }
+                    var field = Field(name: part.name, value: part.value)
+                    field.enabled = part.enabled
+                    return field
+                }
+                body = [
+                    "type": "form",
+                    "form": ["isMultipart": true, "fields": fields(parts, form: true)],
+                ]
+            case .binary: throw ForeignExportError.unsupported
             }
         }
         var auth: Object = ["type": "none"]

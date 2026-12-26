@@ -11,7 +11,7 @@ import UniformTypeIdentifiers
             if !removedMocks.isEmpty {
                 Task { for id in removedMocks { await mockSessions.stop(id) } }
             }
-            guard !loading, workspace.needsSave(comparedTo: oldValue) else {
+            guard !loading, !installationFixture, workspace.needsSave(comparedTo: oldValue) else {
                 return
             }
             let changedContext =
@@ -43,7 +43,7 @@ import UniformTypeIdentifiers
                 let open = Set(editor.openTabs)
                 responseIDs = responseIDs.filter { open.contains($0.key) }
             }
-            if !loading {
+            if !loading && !installationFixture {
                 checkpointNeeded = true
                 checkpointGeneration = UUID()
             }
@@ -186,6 +186,22 @@ import UniformTypeIdentifiers
     private let directory: URL
     private let preferences: UserDefaults
     private let visualPreview: Bool
+    private var installationFixture = false
+
+    /// The last phase of the isolated installation check is in memory only.
+    /// Never enqueue workspace saves, credential updates or draft checkpoints
+    /// for the generated requests, even when the periodic timer fires.
+    func beginInstallationFixture(_ fixture: Workspace) throws {
+        guard InstallationCheck.enabled, InstallationCheck.store === self,
+            directory == InstallationCheck.directory, !loading, !hasUnsavedChanges,
+            !checkpointNeeded, editor.drafts.isEmpty
+        else { throw CocoaError(.coderInvalidValue) }
+        installationFixture = true
+        persistenceAvailable = false
+        workspace = fixture
+        selection = nil
+        editor = EditorSessionState()
+    }
 
     init(
         preview: String? = nil, storageDirectory: URL? = nil, preferences: UserDefaults = .standard

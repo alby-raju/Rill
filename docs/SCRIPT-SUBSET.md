@@ -158,16 +158,13 @@ values. Conditional/dynamic values still receive native URL/header/auth validati
 actual request step. Passing static preflight does not prove future response-dependent values
 will exist, contain strings, satisfy transport configuration or pass tests.
 
-Seven independently authored synthetic workflows passed against pinned Newman 6.2.3:
-inheritance/extraction, skip/branch/stop, mutation after failed checks, both conditional arms,
-scoped mutation and expected non-2xx responses. Wire order/headers, assertion totals/failures,
-selected exported mutations and normalized exit results matched. Additional negative fixtures
-confirmed unsupported/remote later source blocks the first request and never fetches a script.
-The [recorded reference harness](../scripts/script-conformance/README.md) now includes
-request header writes, a response JSON alias and unsetting an environment key between phases.
-Use `--export-scope environment` with translated runs and `--export-environment FILE` to inspect
-the environment layer independently of collection and global fallbacks. These results
-define a small corpus, not a compatibility percentage or acceptance of arbitrary collections.
+The [reference harness](../scripts/script-conformance/README.md) compares sixteen synthetic
+workflows with recorded results from stock Newman 6.2.3. It checks request order and headers,
+assertion totals and failures, selected environment mutations and normalized exit results.
+Independent parser coordinates cover 74 statements. Eleven negative preflights check rejected
+calls and lexer errors. Two negative runs verify that unsupported or remote source blocks the
+first request. No remote script is fetched.
 
-The broader [roadmap](../ROADMAP.md) still requires independent suites, fuller assertions and
-extraction, richer mutation/type semantics and additional platform/provider acceptance.
+Use `--export-scope environment` with translated runs and `--export-environment FILE` to inspect
+the environment layer independently of collection and global fallbacks. Review the raw file
+locally. The [roadmap](../ROADMAP.md) tracks separate owner workflow and release acceptance.

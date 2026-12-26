@@ -91,6 +91,98 @@ import XCTest
             XCTAssertThrowsError(try FrozenClientRequest.capture(draft, environment: nil))
         }
     }
+    func testRepeatedListFieldsSurvivePreparationAndClientEncoding() throws {
+        var draft = RequestDraft()
+        draft.url = "https://example.test/"
+        var ignored = Field(name: "Accept", value: "{{unused}}")
+        ignored.enabled = false
+        var hook = RequestHook()
+        hook.enabled = true
+        hook.source = #"[{"op":"set","name":"second","value":"text/plain"}]"#
+        draft.preHook = hook
+        draft.headers = [
+            Field(name: "Accept", value: #"text/html;profile="x,y""#), ignored,
+            Field(name: "X-Single", value: "one"),
+            Field(name: "{{header}}", value: "{{second}}"),
+            Field(name: "ACCEPT", value: "application/json"),
+        ]
+        var environment = Environment(name: "example")
+        environment.variables = [Field(name: "header", value: "accept")]
+        let frozen = try FrozenClientRequest.capture(draft, environment: environment)
+        let fields = try XCTUnwrap(frozen.headerValues.first { $0.key.lowercased() == "accept" })
+        XCTAssertEqual(
+            fields.value, [#"text/html;profile="x,y""#, "text/plain", "application/json"])
+        XCTAssertEqual(
+            frozen.headers[fields.key], #"text/html;profile="x,y", text/plain, application/json"#)
+        let joined = try XCTUnwrap(frozen.headers[fields.key])
+        for target in ClientTarget.allCases {
+            let source = try ClientSnippetGenerator.generate(frozen, target: target)
+            switch target {
+            case .requests:
+                XCTAssertTrue(source.contains(try ClientSnippetGenerator.literal(joined)))
+            case .fetch, .axios:
+                XCTAssertTrue(
+                    source.contains(
+                        try ClientSnippetGenerator.literal(
+                            try ClientSnippetGenerator.literal(joined)
+                        ).dropFirst().dropLast()))
+            case .httpx:
+                for value in fields.value {
+                    XCTAssertTrue(source.contains(try ClientSnippetGenerator.literal(value)))
+                }
+            case .csharp:
+                XCTAssertTrue(source.contains(Data(joined.utf8).base64EncodedString()))
+            case .okhttp, .java, .go, .rust:
+                for value in fields.value {
+                    XCTAssertTrue(source.contains(Data(value.utf8).base64EncodedString()))
+                }
+            }
+        }
+    }
+
+    func testRepeatedFieldsRejectAmbiguousUnsafeAndOversizedInputs() throws {
+        var draft = RequestDraft()
+        draft.url = "https://example.test/"
+        func reject() {
+            XCTAssertThrowsError(try FrozenClientRequest.capture(draft, environment: nil))
+            for target in CommandTarget.allCases {
+                XCTAssertThrowsError(
+                    try CommandGenerator.generate(draft, environment: nil, target: target))
+            }
+        }
+        for name in [
+            "Authorization", "Cookie", "Host", "Content-Type", "Content-Length",
+            "Transfer-Encoding", "X-Unknown", "User-Agent",
+        ] {
+            draft.headers = [
+                Field(name: name, value: "first"), Field(name: name.lowercased(), value: "second"),
+            ]
+            reject()
+        }
+        for value in [
+            "", " leading", "trailing ", "bad\r\nHeader: injected",
+            String(repeating: "a", count: 256 * 1024),
+        ] {
+            draft.headers = [
+                Field(name: "Accept", value: "one"), Field(name: "accept", value: value),
+            ]
+            reject()
+            draft.headers.reverse()
+            reject()
+        }
+        draft.headers = (0...1000).map { Field(name: "Accept", value: "item\($0)") }
+        reject()
+        draft.headers = [Field(name: "Accept", value: "one"), Field(name: "accept", value: "two")]
+        draft.auth = .apiKey
+        draft.apiKeyName = "Accept"
+        draft.credential = "never-export"
+        reject()
+        // Neither shared transport nor foreign import gains a new duplicate policy.
+        draft.auth = .none
+        XCTAssertThrowsError(try RequestEngine.prepare(draft, environment: nil))
+        XCTAssertThrowsError(try CommandImporter.header("Accept: third", into: &draft))
+    }
+
     func testEmitSyntheticExecutableFixturesWhenRequested() throws {
         guard let path = ProcessInfo.processInfo.environment["RILL_SNIPPET_FIXTURES"] else {
             return
@@ -101,6 +193,7 @@ import XCTest
         try Data([0, 255, 13, 10, 42]).write(to: file)
         for kind in [
             "raw", "binary", "multipart", "empty", "head", "large", "redirect", "overflow",
+            "repeated",
         ] {
             var draft = RequestDraft()
             draft.url = "http://127.0.0.1:18750/echo?q=%2F&x=a+b"
@@ -111,6 +204,14 @@ import XCTest
             ]
             if kind == "redirect" || kind == "overflow" {
                 draft.url = "http://127.0.0.1:18750/" + kind
+            }
+            if kind == "repeated" {
+                draft.headers += [
+                    Field(name: "Accept", value: #"text/html;profile="x,y""#),
+                    Field(name: "Accept-Language", value: "en-US"),
+                    Field(name: "accept", value: "application/json"),
+                    Field(name: "ACCEPT-LANGUAGE", value: "fr;q=0.5"),
+                ]
             }
             if kind == "large" {
                 draft.bodyMode = .text
@@ -140,7 +241,7 @@ import XCTest
             }
             let frozen = try FrozenClientRequest.capture(draft, environment: nil)
             let expected: [String: Any] = [
-                "method": frozen.method, "url": frozen.url, "headers": frozen.headers,
+                "method": frozen.method, "url": frozen.url, "headerValues": frozen.headerValues,
                 "body": frozen.body?.base64EncodedString() ?? "", "overflow": kind == "overflow",
             ]
             let folder = directory.appendingPathComponent(kind, isDirectory: true)

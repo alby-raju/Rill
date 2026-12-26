@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- Select a unique environment search result with Return. Preserve the compact editor height while scrolling many open tabs.
+- Preserve supported repeated list headers in generated clients, fix generated HTTPie option order and resolve absolute temporary paths when compiling protobuf sources.
+- Add optional independent tests for the installed gRPC CLI and native MQTT, AMQP and Kafka clients.
+- Reproduce file, saved, desktop and contract runs from offline HTML. Commands preserve selection and safe settings while keeping paths, overrides and credentials local.
+- Inspect and compare HTTPie, HAR, Insomnia and Postman variable files. Import literal component URLs from the Postman SDK and preserve text multipart bodies and collection grouping in HTTPie exchange.
+- Correct unsupported-call coordinates and preserve complete calls before a lexer failure. Check 74 statement positions and compare 16 recorded Newman workflows.
+- Resolve the bundled Protobuf compiler through installation symlinks, render visible request tabs lazily and write CLI Allure files one at a time.
+- Verify installed recovery, mock replay, CLI shells, Apache mTLS sessions, mounted development images and repeatable desktop and runner performance on the macOS CI matrix.
+
 ## 0.4.6 development preview — 2026-11-16
 
 [Release and installers](https://github.com/alby-raju/Rill/releases/tag/v0.4.6-dev.1)

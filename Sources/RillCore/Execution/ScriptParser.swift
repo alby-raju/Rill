@@ -160,12 +160,12 @@ struct ScriptParser {
         guard allowRoot || !selector.isEmpty else { throw fail("script.jsonScalarRequired") }
         return .json(selector)
     }
-    private mutating func terminator() throws {
-        if token.kind == .symbol(59) {
-            try advance()
-        } else if token.kind != .end && token.kind != .symbol(125) {
-            throw fail("script.statementSeparator")
-        }
+    private mutating func terminator(recording call: (String, ScriptLexer.Token)? = nil) throws {
+        guard token.kind == .symbol(59) || token.kind == .end || token.kind == .symbol(125)
+        else { throw fail("script.statementSeparator") }
+        // Record only admitted calls, before looking ahead to a possibly malformed next token.
+        if let (code, start) = call { record(code, at: start) }
+        if token.kind == .symbol(59) { try advance() }
     }
     private mutating func assertionLiteral() throws -> ScriptLiteral {
         switch token.kind {
@@ -384,13 +384,13 @@ struct ScriptParser {
                 guard phase == .prerequest else { throw fail("script.skipAfterResponse") }
                 operation = .skip
             } else {
-                throw fail()
+                // Point at the unrecognized call itself, never at its first argument.
+                throw ScriptSyntaxFailure(
+                    code: "script.unsupportedSyntax", line: start.line, byteColumn: start.column)
             }
             try take(.symbol(41))
-            try terminator()
+            try terminator(recording: (path.joined(separator: "."), start))
             operations.append(operation)
-            // Only paths admitted by this grammar are safe to display. Never emit literals.
-            record(path.joined(separator: "."), at: start)
         }
         return operations
     }

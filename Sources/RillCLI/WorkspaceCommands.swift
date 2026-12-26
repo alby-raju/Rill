@@ -55,6 +55,7 @@ extension RillCLI {
         case "run-request", "contract-check", "run-collection", "run-folder":
             let requests: [RequestDraft]
             let runTitle: String
+            let target: RunReproduction.Target
             if args.command == "run-request" || args.command == "contract-check" {
                 let request = try args.request(args.operand(), in: workspace)
                 if args.command == "contract-check", request.apiLink == nil {
@@ -62,15 +63,27 @@ extension RillCLI {
                 }
                 requests = [request]
                 runTitle = request.name
+                target =
+                    args.command == "contract-check"
+                    ? .contractCheck(request.id) : .request(request.id)
+            } else if args.flags.contains("all-saved") {
+                target = .collection(nil)
+                runTitle = "All saved requests"
+                requests = try workspace.requests.map {
+                    try args.transport($0, workspace: workspace)
+                }
             } else {
-                let target = try args.operand()
+                let selection = try args.operand()
                 let matches = workspace.collections.filter {
-                    $0.id.uuidString == target || $0.name == target
+                    $0.id.uuidString == selection || $0.name == selection
                 }
                 guard matches.count == 1 else {
                     throw CLIError.usage("Collection is missing or ambiguous.")
                 }
                 runTitle = matches[0].name
+                target =
+                    args.command == "run-folder"
+                    ? .folder(matches[0].id) : .collection(matches[0].id)
                 requests = try workspace.requests.filter { $0.collectionID == matches[0].id }.map {
                     try args.transport($0, workspace: workspace)
                 }
@@ -97,7 +110,15 @@ extension RillCLI {
                 profiles: workspace.authProfiles ?? [], secrets: resolver,
                 tlsProfiles: workspace.tlsProfiles ?? [],
                 definitions: workspace.apiDefinitions ?? [], progress: progress)
-            try await reports(report, arguments: args)
+            var reproduction = RunReproduction(
+                target: target, configuration: config, environmentID: environment?.id,
+                savedRequests: args.value("report-format") == "html" ? workspace.requests : [])
+            if args.value("tls") != nil { reproduction.tlsProfileID = requests.first?.tlsProfileID }
+            if args.value("auth-profile") != nil {
+                reproduction.authProfileID = requests.first?.authProfileID
+            }
+            reproduction.reviewTLS = args.flags.contains("allow-insecure")
+            try await reports(report, arguments: args, reproduction: reproduction)
             if let output = args.value("output"), let body = report.outcomes.last?.retainedBody {
                 try args.write(body, to: output)
             }
@@ -179,7 +200,7 @@ extension RillCLI {
                     var imported = Workspace()
                     imported.requests = entries.map(\.request)
                     incoming = ForeignWorkspaceImport(
-                        workspace: imported, warnings: entries.flatMap(\.warnings))
+                        workspace: imported, warnings: Set(entries.flatMap(\.warnings)).sorted())
                 } else {
                     let selected: ForeignImportFormat
                     switch format {
@@ -189,7 +210,19 @@ extension RillCLI {
                     case "httpie": selected = .httpieDesktop
                     default: throw CLIError.usage("Unknown import format.")
                     }
-                    incoming = try selected.load(from: url)
+                    do {
+                        incoming = try selected.load(from: url)
+                    } catch let error as HTTPieDesktopImportError {
+                        throw CLIError.usage(error.localizedDescription)
+                    } catch is PostmanImportError where format == "httpie" {
+                        throw CLIError.usage(
+                            "Unsupported HTTPie URL, method, credentials, headers or body. No data was applied."
+                        )
+                    } catch is CommandError where format == "httpie" {
+                        throw CLIError.usage(
+                            "Invalid HTTPie URL, file reference or conflicting headers. No data was applied."
+                        )
+                    }
                 }
                 let plan = try ForeignImportPlan(incoming, current: workspace)
                 try args.json([
@@ -325,8 +358,9 @@ extension RillCLI {
         }
     }
 
-    static func reports(_ report: RunReport, arguments args: Arguments) async throws {
-        var outputs: [String: Data] = [:]
+    static func reports(
+        _ report: RunReport, arguments args: Arguments, reproduction: RunReproduction
+    ) async throws {
         var primary: (String, RunReportFormat)?
         if let destination = args.value("report") {
             let format: RunReportFormat
@@ -340,12 +374,6 @@ extension RillCLI {
             }
             primary = (destination, format)
         }
-        if let directory = args.value("allure") {
-            for (name, data) in try RunReportExporter.files(report, format: .allure) {
-                outputs[URL(fileURLWithPath: directory).appendingPathComponent(name).path] = data
-            }
-        }
-        let files = outputs
         let destination = primary
         // A bounded report flush has its own cancellation context so an interrupted run can
         // still write its explicitly requested cancelled outcome without restarting traffic.
@@ -353,9 +381,14 @@ extension RillCLI {
             if let (path, format) = destination {
                 try RunReportExporter.writeReport(
                     report, format: format, to: args.outputDestination(path),
-                    overwrite: args.flags.contains("overwrite"))
+                    overwrite: args.flags.contains("overwrite"), reproduction: reproduction)
             }
-            for (path, data) in files { try args.write(data, to: path) }
+            if let directory = args.value("allure") {
+                let root = URL(fileURLWithPath: directory)
+                try RunReportExporter.forEachAllureResult(report) { name, data in
+                    try args.write(data, to: root.appendingPathComponent(name).path)
+                }
+            }
         }.value
     }
     static func tokenFromFile(_ path: String) throws -> String {
