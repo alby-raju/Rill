@@ -3,7 +3,7 @@ import Foundation
 
 extension RunReportExporter {
     /// Called only after the shared report allowlist and resource validation.
-    static func html(_ report: RunReport) -> Data {
+    static func writeHTML(_ report: RunReport, write: (String) throws -> Void) throws {
         let script = """
             const state = document.getElementById('state');
             const search = document.getElementById('search');
@@ -37,7 +37,7 @@ extension RunReportExporter {
         let groups = Set(report.outcomes.map { folder(source($0)) }).sorted().map {
             "<option value=\"\(xml($0))\">\(xml($0))</option>"
         }.joined()
-        let rows = report.outcomes.map { outcome in
+        func row(_ outcome: RunAttempt) -> String {
             let width = Int(min(100, max(0, outcome.duration / peak * 100)))
             let checks = outcome.checkCount ?? outcome.checks.count
             let failed = outcome.failedCheckCount ?? outcome.checks.filter { !$0.passed }.count
@@ -46,13 +46,13 @@ extension RunReportExporter {
                 <th scope="row"><code>\(outcome.requestID)</code></th>
                 <td><code>\(xml(source(outcome)))</code></td><td>\(xml(outcome.failureKind?.rawValue ?? "—"))</td>
                 <td>\(outcome.iteration)</td><td>\(outcome.attempt)</td>
-                <td>\(xml(outcome.state.rawValue))</td><td>\(outcome.status.map(String.init) ?? "—")</td>
+                <td>\(xml(outcome.state.rawValue))</td><td>\(outcome.status.map(String.init) ?? "—")\(outcome.expectedStatus.map { " (expected \($0))" } ?? "")</td>
                 <td>\(failed) / \(checks)</td>
                 <td><span class="bar" style="width:\(width)%"></span>\(outcome.duration.formatted(.number.precision(.fractionLength(3)))) s</td>
                 </tr>
                 """
-        }.joined(separator: "\n")
-        let document = """
+        }
+        let header = """
             <!doctype html>
             <html lang="en"><head><meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -87,11 +87,23 @@ extension RunReportExporter {
             <noscript><p>All attempts are shown. Enable JavaScript for local filters.</p></noscript>
             <div class="table"><table><caption>All attempts, including retries and unvisited steps. Timing bars are relative to the slowest attempt.</caption>
             <thead><tr><th scope="col">Request ID</th><th scope="col">Source pointer</th><th scope="col">Failure kind</th><th scope="col">Iteration</th><th scope="col">Attempt</th><th scope="col">State</th><th scope="col">HTTP status</th><th scope="col">Failed / total checks</th><th scope="col">Duration</th></tr></thead>
-            <tbody>\(rows)</tbody></table></div>
+            <tbody>
+            """
+        try write(header)
+        for outcome in report.outcomes { try write(row(outcome)) }
+        let command: String
+        if let source = report.contractSourceID {
+            command = "rill contract-run \(source.uuidString) --workspace './workspace.json'"
+        } else {
+            let format = report.sourceFormat == "native-id-v1" ? "native" : "postman"
+            command = "rill run './collection.json' --format \(format) --config './run-config.json'"
+        }
+        let footer = """
+            </tbody></table></div>
             <p>Source pointers use original structural indices; folder labels and file paths are omitted. To reproduce, retain the original collection, run config, data and credential inputs. Example paths below are placeholders; this report does not embed credentials or the full invocation.</p>
-            <pre><code>rill run './collection.json' --config './run-config.json'</code></pre>
+            <pre><code>\(xml(command))</code></pre>
             <script>\(script)</script></body></html>
             """
-        return Data(document.utf8)
+        try write(footer)
     }
 }

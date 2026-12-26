@@ -106,6 +106,12 @@ jobs:
         run: python3 scripts/collect-dependency-notices.py --check
       - name: Package and verify app bundle
         run: zsh scripts/package.sh
+      - name: Verify packaged CLI project discovery, contract replay and script behavior
+        run: |
+          cli=dist/Rill.app/Contents/Helpers/rill
+          python3 scripts/verify-project-tools.py --cli "$cli"
+          python3 scripts/verify-review-workflow.py --cli "$cli"
+          python3 scripts/script-conformance/run.py --cli "$cli"
       - name: Verify installed CLI TLS on full matrix
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: |

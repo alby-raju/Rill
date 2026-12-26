@@ -6,7 +6,7 @@ extension RillCLI {
         guard args.operands.count == 1, let sourceID = UUID(uuidString: try args.operand()),
             Set(args.values.keys).isSubset(of: [
                 "workspace", "request-id", "environment", "tls", "iterations", "retries", "delay",
-                "retry-delay", "report", "report-format", "color",
+                "retry-delay", "report", "report-format", "color", "comparison-output",
             ]),
             args.flags.isSubset(of: [
                 "quiet", "detail", "json", "continue-on-failure", "allow-insecure", "overwrite",
@@ -41,7 +41,8 @@ extension RillCLI {
         }
 
         var configuration = try args.savedRunConfiguration()
-        configuration.retentionBytes = 0
+        configuration.retentionBytes = args.value("comparison-output") == nil ? 0 : 8 * 1024 * 1024
+        configuration.retainComparisonHeaders = args.value("comparison-output") != nil
         do { try configuration.validate() } catch {
             throw CLIError.usage("Run limits are invalid.")
         }
@@ -83,11 +84,15 @@ extension RillCLI {
             profiles: workspace.authProfiles ?? [], secrets: resolver,
             tlsProfiles: workspace.tlsProfiles ?? [], definitions: [source])
         report.sourceFormat = "native-id-v1"
+        report.contractSourceID = sourceID
         report.sources = Dictionary(
             uniqueKeysWithValues: selected.map { index, request in
                 (request.id.uuidString, "/requests/\(index)")
             })
         try await reports(report, arguments: args)
+        if let path = args.value("comparison-output") {
+            try args.write(try RunSnapshotFile.encode(report), to: path)
+        }
         if args.flags.contains("json") {
             struct Summary: Encodable {
                 let schemaVersion = 1
@@ -116,8 +121,19 @@ extension RillCLI {
     }
 
     private static func validateContractReport(_ args: Arguments) throws {
+        if let raw = args.value("comparison-output") {
+            let destination = try args.outputDestination(raw)
+            let inputs =
+                [args.workspaceURL]
+                + [args.value("report")].compactMap { $0.map { URL(fileURLWithPath: $0) } }
+            guard !Arguments.aliasesInput(destination, among: inputs) else {
+                throw CLIError.usage("The snapshot, workspace and report must be separate files.")
+            }
+        }
         guard args.value("report") != nil else {
-            guard args.value("report-format") == nil, !args.flags.contains("overwrite") else {
+            guard args.value("report-format") == nil,
+                !args.flags.contains("overwrite") || args.value("comparison-output") != nil
+            else {
                 throw CLIError.usage("--report-format and --overwrite require --report.")
             }
             return

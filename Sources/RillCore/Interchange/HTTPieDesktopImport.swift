@@ -1,9 +1,11 @@
 import Foundation
 
 public enum HTTPieDesktopImportError: LocalizedError {
-    case invalid, unsupported, postmanCollection
+    case invalid, unsupported, postmanCollection, unsupportedEnvironment
     public var errorDescription: String? {
         switch self {
+        case .unsupportedEnvironment:
+            "HTTPie cannot preserve inheritance or disabled variables. Select a standalone environment with enabled variables."
         case .invalid:
             "Expected a bounded HTTPie Desktop 1.0.0 JSON workspace, collection, request or environment export."
         case .postmanCollection:
@@ -47,6 +49,7 @@ public enum HTTPieDesktopImporter {
     }
     private final class Adapter {
         var queryFields: [[Field]] = []
+        var graphQL: [Int: GraphQLConfiguration] = [:]
         func rows(_ value: Any?) throws -> [[String: Any]] {
             guard let rows = value as? [[String: Any]], rows.count <= 10_000 else {
                 throw HTTPieDesktopImportError.invalid
@@ -121,6 +124,16 @@ public enum HTTPieDesktopImporter {
             }
             switch bodyType {
             case "none": break
+            case "graphql":
+                guard method == "POST", let gql = body["graphql"] as? [String: Any],
+                    let query = gql["query"] as? String,
+                    let variables = gql["variables"] as? String,
+                    !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                else { throw HTTPieDesktopImportError.unsupported }
+                var configuration = GraphQLConfiguration()
+                configuration.query = query
+                configuration.variables = variables
+                graphQL[queryFields.count - 1] = configuration
             case "text":
                 guard let text = body["text"] as? [String: Any],
                     let value = text["value"] as? String, let mime = text["format"] as? String,
@@ -202,7 +215,7 @@ public enum HTTPieDesktopImporter {
                 ], "item": items,
             ]
             var imported =
-                kind == "environment"
+                items.isEmpty
                 ? ForeignWorkspaceImport(workspace: Workspace(), warnings: [])
                 : try PostmanImporter.parse(JSONSerialization.data(withJSONObject: object))
             guard imported.workspace.requests.count == queryFields.count else {
@@ -210,6 +223,7 @@ public enum HTTPieDesktopImporter {
             }
             for i in queryFields.indices {
                 imported.workspace.requests[i].parameters = queryFields[i]
+                imported.workspace.requests[i].graphql = graphQL[i]
             }
             for environment in environments {
                 let values: [[String: Any]] = try rows(environment["variables"]).map { row in

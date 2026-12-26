@@ -6,6 +6,7 @@ struct ResponseBodyPreview: View {
     let exchange: Exchange
     let pretty: Bool
     let fontSize: Double
+    var findTrigger = 0
     @ViewState private var image: CGImage?
     @ViewState private var kind: ResponseKind?
     @ViewState private var preview: String?
@@ -46,8 +47,11 @@ struct ResponseBodyPreview: View {
                         .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 20)
                 }
                 if let preview {
-                    ResponseTextView(text: preview, fontSize: fontSize)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    ResponseTextView(
+                        text: preview, fontSize: fontSize, findTrigger: findTrigger,
+                        highlight: kind == .json && pretty
+                    )
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     ProgressView().controlSize(.small)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -122,6 +126,9 @@ struct ResponseBodyPreview: View {
 private struct ResponseTextView: NSViewRepresentable {
     let text: String
     let fontSize: Double
+    let findTrigger: Int
+    let highlight: Bool
+    func makeCoordinator() -> ResponseTextCoordinator { ResponseTextCoordinator(findTrigger) }
 
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSTextView.scrollableTextView()
@@ -141,6 +148,7 @@ private struct ResponseTextView: NSViewRepresentable {
         view.autoresizingMask = [.width]
         view.textContainer?.widthTracksTextView = true
         view.layoutManager?.allowsNonContiguousLayout = true
+        context.coordinator.attach(view, in: scroll)
         return scroll
     }
 
@@ -148,9 +156,13 @@ private struct ResponseTextView: NSViewRepresentable {
         guard let view = scroll.documentView as? NSTextView else { return }
         let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
         if view.font != font { view.font = font }
-        guard view.string != text else { return }
-        view.string = text
-        view.setSelectedRange(NSRange(location: 0, length: 0))
-        view.scrollToBeginningOfDocument(nil)
+        if context.coordinator.previous != findTrigger {
+            context.coordinator.previous = findTrigger
+            view.window?.makeFirstResponder(view)
+            let command = NSMenuItem()
+            command.tag = Int(NSTextFinder.Action.showFindInterface.rawValue)
+            view.performTextFinderAction(command)
+        }
+        context.coordinator.update(text: text, highlight: highlight)
     }
 }

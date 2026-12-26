@@ -4,7 +4,10 @@ import RillCore
 extension RillCLI {
     static func reviewOpenAPI(_ args: Arguments) throws {
         guard args.operands.count == 1, let id = UUID(uuidString: try args.operand()),
-            Set(args.values.keys).isSubset(of: ["source", "workspace"]),
+            Set(args.values.keys).isSubset(of: ["source", "workspace", "output", "format"]),
+            (args.value("output") == nil && args.value("format") == nil)
+                || (args.value("output") != nil
+                    && ["examples", "mock"].contains(args.value("format") ?? "")),
             args.flags.isSubset(of: ["json", "quiet", "show-messages"])
         else {
             throw CLIError.usage("Use openapi-review SOURCE_ID --source FILE [--workspace FILE].")
@@ -32,6 +35,20 @@ extension RillCLI {
             throw CLIError.usage(
                 "Could not prepare an offline refresh plan. Check the local definition and workspace limits. Input content omitted."
             )
+        }
+        if let path = args.value("output") {
+            let bytes: Data
+            do {
+                bytes =
+                    try args.value("format") == "mock"
+                    ? MockProjectFile.encode(plan.impactedMocks())
+                    : WorkspaceFile.encode(plan.impactedExamples())
+            } catch is CancellationError { throw CancellationError() } catch {
+                throw CLIError.usage(
+                    "No impacted operations with supported examples or mocks. Removed operations cannot be generated."
+                )
+            }
+            try args.write(bytes, to: path)
         }
         struct Row: Encodable {
             let method: HTTPMethod

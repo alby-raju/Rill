@@ -12,6 +12,16 @@ extension RillCLI {
         }
         let args = resolved
         let dryRun = args.flags.contains("dry-run")
+        if let scope = args.value("export-scope") {
+            guard scope == "environment", args.value("export-environment") != nil,
+                args.flags.contains("translate-scripts"),
+                (args.value("format") ?? "postman") == "postman"
+            else {
+                throw CLIError.usage(
+                    "Use --export-scope environment with --translate-scripts and --export-environment FILE."
+                )
+            }
+        }
         guard args.operands.count == 1,
             Set(args.values.keys).isSubset(of: FileRunOptions.values.union(["config"])),
             args.flags.isSubset(of: FileRunOptions.flags),
@@ -237,6 +247,7 @@ extension RillCLI {
         let report = try await plan.run(
             configuration: config, timeout: args.value("timeout") == nil ? nil : timeout,
             exportEnvironment: environmentExport,
+            environmentOnly: args.value("export-scope") != nil,
             cookieJar: args.flags.contains("cookies") ? CookieJar() : nil)
         try await reports(report, arguments: args)
         if let output = args.value("comparison-output") {
@@ -436,14 +447,15 @@ private enum FileRunPlan {
 
     func run(
         configuration: RunConfiguration, timeout: Double?,
-        exportEnvironment: CollectionRunner.EnvironmentExport?, cookieJar: CookieJar?
+        exportEnvironment: CollectionRunner.EnvironmentExport?, environmentOnly: Bool,
+        cookieJar: CookieJar?
     ) async throws -> RunReport {
         switch self {
         case .postman(let plan):
             try await plan.run(
                 configuration: configuration, timeout: timeout,
                 exportEnvironment: exportEnvironment,
-                cookieJar: cookieJar
+                cookieJar: cookieJar, environmentOnly: environmentOnly
             )
         case .native(let plan):
             try await plan.run(

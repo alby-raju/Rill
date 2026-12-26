@@ -25,6 +25,24 @@ import XCTest
         ])
     }
 
+    func testGrammarClassifiesStatementsWithoutExposingIdentifiersOrLiterals() throws {
+        let input = try collection([
+            request(events: [
+                event([
+                    "// comment", "  pm.environment.set('secret','PRIVATE');",
+                    "pm.unknown('PRIVATE');",
+                ])
+            ])
+        ])
+        let result = try ScriptCompatibilityInventory.inspect(collection: input)
+        let constructs = try XCTUnwrap(result.sources.first?.constructs)
+        XCTAssertEqual(constructs.map(\.classification), [.recognized, .unsupported])
+        XCTAssertEqual(constructs.map(\.line), [2, 3])
+        XCTAssertEqual(constructs[0].byteColumn, 3)
+        XCTAssertEqual(constructs[0].code, "pm.environment.set")
+        XCTAssertFalse(
+            String(decoding: try JSONEncoder().encode(result), as: UTF8.self).contains("PRIVATE"))
+    }
     func testInheritanceAndExactSelectionRetainOriginalSourceLocations() throws {
         let input = try collection(
             [

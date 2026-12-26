@@ -34,7 +34,9 @@ struct RequestSplitView<Leading: View, Trailing: View>: NSViewControllerRepresen
             for host in [leadingHost as NSView, trailingHost as NSView] {
                 let child = NSViewController()
                 child.view = host
-                addSplitViewItem(NSSplitViewItem(viewController: child))
+                let item = NSSplitViewItem(viewController: child)
+                item.preferredThicknessFraction = 0.5
+                addSplitViewItem(item)
             }
             if !RillPreview.isRendering {
                 splitView.autosaveName = NSSplitView.AutosaveName(

@@ -1,6 +1,6 @@
 # Architecture
 
-Rill is one Swift package with three production targets and a small test-only native bridge. SwiftPM discovers source files recursively; folders express ownership rather than separate frameworks.
+On macOS, Rill is one Swift package with three production targets and a small test-only native bridge. SwiftPM discovers source files recursively; folders express ownership rather than separate frameworks.
 
 ```text
 Sources/
@@ -85,3 +85,9 @@ in forms, and the system small size when embedded in a compact toolbar.
 ## Architecture decisions
 
 - [ADR 0001: collection-script compatibility](adr/0001-collection-script-compatibility.md) selects bounded translation for the first future opt-in subset. Foreign JavaScript remains blocked; the ADR is not shipped syntax support.
+
+## Portable project tooling
+
+The package manifest selects a small Foundation-only graph on non-macOS hosts. It shares the bounded JSON parser, project audit and CLI presentation under `RillCore/Project` and `RillCLI/Project`. Only `project-inspect` and `project-diff` are exposed there. This path never reads credentials or starts network services. On a host with Swift 6.2.3 or later, build the RillCLI product and run `scripts/verify-project-tools.py --cli PATH_TO_BINARY` with Python 3. Use the executable with the platform's normal extension.
+
+The full app still uses AppKit, SwiftUI, Security, Keychain, Network and Darwin. The HTTP engine, TLS identities and trust evaluation, local listeners, credential resolution, file locking, cancellation and optional protocol clients need separate platform adapters and behavior checks before the full runner can be offered elsewhere. Keep file discovery independent of those dependencies. Initial external test targets are Ubuntu x86_64 and Windows x86_64. Native builds, path and signal behavior and binary distribution on those hosts require their own evidence.

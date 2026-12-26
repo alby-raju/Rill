@@ -277,6 +277,36 @@ def main() -> None:
                 first = measure(executable, arguments)
                 samples = [measure(executable, arguments) for _ in range(args.repetitions)]
                 record["measurements"].append(summarize(count, operation, first, samples))
+            if count == 600:
+                scripted = root / "scripted.json"
+                events = [
+                    {
+                        "listen": "test",
+                        "script": {
+                            "type": "text/javascript",
+                            "exec": [
+                                "pm.test('status', () => { pm.response.to.have.status(200); });"
+                            ],
+                        },
+                    }
+                ]
+                inputs = {
+                    **postman,
+                    "item": [{**item, "event": events} for item in postman["item"]],
+                }
+                scripted.write_text(json.dumps(inputs), encoding="utf-8")
+                arguments = [
+                    "preflight",
+                    str(scripted),
+                    "--translate-scripts",
+                    "--script-inventory",
+                    "--json",
+                ]
+                first = measure(executable, arguments)
+                samples = [measure(executable, arguments) for _ in range(args.repetitions)]
+                record["measurements"].append(
+                    summarize(count, "scriptInventoryAndTranslation", first, samples)
+                )
             if args.include_runs:
                 with run_fixture(postman, count, collection) as server:
                     for operation, report in (

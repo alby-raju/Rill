@@ -14,7 +14,7 @@ struct Arguments: Sendable {
         "include-system-roots", "cookies", "script-inventory", "translate-scripts", "dry-run",
         "multipart", "offline", "raw-preview", "stdin", "no-follow", "body-stdout", "pretty-json",
         "pretty-xml",
-        "headers-stdout",
+        "headers-stdout", "from-har",
     ]).union(RequestTransportOptions.flags)
     static let valueOptions: Set<String> = Set([
         "color", "workspace", "environment", "tls", "iterations", "delay", "retries",
@@ -23,13 +23,14 @@ struct Arguments: Sendable {
         "proto", "descriptor", "method", "data", "data-file", "count", "concurrency", "ramp",
         "config", "seed", "seed-time", "deadline", "comparison-output", "ignore-json",
         "ignore-header", "query-param", "json-field", "header-file", "default-scheme",
-        "response-header",
-        "latency-percent", "latency-floor", "port", "routes", "project", "repo", "message",
+        "response-header", "save-test",
+        "latency-percent", "latency-floor", "raw-html-diff", "port", "routes", "project", "repo",
+        "message",
         "token-file", "destination", "client-id",
         "client-secret-name", "scope", "save-secret", "plugins-dir", "trust-file", "plugin",
         "service", "wait", "send", "auth-profile", "proto-include", "collection",
         "environment-file", "env-var", "ssl-client-cert", "ssl-client-key", "folder",
-        "iteration-data", "iteration-data-format", "globals", "export-environment",
+        "iteration-data", "iteration-data-format", "globals", "export-environment", "export-scope",
         "ca-cert", "ssl-client-p12", "ssl-passphrase-file", "ssl-client-origin", "ssl-client-map",
         "binary-file", "form", "download", "attachments", "session", "session-key-file",
         "request-id",
@@ -79,20 +80,29 @@ struct Arguments: Sendable {
             index += 1
         }
         try applyRunConfig()
+        if command != "request" && value("save-test") != nil {
+            throw CLIError.usage("--save-test requires request.")
+        }
         if command != "run",
-            !Set(["config", "seed-time", "deadline", "comparison-output"]).isDisjoint(
+            !Set(["config", "seed-time", "deadline"]).isDisjoint(
                 with: values.keys)
+                || (command != "contract-run" && value("comparison-output") != nil)
                 || !Set(["github-annotations", "fail-fast"]).isDisjoint(with: flags)
         {
             throw CLIError.usage(
                 "Run configuration, seed time, deadline, snapshot and annotation options require a file run."
             )
         }
+        if command != "mock-generate" && flags.contains("from-har") {
+            throw CLIError.usage("--from-har requires mock-generate.")
+        }
         if !["run", "mock-generate"].contains(command), value("seed") != nil {
             throw CLIError.usage("--seed requires a file run or mock-generate.")
         }
         if command != "report-diff",
-            !Set(["ignore-json", "ignore-header", "latency-percent", "latency-floor"]).isDisjoint(
+            !Set([
+                "ignore-json", "ignore-header", "latency-percent", "latency-floor", "raw-html-diff",
+            ]).isDisjoint(
                 with: values.keys)
                 || !Set(["metadata-only", "strict-headers"]).isDisjoint(with: flags)
         {
@@ -189,7 +199,7 @@ struct Arguments: Sendable {
         if command != "run", flags.contains("cookies") {
             throw CLIError.usage("--cookies is supported only by file runs.")
         }
-        if command != "run", value("export-environment") != nil {
+        if command != "run", value("export-environment") != nil || value("export-scope") != nil {
             throw CLIError.usage("--export-environment is supported only by file runs.")
         }
         if let color = value("color"), !["auto", "always", "never"].contains(color) {
@@ -423,11 +433,15 @@ let usage = """
           --translate-scripts      Opt-in finite script translation (Postman only)
           --cookies                Private in-memory cookie jar for this run only
           --export-environment FILE  Explicit raw final variables (Postman environment JSON)
+          --export-scope environment  Only the environment layer of a translated Postman run
           --output FILE --timeout SECONDS   Explicit last-response export and request timeout
           --json | --detail        Unsupported scripts/inputs block before traffic
+      project-inspect FILE         Read JSON request pointers with line and byte locations
+      project-diff BEFORE AFTER    Compare native or Postman JSON field changes without values
       report-diff BEFORE AFTER     Compare versioned reports/raw snapshots; --metadata-only
           --ignore-json POINTER --ignore-header NAME (repeatable) --strict-headers
           --latency-percent N --latency-floor MS --json; unknown data cannot prove equality
+          --raw-html-diff FILE includes potentially sensitive JSON paths and values
       request [METHOD] URL         Ad-hoc HTTP request; defaults to GET or POST with a body
           :[PORT][/PATH]            Shortcut for http://localhost
           --default-scheme http|https  Supply the scheme for a bare host or localhost shortcut
@@ -437,6 +451,7 @@ let usage = """
           --no-follow               Return the first response without following redirects
           --body-stdout             Write only the raw response body to stdout
           --pretty-json              Write only the formatted JSON response body to stdout
+          --save-test FILE           Save a new native test from a live inline request (plaintext inputs)
           --pretty-xml               Write only the formatted XML response body to stdout
           --stream                  Stream raw response bytes to stdout
           --proxy URL               Use an HTTP CONNECT, HTTPS CONNECT or SOCKS5 proxy
@@ -474,15 +489,17 @@ let usage = """
       openapi-import FILE_OR_URL    Preview; --apply commits linked requests
       openapi-refresh SOURCE_ID     Refresh saved location; --source overrides it; --apply
       openapi-review SOURCE_ID      Review a local candidate with --source FILE [--json]
+          --format examples|mock --output NEW_FILE   Generate impacted requests or routes
       contract-check REQUEST       Send a contract-linked request through shared checks
       contract-run SOURCE_ID       Run a saved definition's contracts [--request-id UUID ...]
+          --comparison-output FILE  Save private response data for report-diff
       graphql --endpoint URL       --query TEXT or --query-file FILE; --variables JSON
       grpc --endpoint URL          --proto FILE or --descriptor FILE; --method service/method
           --data JSON              Sends one message and half-closes every call mode
       sse --endpoint URL           Bounded SSE session
       ws --endpoint URL            --send TEXT --wait SECONDS; bounded WebSocket session
       perf REQUEST                 --count N --concurrency N --ramp MILLISECONDS
-      mock-generate FILE           Write a local mock project with --output FILE [--seed UINT64]
+      mock-generate FILE           Write a local mock project with --output FILE [--seed UINT64 | --from-har]
       mock-serve --project FILE     Or --routes FILE; --port N --json --control-stdin
       history-diff ID ID            Compare two saved history entries
       git-init | git-status         --repo DIRECTORY (separate from runtime data)

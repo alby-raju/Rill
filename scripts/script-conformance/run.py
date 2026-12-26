@@ -192,6 +192,71 @@ def corpus(base: str) -> list[tuple[str, dict, dict, bool, list[str]]]:
         ]
     )
     return [
+        (
+            "header-mutations",
+            collection(
+                [
+                    item(
+                        "Update",
+                        base + "/headers",
+                        [
+                            event(
+                                "pm.request.headers.remove('X-Case-Drop'); pm.request.headers.upsert({key:'X-Case-Keep',value:'prefix-' + pm.environment.get('suffix')}); pm.request.headers.add({key:'X-Case-Add',value:'new'});",
+                                "prerequest",
+                            ),
+                            event(test()),
+                        ],
+                        {"X-Case-Drop": "old", "X-Case-Keep": "old"},
+                    ),
+                    item("Independent", base + "/unchanged"),
+                ]
+            ),
+            {"suffix": "second"},
+            True,
+            ["suffix"],
+        ),
+        (
+            "response-alias",
+            collection(
+                [
+                    item(
+                        "Read",
+                        base + "/read",
+                        [
+                            event(
+                                "const data = pm.response.json(); pm.environment.set('saved', data.token); "
+                                + test()
+                            )
+                        ],
+                    ),
+                    item("Use", base + "/use", headers={"X-Case-Token": "{{saved}}"}),
+                ]
+            ),
+            {},
+            True,
+            ["saved"],
+        ),
+        (
+            "phase-unset",
+            collection(
+                [
+                    item(
+                        "Seed",
+                        base + "/seed",
+                        [event("pm.environment.set('fallback', 'override'); " + test())],
+                    ),
+                    item(
+                        "Restore",
+                        base + "/restore",
+                        [event("pm.environment.unset('fallback');", "prerequest"), event(test())],
+                        {"X-Case-Value": "{{fallback}}"},
+                    ),
+                ]
+            ),
+            {},
+            True,
+            ["fallback"],
+        ),
         ("inheritance-extraction", inherited, {}, True, ["token", "header", "post", "order"]),
         ("skip-branch-stop", branching, {}, True, []),
         ("failed-check-mutation", failure, {}, False, ["after"]),
@@ -265,6 +330,8 @@ def run(cli: Path) -> None:
                         "--continue-on-failure",
                         "--report",
                         str(rill_report),
+                        "--export-scope",
+                        "environment",
                         "--export-environment",
                         str(rill_env),
                         "--overwrite",

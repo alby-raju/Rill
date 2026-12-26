@@ -580,7 +580,9 @@ import SwiftUI
                                 stderr)
                             throw CocoaError(.coderInvalidValue)
                         }
-                        for responseTab in ["Body", "Headers", "Checks", "Request", "Timeline"] {
+                        for responseTab in [
+                            "Body", "Headers", "Checks", "Request", "Timeline", "Preview",
+                        ] {
                             responseSections.send(responseTab)
                             try await Task.sleep(for: .milliseconds(60))
                             root.layoutSubtreeIfNeeded()
@@ -661,7 +663,7 @@ import SwiftUI
             store.selection = request.id
             _ = try await waitForBody(pretty: true)
             guard store.response?.id == large.id else { throw CocoaError(.coderInvalidValue) }
-            store.selection = other.id
+            store.cycleTab(1)
             guard store.response?.id == second.id else { throw CocoaError(.coderInvalidValue) }
             var edited = other
             edited.url = "https://api.example.test/edited"

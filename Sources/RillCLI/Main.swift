@@ -56,6 +56,7 @@ import RillCore
         case "contract-run": try await runContracts(args)
         case "run": try await runFile(args)
         case "report-diff": try reportDiff(args)
+        case "project-inspect", "project-diff": try project(args)
         case "mock-generate": try generateMock(args)
         case "version": try args.text(RillVersion.number)
         case "init":

@@ -51,9 +51,9 @@ with tempfile.TemporaryDirectory(prefix="rill-tab-resize-") as directory:
                 str(folder / (layout + ".png")),
             ],
             check=True,
-            timeout=45,
+            timeout=60,
         )
-        expected = "RILL_TAB_RESIZE_OK orientation=" + layout + " cases=210"
+        expected = "RILL_TAB_RESIZE_OK orientation=" + layout + " cases=252"
         if (
             not output.exists()
             or expected not in output.read_text()

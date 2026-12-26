@@ -327,7 +327,7 @@ extension RillCLI {
 
     static func reports(_ report: RunReport, arguments args: Arguments) async throws {
         var outputs: [String: Data] = [:]
-        var ndjsonPath: String?
+        var primary: (String, RunReportFormat)?
         if let destination = args.value("report") {
             let format: RunReportFormat
             switch args.value("report-format") ?? "json" {
@@ -338,13 +338,7 @@ extension RillCLI {
             case "ndjson": format = .ndjson
             default: throw CLIError.usage("Unknown report format.")
             }
-            if format == .ndjson {
-                ndjsonPath = destination
-            } else {
-                guard let data = try RunReportExporter.files(report, format: format).values.first
-                else { throw CLIError.runtime }
-                outputs[destination] = data
-            }
+            primary = (destination, format)
         }
         if let directory = args.value("allure") {
             for (name, data) in try RunReportExporter.files(report, format: .allure) {
@@ -352,13 +346,13 @@ extension RillCLI {
             }
         }
         let files = outputs
-        let eventDestination = ndjsonPath
+        let destination = primary
         // A bounded report flush has its own cancellation context so an interrupted run can
         // still write its explicitly requested cancelled outcome without restarting traffic.
         try await Task.detached {
-            if let eventDestination {
-                try RunReportExporter.writeNDJSON(
-                    report, to: args.outputDestination(eventDestination),
+            if let (path, format) = destination {
+                try RunReportExporter.writeReport(
+                    report, format: format, to: args.outputDestination(path),
                     overwrite: args.flags.contains("overwrite"))
             }
             for (path, data) in files { try args.write(data, to: path) }

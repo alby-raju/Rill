@@ -5,6 +5,8 @@ struct ResponseView: View {
     @EnvironmentObject private var store: WorkbenchStore
     var exchange: Exchange?
     var running: Bool
+    var workbench = false
+    @ViewState private var findTrigger = 0
     @ViewState<String> private var section = "Body"
     @ViewState<Bool> private var pretty = true
     @AppStorage("editorFontSize") private var fontSize = 12.0
@@ -16,8 +18,10 @@ struct ResponseView: View {
     private func pane(compact: Bool) -> some View {
         VStack(spacing: 0) {
             HStack(spacing: 18) {
-                Text("RESPONSE").font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(.secondary)
+                Text(workbench && !running && exchange == nil ? "LIVE PREVIEW" : "RESPONSE").font(
+                    .system(size: 10, weight: .semibold, design: .monospaced)
+                )
+                .foregroundStyle(.secondary)
                 if compact, let exchange { validationBanner(exchange, compact: true) }
                 Spacer(minLength: 0)
                 if let exchange {
@@ -27,9 +31,20 @@ struct ResponseView: View {
                     Text(
                         ByteCountFormatter.string(
                             fromByteCount: Int64(exchange.body.count), countStyle: .file))
+                    if workbench {
+                        Button {
+                            store.makeResponseTest()
+                        } label: {
+                            Label("Create test", systemImage: "plus.square.on.square").labelStyle(
+                                .iconOnly)
+                        }.buttonStyle(.plain).help(
+                            "Create a separate test draft expecting HTTP \(exchange.status)"
+                        )
+                        .accessibilityLabel("Create test from this response")
+                    }
                 }
             }.font(.system(size: 11, weight: .medium, design: .monospaced)).padding(.horizontal, 24)
-                .padding(.vertical, compact ? 4 : 16)
+                .padding(.vertical, compact ? 4 : 10)
             Divider()
             if running {
                 VStack(spacing: 12) {
@@ -40,8 +55,12 @@ struct ResponseView: View {
                 if !compact { validationBanner(exchange) }
                 HStack(spacing: 0) {
                     RillTabs(
-                        titles: ["Body", "Headers", "Checks", "Request", "Timeline"],
-                        selection: $section
+                        titles: ["Body", "Headers", "Checks", "Request", "Timeline"]
+                            + (workbench ? ["Preview"] : []),
+                        selection: $section,
+                        badges: [
+                            "Headers": exchange.headers.count, "Checks": exchange.checks.count,
+                        ]
                     )
                     .padding(.horizontal, 15).accessibilityLabel("Response section")
                     if compact && section == "Body" {
@@ -59,9 +78,12 @@ struct ResponseView: View {
                                 .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 20)
                             }
                             ResponseBodyPreview(
-                                exchange: exchange, pretty: pretty, fontSize: fontSize
+                                exchange: exchange, pretty: pretty, fontSize: fontSize,
+                                findTrigger: findTrigger
                             ).id(
                                 exchange.id)
+                        } else if section == "Preview" && workbench {
+                            LiveRequestPreview()
                         } else if section == "Headers" {
                             List(exchange.headers) { field in
                                 HStack(alignment: .top) {
@@ -153,23 +175,11 @@ struct ResponseView: View {
                 }.clipped()
 
             } else {
-                VStack(spacing: 12) {
-                    Image(systemName: "arrow.up.right.circle").font(
-                        .system(size: 34, weight: .ultraLight)
-                    ).foregroundStyle(.tertiary)
-                    Text("Ready for a response").font(.system(size: 18, weight: .medium))
-                    Text("Send your request to explore the body, headers and checks here.").font(
-                        .callout
-                    ).foregroundStyle(.secondary)
-                    Button {
-                        store.send()
-                    } label: {
-                        Label("Send request  ⌘↵", systemImage: "arrow.up.right")
-                    }.buttonStyle(RillButtonStyle()).disabled(
-                        store.selected?.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            != false || !store.canEdit
-                    ).padding(.top, 3)
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                if workbench {
+                    LiveRequestPreview()
+                } else {
+                    ContentUnavailableView("Select a response", systemImage: "clock")
+                }
             }
         }
         #if DEBUG
@@ -182,6 +192,12 @@ struct ResponseView: View {
             Toggle("Pretty JSON", isOn: $pretty).toggleStyle(.checkbox)
             if !compact { Spacer() }
             Button {
+                findTrigger += 1
+            } label: {
+                Image(systemName: "magnifyingglass")
+            }.keyboardShortcut("f", modifiers: [.command, .option]).help("Find in response (⌥⌘F)")
+                .accessibilityLabel("Find in response")
+            Button {
                 copyBody(exchange, formatted: pretty)
             } label: {
                 Label("Copy", systemImage: "doc.on.doc")
@@ -191,7 +207,7 @@ struct ResponseView: View {
             } label: {
                 Label("Export", systemImage: "square.and.arrow.up")
             }.help("Export response")
-        }.font(.caption).buttonStyle(RillButtonStyle(size: .compact))
+        }.font(.caption).buttonStyle(RillButtonStyle(size: .compact)).labelStyle(.iconOnly)
             .padding(.horizontal, compact ? 10 : 20).padding(.vertical, compact ? 0 : 8)
     }
     private func validationBanner(_ exchange: Exchange, compact: Bool = false) -> some View {

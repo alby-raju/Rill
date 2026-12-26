@@ -22,6 +22,18 @@ Default bounds include a 32 MiB workspace, 16 MiB HTTP response, 512 KiB preview
 
 ### Working with requests and responses
 
+- Use **Preview** before sending or alongside the last result. It resolves the active environment, masks query and custom header values, and shows deferred credentials or uploads. Dynamic values can change. Open Cookies to check which rules apply to the URL.
+- Press **⌘L** to edit the URL, **⌥⌘V** to insert a variable or visit its definition and **⇧⌘[** or **⇧⌘]** to switch tabs. The tab strip shows the method and last available status. Section menus keep hidden tabs accessible in compact panes.
+- **⌥⌘F** searches the displayed response text. Formatting colors only the visible JSON region and a small margin. **Create test** opens a separate draft with an expected status. Review its checks and press **⌘S** to keep it.
+
+### HTTPie Desktop files
+
+Choose **HTTPie Desktop JSON** in the import or export menu. Filter the list, select requests or environments and review the proposed import before Apply. Selection happens before converting credentials. A single item can be a standalone request, collection or environment. Mixed selections produce a workspace. The supported 1.0.0 subset includes text, URL-encoded forms and GraphQL POST queries with variables.
+
+Passwords are omitted. Credential-like request fields are blanked and disabled on export. Sensitive environment fields are exported as empty secret entries. Review URLs, raw bodies, ordinary variables and user names before sharing. Native tests, session state, history and Keychain values do not travel with HTTPie files. File bodies, native credential or TLS profiles, inherited environments, named GraphQL operations and active path parameters have conversion limits. Keep a native workspace for a full backup.
+
+### Response retention and headers
+
 - Switch between open requests to restore each one's latest response from session history. Editing a request, changing its environment or authentication context, closing the tab, clearing history, or reaching the retention limit can remove this association. Saved snapshots remain separate.
 - Select text in the response to copy a range. **Pretty JSON** indents the displayed prefix of an oversized response without completing partial strings or objects. **Export** writes the retained bytes unchanged.
 - Type in **Headers** to see matching standard and workspace names. Common headers offer suggested values. Rill never learns header value suggestions from earlier requests.

@@ -115,7 +115,7 @@ final class HTTPieDesktopImportTests: XCTestCase {
             try HTTPieDesktopImporter.parse(
                 document(
                     request([
-                        "type": "graphql", "graphql": ["query": "query { x }", "variables": "{}"],
+                        "type": "graphql", "graphql": ["query": "query { x }", "variables": 42],
                     ]), kind: "request")))
         var inherited = request()
         inherited["auth"] = ["type": "inherited"]

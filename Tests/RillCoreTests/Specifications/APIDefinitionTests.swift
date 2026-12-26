@@ -67,6 +67,31 @@ import XCTest
             refreshing: original.source.id)
         XCTAssertEqual(config.changes[0].state, .configurationOnly)
     }
+    func testReviewedChangesProduceLinkedExamplesAndReplayableContracts() async throws {
+        let original = try definition()
+        var workspace = try APIImportPlan(original, current: Workspace()).applying(to: Workspace())
+        XCTAssertThrowsError(
+            try APIImportPlan(original, current: workspace, refreshing: original.source.id)
+                .impactedExamples())
+        workspace.requests[0].bodyContains = "PRIVATE_LOCAL_EDIT"
+        let review = try APIImportPlan(
+            definition(summary: "Updated"), current: workspace, refreshing: original.source.id)
+        let examples = try review.impactedExamples()
+        XCTAssertEqual(examples.requests[0].id, workspace.requests[0].id)
+        XCTAssertFalse(
+            String(decoding: try WorkspaceFile.encode(examples), as: UTF8.self).contains(
+                "PRIVATE_LOCAL_EDIT"))
+        let mocks = try review.impactedMocks()
+        XCTAssertEqual(mocks.routes.first?.origin?.sourceID, original.source.id)
+        let server = MockServer()
+        let base = try await server.start(routes: mocks.routes)
+        var request = examples.requests[0]
+        request.url = base.absoluteString + "/pets/3"
+        let result = try await WorkflowEngine.execute(
+            request, variables: [:], definitions: examples.apiDefinitions ?? [])
+        await server.stop()
+        XCTAssertTrue(result.passed)
+    }
     func testYAMLBlocksAliasesSwaggerAndRejectedMergePrecision() throws {
         let yaml = """
             openapi: 3.0.4

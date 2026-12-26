@@ -6,7 +6,8 @@ enum FileRunOptions {
         "environment-file", "env-var", "iterations", "delay", "retries", "retry-delay",
         "report", "report-format", "allure", "output", "timeout", "color", "folder",
         "format", "collection", "environment", "seed", "seed-time", "deadline", "comparison-output",
-        "iteration-data", "iteration-data-format", "globals", "export-environment", "attachments",
+        "iteration-data", "iteration-data-format", "globals", "export-environment", "export-scope",
+        "attachments",
     ]).union(FileTLSOptions.values)
     static let flags: Set<String> = [
         "json", "quiet", "detail", "continue-on-failure", "fail-fast", "overwrite",

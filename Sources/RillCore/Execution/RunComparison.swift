@@ -187,7 +187,8 @@ public enum RunComparator {
         return result
     }
     public static func compare(
-        _ before: RunReport, _ after: RunReport, options: RunComparisonOptions = .init()
+        _ before: RunReport, _ after: RunReport, options: RunComparisonOptions = .init(),
+        rawDifferences: ((UUID, Int, Int, ResponseComparison) -> Void)? = nil
     ) throws -> RunComparisonReport {
         try options.validate()
         guard before.sourceFormat == after.sourceFormat else {
@@ -232,6 +233,9 @@ public enum RunComparator {
                             xExchange, yExchange, ignoring: options.ignoreJSONPointers)
                         bodyChanged = !comparison.differences.isEmpty
                         bodyDifferenceCount = comparison.differences.count
+                        if !comparison.differences.isEmpty {
+                            rawDifferences?(key.id, key.iteration, key.visit, comparison)
+                        }
                         if comparison.limited { limited += 1 }
                         var budget = 200000
                         let ignored = Set(options.ignoreJSONPointers.map { Data($0.utf8) })

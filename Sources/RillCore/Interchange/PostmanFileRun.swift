@@ -176,14 +176,16 @@ public struct PostmanFileRun: Sendable {
     /// File-run success explicitly requires HTTP 2xx, not unexecuted Postman assertions.
     public func run(
         configuration: RunConfiguration, timeout: Double? = nil,
-        exportEnvironment: CollectionRunner.EnvironmentExport? = nil, cookieJar: CookieJar? = nil
+        exportEnvironment: CollectionRunner.EnvironmentExport? = nil, cookieJar: CookieJar? = nil,
+        environmentOnly: Bool = false
     ) async throws -> RunReport {
-        guard !planningOnly else { throw WorkflowError.invalidConfiguration }
+        guard !planningOnly, !environmentOnly || (scriptPlan != nil && exportEnvironment != nil)
+        else { throw WorkflowError.invalidConfiguration }
         var report = try await FileRunHTTPConnections.withSession {
             try await executeRun(
                 configuration: configuration, timeout: timeout,
                 exportEnvironment: exportEnvironment,
-                cookieJar: cookieJar)
+                cookieJar: cookieJar, environmentOnly: environmentOnly)
         }
         report.sources = sourceLocations
         report.sourceFormat = "postman-position-v1"
@@ -191,7 +193,8 @@ public struct PostmanFileRun: Sendable {
     }
     private func executeRun(
         configuration: RunConfiguration, timeout: Double? = nil,
-        exportEnvironment: CollectionRunner.EnvironmentExport? = nil, cookieJar: CookieJar? = nil
+        exportEnvironment: CollectionRunner.EnvironmentExport? = nil, cookieJar: CookieJar? = nil,
+        environmentOnly: Bool
     ) async throws -> RunReport {
         var requests = self.requests
         if let timeout {
@@ -217,7 +220,7 @@ public struct PostmanFileRun: Sendable {
             if !report.cancelled {
                 try Task.checkCancellation()
                 if let exportEnvironment {
-                    let values = await session.snapshot()
+                    let values = await session.snapshot(environmentOnly: environmentOnly)
                     try await exportEnvironment(values)
                 }
             }

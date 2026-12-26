@@ -9,6 +9,15 @@ Development source also provides explicit [bounded native translation](SCRIPT-SU
 [ADR 0001](adr/0001-collection-script-compatibility.md) defines the bounded translation strategy.
 The inventory alone does not enable it; broader grammar and independent acceptance remain open.
 
+## Statement diagnostics
+
+Each inventory source can include a bounded `constructs` list from the finite parser.
+Entries have one-based line and UTF-8 byte columns. A recognized statement matches
+the local grammar. A translated statement belongs to a validated plan. An unsupported
+entry marks the first parser rejection in that block. The parser stops there and
+the separate lexical hints may still identify APIs farther down. A recognized prefix
+alone cannot authorize a partial run. External scripts stay blocked.
+
 ## Inspect a collection offline
 
 ```sh

@@ -61,7 +61,9 @@ actor PostmanScriptSession {
         self.overrides = overrides
         self.secrets = secrets
     }
-    func snapshot() -> [String: String] { variables.effective }
+    func snapshot(environmentOnly: Bool = false) -> [String: String] {
+        environmentOnly ? variables.layers[.environment] ?? [:] : variables.effective
+    }
     private func budget() throws {
         try Task.checkCancellation()
         guard operations <= 1024, ProcessInfo.processInfo.systemUptime - phaseStarted <= 0.25 else {

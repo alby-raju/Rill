@@ -104,6 +104,46 @@ import XCTest
         ]
         return report
     }
+    func testRawHTMLIsExplicitEscapedAndHonorsIgnoredPointers() throws {
+        let before = report(body: #"{"<script>":"<iframe>","ignore":"PRIVATE-IGNORED"}"#)
+        var after = before
+        after.outcomes[0].retainedBody = Data(#"{"<script>":"<&>","ignore":1}"#.utf8)
+        var options = RunComparisonOptions()
+        options.ignoreJSONPointers = ["/ignore"]
+        let (comparison, data) = try RunComparator.rawHTML(before, after, options: options)
+        let page = String(decoding: data, as: UTF8.self)
+        XCTAssertTrue(comparison.changed)
+        XCTAssertTrue(page.contains("&lt;script&gt;"))
+        XCTAssertFalse(page.contains("<script>"))
+        XCTAssertTrue(page.contains("&lt;iframe&gt;"))
+        XCTAssertFalse(page.contains("PRIVATE-"))
+        XCTAssertFalse(
+            String(decoding: try JSONEncoder().encode(comparison), as: UTF8.self).contains("iframe")
+        )
+        options.metadataOnly = true
+        XCTAssertThrowsError(try RunComparator.rawHTML(before, after, options: options))
+    }
+    func testStreamingReportsAreBoundedAndKeepRedaction() throws {
+        var input = report(body: "PRIVATE-BODY")
+        let first = input.outcomes[0]
+        input.outcomes = (0..<1250).map { _ in
+            var row = first
+            row.id = UUID()
+            return row
+        }
+        for format in [RunReportFormat.json, .ndjson, .markdown, .junit, .html] {
+            var chunks: [Data] = []
+            try RunReportExporter.stream(input, format: format) { chunks.append($0) }
+            XCTAssertGreaterThan(chunks.count, 1)
+            let data = Data(chunks.joined())
+            XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("PRIVATE-"))
+            if format == .json {
+                let decoded = try RunSnapshotFile.decode(data)
+                XCTAssertTrue(decoded.passed)
+                XCTAssertEqual(decoded.outcomes.count, 1250)
+            }
+        }
+    }
     func testVersionedJSONAndNDJSONShareRedactionAndFinalState() throws {
         var report = report(body: #"{"secret":"PRIVATE-SENTINEL"}"#)
         report.outcomes[0].failure = "PRIVATE-SENTINEL"

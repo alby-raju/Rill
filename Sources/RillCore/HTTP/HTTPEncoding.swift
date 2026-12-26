@@ -1,6 +1,14 @@
 import Foundation
 
 public enum HTTPEncoding {
+    public static func isSensitiveField(_ name: String) -> Bool {
+        let key = name.lowercased().filter(\.isLetter)
+        return [
+            "authorization", "password", "secret", "cookie", "token", "apikey", "sessionid",
+            "credential",
+        ].contains { key.contains($0) }
+    }
+
     private static let unreserved = CharacterSet(
         charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
     public static func component(_ value: String) -> String {

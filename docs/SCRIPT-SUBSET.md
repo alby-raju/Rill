@@ -163,8 +163,10 @@ inheritance/extraction, skip/branch/stop, mutation after failed checks, both con
 scoped mutation and expected non-2xx responses. Wire order/headers, assertion totals/failures,
 selected exported mutations and normalized exit results matched. Additional negative fixtures
 confirmed unsupported/remote later source blocks the first request and never fetches a script.
-The newer typed assertions and JSON aliases have Rill fixture coverage. See the
-[recorded reference harness](../scripts/script-conformance/README.md) for the earlier cases. These results
+The [recorded reference harness](../scripts/script-conformance/README.md) now includes
+request header writes, a response JSON alias and unsetting an environment key between phases.
+Use `--export-scope environment` with translated runs and `--export-environment FILE` to inspect
+the environment layer independently of collection and global fallbacks. These results
 define a small corpus, not a compatibility percentage or acceptance of arbitrary collections.
 
 The broader [roadmap](../ROADMAP.md) still requires independent suites, fuller assertions and

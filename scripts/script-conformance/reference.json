@@ -74,6 +74,28 @@
         }
       ]
     },
+    "header-mutations": {
+      "checks": 2,
+      "environment": {
+        "suffix": "second"
+      },
+      "exit": 0,
+      "failed": 0,
+      "inputSHA256": "8e8404aec96d2cddaa8cc11be32464f8691ed02998f9364d3700eaf86c391273",
+      "wire": [
+        {
+          "headers": {
+            "x-case-add": "new",
+            "x-case-keep": "prefix-second"
+          },
+          "path": "/headers"
+        },
+        {
+          "headers": {},
+          "path": "/unchanged"
+        }
+      ]
+    },
     "inheritance-extraction": {
       "checks": 2,
       "environment": {
@@ -100,6 +122,46 @@
             "x-case-token": "synthetic-token"
           },
           "path": "/echo"
+        }
+      ]
+    },
+    "phase-unset": {
+      "checks": 2,
+      "environment": {},
+      "exit": 0,
+      "failed": 0,
+      "inputSHA256": "d5c0e21a75e301c560d99e6ea6af285b50ea43b8f42a86d979963795bf8666bc",
+      "wire": [
+        {
+          "headers": {},
+          "path": "/seed"
+        },
+        {
+          "headers": {
+            "x-case-value": "collection-fallback"
+          },
+          "path": "/restore"
+        }
+      ]
+    },
+    "response-alias": {
+      "checks": 2,
+      "environment": {
+        "saved": "synthetic-token"
+      },
+      "exit": 0,
+      "failed": 0,
+      "inputSHA256": "04e9eb818e8e0b468923dce8072df45130e1b7ee703a0006ca6b7f7daafa8a25",
+      "wire": [
+        {
+          "headers": {},
+          "path": "/read"
+        },
+        {
+          "headers": {
+            "x-case-token": "synthetic-token"
+          },
+          "path": "/use"
         }
       ]
     },

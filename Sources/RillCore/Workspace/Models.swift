@@ -23,6 +23,11 @@ public enum RequestBodyMode: String, Codable, CaseIterable, Sendable {
     case none = "None", text = "Raw text", form = "Form fields", multipart = "Multipart", binary =
         "Binary file"
 }
+public struct RequestPreview: Sendable {
+    public var summary: PreparedRequestSummary
+    public var deferredSecrets: Bool
+    public var deferredUpload: Bool
+}
 public struct PreparedRequestSummary: Codable, Equatable, Sendable {
     public var method: String
     public var url: String
@@ -87,6 +92,19 @@ public struct RequestDraft: Codable, Identifiable, Equatable, Sendable {
     public var expectedStatus = ""
     public var bodyContains = ""
     public init(collectionID: UUID? = nil) { self.collectionID = collectionID }
+
+    /// Create an independent test without capturing a response body, cookie or header value.
+    public func testCopy(from response: Exchange) throws -> RequestDraft {
+        guard response.requestID == id, (100...599).contains(response.status) else {
+            throw WorkflowError.invalidConfiguration
+        }
+        var copy = self
+        copy.id = UUID()
+        copy.name = String(name.prefix(180)) + " · HTTP \(response.status)"
+        copy.expectedStatus = String(response.status)
+        copy.assertions = assertions?.filter { $0.kind != .status }
+        return copy
+    }
 }
 public struct RequestCollection: Codable, Identifiable, Equatable, Sendable {
     public var id = UUID()

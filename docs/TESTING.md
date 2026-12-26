@@ -45,6 +45,20 @@ bash scripts/test.sh --filter CLITests
 
 Keep existing failure/cancellation/resource cases. Write tests for observable behavior, not private implementation details. Use temporary workspaces and synthetic values; never point test helpers at personal workspaces or production endpoints.
 
+## Review and replay checks
+
+```sh
+swift build --product RillCLI
+cli="$(swift build --show-bin-path)/RillCLI"
+python3 scripts/verify-project-tools.py --cli "$cli"
+python3 scripts/verify-review-workflow.py --cli "$cli"
+python3 scripts/script-conformance/run.py --cli "$cli"
+```
+
+The first check needs only Python and the read-only project tools. It exercises Unicode and spaces in paths, source coordinates, redaction and exit codes. The second needs the full macOS CLI. It creates a disposable workspace, generates mocks and test files from two reviews, runs linked contracts against ephemeral loopback servers, checks HTML and raw drift, and replays a sanitized recording. The last command compares ten recorded Newman cases and checks two pre-traffic rejections.
+
+After packaging, run `python3 scripts/verify-tab-resizing.py` at the default size and again with `--width 1050 --height 700`. Each size covers 252 combinations per orientation with the Preview tab, selectable formatted JSON and response restoration. The CLI benchmark also times inventory and translation of 600 separate status scripts. Compare only like workloads.
+
 ## Repository checks
 
 ```sh

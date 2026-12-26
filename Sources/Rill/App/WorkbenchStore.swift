@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 @MainActor final class WorkbenchStore: ObservableObject {
     @Published var workspace = Workspace.starter {
         didSet {
+            if workspace.requests != oldValue.requests { sidebarCache = nil }
             let removedMocks = Set((oldValue.mockProjects ?? []).map(\.id))
                 .subtracting((workspace.mockProjects ?? []).map(\.id))
             if !removedMocks.isEmpty {
@@ -71,7 +72,23 @@ import UniformTypeIdentifiers
     @Published var response: Exchange?
     @Published var error: String?
     @Published var running = false
-    @Published var search = ""
+    @Published var search = "" {
+        didSet { if oldValue != search { sidebarCache = nil } }
+    }
+    private var sidebarCache: [UUID?: [RequestDraft]]?
+    var sidebarGroups: [UUID?: [RequestDraft]] {
+        if let sidebarCache { return sidebarCache }
+        let visible =
+            search.isEmpty
+            ? workspace.requests
+            : workspace.requests.filter {
+                $0.name.localizedCaseInsensitiveContains(search)
+                    || $0.url.localizedCaseInsensitiveContains(search)
+            }
+        let result = Dictionary(grouping: visible, by: \.collectionID)
+        sidebarCache = result
+        return result
+    }
     @Published var focusedCollectionID: UUID?
     @Published var inspectedHistoryID: UUID?
     @Published var responseSettings = ResponseSettings() {
@@ -125,6 +142,21 @@ import UniformTypeIdentifiers
     @Published var showTLS = false
     @Published var showAuthentication = false
     @Published var showEnvironments = false
+    @Published var variableTarget: (environment: UUID, field: UUID)?
+    func revealVariable(_ name: String) {
+        var id = workspace.selectedEnvironmentID
+        var visited = Set<UUID>()
+        while let current = id, visited.insert(current).inserted,
+            let environment = workspace.environments.first(where: { $0.id == current })
+        {
+            if let field = environment.variables.last(where: { $0.enabled && $0.name == name }) {
+                variableTarget = (current, field.id)
+                break
+            }
+            id = environment.parentID
+        }
+        showEnvironments = true
+    }
     @Published var showHistory = false
     @Published var showCookies = false
     let cookieJar = CookieJar()
@@ -398,6 +430,16 @@ import UniformTypeIdentifiers
         workspace.requests.append(request)
         selection = request.id
     }
+    var reviewTestID: UUID?
+    func makeResponseTest() {
+        guard canEdit, let selected, let response, !running else { return }
+        attempt {
+            let test = try selected.testCopy(from: response)
+            try editor.update(test, savedIn: workspace)
+            reviewTestID = test.id
+            selection = test.id
+        }
+    }
     func newCollection() {
         guard canEdit else { return }
         workspace.collections.append(RequestCollection(name: "New collection"))
@@ -505,6 +547,17 @@ import UniformTypeIdentifiers
         } else {
             editor.pinnedTabs.insert(id)
         }
+    }
+    func cycleTab(_ offset: Int) {
+        guard let selection, let index = editor.openTabs.firstIndex(of: selection),
+            [-1, 1].contains(offset)
+        else { return }
+        let count = editor.openTabs.count
+        self.selection = editor.openTabs[(index + count + offset) % count]
+    }
+    func lastStatus(_ id: UUID) -> Int? {
+        guard let responseID = responseIDs[id] else { return nil }
+        return workspace.history.first(where: { $0.id == responseID })?.status
     }
     func closeTab(_ id: UUID, force: Bool = false) {
         guard force || !editor.pinnedTabs.contains(id) else { return }
@@ -721,10 +774,12 @@ import UniformTypeIdentifiers
         trimSessionHistory()
     }
     private func trimSessionHistory() {
+        var bytes = workspace.history.reduce(0) { $0 + $1.body.count }
         while workspace.history.count > responseSettings.sessionCount
-            || workspace.history.reduce(0, { $0 + $1.body.count }) > responseSettings.sessionBytes
+            || bytes > responseSettings.sessionBytes
         {
             let removed = workspace.history.removeLast()
+            bytes -= removed.body.count
             if responseIDs[removed.requestID] == removed.id {
                 responseIDs[removed.requestID] = nil
             }
@@ -1149,9 +1204,21 @@ import UniformTypeIdentifiers
             do {
                 guard await saveWorkspaceNow() else { return }
                 let current = workspace
-                let plan = try await Task.detached {
-                    try ForeignImportPlan(format.load(from: url), current: current)
-                }.value
+                let plan: ForeignImportPlan
+                if format == .httpieDesktop {
+                    let document = try await Task.detached { try HTTPieDesktopDocument(url: url) }
+                        .value
+                    guard let selected = try selectHTTPie(document, exporting: false) else {
+                        return
+                    }
+                    plan = try await Task.detached {
+                        try ForeignImportPlan(document.imported(selected), current: current)
+                    }.value
+                } else {
+                    plan = try await Task.detached {
+                        try ForeignImportPlan(format.load(from: url), current: current)
+                    }.value
+                }
                 let preview = plan.preview
                 let alert = NSAlert()
                 alert.messageText = "Import " + format.rawValue + "?"
