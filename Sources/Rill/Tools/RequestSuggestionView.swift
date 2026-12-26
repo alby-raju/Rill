@@ -16,6 +16,18 @@ struct RequestSuggestionView: View {
     @ViewState private var saving = false
     @ViewState private var confirm = false
     private static let key = "requestSuggestionProvider"
+    private let original: RequestDraft?
+    private let onApplied: (@MainActor () -> Void)?
+    @ViewState private var confirmReplacement = false
+
+    init(
+        prompt: String = "", replacing: RequestDraft? = nil,
+        onApplied: (@MainActor () -> Void)? = nil
+    ) {
+        _prompt = ViewState(wrappedValue: prompt)
+        original = replacing
+        self.onApplied = onApplied
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -100,10 +112,18 @@ struct RequestSuggestionView: View {
                 }
                 Spacer()
                 Button("Close") { dismiss() }.disabled(saving)
-                Button("Save as Draft") { save() }
-                    .disabled(
-                        !store.canEdit || saving || generating != nil
-                            || validated?.text != suggestion)
+                Button(original == nil ? "Save as Draft" : "Open New Draft") {
+                    save(replacing: false)
+                }
+                .disabled(
+                    !store.canEdit || saving || generating != nil
+                        || validated?.text != suggestion)
+                if original != nil {
+                    Button("Update Current Tab…") { confirmReplacement = true }
+                        .disabled(
+                            !store.canEdit || saving || generating != nil
+                                || validated?.text != suggestion)
+                }
             }
         }
         .padding(RillSpacing.sheet).frame(width: 720, height: 600).rillToolControls()
@@ -125,6 +145,14 @@ struct RequestSuggestionView: View {
             model = RillPreview.preferences.string(forKey: Self.key + "Model") ?? ""
         }
         .onDisappear { cancel() }
+        .alert("Replace this tab’s request?", isPresented: $confirmReplacement) {
+            Button("Cancel", role: .cancel) {}
+            Button("Replace Draft", role: .destructive) { save(replacing: true) }
+        } message: {
+            Text(
+                "This replaces the current draft, including unsaved changes, auth, headers, files, hooks and checks. The request stays in its collection. No request is sent. Any saved version stays unchanged until you save."
+            )
+        }
         .confirmationDialog("Replace your edited suggestion?", isPresented: $confirm) {
             Button("Replace on success", role: .destructive) { generate() }
         }
@@ -169,11 +197,19 @@ struct RequestSuggestionView: View {
             if !Task.isCancelled { problem = error.localizedDescription }
         }
     }
-    private func save() {
+    private func save(replacing: Bool) {
         guard store.canEdit, let validated, validated.text == suggestion else { return }
         do {
-            try store.editor.update(validated.draft, savedIn: store.workspace)
-            store.selection = validated.draft.id
+            if replacing, let original {
+                let draft = try RequestSuggestion.replacement(
+                    suggestion, original: original, current: store.selected)
+                store.update(draft)
+                guard store.selected == draft else { throw EditingError.invalidSession }
+            } else {
+                try store.editor.update(validated.draft, savedIn: store.workspace)
+                store.selection = validated.draft.id
+            }
+            onApplied?()
             saving = true
             Task {
                 let durable = await store.checkpoint()

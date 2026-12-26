@@ -3,6 +3,11 @@ import SwiftUI
 
 @MainActor final class ReleaseDiscovery: ObservableObject {
     @Published var panel = false
+    @Published var syncRequired = false
+    var menuTitle: String {
+        if syncRequired { return "Update Required for Sync…" }
+        return release?.isNewer == true ? "Rill Update Available…" : "Check for Updates…"
+    }
     @Published private(set) var checking = false
     @Published private(set) var status = ""
     @Published private(set) var release: RillRelease?
@@ -164,6 +169,13 @@ struct RillUpdateView: View {
                 title: "Rill updates",
                 subtitle: "Installed \(RillUpdates.currentTag) · build \(RillVersion.build)",
                 icon: "arrow.triangle.2.circlepath")
+            if discovery.syncRequired {
+                Label(
+                    "Your server requires a newer build for sync. You can continue working locally.",
+                    systemImage: "arrow.down.circle"
+                )
+                .foregroundStyle(.orange)
+            }
             if discovery.checking {
                 ProgressView("Checking public GitHub releases…")
             } else {
@@ -172,6 +184,11 @@ struct RillUpdateView: View {
                     Text("Latest \(release.isPreview ? "preview" : "release") · \(release.tag)")
                         .textSelection(.enabled)
                 }
+            }
+            Button("Copy installed version") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(
+                    RillUpdates.currentTag + " (" + RillVersion.build + ")", forType: .string)
             }
             Toggle("Check automatically once a day", isOn: $discovery.automatic)
             Text(

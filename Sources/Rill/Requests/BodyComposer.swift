@@ -8,16 +8,24 @@ struct BodyComposer: View {
         Binding(
             get: { request.bodyMode ?? .text },
             set: { next in
-                if request.bodyMode == .text || next == .text { request.hasTextAlternative = true }
-                if next == .binary && request.binaryContentType == nil {
-                    request.binaryContentType = "application/octet-stream"
-                } else if request.bodyMode == .binary && request.binaryContentType == nil {
-                    request.binaryContentType = request.contentType
-                    if request.body.isEmpty && request.hasTextAlternative != true {
-                        request.contentType = "application/json"
+                var edited = request
+                var replace = false
+                if edited.hasIndependentForm(for: next) {
+                    let alert = NSAlert()
+                    alert.messageText = "This form already has different fields"
+                    alert.informativeText =
+                        "You can switch to the saved alternative or replace its text fields with the current ones. File parts stay with multipart."
+                    alert.addButton(withTitle: "Use Saved Fields")
+                    alert.addButton(withTitle: "Replace Fields")
+                    alert.addButton(withTitle: "Cancel")
+                    switch alert.runModal() {
+                    case .alertFirstButtonReturn: break
+                    case .alertSecondButtonReturn: replace = true
+                    default: return
                     }
                 }
-                request.bodyMode = next
+                edited.selectBody(next, replaceAlternative: replace)
+                request = edited
             })
     }
     var body: some View {
@@ -70,12 +78,16 @@ struct BodyComposer: View {
             case .multipart?:
                 MultipartComposer(
                     parts: Binding(
-                        get: { request.multipartParts ?? [] }, set: { request.multipartParts = $0 })
+                        get: { request.multipartParts ?? [] }, set: { request.editMultipart($0) })
                 )
             case .form?:
+                if request.multipartParts?.contains(where: { $0.kind == .file }) == true {
+                    Text("File parts are retained. Switch to multipart to send them.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 FieldEditor(
                     fields: Binding(
-                        get: { request.formFields ?? [] }, set: { request.formFields = $0 }),
+                        get: { request.formFields ?? [] }, set: { request.editForm($0) }),
                     noun: "form field")
             default:
                 HStack {
@@ -106,7 +118,7 @@ struct BodyComposer: View {
                 CodeEditor(
                     text: $request.body, contentType: request.contentType,
                     completions: InputSuggestions.variables(in: store.environment),
-                    baseURL: request.url
+                    baseURL: store.editorLinkBase
                 ).id(request.id)
                 if request.bodyMode == nil && request.body.isEmpty {
                     HStack {
@@ -182,6 +194,7 @@ private struct MultipartComposer: View {
     }
 }
 private struct MultipartPartEditor: View {
+    @EnvironmentObject private var store: WorkbenchStore
     @SwiftUI.Environment(\.dismiss) private var dismiss
     @ViewState<MultipartPart> private var draft: MultipartPart
     let apply: (MultipartPart) -> Void
@@ -218,7 +231,7 @@ private struct MultipartPartEditor: View {
                 CodeEditor(
                     text: $draft.value,
                     contentType: draft.kind == .json ? "application/json" : draft.contentType,
-                    completions: [])
+                    completions: [], baseURL: store.editorLinkBase)
             }
             if draft.kind != .json { TextField("Content type", text: $draft.contentType) }
             if let error { Text(error).foregroundStyle(.red) }

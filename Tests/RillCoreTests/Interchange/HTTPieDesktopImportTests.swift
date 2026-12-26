@@ -40,7 +40,8 @@ final class HTTPieDesktopImportTests: XCTestCase {
             ],
         ]
         let result = try HTTPieDesktopImporter.parse(document(entry, kind: "workspace"))
-        XCTAssertEqual(result.workspace.requests.count, 2)
+        XCTAssertEqual(result.workspace.requests.count, 1)
+        XCTAssertEqual(result.drafts.count, 1)
         XCTAssertEqual(result.workspace.name, "Space")
         XCTAssertEqual(result.workspace.collections.map(\.name), ["API"])
         let profile = try XCTUnwrap(result.workspace.authProfiles?.first)
@@ -48,8 +49,8 @@ final class HTTPieDesktopImportTests: XCTestCase {
         XCTAssertEqual(result.workspace.requests[0].authProfileID, profile.id)
         XCTAssertEqual(profile.kind, .basic)
         XCTAssertEqual(result.workspace.requests[0].credential, "")
-        XCTAssertNil(result.workspace.requests[1].collectionID)
-        XCTAssertEqual(result.workspace.requests[1].auth, .none)
+        XCTAssertNil(result.drafts.first?.collectionID)
+        XCTAssertEqual(result.drafts.first?.auth, AuthKind.none)
         XCTAssertEqual(Set(result.secretValues.values), ["PRIVATE_AUTH", "PRIVATE_VAR"])
         XCTAssertTrue(result.workspace.environments[0].variables[0].value.hasPrefix("{{secret:"))
         XCTAssertFalse(result.warnings.joined().contains("PRIVATE_"))
@@ -297,12 +298,15 @@ final class HTTPieDesktopImportTests: XCTestCase {
         }
         for _ in 1...2 {
             let writer = HTTPieDesktopDocument(workspace: workspace)
-            let data = try writer.encoded(Set(writer.rows.map(\.id)))
+            let data = try writer.encoded(Set(writer.rows.map(\.id)), includeEditingData: true)
             let reader = try HTTPieDesktopDocument(data: data)
-            let unfiled = try reader.imported(["d/0"]).workspace
-            XCTAssertNil(unfiled.requests.first?.collectionID)
-            XCTAssertTrue(unfiled.collections.isEmpty)
-            workspace = try reader.imported(Set(reader.rows.map(\.id))).workspace
+            let unfiled = try reader.imported(["d/0"])
+            XCTAssertTrue(unfiled.workspace.requests.isEmpty)
+            XCTAssertNil(try XCTUnwrap(unfiled.drafts.first).collectionID)
+            XCTAssertTrue(unfiled.workspace.collections.isEmpty)
+            workspace = try reader.imported(
+                Set(reader.rows.map(\.id)), restoreEditingData: true
+            ).workspace
             XCTAssertEqual(workspace.collections.map(\.name), ["One", "One"])
             XCTAssertEqual(workspace.requests[0].collectionID, workspace.collections[0].id)
             XCTAssertEqual(workspace.requests[1].collectionID, workspace.collections[1].id)

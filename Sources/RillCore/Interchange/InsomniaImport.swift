@@ -127,17 +127,53 @@ public enum InsomniaImporter {
             default: throw InsomniaImportError.unsupported
             }
         }
+        // Insomnia exports may spell paths as /:id or /{id}. Do not
+        // reinterpret {{environment}} variables, query strings or hosts.
+        static func normalizePath(_ url: String, keys: Set<String>) -> String {
+            let end = url.firstIndex { $0 == "?" || $0 == "#" } ?? url.endIndex
+            let prefix = url[..<end]
+            let authority = prefix.range(of: "://")?.upperBound ?? prefix.startIndex
+            guard let start = prefix[authority...].firstIndex(of: "/") else { return url }
+            let path = prefix[start...].split(separator: "/", omittingEmptySubsequences: false)
+                .map { segment -> String in
+                    if segment.hasPrefix("{"), segment.hasSuffix("}") {
+                        let key = String(segment.dropFirst().dropLast())
+                        if keys.contains(key) { return ":" + key }
+                    }
+                    return String(segment)
+                }
+            return String(prefix[..<start]) + path.joined(separator: "/") + String(url[end...])
+        }
         func request(
             _ object: [String: Any], auth: [String: Any]?, hooks: [ForeignScriptSource],
             name: String
         ) throws -> [String: Any] {
             guard scripts.count < 10_000, object["protoFileId"] == nil,
-                object["reflectionApi"] == nil,
-                try list(object["pathParameters"]).allSatisfy({ $0["disabled"] as? Bool == true })
+                object["reflectionApi"] == nil
             else { throw InsomniaImportError.unsupported }
-            var result: [String: Any] = [
-                "method": try string(object["method"]), "url": try template(string(object["url"])),
-            ]
+            let url = try template(string(object["url"]))
+            var result: [String: Any] = ["method": try string(object["method"]), "url": url]
+            let paths = try list(object["pathParameters"]).map { row -> [String: Any] in
+                let name = try string(row["name"])
+                let key = name.hasPrefix(":") ? String(name.dropFirst()) : name
+                guard RequestPathParameters.valid(key) else {
+                    throw InsomniaImportError.unsupported
+                }
+                var field: [String: Any] = [
+                    "key": key, "value": try template(string(row["value"])),
+                ]
+                field["disabled"] = row["disabled"]
+                field["enabled"] = row["enabled"]
+                if row["isConfidential"] as? Bool == true || row["type"] as? String == "secret" {
+                    field["type"] = "secret"
+                }
+                return field
+            }
+            if !paths.isEmpty {
+                let keys = Set(paths.compactMap { $0["key"] as? String })
+                let raw = Self.normalizePath(url, keys: keys)
+                result["url"] = ["raw": raw, "variable": paths] as [String: Any]
+            }
             result["header"] = try list(object["headers"]).map { row in
                 [
                     "key": try template(string(row["name"])),
@@ -292,6 +328,8 @@ public enum InsomniaImporter {
                 JSONSerialization.data(withJSONObject: collection))
             imported.workspace.collections = requests.workspace.collections
             imported.workspace.requests = requests.workspace.requests
+            imported.workspace.namedSecrets = requests.workspace.namedSecrets
+            imported.secretValues = requests.secretValues
             guard scripts.count == imported.workspace.requests.count else {
                 throw InsomniaImportError.invalid
             }

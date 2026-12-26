@@ -1,12 +1,14 @@
 """Migrate synthetic JSON exports in isolation and compare loopback requests with recorded traffic."""
 
 import argparse
+import base64
 import hashlib
 import json
 import os
 import subprocess
 import tempfile
 import threading
+import zipfile
 from email import policy
 from email.parser import BytesParser
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -145,6 +147,114 @@ def fixtures(port):
     yield "har", har, REFERENCE[1:2], "/log/entries/0", "postData"
 
 
+def verify_browser_exchange(cli, root, server):
+    # Exercise the same bounded command used by /v1/tools without a live service.
+    server.received.clear()
+
+    def tool(op, code=0, **values):
+        request = json.dumps({"op": op, **values}).encode()
+        result = subprocess.run(
+            [cli, "web-tools"], cwd=root, input=request, capture_output=True, timeout=12
+        )
+        assert result.returncode == code, (op, result.returncode, result.stderr)
+        assert b"WEB_PRIVATE" not in result.stdout + result.stderr
+        if code:
+            assert not result.stdout
+            return None
+        return json.loads(result.stdout)
+
+    for kind in ("postman", "insomnia"):
+        for ext in ("json", "zip"):
+            source = root / f"{kind}-path.{ext}"
+            if ext == "zip":
+                text = base64.b64encode(source.read_bytes()).decode()
+                payload = {"format": kind + "-zip", "text": text}
+                (document,) = tool("import", **payload)["choices"]
+                assert document["name"] == "exports/items.json"
+                tool("import", **payload, selected=["invalid"], code=3)
+                payload["selected"] = [document["id"]]
+            else:
+                payload = {"format": kind, "text": source.read_text(encoding="utf-8")}
+            result = tool("import", **payload)
+            (saved,) = result["workspace"]["requests"]
+            assert saved["pathParameters"][0]["value"] == "lime /?#%"
+            assert "/:item/:item" in saved["url"] and not result["drafts"]
+
+    source = json.loads((root / "httpie.workspace ☕.json").read_bytes())
+    group = source["entry"]["collections"][0]
+    group["auth"] = {
+        "type": "basic",
+        "credentials": {"username": "reader", "password": "WEB_PRIVATE_PARENT"},
+    }
+    group["requests"][0]["auth"] = {"type": "inherited"}
+    source["entry"]["icon"] = {"name": "globe", "color": "green"}
+    env = source["entry"]["environments"][0]
+    env["variables"].append({"name": "key", "value": "WEB_PRIVATE_KEY", "isSecret": True})
+    draft = source["entry"]["drafts"][0]
+    draft["auth"] = {
+        "type": "bearer",
+        "credentials": {"username": "", "password": "WEB_PRIVATE_TOKEN"},
+    }
+    draft["headers"].append({"name": "Cookie", "enabled": True, "value": "WEB_PRIVATE_COOKIE"})
+    payload = {"format": "httpie", "text": json.dumps(source)}
+    choices = tool("import", **payload)
+    assert choices["workspaceName"] == source["entry"]["name"]
+    assert choices["workspaceIcon"] == source["entry"]["icon"]
+    items = tool("import", **payload, selected=[row["id"] for row in choices["choices"]])
+    workspace = items["workspace"]
+    (saved,) = workspace["requests"]
+    (draft,) = items["drafts"]
+    profile = items["authDefaults"][saved["collectionID"]]
+    assert saved["inheritsCollectionAuth"] and profile["username"] == "reader"
+    assert profile["auth"] == "Basic" and profile["credential"] == ""
+    assert draft["auth"] == "Bearer token" and draft["credential"] == ""
+    assert not draft["headers"][-1]["enabled"] and not draft["headers"][-1]["value"]
+    assert workspace["environments"][0]["variables"][-1]["value"] == ""
+    assert all("Keychain" not in warning for warning in items["warnings"])
+
+    # Browser-created secrets must also be removed during export.
+    draft["credential"] = "WEB_PRIVATE_EXPORT"
+    workspace["environments"][0]["variables"][-1]["value"] = "WEB_PRIVATE_ENV"
+    exported = {key: items[key] for key in ("workspace", "drafts", "authDefaults")}
+    choices = tool("export", **exported)
+    selected = [row["id"] for row in choices["choices"]]
+    assert len(selected) == 3 and any(row["isPrivate"] for row in choices["choices"])
+    text = tool("export", **exported, selected=selected)["text"]
+    portable = json.loads(text)["entry"]
+    assert portable["collections"][0]["auth"]["credentials"]["username"] == "reader"
+    assert portable["collections"][0]["requests"][0]["auth"]["type"] == "inherited"
+    assert len(portable["drafts"]) == 1
+    again = tool("import", format="httpie", text=text, selected=["d/0"])
+    assert not again["workspace"]["requests"] and len(again["drafts"]) == 1
+    assert again["drafts"][0]["body"] == draft["body"]
+
+    command = (
+        "curl -u reader:WEB_PRIVATE_AUTH -F title=lime -F password=WEB_PRIVATE_FIELD "
+        "-F picture=@/WEB_PRIVATE/path/file.png https://example.invalid/upload"
+    )
+    result = tool("import", format="command", text=command)
+    assert not result["workspace"]["requests"]
+    (draft,) = result["drafts"]
+    assert draft["auth"] == "Basic" and draft["credential"] == ""
+    ordinary, private, upload = draft["multipartParts"]
+    assert ordinary["value"] == "lime" and not private["value"] and not private["enabled"]
+    assert not upload["file"]["fileID"] and "/" not in upload["file"]["path"]
+    assert not draft["inheritsCollectionAuth"]
+    del upload["file"]
+    upload["filename"] = "WEB_PRIVATE_NAME.png"
+    for mode in ("Multipart", "Binary file"):
+        draft["bodyMode"] = mode
+        text = tool(
+            "export", workspace=result["workspace"], drafts=[draft], selected=[draft["id"]]
+        )["text"]
+        assert "upload" in text
+        converted = tool("import", format="httpie", text=text, selected=["d/0"])
+        assert converted["drafts"][0]["bodyMode"] == mode
+    tool("import", format="command", text="curl https://example.invalid/?token=WEB_PRIVATE", code=3)
+    assert not server.received
+    print("PASS browser conversion, selection, drafts, collection auth, privacy and ZIP paths")
+
+
 def verify(cli, root, server):
     def run(*args, code=0):
         result = subprocess.run([cli, *args, "--json"], cwd=root, capture_output=True, timeout=20)
@@ -187,6 +297,39 @@ def verify(cli, root, server):
             "--workspace",
             native,
         ]
+        if kind == "httpie.workspace":
+            # A regular Apply must keep drafts out of unattended saved runs.
+            staged = root / "preserved.json"
+            run("init", "--workspace", staged)
+            keep = command[:-1] + [staged]
+            summary = run(*keep)
+            assert summary["requests"] == 1 and summary["drafts"] == 1
+            checkpoint = root / "preserved.json.editor-session.json"
+            assert not checkpoint.exists()
+            assert run(*keep, "--apply") == summary
+            assert len(json.loads(staged.read_bytes())["requests"]) == 1
+            recovered = json.loads(checkpoint.read_bytes())
+            assert len(recovered["drafts"]) == 1
+            assert recovered["drafts"][0]["id"] in recovered["openTabs"]
+            assert recovered["drafts"][0]["body"] == expected[1][4]
+            metadata = root / "workspace-icon.json"
+            identity = {
+                "name": "PRIVATE_other",
+                "icon": {"name": "globe", "color": "green"},
+                "collections": [],
+                "drafts": [],
+                "environments": [],
+            }
+            metadata.write_text(
+                json.dumps({"meta": document["meta"], "entry": identity}), encoding="utf-8"
+            )
+            run("collection-import", metadata, *keep[2:], "--space-metadata", "color", "--apply")
+            updated = json.loads(staged.read_bytes())
+            assert updated["name"] == document["entry"]["name"]
+            assert updated["icon"] == {"name": "default", "color": "green"}
+            assert json.loads(checkpoint.read_bytes())["drafts"] == recovered["drafts"]
+            assert not server.received
+            command.append("--save-drafts")
         preview = run(*command)
         assert preview["requests"] == len(expected) and preview["secretDescriptors"] == 0
         assert native.read_bytes() == empty
@@ -207,6 +350,62 @@ def verify(cli, root, server):
         assert native.read_bytes() == saved and source.read_bytes() == content
         print(f"PASS {kind} inspection, drift, preview, import and {len(expected)} replay(s)")
 
+    # Replay both plain and ZIP imports through the saved-request engine, including
+    # repeated path rows and reserved characters that must stay in one segment.
+    origin = f"http://127.0.0.1:{server.server_port}"
+    address = origin + "/catalog/:item/:item?raw=%2B"
+    parameter = "lime /?#%"
+    postman = {
+        "info": {
+            "name": "PRIVATE_group",
+            "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+        },
+        "item": [
+            {
+                "name": "PRIVATE_path",
+                "request": {
+                    "method": "GET",
+                    "url": {"raw": address, "variable": [{"key": "item", "value": parameter}]},
+                },
+            }
+        ],
+    }
+    insomnia = {
+        "__export_format": 4,
+        "resources": [
+            {"_id": "wrk_1", "_type": "workspace", "name": "PRIVATE_space"},
+            {
+                "_id": "req_1",
+                "_type": "request",
+                "name": "PRIVATE_path",
+                "parentId": "wrk_1",
+                "method": "GET",
+                "url": address,
+                "pathParameters": [{"name": "item", "value": parameter}],
+            },
+        ],
+    }
+    segment = "lime%20%2F%3F%23%25"
+    for kind, document in (("postman", postman), ("insomnia", insomnia)):
+        for extension in ("json", "zip"):
+            source = root / f"{kind}-path.{extension}"
+            native = root / f"{kind}-{extension}.converted.json"
+            if extension == "zip":
+                with zipfile.ZipFile(source, "w", compression=zipfile.ZIP_DEFLATED) as archive:
+                    archive.writestr("exports/items.json", json.dumps(document))
+            else:
+                source.write_text(json.dumps(document), encoding="utf-8")
+            server.received.clear()
+            run("init", "--workspace", native)
+            command = ["collection-import", source, "--format", kind, "--workspace", native]
+            preview = run(*command)
+            assert preview["requests"] == 1 and run(*command, "--apply") == preview
+            assert not server.received
+            assert run("run", native, "--format", "native", "--deadline", "10")["passed"]
+            assert server.received == [("GET", f"/catalog/{segment}/{segment}?raw=%2B", "", "", "")]
+            print(f"PASS {kind} {extension} path replay")
+
+    verify_browser_exchange(cli, root, server)
     server.received.clear()
     native = root / "rejection workspace.json"
     run("init", "--workspace", native)

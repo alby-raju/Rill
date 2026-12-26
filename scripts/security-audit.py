@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fail closed on OSV matches/errors for pinned Swift revisions and Python tools."""
+"""Fail closed on OSV matches/errors for pinned Swift revisions, browser and Python tools."""
 
 import json
 import re
@@ -30,6 +30,16 @@ def main():
             name, version = match.groups()
             names.append(name + "@" + version)
             queries.append({"package": {"name": name, "ecosystem": "PyPI"}, "version": version})
+    lock = json.loads((ROOT / "web/package-lock.json").read_text())
+    for path, package in lock["packages"].items():
+        if not path:
+            continue
+        name = path.split("node_modules/")[-1]
+        version = package["version"]
+        if not package.get("integrity") or not re.fullmatch(r"\d+\.\d+\.\d+", version):
+            raise ValueError("Expected an integrity-checked exact browser tool pin")
+        names.append(name + "@" + version)
+        queries.append({"package": {"name": name, "ecosystem": "npm"}, "version": version})
     request = Request(
         "https://api.osv.dev/v1/querybatch",
         data=json.dumps({"queries": queries}).encode(),

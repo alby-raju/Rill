@@ -117,13 +117,13 @@ struct TerminalBody {
     }
 
     static func stdin(_ options: TerminalOptions) async throws -> Data {
-        let deadline = ContinuousClock.now.advanced(by: .seconds(options.timeout))
+        let deadline = options.deadline
         var result = Data()
         var buffer = [UInt8](repeating: 0, count: 65536)
         var descriptor = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
         while true {
             try Task.checkCancellation()
-            guard .now < deadline else { throw TerminalFailure.timeout }
+            if let deadline, .now >= deadline { throw TerminalFailure.timeout }
             let ready = poll(&descriptor, 1, 0)
             if ready == 0 {
                 try await Task.sleep(for: .milliseconds(10))

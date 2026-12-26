@@ -1,11 +1,15 @@
+import CryptoKit
 import Foundation
 
 public enum AccountSyncError: LocalizedError {
-    case invalid, denied, failed, stale
+    case invalid, denied, failed, stale, updateRequired, unreadable
     public var errorDescription: String? {
         switch self {
         case .invalid:
             "Use an HTTPS origin or a numeric loopback server with a port. Space names and keys use letters, digits, underscores and hyphens."
+        case .updateRequired:
+            "Update Rill to continue syncing with this server. Local work remains available."
+        case .unreadable: "The server snapshot could not be authenticated. Local data is unchanged."
         case .denied: "The service rejected the invitation or account key."
         case .failed:
             "Sync unavailable. Check the server and try again. Your local workspace remains available."
@@ -101,6 +105,42 @@ public struct SyncAccount: Sendable {
         return try Self(id: id, server: record.server, space: record.space, key: record.key)
     }
 
+    // Both clients use HKDF-SHA256 and the standard AES-GCM combined representation.
+    // The server sees the bearer key during authentication. This protects stored snapshots,
+    // not a compromised server. Bind each snapshot to its account and space.
+    static let prefix = Data("RILL2".utf8)
+    private var context: Data { Data(("app.rill.sync.v2/" + space).utf8) }
+    private var storageKey: SymmetricKey {
+        HKDF<SHA256>.deriveKey(
+            inputKeyMaterial: SymmetricKey(data: Data(key.utf8)),
+            salt: Self.prefix, info: context, outputByteCount: 32)
+    }
+    func seal(_ data: Data) throws -> Data {
+        guard
+            let bytes = try AES.GCM.seal(data, using: storageKey, authenticating: context).combined
+        else {
+            throw AccountSyncError.failed
+        }
+        return Self.prefix + bytes
+    }
+    func open(_ data: Data) throws -> Data {
+        guard data.starts(with: Self.prefix), data.count >= 33 else {
+            throw AccountSyncError.unreadable
+        }
+        do {
+            let box = try AES.GCM.SealedBox(combined: data.dropFirst(Self.prefix.count))
+            return try AES.GCM.open(box, using: storageKey, authenticating: context)
+        } catch { throw AccountSyncError.unreadable }
+    }
+
+    /// A conditional wait ends on the next server commit. A normal conditional read
+    /// follows a notification, so a late response can never authorize replacement.
+    public func waitForChange(after revision: Revision) async throws {
+        guard revision.id == id else { throw AccountSyncError.stale }
+        let (response, _) = try await send("GET", "events/" + space, limit: 256, tag: revision.tag)
+        guard [204, 304].contains(response.statusCode) else { throw AccountSyncError.failed }
+    }
+
     private func send(
         _ method: String, _ path: String, limit: Int, body: Data? = nil, tag: String? = nil
     ) async throws -> (HTTPURLResponse, Data) {
@@ -108,11 +148,12 @@ public struct SyncAccount: Sendable {
         var request = URLRequest(url: url, timeoutInterval: 25)
         request.httpMethod = method
         request.httpShouldHandleCookies = false
+        request.setValue(RillVersion.build, forHTTPHeaderField: "X-Rill-Build")
         request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
         request.setValue("identity", forHTTPHeaderField: "Accept-Encoding")
         if let body {
             request.httpBody = body
-            request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
             request.setValue(
                 tag ?? "*", forHTTPHeaderField: tag == nil ? "If-None-Match" : "If-Match")
         } else if let tag {
@@ -123,6 +164,7 @@ public struct SyncAccount: Sendable {
         switch result.0.statusCode {
         case 401, 403: throw AccountSyncError.denied
         case 412: throw AccountSyncError.stale
+        case 426: throw AccountSyncError.updateRequired
         default: return result
         }
     }
@@ -147,21 +189,40 @@ public struct SyncAccount: Sendable {
     /// Reuse a validator only when this same local workspace generation was already current.
     public func poll(
         _ workspace: Workspace, selection: FolderSelection, link: FolderSyncLink?,
-        ifUnchanged revision: Revision?
+        ifUnchanged revision: Revision?, allowMigration: Bool = true
     ) async throws -> Review? {
         let validator =
             revision?.id == id && link?.folder == location && link?.selection == selection
             ? revision?.tag : nil
         let (response, bytes) = try await send(
-            "GET", resource, limit: ResourceLimits.workspaceBytes, tag: validator)
+            "GET", resource, limit: ResourceLimits.workspaceBytes + 33, tag: validator)
         if response.statusCode == 304, let validator, try self.revision(response) == validator {
             return nil
         }
         guard [200, 204].contains(response.statusCode) else { throw AccountSyncError.failed }
         let tag = response.statusCode == 200 ? try self.revision(response) : nil
+        let snapshot: Data?
+        if let tag {
+            if allowMigration && response.value(forHTTPHeaderField: "X-Rill-Legacy") == "1" {
+                // Upgrade a legacy snapshot only after validating its entire portable
+                // representation. Never silently replace a concurrent writer.
+                _ = try WorkspaceFolderSync(
+                    workspace: workspace, location: location,
+                    selection: selection, link: link, snapshot: bytes)
+                let (updated, _) = try await send(
+                    "PUT", resource, limit: 256, body: seal(bytes), tag: tag)
+                guard updated.statusCode == 204 else { throw AccountSyncError.failed }
+                return try await poll(
+                    workspace, selection: selection, link: link, ifUnchanged: nil,
+                    allowMigration: false)
+            }
+            snapshot = try open(bytes)
+        } else {
+            snapshot = nil
+        }
         let plan = try WorkspaceFolderSync(
             workspace: workspace, location: location, selection: selection,
-            link: link, snapshot: tag == nil ? nil : bytes)
+            link: link, snapshot: snapshot)
         let next = plan.status == .current ? tag.map { Revision(id: id, tag: $0) } : nil
         return Review(plan: plan, tag: tag, revision: next)
     }
@@ -181,7 +242,8 @@ public struct SyncAccount: Sendable {
     {
         guard review.plan.folder == location else { throw AccountSyncError.stale }
         let (data, link) = try review.plan.publication(current: current, recovery: recovery)
-        let (response, _) = try await send("PUT", resource, limit: 256, body: data, tag: review.tag)
+        let (response, _) = try await send(
+            "PUT", resource, limit: 256, body: seal(data), tag: review.tag)
         guard response.statusCode == 204, try revision(response) != review.tag else {
             throw AccountSyncError.failed
         }

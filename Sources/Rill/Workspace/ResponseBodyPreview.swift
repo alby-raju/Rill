@@ -14,6 +14,7 @@ struct ResponseBodyPreview: View {
     @ViewState private var completeText: String?
     @ViewState private var render = false
     @ViewState private var simple = false
+    @ViewState private var live = false
     @ViewState private var styled: IsolatedHTML?
     @ViewState private var rendered: RenderedHTML?
     @ViewState private var renderError: String?
@@ -35,6 +36,18 @@ struct ResponseBodyPreview: View {
                         linkMenu: menu)
                 }
                 if kind == .html {
+                    Button {
+                        live = true
+                    } label: {
+                        Image(systemName: "globe")
+                    }
+                    .buttonStyle(.plain)
+                    .help(
+                        "Review a fresh GET in a private browser with interactive forms and JavaScript"
+                    )
+                    .accessibilityLabel("Open live web session")
+                    .disabled(InteractivePage(exchange.url) == nil)
+                    .sheet(isPresented: $live) { InteractivePageView(address: exchange.url) }
                     if render {
                         Toggle("Reader", isOn: $simple).toggleStyle(.checkbox).controlSize(.small)
                             .help("Use the native text reader without document styling")

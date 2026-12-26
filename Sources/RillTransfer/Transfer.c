@@ -14,6 +14,18 @@ CURLcode rill_text(CURL *easy, CURLoption option, const char *value) {
             return result;                                                                         \
     } while (0)
 
+// Apple's multi-SSL libcurl can select Secure Transport, which expects a
+// Keychain identity rather than a separate PEM private key. Select the system
+// OpenSSL-family backend (including LibreSSL) before the first easy handle.
+void rill_select_pem_backend(void) { (void)curl_global_sslset(CURLSSLBACKEND_OPENSSL, NULL, NULL); }
+
+CURLcode rill_key_pem(CURL *easy, const void *data, size_t length) {
+    struct curl_blob key = {(void *)data, length, CURL_BLOB_COPY};
+    SET(CURLOPT_SSLKEYTYPE, "PEM");
+    SET(CURLOPT_SSLKEY_BLOB, &key);
+    return CURLE_OK;
+}
+
 CURLcode rill_wire_headers(CURL *easy, void *context, curl_debug_callback debug) {
     SET(CURLOPT_DEBUGFUNCTION, debug);
     SET(CURLOPT_DEBUGDATA, context);

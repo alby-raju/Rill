@@ -2,6 +2,24 @@ import Foundation
 import RillCore
 
 extension RillCLI {
+    private static func importedSpaceMetadata(_ input: String?) throws
+        -> WorkspaceMetadataSelection?
+    {
+        guard let input else { return nil }
+        if input == "all" { return .all }
+        if input == "none" { return WorkspaceMetadataSelection() }
+        var fields = WorkspaceMetadataSelection()
+        for field in input.split(separator: ",", omittingEmptySubsequences: false) {
+            switch field {
+            case "name": fields.insert(.name)
+            case "icon": fields.insert(.icon)
+            case "color": fields.insert(.color)
+            default: throw CLIError.usage("--space-metadata takes name,icon,color, all, or none.")
+            }
+        }
+        return fields
+    }
+
     static func workspaceCommand(_ args: Arguments) async throws {
         let commands: Set<String> = [
             "list", "search", "run-request", "run-collection", "run-folder", "backup", "restore",
@@ -193,7 +211,7 @@ extension RillCLI {
                     _ = try await session.applyImport(plan, current: workspace)
                 }
             } else {
-                let incoming: ForeignWorkspaceImport
+                var incoming: ForeignWorkspaceImport
                 if format == "har" {
                     let entries = try HARImporter.parse(
                         BoundedFileInput.read(url, limit: 32 * 1024 * 1024))
@@ -224,13 +242,39 @@ extension RillCLI {
                         )
                     }
                 }
-                let plan = try ForeignImportPlan(incoming, current: workspace)
-                try args.json([
+                if args.flags.contains("save-drafts") {
+                    incoming.workspace.requests.append(contentsOf: incoming.drafts)
+                    incoming.drafts.removeAll()
+                }
+                let plan = try ForeignImportPlan(
+                    incoming, current: workspace,
+                    metadata: importedSpaceMetadata(args.value("space-metadata")))
+                var preview = [
                     "requests": plan.preview.requests, "collections": plan.preview.collections,
                     "secretDescriptors": plan.preview.secretDescriptors,
-                ])
+                ]
+                if format == "httpie" { preview["drafts"] = plan.drafts.count }
+                try args.json(preview)
                 if args.flags.contains("apply") {
-                    _ = try await session.applyForeignImport(plan, current: workspace)
+                    if plan.drafts.isEmpty {
+                        _ = try await session.applyForeignImport(plan, current: workspace)
+                    } else {
+                        let target = args.workspaceURL
+                        let sidecar =
+                            target.lastPathComponent == "workspace.json"
+                            ? target.deletingLastPathComponent().appendingPathComponent(
+                                "editor-session.json")
+                            : target.appendingPathExtension("editor-session.json")
+                        guard sidecar.resolvingSymlinksInPath() != url.resolvingSymlinksInPath()
+                        else {
+                            throw CLIError.usage(
+                                "Choose an import file outside the editor checkpoint.")
+                        }
+                        let checkpoint = EditorSessionPersistence(url: sidecar)
+                        let previous = try await checkpoint.open(in: workspace)
+                        _ = try await session.applyForeignImport(
+                            plan, current: workspace, editor: previous, checkpoint: checkpoint)
+                    }
                 }
             }
         case "openapi-list":

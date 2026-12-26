@@ -10,6 +10,10 @@ import RillCore
         let task = Task { () -> Int32 in
             do {
                 let raw = Array(CommandLine.arguments.dropFirst())
+                if raw == ["web-tools"] {
+                    try WebTools.run()
+                    return 0
+                }
                 if let command = raw.first, ["http", "https", "httpie"].contains(command) {
                     return try await TerminalCommand.run(command, Array(raw.dropFirst()))
                 }

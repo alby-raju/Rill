@@ -4,7 +4,42 @@ import Foundation
 import Security
 
 /// The PBES2/PBKDF2/AES-CBC subset of PKCS#8 encrypted private keys.
-enum EncryptedPKCS8 {
+package enum EncryptedPKCS8 {
+    /// Supply one PBES2 key to a synchronous in-memory transport. Other
+    /// formats stay with the transport's native loader. Never stage a clear
+    /// private key in a temporary file or put it on a subprocess command line.
+    package static func withPEMKey(
+        in source: Data, passphrase: String, use: (UnsafeRawBufferPointer) throws -> Void
+    ) throws -> Bool {
+        let start = "-----BEGIN ENCRYPTED PRIVATE KEY-----"
+        let end = "-----END ENCRYPTED PRIVATE KEY-----"
+        guard let text = String(data: source, encoding: .utf8),
+            let marker = text.range(of: start)
+        else { return false }
+        let suffix = text[marker.upperBound...]
+        guard let finish = suffix.range(of: end), !suffix.contains(start) else {
+            throw FileTLSError.invalidIdentity
+        }
+        var der: Data
+        do {
+            der = try decrypt(suffix[..<finish.lowerBound], passphrase: passphrase)
+        } catch FileTLSError.unsupportedKeyEncryption {
+            return false
+        }
+        defer { der.resetBytes(in: 0..<der.count) }
+        var encoded = der.base64EncodedData(options: [
+            .lineLength64Characters, .endLineWithLineFeed,
+        ])
+        defer { encoded.resetBytes(in: 0..<encoded.count) }
+        var pem = Data("-----BEGIN PRIVATE KEY-----\n".utf8)
+        pem.reserveCapacity(encoded.count + 80)
+        pem.append(encoded)
+        pem.append(contentsOf: "\n-----END PRIVATE KEY-----\n".utf8)
+        defer { pem.resetBytes(in: 0..<pem.count) }
+        try pem.withUnsafeBytes(use)
+        return true
+    }
+
     static let pemLabel = "ENCRYPTED PRIVATE KEY"
     private static let pbes2: [UInt8] = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 5, 13]
     private static let pbkdf2: [UInt8] = [0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 1, 5, 12]

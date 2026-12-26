@@ -32,6 +32,7 @@ private struct VariableIndex {
 }
 
 struct EnvironmentTable: View {
+    var embedded = false
     @EnvironmentObject private var store: WorkbenchStore
     @SwiftUI.Environment(\.dismiss) private var dismiss
     @ViewState private var query = ""
@@ -66,8 +67,7 @@ struct EnvironmentTable: View {
     }
     var body: some View {
         let sets = store.workspace.environments
-        let protected = Set(
-            sets.flatMap { $0.variables.filter { $0.isMasked == true }.map(\.name) })
+        let protected = SharedVariables.maskedNames(in: sets)
         let index = VariableIndex(sets)
         let names = Set(sets.flatMap { $0.variables.map(\.name) }).sorted().filter {
             !$0.isEmpty && (query.isEmpty || $0.localizedCaseInsensitiveContains(query))
@@ -77,7 +77,9 @@ struct EnvironmentTable: View {
                 Text("All variables").font(.title2)
                 Spacer()
                 TextField("Filter variables", text: $query).frame(width: 250)
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                if !embedded {
+                    Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                }
             }
             Text(
                 "Blank cells without an override inherit the parent value. Remove an override with the minus button. Secret values stay in Keychain."
@@ -124,7 +126,7 @@ struct EnvironmentTable: View {
                                 }.frame(width: 155, alignment: .leading)
                                 ForEach(sets) { set in
                                     cell(
-                                        name, environment: set,
+                                        name, environment: set, masked: protected.contains(name),
                                         effective: index.effective(name, in: set.id)
                                     ).frame(width: 210)
                                 }
@@ -140,14 +142,14 @@ struct EnvironmentTable: View {
                     }
                 }
             }
-        }.frame(minWidth: 700, minHeight: 400).padding(18)
+        }.frame(minWidth: embedded ? 0 : 700, minHeight: embedded ? 0 : 400).padding(18)
     }
     @ViewBuilder private func cell(
-        _ name: String, environment: RillCore.Environment, effective: Field?
+        _ name: String, environment: RillCore.Environment, masked: Bool, effective: Field?
     ) -> some View {
         let field = environment.variables.last { $0.name == name }
         let secret = (field ?? effective)?.value.contains("{{secret:") == true
-        let hide = (field ?? effective)?.isMasked == true || secret
+        let hide = masked || secret
         let prompt =
             effective == nil
             ? "Not set"

@@ -2,7 +2,7 @@
 
 Evaluation on 26 December 2026. This records the development decision for each workflow. It does not authorize a release, a Homebrew submission or an upload of user data.
 
-The development branch now adds [reviewed manual folder sync](../DESKTOP-EXCHANGE.md#manual-folder-sync), an [explicit external runtime](../TERMINAL-INTEGRATION.md) and [opt-in update checks](../WORKBENCH-TOOLS.md#updates-and-recovery). Account services and automatic exchange between workspaces remain outside the execution path. The original evaluation follows.
+The development branch now adds [reviewed manual folder sync](../DESKTOP-EXCHANGE.md#manual-folder-sync), an [explicit external runtime](../TERMINAL-INTEGRATION.md) and [opt-in update checks](../WORKBENCH-TOOLS.md#updates-and-recovery). The later [account service](../ACCOUNT-SYNC.md) and [browser workbench](../WEB.md) supersede the original browser and sync decisions below. Both are opt-in. The optional relay requires an operator-approved destination, sign-in and user confirmation. The original evaluation follows.
 
 ## Standalone CLI and Homebrew
 

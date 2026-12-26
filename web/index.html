@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Rill · API workbench</title>
+        <meta name="theme-color" content="#15272a" />
+        <link rel="icon" href="/icon.svg" />
+        <link rel="manifest" href="/manifest.webmanifest" />
+        <link rel="stylesheet" href="/app.css" />
+        <script type="module" src="/app.js"></script>
+    </head>
+    <body>
+        <header>
+            <button id="drawer" aria-label="Toggle library">☰</button>
+            <img src="icon.svg" width="29" height="29" alt="" /><strong
+                >Rill</strong
+            ><span class="sep"></span>
+            <select id="spaces" aria-label="Space"></select
+            ><button id="addspace" aria-label="New space">＋</button>
+            <div class="fill"></div>
+            <span role="status" id="status">Opening local workspace…</span>
+            <button id="sync">Sync</button><button id="tools">Settings</button>
+        </header>
+        <main>
+            <aside>
+                <div class="buttons">
+                    <button class="primary" id="new">＋ New request</button
+                    ><button id="ai" title="Draft from a description (⌘I)">
+                        ✧ AI
+                    </button>
+                </div>
+                <input
+                    type="search"
+                    aria-label="Search library"
+                    id="find"
+                    placeholder="Find requests"
+                />
+                <section id="library"></section>
+                <div class="buttons bottom">
+                    <button id="import">Import</button
+                    ><button id="export">Export</button>
+                </div>
+            </aside>
+            <div id="center">
+                <nav id="tabs" aria-label="Open tabs"></nav>
+                <div id="editor"></div>
+            </div>
+        </main>
+        <dialog aria-labelledby="title">
+            <div class="row">
+                <h2 id="title"></h2>
+                <div class="fill"></div>
+                <button id="close" aria-label="Close">×</button>
+            </div>
+            <div id="modal"></div>
+            <p id="problem" role="alert"></p>
+        </dialog>
+        <div id="notice" role="alert" hidden></div>
+        <datalist id="methods">
+            <option>GET</option>
+            <option>POST</option>
+            <option>PUT</option>
+            <option>PATCH</option>
+            <option>DELETE</option>
+            <option>HEAD</option>
+            <option>OPTIONS</option>
+            <option>PROPFIND</option>
+        </datalist>
+        <datalist id="header-names">
+            <option>Accept</option>
+            <option>Accept-Encoding</option>
+            <option>Accept-Language</option>
+            <option>Authorization</option>
+            <option>Cache-Control</option>
+            <option>Content-Disposition</option>
+            <option>Content-Encoding</option>
+            <option>Content-Language</option>
+            <option>Content-Type</option>
+            <option>Date</option>
+            <option>ETag</option>
+            <option>If-Match</option>
+            <option>If-Modified-Since</option>
+            <option>If-None-Match</option>
+            <option>If-Range</option>
+            <option>If-Unmodified-Since</option>
+            <option>Last-Modified</option>
+            <option>Location</option>
+            <option>Prefer</option>
+            <option>Range</option>
+            <option>User-Agent</option>
+            <option>X-API-Key</option>
+            <option>X-Request-ID</option>
+        </datalist>
+    </body>
+</html>

@@ -5,7 +5,7 @@ To compare offline request preparation with a separately installed HTTPie 3.2.4,
 The initial synthetic cases compare method, target, explicit headers and body bytes.
 The harness isolates HTTPie config and uses offline modes with disposable inputs.
 
-Supply the same pinned client to the fixture suite to add live comparisons.
+Supply the same pinned client to the fixture suite to add live comparisons. The primary macOS CI job installs HTTPie 3.2.4 in a disposable virtual environment and enables these comparisons.
 
 ```sh
 RILL_TEST_HTTPIE_PATH=/path/to/http bash scripts/test.sh
@@ -35,7 +35,26 @@ disposable CA scoped to the proxy. They verify success with the matching hostnam
 rejection without the CA or with a mismatched hostname. The fixture leaves the user trust
 store untouched. System-trusted enterprise proxies need separate deployment evidence.
 
-Use full Xcode, not command-line tools alone, for XCTest and packaging:
+## Browser workbench
+
+Use Node 20 or newer. The pinned development tools install in `web/node_modules`. Run from the repository root with full Xcode selected.
+
+```sh
+npm ci --prefix web --ignore-scripts
+web/node_modules/.bin/playwright install chromium webkit firefox
+node --test scripts/web-*.test.mjs
+swift build --product RillCLI
+node scripts/verify-web.mjs "$(swift build --show-bin-path)/RillCLI"
+RILL_BROWSER=webkit node scripts/verify-web.mjs "$(swift build --show-bin-path)/RillCLI"
+RILL_BROWSER=firefox node scripts/verify-web.mjs
+python3 -m unittest discover -s scripts/tests -v
+```
+
+The [browser fixture](../scripts/verify-web.mjs) uses disposable browser contexts, a private SQLite database and two loopback servers. Passing the converter path enables [workbench](../scripts/web-workbench.mjs) and [exchange](../scripts/web-exchange.mjs) checks. The Swift fixture suite runs a [Web Crypto round trip](../scripts/web-interop.mjs) when Node 20 or later is available. Browser emulation covers a narrow viewport. Real phone interaction, trusted HTTPS deployment and interoperability with independently installed clients need separate acceptance.
+
+## Native fixture suite
+
+Use full Xcode for XCTest and packaging.
 
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer

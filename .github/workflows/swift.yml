@@ -42,6 +42,21 @@ jobs:
           "$RUNNER_TEMP/python-quality/bin/pip" install -r requirements-dev.txt
           "$RUNNER_TEMP/python-quality/bin/ruff" format --check scripts verification
           "$RUNNER_TEMP/python-quality/bin/ruff" check scripts verification
+  browser:
+    name: Firefox web workbench
+    needs: plan
+    if: needs.plan.outputs.native == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: |
+          npm ci --prefix web --ignore-scripts --no-audit --no-fund
+          web/node_modules/.bin/prettier --check web/*.js web/*.html web/*.css web/manifest.webmanifest web/package.json scripts/verify-web.mjs scripts/web*.mjs
+          web/node_modules/.bin/playwright install --with-deps firefox
+          RILL_BROWSER=firefox node scripts/verify-web.mjs
   verify:
     name: Swift / ${{ matrix.runner }} / Xcode ${{ matrix.xcode }}
     needs: plan
@@ -74,6 +89,7 @@ jobs:
         run: |
           xcodebuild -version
           swift --version
+          /usr/bin/curl --version
           python3 --version
       - name: Validate documentation and capability records
         run: python3 scripts/check-docs.py
@@ -102,6 +118,13 @@ jobs:
           RILL_RUFF="$RUNNER_TEMP/format-tools/bin/ruff" RILL_SHFMT="$RUNNER_TEMP/shfmt" bash scripts/format.sh --check
       - name: Build release executable
         run: swift build --configuration release
+      - name: Verify web workbench and native interoperability
+        if: matrix.runner == 'macos-15' && matrix.xcode == '26.3'
+        run: |
+          npm ci --prefix web --ignore-scripts --no-audit --no-fund
+          node --test scripts/web-*.test.mjs
+          web/node_modules/.bin/playwright install chromium --only-shell
+          node scripts/verify-web.mjs "$(swift build -c release --show-bin-path)/RillCLI"
       - name: Verify pinned dependency notices
         run: python3 scripts/collect-dependency-notices.py --check
       - name: Package and verify app bundle
@@ -142,6 +165,12 @@ jobs:
             ${{ runner.temp }}/installed-image.json
           if-no-files-found: error
           retention-days: 14
+      - name: Install isolated HTTPie reference client for terminal comparisons
+        if: matrix.runner == 'macos-15' && matrix.xcode == '26.3'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/reference-httpie"
+          "$RUNNER_TEMP/reference-httpie/bin/pip" install --disable-pip-version-check httpie==3.2.4
+          echo "RILL_TEST_HTTPIE_PATH=$RUNNER_TEMP/reference-httpie/bin/http" >> "$GITHUB_ENV"
       - name: Run unit and loopback integration tests
         env:
           RILL_SNIPPET_FIXTURES: ${{ runner.temp }}/rill-client-fixtures
@@ -239,7 +268,7 @@ jobs:
   build-and-test:
     name: Build and test on macOS
     if: always()
-    needs: [plan, verify, clients]
+    needs: [plan, verify, clients, browser]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -248,12 +277,15 @@ jobs:
           PLAN_RESULT: ${{ needs.plan.result }}
           NATIVE_REQUIRED: ${{ needs.plan.outputs.native }}
           MATRIX_RESULT: ${{ needs.verify.result }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
           CLIENT_RESULT: ${{ needs.clients.result }}
         run: |
           test "$PLAN_RESULT" = success
           if [ "$NATIVE_REQUIRED" = true ]; then
+            test "$BROWSER_RESULT" = success
             test "$MATRIX_RESULT" = success && test "$CLIENT_RESULT" = success
           else
             test "$NATIVE_REQUIRED" = false
+            test "$BROWSER_RESULT" = skipped
             test "$MATRIX_RESULT" = skipped && test "$CLIENT_RESULT" = skipped
           fi

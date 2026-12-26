@@ -15,7 +15,7 @@ struct Arguments: Sendable {
         "include-system-roots", "cookies", "script-inventory", "translate-scripts", "dry-run",
         "multipart", "offline", "raw-preview", "stdin", "no-follow", "body-stdout", "pretty-json",
         "pretty-xml",
-        "headers-stdout", "from-har", "all-saved",
+        "headers-stdout", "from-har", "all-saved", "save-drafts",
     ]).union(RequestTransportOptions.flags)
     static let valueOptions: Set<String> = Set([
         "color", "workspace", "environment", "tls", "iterations", "delay", "retries",
@@ -35,7 +35,7 @@ struct Arguments: Sendable {
         "iteration-data", "iteration-data-format", "globals", "export-environment", "export-scope",
         "ca-cert", "ssl-client-p12", "ssl-passphrase-file", "ssl-client-origin", "ssl-client-map",
         "binary-file", "form", "download", "attachments", "session", "session-key-file",
-        "request-id", "execution-limit",
+        "request-id", "execution-limit", "space-metadata",
     ]).union(RequestTransportOptions.values)
     init(_ input: [String]) throws {
         guard input.count <= 512, input.reduce(0, { $0 + $1.utf8.count }) <= 2 * 1024 * 1024 else {
@@ -82,6 +82,12 @@ struct Arguments: Sendable {
             index += 1
         }
         try applyRunConfig()
+        if flags.contains("save-drafts") || value("space-metadata") != nil {
+            guard command == "collection-import", value("format") == "httpie" else {
+                throw CLIError.usage(
+                    "--save-drafts and --space-metadata require collection-import --format httpie.")
+            }
+        }
         if command != "request" && value("save-test") != nil {
             throw CLIError.usage("--save-test requires request.")
         }
@@ -516,6 +522,9 @@ let usage = """
       diagnostics --output FILE   Allowlisted support data
       collection-import FILE       Preview native/postman/insomnia/har/bruno/httpie
           --format FORMAT --apply  Apply reviewed import (foreign credentials may use Keychain)
+          --format httpie          Store unsaved drafts in a separate editor checkpoint
+              --save-drafts        Explicitly convert incoming drafts to saved requests
+              --space-metadata name,icon,color | all | none    Replace selected metadata
       openapi-list                  List saved definition IDs/operations
       openapi-import FILE_OR_URL    Preview; --apply commits linked requests
       openapi-refresh SOURCE_ID     Refresh saved location; --source overrides it; --apply

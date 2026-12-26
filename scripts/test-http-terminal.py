@@ -24,6 +24,8 @@ class Receiver(BaseHTTPRequestHandler):
         pass
 
     def do_GET(self):
+        if self.path == "/must-not-send":
+            self.server.unexpected.set()
         data = b""
         if self.headers.get("Transfer-Encoding") == "chunked":
             while True:
@@ -54,11 +56,22 @@ class Receiver(BaseHTTPRequestHandler):
                 'Digest realm="fixture", nonce="nonce", qop="auth", algorithm=MD5',
             )
             payload = b""
-        elif self.path in ("/redirect", "/elsewhere"):
+        elif self.path == "/not-modified":
+            self.send_response(304)
+            payload = b""
+        elif self.path == "/plain":
+            self.send_response(200)
+            self.send_header("Content-Type", "text/plain")
+            self.send_header("Content-Length", "2")
+            self.end_headers()
+            self.wfile.write(b"OK")
+            return
+        elif self.path in ("/redirect", "/elsewhere", "/bounce", "/rotate"):
             self.send_response(302)
-            self.send_header(
-                "Location", self.server.other if self.path == "/elsewhere" else "/result"
-            )
+            if self.path == "/rotate":
+                self.send_header("Set-Cookie", "s=rotated; Path=/")
+            destination = {"/bounce": "/plain", "/elsewhere": self.server.other}
+            self.send_header("Location", destination.get(self.path, "/result"))
             payload = b"redirecting"
         elif self.path == "/error":
             self.send_response(503)
@@ -286,7 +299,7 @@ def check(binary, root, origin, tls):
         "X-File:@" + str(source),
     )
     assert captured["values"] == ["one", "two"] and captured["method"] == "PROPFIND"
-    assert captured["target"] == "/custom?tag=hello%20world&tag=two"
+    assert captured["target"] == "/custom?tag=hello+world&tag=two"
     assert captured["headers"]["X-File"] == "hello"
     assert exchange(origin, "q==@" + str(source))["target"] == "/?q=hello"
     assert run("--offline", "-pB", origin, "@" + str(source)) == b"hello"
@@ -441,7 +454,8 @@ def check(binary, root, origin, tls):
     run("-F", "--max-redirects=1", origin + "/repeat", status=6)
     assert run(origin + "/events") == b"data: one\n\ndata: two\n\n"
     assert exchange("-F", "--raw", "text", origin + "/redirect")["method"] == "GET"
-    assert b"HTTP/1.0 302" in run("-F", "-P", "h", "-b", origin + "/redirect")
+    assert b"HTTP/1.0 302" in run("-F", "--all", "-P", "h", "-b", origin + "/redirect")
+    assert b"HTTP/1.0 302" not in run("-F", "-P", "h", "-b", origin + "/redirect")
     assert b"\\u001B" in run(
         "--offline", "--pretty=colors", origin, "Content-Type:text/plain", "--raw", "\x1b"
     )
@@ -506,6 +520,7 @@ def check(binary, root, origin, tls):
     run("-dco", out, origin + "/continue", status=1)
     assert out.read_bytes() == b"oops"
     assert b"GET" in run("--offline", "--session", "not-yet-created", origin)
+    assert b"GET" in run("--offline", "--session-read-only", "not-yet-created", origin)
     assert not (root / "sessions").exists()
     run("--session", "sample", origin + "/set")
     session_file = next((root / "sessions").glob("*.rill"))
@@ -513,6 +528,33 @@ def check(binary, root, origin, tls):
     assert b"s=one" not in before
     assert exchange("--session-read-only", "sample", origin)["headers"]["Cookie"] == "s=one"
     assert before == session_file.read_bytes()
+    overridden = exchange("--session-read-only", "sample", origin, "Cookie:s=new; extra=test")
+    assert set(overridden["headers"]["Cookie"].split("; ")) == {"s=new", "extra=test"}
+    assert before == session_file.read_bytes()
+    assert exchange("--session-read-only", "sample", origin)["headers"]["Cookie"] == "s=one"
+    run("--session", "sample", origin, "Cookie:s=new; s=two", status=2)
+    run("--session", "sample", origin, "Cookie:broken", status=2)
+    run("--session", "sample", origin, "Cookie:__Secure-demo=bad", status=1)
+    assert before == session_file.read_bytes()
+    assert (
+        exchange("-F", "--session-read-only", "sample", origin + "/rotate", "Cookie:s=old")[
+            "headers"
+        ]["Cookie"]
+        == "s=rotated"
+    )
+    run("-F", "--session-read-only", "sample", origin + "/elsewhere", "Cookie:s=old", status=2)
+    assert before == session_file.read_bytes()
+    explicit = str(root / "readonly.rill")
+    run("--session-read-only", explicit, origin + "/set", "Cookie:hello=world")
+    snapshot = Path(explicit).read_bytes()
+    assert b"world" not in snapshot
+    reused = exchange("--session-read-only", explicit, origin)["headers"]["Cookie"]
+    assert set(reused.split("; ")) == {"s=one", "hello=world"}
+    assert Path(explicit).read_bytes() == snapshot
+    run("--session", explicit, origin, "Cookie:hello=updated")
+    updated = exchange("--session-read-only", explicit, origin)["headers"]["Cookie"]
+    assert set(updated.split("; ")) == {"s=one", "hello=updated"}
+    run("--session", explicit, origin.replace("127.0.0.1", "localhost"), "Cookie:x=one", status=1)
     copied = root / "copied.rill"
     copied.write_bytes(before)
     copied.chmod(0o600)
@@ -567,6 +609,7 @@ def check(binary, root, origin, tls):
         )
         run("--ignore-netrc", secure, status=1)
         run(
+            "--debug",
             "--verify",
             tls / "ca.pem",
             "--cert",
@@ -577,6 +620,37 @@ def check(binary, root, origin, tls):
             " rill-fixture ",
             "--check-status",
             "https://localhost:18751/client-rsa",
+        )
+        encrypted_pair = root / "encrypted-combined.pem"
+        encrypted_pair.write_bytes(
+            (tls / "client.pem").read_bytes() + (tls / "client-encrypted.pem").read_bytes()
+        )
+        for cert, key, path in [
+            (encrypted_pair, [], "client-rsa"),
+            (tls / "ec-client.pem", ["--cert-key", tls / "ec-client-encrypted.pem"], "client-ec"),
+        ]:
+            run(
+                "--debug",
+                "--verify",
+                tls / "ca.pem",
+                "--cert",
+                cert,
+                *key,
+                "--cert-key-pass",
+                " rill-fixture ",
+                "--check-status",
+                "https://localhost:18751/" + path,
+            )
+        run(
+            "--verify",
+            tls / "ca.pem",
+            "--cert",
+            encrypted_pair,
+            "--cert-key-pass",
+            "wrong",
+            "--check-status",
+            "https://localhost:18751/client-rsa",
+            status=1,
         )
         for prompt in [[], ["--cert-key-pass", "-"]]:
             result = interactive(
@@ -651,7 +725,12 @@ def check(binary, root, origin, tls):
         saved = exchange(*session, "--session-read-only", "saved", echo)["headers"]
         saved = {key.lower(): value for key, value in saved.items()}
         assert saved["x-remember"] == "present" and saved["authorization"] == "Bearer secret"
-        run(*session, "--session-read-only", "missing", echo, status=2)
+        run(*session, "--session-read-only", "missing", echo, "X-First:original")
+        run(*session, "--session-read-only", "missing", echo, "X-First:override")
+        assert (
+            b"x-first: original" in run("--offline", "--session-read-only", "missing", echo).lower()
+        )
+        run(*session, "--session-read-only", "saved", "-Abearer", echo, status=1)
         preview = run("--offline", "--session", "saved", echo).lower()
         assert b"x-remember: present" in preview and b"authorization: bearer secret" in preview
         suppress = run(
@@ -680,6 +759,250 @@ def check(binary, root, origin, tls):
     print("PASS terminal request, transport, output, proxy, authentication and session exercises")
 
 
+def check_contract(command, root, origin, *, native):
+    """Apply the same CLI behavior checks to Rill and the independent reference."""
+    environment = {
+        "PATH": "/usr/bin:/bin",
+        "HOME": str(root),
+        "RILL_HTTP_CONFIG_DIR": str(root / "native-contract"),
+        "HTTPIE_CONFIG_DIR": str(root / "reference-contract"),
+        "LC_ALL": "en_US.UTF-8",
+    }
+
+    def run(*args, extra=None, code=0, pretty="none"):
+        result = subprocess.run(
+            [*command, "-I", "--ignore-netrc", "--pretty=" + pretty, *args],
+            env={**environment, **(extra or {})},
+            cwd=root,
+            input=b"",
+            capture_output=True,
+            timeout=20,
+        )
+        assert result.returncode == code, (
+            args,
+            result.returncode,
+            result.stderr[:512],
+            result.stdout[:120],
+        )
+        return result.stdout.replace(b"\r\n", b"\n")
+
+    url = "https://example.invalid/a"
+    for method in ("propfind", "PROPFIND", "PrOpFiNd"):
+        transcript = run("--offline", method, url)
+        assert transcript.startswith(b"PROPFIND /a HTTP/1.1\n")
+        assert b"\nHost: example.invalid\n" in transcript
+    assert json.loads(run("propfind", origin))["method"] == "PROPFIND"
+    assert b"Host: example.invalid" in run("--offline", "EXAMPLE.INVALID/a")
+    assert b"X-Label: test\n" in run("--offline", url, "X-Label: test ")
+    transcript = run("--offline", "://example.invalid/a")
+    assert (
+        transcript.startswith(b"GET /a HTTP/1.1\n") and b"\nHost: example.invalid\n" in transcript
+    )
+    assert json.loads(run(origin[4:] + "/shortcut"))["target"] == "/shortcut"
+    assert json.loads(run("://:" + origin.rsplit(":", 1)[1] + "/short"))["target"] == "/short"
+    text = root / "query.txt"
+    text.write_bytes(b"abc\n\n")
+    assert run("--offline", url, "q==@query.txt").startswith(b"GET /a?q=abc HTTP/")
+    assert json.loads(run("--offline", "-pB", url, "q=@query.txt")) == {"q": "abc\n\n"}
+    assert (
+        json.loads(run(origin + "/?x=y", "q==@query.txt", "z==+", "q==a b"))["target"]
+        == "/?x=y&q=abc&q=a+b&z=%2B"
+    )
+
+    for kind in ("basic", "digest", "bearer"):
+        assert not run("--offline", "-A", kind, url, code=1)
+        assert not run("-A", kind, origin + "/must-not-send", code=1)
+    assert b"\nAuthorization: Basic " in run("--offline", "-a", "synthetic:dummy", url)
+    bearer = json.loads(run("-Abearer", "-a", "synthetic", origin))
+    assert bearer["headers"]["Authorization"] == "Bearer synthetic"
+    assert not run("--offline", "--ssl=bogus", url, code=1)
+    assert not run("--ssl=bogus", origin + "/must-not-send", code=1)
+    assert b"GET /a HTTP/" in run("--offline", "--ssl=tls1.2", url)
+
+    target = origin + "/routing"
+    # A local HTTP proxy receives absolute-form paths. A direct connection
+    # receives origin-form paths. Both use the same non-forwarding fixture.
+    for name in ("http_proxy", "HTTP_PROXY", "ALL_PROXY"):
+        assert json.loads(run(target, extra={name: origin}))["target"] == target
+    bypass = {"HTTP_PROXY": origin, "NO_PROXY": "127.0.0.1"}
+    assert json.loads(run(target, extra=bypass))["target"] == "/routing"
+    assert json.loads(run("--proxy=http:" + origin, target, extra=bypass))["target"] == target
+    assert (
+        json.loads(run(target, extra={"HTTP_PROXY": origin, "REQUEST_METHOD": "GET"}))["target"]
+        == "/routing"
+    )
+    assert (
+        json.loads(run(target, extra={"HTTP_PROXY": origin, "http_proxy": ""}))["target"]
+        == "/routing"
+    )
+    assert (
+        json.loads(run(target, extra={"HTTP_PROXY": "http://127.0.0.1:1", "http_proxy": origin}))[
+            "target"
+        ]
+        == target
+    )
+    assert (
+        json.loads(run(target, extra={"HTTP_PROXY": origin, "ALL_PROXY": "http://127.0.0.1:1"}))[
+            "target"
+        ]
+        == target
+    )
+    assert (
+        json.loads(
+            run("--proxy=http:" + origin, target, extra={"http_proxy": "http://127.0.0.1:1"})
+        )["target"]
+        == target
+    )
+
+    run("--session-read-only", "fresh", origin + "/set")
+    assert json.loads(run("--session-read-only", "fresh", origin))["headers"]["Cookie"] == "s=one"
+    cookie = json.loads(run("--session", "custom", origin, "Cookie:test=synthetic"))
+    assert cookie["headers"]["Cookie"] == "test=synthetic"
+    assert json.loads(run("--session", "custom", origin))["headers"]["Cookie"] == "test=synthetic"
+    for selectors in (["--verbose", "--body"], ["-bv"], ["-pH", "-b"], ["-hb"]):
+        assert run(*selectors, origin + "/plain") == b"OK"
+    for reset in ("--no-print", "--no-body", "--no-headers"):
+        assert run(reset, "-pH", origin + "/plain") == b"OK"
+        assert run("-pH", reset, origin + "/plain") == b"OK"
+    assert run("-F", "-Pb", "-pb", origin + "/bounce") == b"OK"
+    history = run("-F", "--all", "-Pb", "-pb", origin + "/bounce")
+    assert b"redirecting" in history and history.endswith(b"OK")
+    markup = run(
+        "--offline", "-pB", "--raw", "<p>hello</p>", url, "Content-Type:text/html", pretty="colors"
+    )
+    assert b"\x1b[" in markup and b"hello" in markup
+    for mime, text in (
+        ("text/css", "body { color: red; }"),
+        ("application/javascript", 'let x = "test";'),
+        ("application/x-www-form-urlencoded", "q=hello%20there"),
+    ):
+        colored = run(
+            "--offline", "-pB", "--raw", text, url, "Content-Type:" + mime, pretty="colors"
+        )
+        assert b"\x1b[" in colored
+    for declaration, width in (("", 2), ('<?xml version="1.0"?>', 4)):
+        xml = run(
+            "--offline",
+            "-pB",
+            "--format-options=xml.indent:" + str(width),
+            "--raw",
+            declaration + "<r><a>hello</a></r>",
+            url,
+            "Content-Type:application/xml",
+            pretty="format",
+        )
+        prefix = declaration + "\n" if declaration else ""
+        assert xml.strip() == (prefix + "<r>\n" + " " * width + "<a>hello</a>\n</r>").encode()
+    assert (
+        run(
+            "--offline",
+            "-pB",
+            "--raw",
+            '{"b":2,"a":1}',
+            url,
+            "Content-Type:text/plain",
+            pretty="format",
+        ).strip()
+        == b'{\n    "a": 1,\n    "b": 2\n}'
+    )
+    escaped = r'{"z":"\u2603","a":1}'
+    formatted = run(
+        "--offline",
+        "-pB",
+        "--unsorted",
+        "--raw",
+        escaped,
+        url,
+        "Content-Type:application/json",
+        pretty="format",
+    )
+    assert formatted.strip() == '{\n    "z": "☃",\n    "a": 1\n}'.encode()
+    duplicate = run(
+        "--offline",
+        "-pB",
+        "--raw",
+        '{"z":1,"a":{"y":3,"x":1},"z":2}',
+        url,
+        "Content-Type:application/json",
+        pretty="format",
+    )
+    assert (
+        duplicate.strip()
+        == b'{\n    "a": {\n        "x": 1,\n        "y": 3\n    },\n    "z": 1,\n    "z": 2\n}'
+    )
+    run("--check-status", origin + "/not-modified", code=3)
+    run("--check-status", "--follow", origin + "/not-modified")
+    assert run("--max-redirects=0", "-F", origin + "/bounce") == b"OK"
+    assert run("--timeout=0", origin + "/plain") == b"OK"
+    if native:
+        # Native safety extensions and bounded fallback behavior.
+        run("--offline", "not.a.method", url, code=2)
+        run("--offline", "propfind", "file://example.invalid/a", code=2)
+        run("--offline", "propfind", "example.invalid:badport", code=2)
+        run("--offline", "propfind", "bare:badport", code=2)
+        run("--offline", "propfind", "q==test", code=2)
+        assert run("--offline", "localhost", "q==test").startswith(b"GET /?q=test HTTP/")
+        run("--offline", "propfind", "http:/example.invalid", code=2)
+        run("--offline", "propfind", "https://name:password@example.invalid/a", code=2)
+        run("--offline", "propfind", "https://example.invalid:65536/a", code=2)
+        run("--offline", "--default-scheme=https", "://", code=2)
+        run(
+            "--offline",
+            "--session-read-only",
+            "fresh",
+            "https://example.invalid",
+            "Cookie:X=1; X=2",
+            code=2,
+        )
+        run("-Abearer", "--auth=   ", origin + "/must-not-send", code=1)
+        run("-Abearer", "--auth=hello", "--no-auth", origin + "/must-not-send", code=1)
+        run("-Abearer", origin + "/must-not-send", "Authorization:Bearer synthetic", code=1)
+        run(
+            "--proxy=http:http://127.0.0.1:1",
+            origin + "/must-not-send",
+            extra={"NO_PROXY": "127.0.0.1"},
+            code=1,
+        )
+        assert (
+            json.loads(run("--proxy=http:" + origin, "--proxy-bypass", "127.0.0.1", target))[
+                "target"
+            ]
+            == "/routing"
+        )
+        run("--offline", "--ssl=tls1.1", url, code=1)
+        run("--offline", "--ciphers=", url, code=1)
+        run("--offline", "--cert=fake", origin, code=2)
+        run("--offline", "--proxy=ftp://example.invalid", url, code=2)
+        run("--offline", "--max-headers=0", url, code=2)
+        run("--offline", "--max-redirects=-1", url, code=2)
+        run("--offline", "--timeout=-1", url, code=2)
+        run("--offline", "-Abearer", "--auth=", url, code=1)
+        assert run("--offline", "localhost", "foo=bar").startswith(b"POST / HTTP/")
+        assert b"Host: localhost" in run("--offline", "localhost", "X-Count:1")
+        assert b"Host: localhost" in run("--offline", "localhost", "[0]=one")
+        assert b"Host: example.invalid:8443" in run(
+            "--offline", "propfind", "example.invalid:8443/resource"
+        )
+        assert b"Host: localhost:9999" in run("--offline", "propfind", ":9999/resource")
+        assert b"Host: [::1]:8000" in run("--offline", "propfind", "[::1]:8000/")
+        assert b"Host: example.invalid" in run("--offline", "m-search", url)
+        assert run("--offline", "--timeout=0", url).startswith(b"GET /a HTTP/")
+        assert b"\x1b[" not in run(
+            "--offline",
+            "-pB",
+            "--raw",
+            "<p>x</p>",
+            url,
+            "Content-Type:text/html",
+            pretty="colors",
+            extra={"NO_COLOR": "1"},
+        )
+        assert b"Authorization" not in run("-v", "-b", "-a", "demo:test", origin + "/plain")
+        assert run("--body", "-v", "--no-verbose", origin + "/plain") == b"OK"
+        assert run("-pH", "--no-headers", origin + "/plain") == b"OK"
+    print("PASS terminal behavior contract", "Rill" if native else "HTTPie 3.2.4")
+
+
 def compare(binary, reference, root, origin):
     environment = {
         "PATH": "/usr/bin:/bin",
@@ -691,10 +1014,11 @@ def compare(binary, reference, root, origin):
 
     def invoke(cmd):
         return subprocess.run(
-            cmd, input=b"", capture_output=True, timeout=10, env=environment, cwd=root, check=True
+            cmd, input=b"", capture_output=True, timeout=20, env=environment, cwd=root, check=True
         ).stdout
 
     assert invoke([reference, "--version"]).strip() == b"3.2.4"
+    check_contract([reference], root, origin, native=False)
 
     def options(*cmd):
         exported = json.loads(invoke([*cmd, "cli", "export-args"]))
@@ -768,6 +1092,7 @@ def main():
         ThreadingHTTPServer(("127.0.0.1", 0), Receiver) as other,
     ):
         server.other = f"http://127.0.0.1:{other.server_port}/target"
+        server.unexpected = threading.Event()
         for instance in (server, other):
             threading.Thread(target=instance.serve_forever, daemon=True).start()
         try:
@@ -778,6 +1103,12 @@ def main():
                 args.tls_directory,
             )
             assert server.head_payload == b"hello"
+            check_contract(
+                [args.cli.resolve(), "http"],
+                Path(tmp),
+                f"http://127.0.0.1:{server.server_port}",
+                native=True,
+            )
             if args.httpie:
                 compare(
                     args.cli.resolve(),
@@ -785,6 +1116,9 @@ def main():
                     Path(tmp),
                     f"http://127.0.0.1:{server.server_port}",
                 )
+            assert not server.unexpected.is_set(), (
+                "Invalid TLS or authentication options sent a request"
+            )
         finally:
             server.shutdown()
             other.shutdown()

@@ -5,6 +5,12 @@ import XCTest
 final class CommandFileInputTests: XCTestCase {
     func testDirectURLShortcutsKeepExplicitSchemesAndTemplates() throws {
         XCTAssertEqual(
+            try CommandImporter.desktopAddress("://example.test/a", defaultScheme: "https"),
+            "https://example.test/a")
+        XCTAssertEqual(
+            try CommandImporter.desktopAddress("://:8080/a", defaultScheme: "http"),
+            "http://localhost:8080/a")
+        XCTAssertEqual(
             try CommandImporter.desktopAddress("example.test/a/:id", defaultScheme: "https"),
             "https://example.test/a/:id")
         XCTAssertEqual(
@@ -19,6 +25,52 @@ final class CommandFileInputTests: XCTestCase {
         for source in [":0/path", "user:secret@host/path", "/path", ":65536", "not a host"] {
             XCTAssertThrowsError(try CommandImporter.desktopAddress(source, defaultScheme: "https"))
         }
+    }
+    func testHTTPieExtensionMethodsAndFileValuesUseTheSameRulesAsTheTerminal() throws {
+        for target in ["example.test/items", "://example.test/items", "https://example.test/items"]
+        {
+            let imported = try CommandImporter.parse("https pRopFind " + target)
+            XCTAssertEqual(imported.request.url, "https://example.test/items")
+            XCTAssertEqual(imported.request.method.rawValue, "PROPFIND")
+            XCTAssertTrue(imported.request.headers.isEmpty)
+        }
+        let file = try selected(
+            "http :/ 'q==@query' 'X-Name:@header' 'name=@body'",
+            contents: ["alpha\n\n", "  example \r\n", "value\n"])
+        XCTAssertEqual(file.request.parameters.first?.value, "alpha")
+        XCTAssertEqual(file.request.headers.first?.value, "example")
+        let request = try RequestEngine.prepare(file.request, environment: nil)
+        let json =
+            try JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: String]
+        XCTAssertEqual(json?["name"], "value\n")
+        XCTAssertThrowsError(
+            try CommandImporter.parse("http malformed.method https://example.test/"))
+        XCTAssertThrowsError(try CommandImporter.parse("http propfind bare:badport"))
+        XCTAssertThrowsError(try CommandImporter.parse("http propfind q==test"))
+        XCTAssertThrowsError(try CommandImporter.parse("http --auth-type bearer example.test"))
+        XCTAssertThrowsError(try CommandImporter.parse("http -A bearer -a '   ' example.test"))
+        XCTAssertThrowsError(try CommandImporter.parse("http propfind http:/example.test"))
+        XCTAssertThrowsError(try CommandImporter.desktopAddress("://", defaultScheme: "http"))
+    }
+
+    func testTerminalUnicodeFormattingPreservesUnsortedKeysAndNumberTokens() throws {
+        let input =
+            #"{"\u007a":"\u2603","a":"\ud83d\ude80","escaped":"\\u2603","i":9007199254740993}"#
+        XCTAssertEqual(
+            try JSONTextFormatter.terminal(input, indentation: 2),
+            #"""
+            {
+              "z": "☃",
+              "a": "🚀",
+              "escaped": "\\u2603",
+              "i": 9007199254740993
+            }
+            """#)
+        XCTAssertTrue(try JSONTextFormatter.pretty(input).contains(#""\u2603""#))
+        XCTAssertEqual(
+            try JSONTextFormatter.terminal(
+                #"[{"b":[2,1],"a":{},"\u0062":3}]"#, indentation: 0, sortKeys: true),
+            "[\n{\n\"a\": {},\n\"b\": [\n2,\n1\n],\n\"b\": 3\n}\n]")
     }
     private func selected(_ command: String, contents: [String]) throws -> CommandImport {
         var files = [CommandFileInput: Data]()

@@ -10,6 +10,29 @@ public enum ForeignExportError: LocalizedError {
         }
     }
 }
+extension UploadFileReference {
+    /// A browser file input has no stable local path. Export a dangling
+    /// reference that always requires a new user selection before use.
+    public static var portablePlaceholder: Self {
+        Self(path: "upload", byteCount: 0, modificationDate: .distantPast, fileID: 0)
+    }
+}
+
+extension RequestDraft {
+    func portablePaths(key: String, includeCredentials: Bool) throws -> [[String: Any]] {
+        try RequestPathParameters.validate(self)
+        return (pathParameters ?? []).map { field in
+            let privateValue =
+                field.isMasked == true || field.value.contains("secret:")
+                || (!includeCredentials && HTTPEncoding.isSensitiveField(field.name))
+            return [
+                key: field.name, "value": privateValue ? "" : field.value,
+                "disabled": privateValue || !field.enabled,
+            ]
+        }
+    }
+}
+
 public enum PostmanExporter {
     public static func collection(_ workspace: Workspace, includeCredentials: Bool = false) throws
         -> Data
@@ -98,6 +121,12 @@ public enum PostmanExporter {
                 ] as [String: Any]
             },
         ]
+        if let paths = input.pathParameters, !paths.isEmpty {
+            var components: [String: Any] = address as? [String: Any] ?? ["raw": address]
+            components["variable"] = try input.portablePaths(
+                key: "key", includeCredentials: include)
+            request["url"] = components
+        }
         let credential = include ? input.credential : "[REDACTED]"
         switch input.auth {
         case .none: request["auth"] = ["type": "noauth"]

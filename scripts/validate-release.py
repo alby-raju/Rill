@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
-"""Validate an immutable prerelease candidate before spending build resources."""
+"""Gate release preparation on a new source tag and successful exact-revision checks."""
 
+import argparse
 import json
 import os
 import re
 import subprocess
-import sys
 from pathlib import Path
 
 
@@ -14,22 +14,41 @@ def api(path):
 
 
 def main():
-    tag = sys.argv[1]
+    parser = argparse.ArgumentParser(allow_abbrev=False)
+    parser.add_argument("tag")
+    parser.add_argument("--stable", action="store_true")
+    args = parser.parse_args()
+    tag = args.tag
     version_source = Path("Sources/RillCore/Support/RillVersion.swift").read_text()
     version = re.search(r'"(\d+\.\d+\.\d+)"', version_source).group(1)
-    if not re.fullmatch(r"v" + re.escape(version) + r"-dev\.[1-9][0-9]{0,8}", tag):
+    if args.stable:
+        if tag != "v" + version:
+            raise ValueError("Expected the stable source tag v" + version)
+    elif not re.fullmatch(r"v" + re.escape(version) + r"-dev\.[1-9][0-9]{0,8}", tag):
         raise ValueError("Tag must match the source version: v" + version + "-dev.N")
     if os.environ["GITHUB_REF"] != "refs/heads/main":
         raise ValueError("Release workflow must run on main")
     repository = os.environ["GITHUB_REPOSITORY"]
     sha = os.environ["GITHUB_SHA"]
+    if args.stable:
+        if repository != "alby-raju/Rill" or not re.fullmatch(r"[0-9a-f]{40}", sha):
+            raise ValueError("Expected Rill's canonical repository and full commit")
+        if api(f"repos/{repository}/commits/main")["sha"] != sha:
+            raise ValueError("Stable release requires the current main revision")
+        if api(f"repos/{repository}/immutable-releases")["enabled"] is not True:
+            raise ValueError("Immutable releases must be enabled")
     # Ask GitHub to match exactly; a failed lookup must not be mistaken for no tag.
     refs = api(f"repos/{repository}/git/matching-refs/tags/{tag}")
     if any(ref["ref"] == "refs/tags/" + tag for ref in refs):
         raise ValueError("Tag already exists; never replace release tags")
-    releases = api(f"repos/{repository}/releases?per_page=100")
-    if any(release["tag_name"] == tag for release in releases):
-        raise ValueError("Release or draft already exists")
+    page = 1
+    while True:
+        releases = api(f"repos/{repository}/releases?per_page=100&page={page}")
+        if any(release["tag_name"] == tag for release in releases):
+            raise ValueError("Release or draft already exists")
+        if len(releases) < 100:
+            break
+        page += 1
     runs = api(f"repos/{repository}/commits/{sha}/check-runs?per_page=100")["check_runs"]
     required = {
         "Build and test on macOS",
@@ -43,7 +62,7 @@ def main():
         ]
         if not matches or matches[0]["conclusion"] != "success":
             raise ValueError("Required successful check missing: " + name)
-    print("Validated new prerelease tag, main revision and CI/security checks.")
+    print("Validated new release tag, main revision and CI/security checks.")
 
 
 if __name__ == "__main__":

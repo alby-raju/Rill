@@ -36,6 +36,7 @@ typealias ViewState<Value> = SwiftUI.State<Value>
                 .task(id: ObjectIdentifier(store)) {
                     if store.allowsLocalSpaces { await store.accountSync.monitor(store) }
                 }
+                .onReceive(store.accountSync.$requiresUpdate) { discovery.syncRequired = $0 }
                 .sheet(isPresented: $showAccount) {
                     AccountSyncView(controller: store.accountSync).environmentObject(store)
                 }
@@ -60,9 +61,13 @@ typealias ViewState<Value> = SwiftUI.State<Value>
         .defaultSize(width: 1440, height: 920)
         .commands {
             CommandGroup(after: .appInfo) {
+                Button("Copy Rill version · " + RillUpdates.currentTag) {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(
+                        RillUpdates.currentTag + " (" + RillVersion.build + ")", forType: .string)
+                }
                 Button(
-                    discovery.release?.isNewer == true
-                        ? "Rill Update Available…" : "Check for Updates…"
+                    discovery.menuTitle
                 ) {
                     discovery.panel = true
                     Task { await discovery.check() }
@@ -70,7 +75,8 @@ typealias ViewState<Value> = SwiftUI.State<Value>
             }
             CommandGroup(replacing: .newItem) {
                 Button("New Request") { store.newRequest() }.keyboardShortcut("n")
-                Button("Draft from Description…") { showSuggestion = true }.disabled(!store.canEdit)
+                Button("Draft from Description…") { showSuggestion = true }
+                    .keyboardShortcut("i").disabled(!store.canEdit)
                 Button("Account Sync…") { showAccount = true }
                     .disabled(!store.allowsLocalSpaces || !store.canEdit)
                 Button("New Collection") { store.newCollection() }.keyboardShortcut(
@@ -116,23 +122,26 @@ typealias ViewState<Value> = SwiftUI.State<Value>
             CommandMenu("Request") {
                 Button("Send Request") { store.send() }.keyboardShortcut(
                     .return, modifiers: .command
-                ).disabled(store.running || !store.canEdit || store.selected == nil)
+                ).disabled(
+                    store.running || !store.canEdit || store.selected == nil
+                        || store.composingDescription != nil)
                 Button("Cancel Request") { store.cancel() }.keyboardShortcut(".")
                     .disabled(!store.running)
                 Button("Find Request") { store.showPalette = true }.keyboardShortcut("k")
                 Divider()
                 Menu("Tabs") {
                     Button("New Request Tab") { store.newRequest() }.keyboardShortcut("t")
-                    Button("Previous Request Tab") { store.cycleTab(-1) }
+                    Button("Open Workspace Tab") { store.openSpaceTab() }
+                    Button("Previous Tab") { store.cycleTab(-1) }
                         .keyboardShortcut("[", modifiers: [.command, .shift]).disabled(
                             store.editor.openTabs.count < 2)
-                    Button("Next Request Tab") { store.cycleTab(1) }
+                    Button("Next Tab") { store.cycleTab(1) }
                         .keyboardShortcut("]", modifiers: [.command, .shift]).disabled(
                             store.editor.openTabs.count < 2)
                     Button("Reopen Closed Tab") { store.reopenTab() }.keyboardShortcut(
                         "t", modifiers: [.command, .shift])
                     Divider()
-                    Button("Close Request Tab") {
+                    Button("Close Tab") {
                         if let id = store.selection { store.closeTab(id) }
                     }
                     .keyboardShortcut("w")
@@ -160,7 +169,7 @@ typealias ViewState<Value> = SwiftUI.State<Value>
                 Button("Review Imported Scripts…") { store.showForeignScripts = true }.disabled(
                     store.selected?.foreignScripts?.isEmpty != false)
                 Button("Generate Command…") { store.showCommandExport = true }.disabled(
-                    store.selection == nil)
+                    store.selected == nil)
             }
             CommandMenu("Workspace") {
                 Button("Browse Tools…") { store.showToolBrowser = true }.disabled(!store.canEdit)

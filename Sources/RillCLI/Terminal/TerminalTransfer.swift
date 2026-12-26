@@ -7,7 +7,7 @@ import RillTransfer
 final class TerminalTransfer {
     let options: TerminalOptions
     let request: TerminalRequest
-    let deadline: ContinuousClock.Instant
+    let deadline: ContinuousClock.Instant?
     let limit: Int
     var display: TerminalDisplay
     var status = 0
@@ -52,11 +52,7 @@ final class TerminalTransfer {
     var prefix = 0
     var lastProgress = 0
     var selection: String {
-        if redirect != nil {
-            return options.value("history-print")
-                ?? (options.has("all") || options.has("verbose") ? options.selection : "")
-        }
-        return options.selection
+        redirect == nil ? options.selection : options.historySelection
     }
     func header(_ key: String) -> String? {
         headers.first { $0.name.lowercased() == key.lowercased() }?.value
@@ -64,7 +60,7 @@ final class TerminalTransfer {
 
     init(
         _ options: TerminalOptions, request: TerminalRequest, display: TerminalDisplay,
-        deadline: ContinuousClock.Instant, sink: ResponseFileSink?
+        deadline: ContinuousClock.Instant?, sink: ResponseFileSink?
     ) throws {
         self.options = options
         self.request = request
@@ -95,7 +91,8 @@ final class TerminalTransfer {
         } else if line.isEmpty && status >= 200 && status != 401 && status != 407 && received == 0
             && !options.has("download") && !options.has("output")
             && !options.selection.contains("b")
-            && !((options.value("history-print") ?? "").contains("b") && options.has("follow"))
+            && !(options.historySelection.contains("b") && options.has("follow")
+                && [301, 302, 303, 307, 308].contains(status) && header("Location") != nil)
         {
             // A headers-only exchange should not wait for a slow or infinite body.
             try beginBody()
@@ -120,9 +117,7 @@ final class TerminalTransfer {
             else { throw CLIError.runtime }
             redirect = target
         }
-        let history =
-            options.value("history-print")
-            ?? (options.has("all") || options.has("verbose") ? options.selection : "")
+        let history = options.historySelection
         var sentIndex = 0
         for (line, fields) in intermediate {
             if history.contains("H"), sentIndex + 1 < sent.count {
@@ -307,7 +302,8 @@ final class TerminalTransfer {
             return length
         }
         var descriptor = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
-        while !Task.isCancelled && .now < deadline {
+        while !Task.isCancelled {
+            if let deadline, .now >= deadline { break }
             let ready = Darwin.poll(&descriptor, 1, 50)
             if ready == 0 || (ready < 0 && errno == EINTR) { continue }
             if ready < 0 { break }
@@ -316,7 +312,7 @@ final class TerminalTransfer {
             guard amount >= 0, offset + amount <= 256 * 1024 * 1024 else { break }
             if !options.quiet
                 && (options.selection.contains("B")
-                    || options.value("history-print")?.contains("B") == true)
+                    || options.historySelection.contains("B"))
             {
                 uploaded.append(pointer.assumingMemoryBound(to: UInt8.self), count: amount)
             }
@@ -329,10 +325,22 @@ final class TerminalTransfer {
     func perform() throws {
         try Task.checkCancellation()
         let start = ContinuousClock.now
-        let duration = start.duration(to: deadline).components
-        let milliseconds =
-            Int(duration.seconds) * 1000 + Int(duration.attoseconds / 1_000_000_000_000_000)
-        guard milliseconds > 0 else { throw TerminalFailure.timeout }
+        let milliseconds: Int
+        if let deadline {
+            let duration = start.duration(to: deadline).components
+            milliseconds =
+                Int(duration.seconds) * 1000 + Int(duration.attoseconds / 1_000_000_000_000_000)
+            guard milliseconds > 0 else { throw TerminalFailure.timeout }
+        } else {
+            // Explicit --timeout=0 disables the transfer deadline, not cancellation
+            // or any of the byte, header and redirect bounds.
+            milliseconds = 0
+        }
+        if let path = options.value("cert")?.lowercased(),
+            !path.hasSuffix(".p12"), !path.hasSuffix(".pfx")
+        {
+            rill_select_pem_backend()
+        }
         guard let easy = curl_easy_init() else { throw CLIError.runtime }
         var list: UnsafeMutablePointer<curl_slist>?
         defer {
@@ -366,7 +374,9 @@ final class TerminalTransfer {
         if request.header("Accept-Encoding") == nil && !request.unset.contains("accept-encoding") {
             try text(CURLOPT_ACCEPT_ENCODING, "")
         }
-        try configureSecurity(text: text, number: number)
+        try configureSecurity(text: text, number: number) { bytes in
+            try check(rill_key_pem(easy, bytes.baseAddress, bytes.count))
+        }
         if request.body.exists {
             try number(CURLOPT_UPLOAD, 1)
             if !options.has("chunked") { try number(CURLOPT_INFILESIZE, request.body.data.count) }
@@ -429,8 +439,7 @@ final class TerminalTransfer {
                     transfer.offset = Int(offset)
                     return Int32(CURL_SEEKFUNC_OK)
                 }, { _, _, _, _, _ in Task.isCancelled ? 1 : 0 }, list))
-        if options.selection.contains("H") || options.value("history-print")?.contains("H") == true
-        {
+        if options.selection.contains("H") || options.historySelection.contains("H") {
             try check(
                 rill_wire_headers(easy, context) { _, kind, bytes, count, context in
                     guard kind == CURLINFO_HEADER_OUT, let bytes, let context, count <= 1024 * 1024
@@ -444,7 +453,7 @@ final class TerminalTransfer {
         try Task.checkCancellation()
         if let error { throw error }
         if result == CURLE_OPERATION_TIMEDOUT
-            || (result == CURLE_ABORTED_BY_CALLBACK && .now >= deadline)
+            || (result == CURLE_ABORTED_BY_CALLBACK && deadline.map { .now >= $0 } == true)
         {
             throw TerminalFailure.timeout
         }
@@ -465,8 +474,34 @@ final class TerminalTransfer {
                 + start.duration(to: .now).secondsValue)
     }
 
+    private static func tlsVersion(_ options: TerminalOptions) throws -> Int {
+        switch options.value("ssl")?.lowercased() {
+        case nil, "auto", "ssl2.3": return Int(CURL_SSLVERSION_TLSv1_2)
+        case "tls1.2", "1.2": return Int(CURL_SSLVERSION_TLSv1_2 | CURL_SSLVERSION_MAX_TLSv1_2)
+        case "tls1.3", "1.3": return Int(CURL_SSLVERSION_TLSv1_3 | CURL_SSLVERSION_MAX_TLSv1_3)
+        default: throw TerminalFailure.invalidOption("Select tls1.2, tls1.3 or auto.")
+        }
+    }
+
+    /// Validate the transport syntax before stdin, password prompts or session writes.
+    /// Offline requests do not read private keys or contact a proxy.
+    static func validate(_ options: TerminalOptions) throws {
+        _ = try tlsVersion(options)
+        _ = try explicitProxies(options)
+        _ = try options.integer("max-headers", default: 100, range: 1...10000)
+        _ = try options.integer("max-redirects", default: 30, range: 0...100)
+        for name in ["verify", "ciphers", "cert", "cert-key", "proxy-ca-cert", "netrc-file"] {
+            if let value = options.value(name),
+                value.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            {
+                throw TerminalFailure.invalidOption("Supply a nonempty --\(name) value.")
+            }
+        }
+    }
+
     private func configureSecurity(
-        text: (CURLoption, String) throws -> Void, number: (CURLoption, Int) throws -> Void
+        text: (CURLoption, String) throws -> Void, number: (CURLoption, Int) throws -> Void,
+        keyBytes: (UnsafeRawBufferPointer) throws -> Void
     ) throws {
         let verification = options.value("verify") ?? "yes"
         switch verification.lowercased() {
@@ -476,16 +511,8 @@ final class TerminalTransfer {
             try number(CURLOPT_SSL_VERIFYHOST, 0)
         default: try text(CURLOPT_CAINFO, verification)
         }
-        let tls: Int
-        switch options.value("ssl")?.lowercased() {
-        case nil, "auto", "ssl2.3": tls = Int(CURL_SSLVERSION_TLSv1_2)
-        case "tls1.2", "1.2": tls = Int(CURL_SSLVERSION_TLSv1_2 | CURL_SSLVERSION_MAX_TLSv1_2)
-        case "tls1.3", "1.3": tls = Int(CURL_SSLVERSION_TLSv1_3 | CURL_SSLVERSION_MAX_TLSv1_3)
-        default: throw CLIError.usage("Select tls1.2, tls1.3 or auto.")
-        }
-        try number(CURLOPT_SSLVERSION, tls)
+        try number(CURLOPT_SSLVERSION, Self.tlsVersion(options))
         if let ciphers = options.value("ciphers") {
-            guard !ciphers.isEmpty else { throw CLIError.usage("Supply a cipher list.") }
             try text(CURLOPT_SSL_CIPHER_LIST, ciphers)
         }
         if let cert = options.value("cert") {
@@ -493,19 +520,26 @@ final class TerminalTransfer {
                 throw CLIError.usage("Client certificates require HTTPS.")
             }
             try text(CURLOPT_SSLCERT, cert)
-            if cert.lowercased().hasSuffix(".p12") || cert.lowercased().hasSuffix(".pfx") {
-                try text(CURLOPT_SSLCERTTYPE, "P12")
+            let p12 = cert.lowercased().hasSuffix(".p12") || cert.lowercased().hasSuffix(".pfx")
+            try text(CURLOPT_SSLCERTTYPE, p12 ? "P12" : "PEM")
+            let key = options.value("cert-key")
+            let source =
+                p12
+                ? nil
+                : try? BoundedFileInput.read(
+                    URL(fileURLWithPath: key ?? cert), limit: 1024 * 1024)
+            var pass = options.value("cert-key-pass")
+            if pass == "-" || (pass == nil && source?.range(of: Data("ENCRYPTED".utf8)) != nil) {
+                pass = try TerminalRequest.prompt("Client key password: ")
             }
-            if let key = options.value("cert-key") { try text(CURLOPT_SSLKEY, key) }
-            if let pass = options.value("cert-key-pass") {
-                try text(
-                    CURLOPT_KEYPASSWD,
-                    pass == "-" ? TerminalRequest.prompt("Client key password: ") : pass)
-            } else if let source = try? BoundedFileInput.read(
-                URL(fileURLWithPath: options.value("cert-key") ?? cert), limit: 1024 * 1024),
-                source.range(of: Data("ENCRYPTED".utf8)) != nil
-            {
-                try text(CURLOPT_KEYPASSWD, TerminalRequest.prompt("Client key password: "))
+            var inMemory = false
+            if let pass, let source {
+                inMemory = try EncryptedPKCS8.withPEMKey(
+                    in: source, passphrase: pass, use: keyBytes)
+            }
+            if !inMemory {
+                if let key { try text(CURLOPT_SSLKEY, key) }
+                if let pass { try text(CURLOPT_KEYPASSWD, pass) }
             }
         }
         if let credentials = request.credentials {
@@ -524,9 +558,34 @@ final class TerminalTransfer {
             }
         }
         if let path = options.value("proxy-ca-cert") {
-            guard !path.isEmpty else { throw CLIError.usage("Supply a proxy CA file.") }
             try text(CURLOPT_PROXY_CAINFO, path)
         }
+        let proxies = try Self.explicitProxies(options)
+        let scheme = request.url.scheme?.lowercased() ?? ""
+        let bypass = options.settings["proxy-bypass"]?.joined(separator: ",")
+        if let proxy = proxies[scheme] ?? proxies["all"] {
+            // NO_PROXY applies to environment-selected proxies. An explicit
+            // --proxy must not silently connect directly because of NO_PROXY.
+            try text(CURLOPT_PROXY, proxy)
+            try text(CURLOPT_NOPROXY, bypass ?? "")
+        } else {
+            let env = ProcessInfo.processInfo.environment
+            func environmentProxy(_ key: String) -> String? {
+                // CGI maps incoming Proxy headers to HTTP_PROXY. Never trust
+                // that uppercase variable in a request-handler environment.
+                let cgi = key == "http_proxy" && env["REQUEST_METHOD"] != nil
+                guard let value = env[key] ?? (cgi ? nil : env[key.uppercased()]),
+                    !value.isEmpty
+                else { return nil }
+                return value
+            }
+            let proxy = environmentProxy(scheme + "_proxy") ?? environmentProxy("all_proxy")
+            try text(CURLOPT_PROXY, proxy ?? "")
+            try text(CURLOPT_NOPROXY, bypass ?? env["no_proxy"] ?? env["NO_PROXY"] ?? "")
+        }
+    }
+
+    private static func explicitProxies(_ options: TerminalOptions) throws -> [String: String] {
         var proxies: [String: String] = [:]
         for entry in options.settings["proxy"] ?? [] {
             let split = entry.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
@@ -544,12 +603,7 @@ final class TerminalTransfer {
             }
             proxies[scoped ? String(split[0]) : "all"] = address
         }
-        if let proxy = proxies[request.url.scheme ?? ""] ?? proxies["all"] {
-            try text(CURLOPT_PROXY, proxy)
-        }
-        if let bypass = options.settings["proxy-bypass"] {
-            try text(CURLOPT_NOPROXY, bypass.joined(separator: ","))
-        }
+        return proxies
     }
 }
 

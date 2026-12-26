@@ -1,0 +1,8 @@
+{
+  "private": true,
+  "type": "module",
+  "devDependencies": {
+    "playwright": "1.65.1",
+    "prettier": "3.10.2"
+  }
+}

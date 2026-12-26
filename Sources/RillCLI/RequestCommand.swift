@@ -423,24 +423,12 @@ extension RillCLI {
             throw CLIError.usage("--default-scheme expects http or https.")
         }
         let value = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard value.hasPrefix(":") else {
-            guard let defaultScheme,
-                value.range(of: #"^[A-Za-z][A-Za-z0-9+.-]*://"#, options: .regularExpression) == nil
-            else { return input }
-            return "\(defaultScheme)://\(value)"
+        guard defaultScheme != nil || value.hasPrefix(":") else { return input }
+        do {
+            return try CommandImporter.address(value, scheme: defaultScheme ?? "http")
+        } catch {
+            throw CLIError.usage("Use an HTTP(S) URL or :[PORT][/PATH] with port 1 to 65535.")
         }
-        let remainder = value.dropFirst()
-        let port = remainder.prefix { !"/?#".contains($0) }
-        if !port.isEmpty {
-            guard port.utf8.allSatisfy({ (48...57).contains($0) }),
-                let number = Int(port), (1...65_535).contains(number)
-            else {
-                throw CLIError.usage("Use :[PORT][/PATH] with a port from 1 to 65535.")
-            }
-        }
-        let path = remainder.dropFirst(port.count)
-        let authority = port.isEmpty ? "localhost" : "localhost:\(port)"
-        return "\(defaultScheme ?? "http")://\(authority)\(path.hasPrefix("/") ? "" : "/")\(path)"
     }
 
     private static func previewRequest(

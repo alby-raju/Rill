@@ -155,7 +155,7 @@ def check_archive(archive, root, expected_source=None):
     for executable in (binary, installation / "Resources" / "protoc"):
         subprocess.run(["codesign", "--verify", "--strict", executable], check=True, timeout=10)
         subprocess.run(
-            ["lipo", "-verify_arch", platform.machine(), executable], check=True, timeout=10
+            ["lipo", executable, "-verify_arch", platform.machine()], check=True, timeout=10
         )
     version = subprocess.check_output([binary, "--version"], timeout=10, text=True).strip()
     require(

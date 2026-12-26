@@ -30,7 +30,8 @@ public enum RequestSuggestion {
     private static let instructions = """
         Return one JSON object for an HTTP request, without Markdown or commentary.
         Required string fields are method and url, an absolute HTTP or HTTPS URL.
-        Optional fields are name, contentType, body (a string even for JSON), and headers
+        Choose a short descriptive name in the name field.
+        Optional fields are contentType, body (a string even for JSON), and headers
         (an object with string values). Do not include credentials, templates, hooks or files.
         """
     private static let limit = 256 * 1024
@@ -42,6 +43,32 @@ public enum RequestSuggestion {
         "authorization", "proxy-authorization", "cookie", "set-cookie", "x-api-key", "api-key",
         "x-auth-token",
     ]
+    /// A space after a plain word cannot be a valid bare host. URLs, templates,
+    /// path values with spaces and command import retain their normal behavior.
+    public static func inlinePrompt(_ text: String) -> String? {
+        if text == "?" || text.hasPrefix("? ") {
+            return String(text.dropFirst()).trimmingCharacters(in: .whitespaces)
+        }
+        guard let separator = text.firstIndex(where: { $0.isWhitespace }),
+            separator != text.startIndex,
+            text[..<separator].allSatisfy({ $0.isLetter }),
+            !["curl", "http", "https"].contains(text[..<separator].lowercased())
+        else { return nil }
+        return text
+    }
+
+    /// Reject stale modal edits. Only the tab identity and collection survive.
+    /// Never transfer headers, inherited auth, uploads or hooks to a new origin.
+    public static func replacement(_ text: String, original: RequestDraft, current: RequestDraft?)
+        throws -> RequestDraft
+    {
+        guard original == current else { throw WorkspaceError.conflict }
+        var request = try draft(text)
+        request.id = original.id
+        request.collectionID = original.collectionID
+        return request
+    }
+
     public static func endpoint(_ input: String) throws -> URL {
         guard input.utf8.count <= 2048, !input.contains("\\"),
             let parts = URLComponents(string: input),
@@ -141,7 +168,9 @@ public enum RequestSuggestion {
         var request = RequestDraft()
         request.method = method
         request.url = address
-        request.name = values["name"]?.string ?? "Suggested request"
+        request.name =
+            values["name"]?.string
+            ?? String("\(method.rawValue) \(url.host ?? "request")".prefix(60))
         request.inheritsCollectionAuth = false
         request.contentType = values["contentType"]?.string ?? "application/json"
         request.bodyMode = values["body"] == nil ? RequestBodyMode.none : .text

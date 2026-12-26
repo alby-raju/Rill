@@ -3,6 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 @MainActor final class WorkbenchStore: ObservableObject {
+    weak var localSpaces: LocalSpaces?
     @Published var workspace = Workspace.starter {
         didSet {
             if workspace.requests != oldValue.requests { sidebarCache = nil }
@@ -54,6 +55,7 @@ import UniformTypeIdentifiers
     @Published var selection: UUID? {
         didSet {
             guard oldValue != selection else { return }
+            composingDescription = nil
             cancel()
             response = selection.flatMap { id in
                 guard let exchangeID = responseIDs[id] else { return nil }
@@ -61,7 +63,17 @@ import UniformTypeIdentifiers
             }
             if !loading {
                 if let selection {
-                    attempt { try editor.open(selection) }
+                    do {
+                        try editor.open(selection)
+                        if selection == editor.spaceTabID {
+                            focusedCollectionID = nil
+                        } else if let group = editor.collectionTab(selection, in: workspace) {
+                            focusedCollectionID = group.id
+                        }
+                    } catch {
+                        self.selection = oldValue
+                        self.error = error.localizedDescription
+                    }
                 } else {
                     editor.activeID = nil
                 }
@@ -92,7 +104,9 @@ import UniformTypeIdentifiers
         return result
     }
     @Published var focusedCollectionID: UUID?
+    @Published var composingDescription: UUID?
     @Published var inspectedHistoryID: UUID?
+    @Published private(set) var secretRevision = UUID()
     @Published var followSameOriginRedirects = true {
         didSet { preferences.set(followSameOriginRedirects, forKey: "followSameOriginRedirects") }
     }
@@ -278,7 +292,8 @@ import UniformTypeIdentifiers
     }
 
     init(
-        preview: String? = nil, storageDirectory: URL? = nil, preferences: UserDefaults = .standard
+        preview: String? = nil, storageDirectory: URL? = nil, preferences: UserDefaults = .standard,
+        importedCheckpoint: UUID? = nil
     ) {
         visualPreview = preview != nil
         self.preferences = preferences
@@ -372,7 +387,9 @@ import UniformTypeIdentifiers
                 do {
                     startupStatus = "Restoring tabs and draft recovery…"
                     editor = try await editorPersistence.open(in: workspace)
-                    if editor.drafts.contains(where: { editor.isDirty($0.id, in: workspace) }) {
+                    if editor.checkpointID != importedCheckpoint,
+                        editor.drafts.contains(where: { editor.isDirty($0.id, in: workspace) })
+                    {
                         let alert = NSAlert()
                         alert.messageText = "Recover unsaved requests?"
                         alert.informativeText =
@@ -381,6 +398,7 @@ import UniformTypeIdentifiers
                         alert.addButton(withTitle: "Discard Recovered Drafts")
                         if alert.runModal() == .alertSecondButtonReturn {
                             editor.drafts.removeAll()
+                            try editor.reconcile(with: workspace)
                             try await editorPersistence.checkpoint(editor, workspace: workspace)
                         }
                     }
@@ -413,6 +431,13 @@ import UniformTypeIdentifiers
         }
     }
     var selected: RequestDraft? { editor.request(selection, in: workspace) }
+
+    var editorLinkBase: String? {
+        selected.flatMap {
+            MessageLink.editorBase(
+                for: $0, environment: environment, defaultScheme: defaultRequestScheme)
+        }
+    }
     var environment: RillCore.Environment? { try? resolvedEnvironment(in: workspace) }
     var dirtyCount: Int { editor.drafts.filter { editor.isDirty($0.id, in: workspace) }.count }
     var canEdit: Bool { !loading && !importing && !closing && !oauthRunning }
@@ -592,6 +617,8 @@ import UniformTypeIdentifiers
         attempt {
             let removed = try WorkspaceOperations.deleteCollection(collection.id, in: &workspace)
             editor.remove(removed.union(associated))
+            editor.removeCollectionTab(collection.id, in: workspace)
+            if focusedCollectionID == collection.id { focusedCollectionID = nil }
             selection = editor.activeID
         }
     }
@@ -602,6 +629,26 @@ import UniformTypeIdentifiers
     func transferRequests(_ ids: [UUID], to collectionID: UUID?, copy: Bool) throws {
         try applyRequestBatch(ids, action: copy ? .copy(to: collectionID) : .move(to: collectionID))
         focusedCollectionID = collectionID
+    }
+
+    func openSpaceTab() {
+        guard canEdit else { return }
+        attempt {
+            selection = try editor.openSpace()
+            focusedCollectionID = nil
+        }
+    }
+
+    func openCollectionTab(_ id: UUID) {
+        guard canEdit else { return }
+        attempt {
+            selection = try editor.openCollection(id, in: workspace)
+            focusedCollectionID = id
+        }
+    }
+
+    func duplicateDrafts(_ ids: [UUID]) {
+        attempt { try applyRequestBatch(ids, action: .duplicateDraft) }
     }
 
     func duplicateRequests(_ ids: [UUID]) {
@@ -811,7 +858,7 @@ import UniformTypeIdentifiers
         return true
     }
     func send() {
-        guard canEdit, !running, var draft = selected else { return }
+        guard canEdit, !running, composingDescription == nil, var draft = selected else { return }
         do {
             let address = try CommandImporter.desktopAddress(
                 draft.url, defaultScheme: defaultRequestScheme)
@@ -1041,6 +1088,7 @@ import UniformTypeIdentifiers
                     ?? NamedSecret(name: profile.secretName)
                 // Persist the token only to Keychain; metadata below contains no token bytes.
                 try await secretVault.set(token.accessToken, for: secret)
+                secretRevision = UUID()
                 try Task.checkCancellation()
                 if !(workspace.namedSecrets ?? []).contains(where: { $0.id == secret.id }) {
                     if workspace.namedSecrets == nil { workspace.namedSecrets = [] }
@@ -1090,6 +1138,7 @@ import UniformTypeIdentifiers
             defer { importing = false }
             do {
                 try await secretVault.set(value, for: secret)
+                secretRevision = UUID()
                 if !(workspace.namedSecrets ?? []).contains(where: { $0.id == secret.id }) {
                     if workspace.namedSecrets == nil { workspace.namedSecrets = [] }
                     workspace.namedSecrets?.append(secret)
@@ -1112,6 +1161,7 @@ import UniformTypeIdentifiers
             defer { importing = false }
             do {
                 try await secretVault.delete(secret)
+                secretRevision = UUID()
                 workspace.namedSecrets?.removeAll { $0.id == secret.id }
             } catch { self.error = error.localizedDescription }
         }
@@ -1132,8 +1182,7 @@ import UniformTypeIdentifiers
         case .request: selection = result.targetID
         case .collection:
             search = ""
-            focusedCollectionID = result.targetID
-            selection = workspace.requests.first { $0.collectionID == result.targetID }?.id
+            openCollectionTab(result.targetID)
         case .environment:
             workspace.selectedEnvironmentID = result.targetID
             showEnvironments = true
@@ -1360,8 +1409,7 @@ import UniformTypeIdentifiers
             defer { importing = false }
             do {
                 guard await saveWorkspaceNow() else { return }
-                let current = workspace
-                let plan: ForeignImportPlan
+                let incoming: ForeignWorkspaceImport
                 if format == .httpieDesktop {
                     let document = try await Task.detached {
                         if let file { return try HTTPieDesktopDocument(url: file) }
@@ -1371,38 +1419,44 @@ import UniformTypeIdentifiers
                     guard let (selected, restore) = try selectHTTPie(document) else {
                         return
                     }
-                    plan = try await Task.detached {
-                        try ForeignImportPlan(
-                            document.imported(selected, restoreEditingData: restore),
-                            current: current)
+                    incoming = try await Task.detached {
+                        try document.imported(selected, restoreEditingData: restore)
                     }.value
                 } else if let file, format != .bruno, file.pathExtension.lowercased() == "zip" {
                     let dump = try await Task.detached {
                         try ForeignDump(url: file, format: format)
                     }.value
                     guard let selected = selectDump(dump) else { return }
-                    plan = try await Task.detached {
-                        try ForeignImportPlan(dump.imported(selected), current: current)
+                    incoming = try await Task.detached {
+                        try dump.imported(selected)
                     }.value
                 } else if let data {
-                    plan = try await Task.detached {
-                        let parsed =
-                            try format == .postman
+                    incoming = try await Task.detached {
+                        try format == .postman
                             ? PostmanImporter.parse(data) : InsomniaImporter.parse(data)
-                        return try ForeignImportPlan(parsed, current: current)
                     }.value
                 } else if let url = file {
-                    plan = try await Task.detached {
-                        try ForeignImportPlan(format.load(from: url), current: current)
+                    incoming = try await Task.detached {
+                        try format.load(from: url)
                     }.value
                 } else {
                     throw WorkspaceError.invalidStructure
                 }
+                guard let destination = try chooseDestination(incoming) else { return }
+                let baseline = destination.baseline(workspace)
+                let previous = destination.create == nil ? editor : EditorSessionState()
+                let plan = try await Task.detached {
+                    let plan = try ForeignImportPlan(
+                        incoming, current: baseline, metadata: destination.metadata)
+                    if !plan.drafts.isEmpty { _ = try plan.stagingDrafts(in: previous) }
+                    return plan
+                }.value
                 let preview = plan.preview
                 let alert = NSAlert()
                 alert.messageText = "Import " + format.rawValue + "?"
                 alert.informativeText =
-                    "Add \(preview.collections) collection(s), \(preview.requests) request(s), \(preview.environments) environment(s) and \(preview.secretDescriptors) secret descriptor(s).\n\n"
+                    destination.summary + "\n"
+                    + "Add \(preview.collections) collection(s), \(preview.requests) saved request(s), \(plan.drafts.count) unsaved draft(s), \(preview.environments) environment(s) and \(preview.secretDescriptors) secret descriptor(s).\n\n"
                     + preview.warnings.joined(separator: "\n\n")
                 let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 460, height: 160))
                 text.isEditable = false
@@ -1414,10 +1468,30 @@ import UniformTypeIdentifiers
                 alert.addButton(withTitle: "Cancel")
                 alert.addButton(withTitle: "Apply Import")
                 guard alert.runModal() == .alertSecondButtonReturn else { return }
-                let updated = try await persistence.applyForeignImport(plan, current: workspace)
+                if let name = destination.create {
+                    guard let localSpaces, await checkpoint() else { return }
+                    try await localSpaces.applyImportInNewSpace(plan, name: name)
+                    return
+                }
+                if !plan.drafts.isEmpty {
+                    guard checkpointAvailable, await checkpoint() else {
+                        throw WorkspaceError.unavailable
+                    }
+                }
+                let updated = try await persistence.applyForeignImport(
+                    plan, current: workspace, editor: editor, checkpoint: editorPersistence)
                 applyingWorkspace = true
-                workspace = updated
+                workspace = updated.workspace
                 applyingWorkspace = false
+                if destination.metadata.contains(.name) {
+                    localSpaces?.refreshImportedName(workspace.name)
+                }
+                if !plan.drafts.isEmpty {
+                    editor = updated.editor
+                    selection = editor.activeID
+                    checkpointNeeded = false
+                    checkpointFailed = false
+                }
                 hasUnsavedChanges = false
                 persistenceHealth = .saved
             } catch {

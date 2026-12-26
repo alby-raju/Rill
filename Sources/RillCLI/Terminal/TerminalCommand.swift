@@ -2,7 +2,10 @@ import Darwin
 import Foundation
 import RillCore
 
-enum TerminalFailure: Error { case timeout }
+enum TerminalFailure: Error {
+    case timeout
+    case invalidOption(String)
+}
 
 enum TerminalCommand {
     static func run(_ command: String, _ arguments: [String]) async throws -> Int32 {
@@ -152,6 +155,9 @@ enum TerminalCommand {
             case TerminalFailure.timeout:
                 status = 2
                 message = "Request timed out."
+            case TerminalFailure.invalidOption(let detail):
+                status = 1
+                message = detail
             default:
                 status = 1
                 message =
@@ -165,6 +171,10 @@ enum TerminalCommand {
     }
 
     static func execute(_ options: TerminalOptions) async throws -> Int32 {
+        try TerminalTransfer.validate(options)
+        if options.has("auth-type") && !options.has("auth") {
+            throw TerminalFailure.invalidOption("--auth required with --auth-type.")
+        }
         let original = fcntl(STDOUT_FILENO, F_GETFL)
         guard original >= 0, fcntl(STDOUT_FILENO, F_SETFL, original | O_NONBLOCK) == 0 else {
             throw CLIError.runtime
@@ -185,8 +195,9 @@ enum TerminalCommand {
             return 0
         }
         var active = options
-        let deadline = ContinuousClock.now.advanced(by: .seconds(options.timeout))
-        let hops = try options.integer("max-redirects", default: 30, range: 0...100)
+        let deadline = options.deadline
+        let requested = try options.integer("max-redirects", default: 30, range: 0...100)
+        let hops = requested == 0 ? 100 : requested
         var sink: ResponseFileSink?
         if options.has("continue") || options.has("resume-etag") {
             guard request.method == "GET", !request.body.exists, options.has("download"),
@@ -226,7 +237,7 @@ enum TerminalCommand {
                 if !session.readOnly { try session.encrypted?.save() }
                 if options.has("check-status") || options.has("download") {
                     switch transfer.status {
-                    case 300...399: return 3
+                    case 300...399 where !options.has("follow"): return 3
                     case 400...499: return 4
                     case 500...599: return 5
                     default: break
@@ -270,7 +281,7 @@ enum TerminalCommand {
                 request.fields.removeAll()
                 request.unset.removeAll()
                 request.credentials = nil
-                try request.put("Host", (next.host() ?? "") + (next.port.map { ":\($0)" } ?? ""))
+                try request.put("Host", TerminalRequest.authority(next))
                 try request.put("User-Agent", "Rill/" + RillVersion.number)
                 try request.put("Accept", "*/*")
                 session = try TerminalSession(active, request: request)
@@ -299,11 +310,13 @@ enum TerminalCommand {
         -a USER[:PASSWORD] -A basic|digest|bearer, --ignore-netrc, --netrc-file FILE.
         --verify yes|no|CA_FILE, --ssl auto|tls1.2|tls1.3, --ciphers LIST,
         --cert FILE, --cert-key FILE, --cert-key-pass VALUE (use - to prompt).
-        --proxy [http:|https:|all:]URL can repeat. --proxy-bypass HOST, --proxy-ca-cert FILE, --timeout SECONDS,
-        --max-headers COUNT, -F follow, --max-redirects COUNT. Sensitive redirects stop.
+        --proxy [http:|https:|all:]URL can repeat. --proxy-bypass HOST, --proxy-ca-cert FILE.
+        --timeout SECONDS (zero disables the deadline), --max-headers COUNT, -F follow,
+        --max-redirects COUNT (default 30, zero uses the 100-hop ceiling). Sensitive redirects stop.
         --session NAME|PATH or --session-read-only NAME|PATH, optional --session-key-file FILE.
         --offline, -p HBhbm for request headers/body, response headers/body and metadata,
-        -P for intermediate messages, --all, -v/-vv verbose, -h headers, -b body, -m meta,
+        -P selects intermediate messages with --all or -v/-vv verbose.
+        The last -p, -h (headers), -b (body) or -m (meta) overrides verbose selection.
         -q/-qq quiet, -S stream, --pretty all|colors|format|none, --style NAME,
         --format-options json.indent:4,json.sort_keys:true,headers.sort:true, --sorted,
         --unsorted, --response-charset NAME, --response-mime TYPE.
@@ -312,6 +325,7 @@ enum TerminalCommand {
         Set default_options in ~/.config/rill/http/config.json or set RILL_HTTP_CONFIG_DIR.
         Use --no-OPTION to clear defaults. Plugins require a separately trusted runtime.
         Offline previews read saved sessions without writing or creating them.
+        A live --session-read-only creates a missing session on first use only.
         Errors exit with 1 for transport or runtime, 2 for usage or timeout, 3–5 for checked
         HTTP classes, 6 for excessive redirects, and 130 for cancellation.
         """

@@ -46,6 +46,12 @@ struct WorkbenchView: View {
                             }, set: { store.update($0) })
                     )
                     .id(request.id)
+                } else if let selection = store.selection, store.editor.spaceTabID == selection {
+                    WorkspaceOverview()
+                } else if let collection = store.editor.collectionTab(
+                    store.selection, in: store.workspace)
+                {
+                    CollectionOverview(collection: collection).id(collection.id)
                 } else {
                     WelcomeView()
                 }
@@ -211,31 +217,35 @@ struct WorkbenchView: View {
             List(selection: sidebarSelection) {
                 ForEach(store.workspace.collections) { collection in
                     Group {
-                        Button {
+                        HStack(spacing: 6) {
                             let expanded = collectionExpansion(collection.id)
-                            expanded.wrappedValue.toggle()
-                        } label: {
-                            HStack {
+                            Button {
+                                expanded.wrappedValue.toggle()
+                            } label: {
                                 Image(
-                                    systemName: collectionExpansion(collection.id).wrappedValue
+                                    systemName: expanded.wrappedValue
                                         ? "chevron.down" : "chevron.right"
                                 )
-                                .font(.system(size: 9, weight: .semibold)).frame(width: 12)
-                                WorkspaceIconView(icon: collection.icon)
-                                Text(collection.name)
-                                Spacer()
-                            }.contentShape(Rectangle())
+                                .font(.system(size: 9, weight: .semibold))
+                                .frame(width: 16, height: 24).contentShape(Rectangle())
+                            }
+                            .accessibilityLabel(
+                                (expanded.wrappedValue ? "Collapse " : "Expand ") + collection.name
+                            )
+                            .accessibilityValue(expanded.wrappedValue ? "Expanded" : "Collapsed")
+                            Button {
+                                store.openCollectionTab(collection.id)
+                            } label: {
+                                HStack {
+                                    WorkspaceIconView(icon: collection.icon)
+                                    Text(collection.name).lineLimit(1)
+                                    Spacer()
+                                }.contentShape(Rectangle())
+                            }.help("Open collection tab")
                         }
                         .buttonStyle(.plain)
-                        .accessibilityLabel(
-                            (collectionExpansion(collection.id).wrappedValue
-                                ? "Collapse " : "Expand ") + collection.name
-                        )
-                        .accessibilityValue(
-                            collectionExpansion(collection.id).wrappedValue
-                                ? "Expanded" : "Collapsed"
-                        )
                         .contextMenu {
+                            Button("Open collection tab") { store.openCollectionTab(collection.id) }
                             Button("New request") { store.newRequest(in: collection.id) }
                             Button("Rename…") { store.renameCollection(collection) }
                             Button("Duplicate collection") { store.duplicateCollection(collection) }
@@ -391,6 +401,9 @@ struct WorkbenchView: View {
             Button(ids.count == 1 ? "Duplicate request" : "Duplicate requests") {
                 store.duplicateRequests(ids)
             }
+            Button(ids.count == 1 ? "Duplicate as draft" : "Duplicate as drafts") {
+                store.duplicateDrafts(ids)
+            }
             Button("Copy to collection…") {
                 requestTransfer = RequestTransfer(requestIDs: ids, copy: true)
             }
@@ -448,15 +461,15 @@ struct WorkbenchView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 6) {
                     ForEach(store.editor.openTabs, id: \.self) { id in
-                        if let request = store.editor.request(id, in: store.workspace) {
-                            HStack(spacing: 8) {
-                                Button {
-                                    store.selection = id
-                                } label: {
-                                    HStack(spacing: 6) {
-                                        if store.editor.pinnedTabs.contains(id) {
-                                            Image(systemName: "pin.fill")
-                                        }
+                        HStack(spacing: 8) {
+                            Button {
+                                store.selection = id
+                            } label: {
+                                HStack(spacing: 6) {
+                                    if store.editor.pinnedTabs.contains(id) {
+                                        Image(systemName: "pin.fill")
+                                    }
+                                    if let request = store.editor.request(id, in: store.workspace) {
                                         Text(request.method.rawValue)
                                             .font(
                                                 .system(
@@ -475,41 +488,57 @@ struct WorkbenchView: View {
                                             Circle().frame(width: 5, height: 5).accessibilityLabel(
                                                 "Unsaved draft")
                                         }
+                                    } else if id == store.editor.spaceTabID {
+                                        Label(
+                                            store.workspace.name ?? "Workspace",
+                                            systemImage: "square.grid.2x2"
+                                        )
+                                        .lineLimit(1).frame(maxWidth: 200)
+                                    } else if let group = store.editor.collectionTab(
+                                        id, in: store.workspace)
+                                    {
+                                        Label(
+                                            group.name, systemImage: group.icon?.symbol ?? "folder"
+                                        )
+                                        .lineLimit(1).frame(maxWidth: 200)
                                     }
-                                }.buttonStyle(.plain)
-                                if !store.editor.pinnedTabs.contains(id) {
-                                    Button {
-                                        store.closeTab(id)
-                                    } label: {
-                                        Image(systemName: "xmark").font(.system(size: 9))
-                                    }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
-                                        .help("Close tab")
-                                        .accessibilityLabel("Close request tab")
                                 }
-                            }.font(.caption).padding(.horizontal, 10).padding(.vertical, 4)
-                                .background(
-                                    store.selection == id ? accent.opacity(0.13) : Color.clear,
-                                    in: RoundedRectangle(cornerRadius: 10)
-                                )
-                                .overlay(
-                                    RequestTabMenu(
-                                        pinned: store.editor.pinnedTabs.contains(id),
-                                        canEdit: store.canEdit,
-                                        hasLeft: store.editor.openTabs.first != id,
-                                        hasRight: store.editor.openTabs.last != id
-                                    ) { action in
-                                        guard store.editor.openTabs.contains(id) else { return }
-                                        switch action {
-                                        case .pin: store.togglePin(id)
-                                        case .close: store.closeTab(id, force: true)
-                                        case .left: store.closeTabs(.left, relativeTo: id)
-                                        case .right: store.closeTabs(.right, relativeTo: id)
-                                        case .all: store.closeTabs(.all)
-                                        }
+                            }.buttonStyle(.plain)
+                            if !store.editor.pinnedTabs.contains(id) {
+                                Button {
+                                    store.closeTab(id)
+                                } label: {
+                                    Image(systemName: "xmark").font(.system(size: 9))
+                                }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
+                                    .help("Close tab")
+                                    .accessibilityLabel("Close tab")
+                            }
+                        }.font(.caption).padding(.horizontal, 10).padding(.vertical, 4)
+                            .background(
+                                store.selection == id ? accent.opacity(0.13) : Color.clear,
+                                in: RoundedRectangle(cornerRadius: 10)
+                            )
+                            .overlay(
+                                RequestTabMenu(
+                                    request: store.editor.request(id, in: store.workspace) != nil,
+                                    pinned: store.editor.pinnedTabs.contains(id),
+                                    canEdit: store.canEdit,
+                                    hasLeft: store.editor.openTabs.first != id,
+                                    hasRight: store.editor.openTabs.last != id
+                                ) { action in
+                                    guard store.editor.openTabs.contains(id) else { return }
+                                    switch action {
+                                    case .pin: store.togglePin(id)
+                                    case .close: store.closeTab(id, force: true)
+                                    case .left: store.closeTabs(.left, relativeTo: id)
+                                    case .right: store.closeTabs(.right, relativeTo: id)
+                                    case .all: store.closeTabs(.all)
+                                    case .duplicate: store.duplicateRequests([id])
+                                    case .duplicateDraft: store.duplicateDrafts([id])
                                     }
-                                ).id(id).accessibilityAddTraits(
-                                    store.selection == id ? .isSelected : [])
-                        }
+                                }
+                            ).id(id).accessibilityAddTraits(
+                                store.selection == id ? .isSelected : [])
                     }
                 }.padding(.horizontal, 16).padding(.bottom, 6)
             }.onChange(of: store.selection, initial: true) { _, id in
@@ -523,8 +552,12 @@ struct WorkbenchView: View {
     }
     private var topbar: some View {
         HStack {
-            Image(systemName: "square.split.2x2").foregroundStyle(.secondary)
-            Text("Workbench").font(.callout.weight(.medium))
+            Button {
+                store.openSpaceTab()
+            } label: {
+                Label("Workbench", systemImage: "square.split.2x2").font(.callout.weight(.medium))
+            }.buttonStyle(.plain).help("Open workspace tab")
+                .accessibilityLabel("Open workspace tab")
             Spacer()
             Button {
                 store.showHistory = true
@@ -597,6 +630,56 @@ struct RequestEditor: View {
     @EnvironmentObject private var store: WorkbenchStore
     @Binding var request: RequestDraft
     @FocusState private var urlFocused: Bool
+    @ViewState private var prompt = ""
+    @ViewState private var beforeTyping: RequestDraft?
+    @ViewState private var assistantTarget: RequestDraft?
+    private var prompting: Bool { store.composingDescription == request.id }
+    private func endPrompt() {
+        prompt = ""
+        store.composingDescription = nil
+        beforeTyping = nil
+    }
+    private func submitAddress() {
+        if prompting {
+            if !prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                assistantTarget = request
+            }
+        } else {
+            store.send()
+        }
+    }
+    private var address: Binding<String> {
+        Binding(
+            get: { prompting ? prompt : request.url },
+            set: { value in
+                if prompting {
+                    prompt = value
+                    return
+                }
+                let command = value.trimmingCharacters(in: .whitespacesAndNewlines)
+                if command.range(
+                    of: #"^(?:/usr/bin/)?(?:curl|http|https)\s"#, options: .regularExpression)
+                    != nil
+                {
+                    store.commandImportText = command
+                    store.showCommandImport = true
+                } else if let description = RequestSuggestion.inlinePrompt(value) {
+                    if let previous = beforeTyping, previous.id == request.id {
+                        var original = request
+                        original.url = previous.url
+                        original.pathParameters = previous.pathParameters
+                        request = original
+                    }
+                    prompt = description
+                    store.composingDescription = request.id
+                } else {
+                    var edited = request
+                    edited.url = value
+                    RequestPathParameters.synchronize(&edited)
+                    request = edited
+                }
+            })
+    }
     @ViewState<String> private var section = RillPreview.section
     @AppStorage("requestLayout") private var requestLayout = "automatic"
     var body: some View {
@@ -640,7 +723,7 @@ struct RequestEditor: View {
                         Text("HTTP").tag("http")
                     }
                 }
-                if !request.url.isEmpty && !request.url.contains("://")
+                if !prompting && !request.url.isEmpty && !request.url.contains("://")
                     && !request.url.hasPrefix("{{")
                 {
                     Menu(store.defaultRequestScheme + "://") {
@@ -656,32 +739,45 @@ struct RequestEditor: View {
                 .buttonStyle(.plain).font(.caption)
                 .help("Enter a cURL or HTTPie command and review it as a new request")
                 .accessibilityLabel("Enter a cURL or HTTPie command")
+                Button {
+                    if prompting { endPrompt() } else { store.composingDescription = request.id }
+                    urlFocused = true
+                } label: {
+                    Image(systemName: prompting ? "xmark.circle.fill" : "wand.and.stars")
+                }.buttonStyle(.plain)
+                    .accessibilityLabel(prompting ? "Cancel description" : "Describe this request")
+                    .help(
+                        prompting
+                            ? "Return to URL"
+                            : "Describe a request in this field, then review it before applying")
                 TextField(
-                    "https://api.example.com/v1/resources",
-                    text: Binding(
-                        get: { request.url },
-                        set: { value in
-                            let command = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                            if command.range(
-                                of: #"^(?:/usr/bin/)?(?:curl|http|https)\s"#,
-                                options: .regularExpression) != nil
-                            {
-                                store.commandImportText = command
-                                store.showCommandImport = true
-                            } else {
-                                var edited = request
-                                edited.url = value
-                                RequestPathParameters.synchronize(&edited)
-                                request = edited
-                            }
-                        })
+                    prompting
+                        ? "Describe a request without secrets"
+                        : "Enter a URL or describe a request",
+                    text: address
                 )
-                .textFieldStyle(.plain).font(.system(size: 13, design: .monospaced)).onSubmit {
-                    store.send()
-                }.focused($urlFocused).accessibilityLabel("Request URL")
-                VariableNavigator(address: $request.url)
+                .textFieldStyle(.plain).font(.system(size: 13, design: .monospaced))
+                .onSubmit { submitAddress() }
+                .focused($urlFocused)
+                .accessibilityLabel(prompting ? "Request description" : "Request URL")
+                .onChange(of: urlFocused) { _, focused in
+                    if focused && !prompting { beforeTyping = request }
+                }
+                .sheet(item: $assistantTarget) { original in
+                    RequestSuggestionView(
+                        prompt: prompt, replacing: original, onApplied: { endPrompt() }
+                    )
+                    .environmentObject(store)
+                }
+                if !prompting { VariableNavigator(address: $request.url) }
                 Divider().frame(height: 20)
-                if store.running {
+                if prompting {
+                    Button("Review…") { submitAddress() }
+                        .keyboardShortcut(.return, modifiers: .command)
+                        .disabled(
+                            prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                || !store.canEdit)
+                } else if store.running {
                     Button {
                         store.cancel()
                     } label: {
@@ -821,10 +917,14 @@ struct FieldEditor: View {
     var highlight: UUID?
     var body: some View {
         let headers = noun == "header"
+        let protected =
+            noun == "variable"
+            ? SharedVariables.maskedNames(in: store.workspace.environments) : []
         let names = InputSuggestions.keys(
             prefix: "", headers: headers, workspace: store.workspace,
             drafts: headers ? store.editor.drafts.filter { $0.id != store.selection } : [])
         let variables = InputSuggestions.variables(in: store.environment)
+        let baseURL = store.editorLinkBase
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 8) {
@@ -836,6 +936,7 @@ struct FieldEditor: View {
                     ).padding(.leading, 28).padding(.trailing, 28)
                     ForEach(fields) { field in
                         let binding = $fields.element(field)
+                        let hidden = field.isMasked == true || protected.contains(field.name)
                         let prefix = field.name.lowercased()
                         let keys = names.filter {
                             prefix.isEmpty || $0.lowercased().hasPrefix(prefix)
@@ -865,7 +966,7 @@ struct FieldEditor: View {
                                 TextFileControl(name: binding.fileTextName, value: binding.value)
                                     .frame(maxWidth: 120)
                             }
-                            if field.isMasked == true {
+                            if hidden {
                                 SecureField("Masked value", text: binding.value)
                             } else {
                                 TextField("Value or {{variable}}", text: binding.value)
@@ -898,23 +999,27 @@ struct FieldEditor: View {
                                 ).help(
                                     "Value suggestions and environment variables")
                                 MessageToolsButton(
-                                    text: binding.value, kind: .text, baseURL: store.selected?.url)
+                                    text: binding.value, kind: .text, baseURL: baseURL)
                             }
                             if noun == "variable" {
                                 Button {
-                                    binding.wrappedValue.isMasked =
-                                        field.isMasked == true ? nil : true
+                                    if field.name.isEmpty {
+                                        binding.wrappedValue.isMasked = hidden ? nil : true
+                                    } else {
+                                        SharedVariables.mask(
+                                            field.name, enabled: !hidden, in: &store.workspace)
+                                    }
                                 } label: {
-                                    Image(systemName: field.isMasked == true ? "eye" : "eye.slash")
+                                    Image(systemName: hidden ? "eye" : "eye.slash")
                                 }
                                 .buttonStyle(.plain)
                                 .help(
-                                    field.isMasked == true
-                                        ? "Reveal variable"
-                                        : "Mask variable. Values remain plain text in the workspace."
+                                    hidden
+                                        ? "Reveal this variable in all environments"
+                                        : "Mask this variable in all environments. Workspace values remain plain text."
                                 )
                                 .accessibilityLabel(
-                                    field.isMasked == true ? "Reveal variable" : "Mask variable")
+                                    hidden ? "Reveal variable" : "Mask variable")
                             }
                             Button {
                                 fields.removeAll { $0.id == field.id }

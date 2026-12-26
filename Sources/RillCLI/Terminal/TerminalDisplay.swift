@@ -143,49 +143,42 @@ struct TerminalDisplay {
             event && (payload.hasPrefix("{") || payload.hasPrefix("["))
             && (try? JSONTextFormatter.pretty(payload)) != nil
         if eventJSON { string = payload }
-        let json = media.contains("json") || eventJSON
+        var json = media.contains("json") || eventJSON
         if format && data.count <= 8 * 1024 * 1024 {
+            if !json, prettyJSON, media.hasPrefix("text/"),
+                !(response && options.has("response-mime")),
+                let first = string.first(where: { !$0.isWhitespace }), first == "{" || first == "[",
+                (try? JSONTextFormatter.terminal(string, indentation: 0)) != nil
+            {
+                json = true
+            }
             if json && prettyJSON {
-                if jsonSorted { string = (try? JSONRequestFields.sortedJSON(string)) ?? string }
-                if let pretty = try? JSONTextFormatter.pretty(string) {
-                    if indent == 2 {
-                        string = pretty
-                    } else {
-                        let rows = pretty.split(separator: "\n", omittingEmptySubsequences: false)
-                        var adjusted = ""
-                        for row in rows {
-                            let spaces = row.prefix(while: { $0 == " " }).count
-                            guard
-                                adjusted.utf8.count + spaces / 2 * indent + row.utf8.count <= 16
-                                    * 1024 * 1024
-                            else { throw RillError.responseTooLarge }
-                            if !adjusted.isEmpty { adjusted += "\n" }
-                            adjusted +=
-                                String(repeating: " ", count: spaces / 2 * indent)
-                                + row.dropFirst(spaces)
-                        }
-                        string = adjusted
-                    }
-                }
+                let sorted = jsonSorted ? try? JSONRequestFields.sortedJSON(string) : nil
+                string =
+                    (try? JSONTextFormatter.terminal(
+                        sorted ?? string, indentation: indent, sortKeys: jsonSorted && sorted == nil
+                    )) ?? string
             } else if prettyXML && media.contains("xml") {
-                if let pretty = try? XMLTextFormatter.pretty(string), pretty != string {
-                    if xmlIndent == 2 {
-                        string = pretty
-                    } else {
-                        let rows = pretty.split(separator: "\n", omittingEmptySubsequences: false)
-                        string = rows.map { row in
-                            let spaces = row.prefix(while: { $0 == " " }).count
-                            guard row.dropFirst(spaces).first == "<" else { return String(row) }
-                            return String(repeating: " ", count: spaces / 2 * xmlIndent)
-                                + String(row.dropFirst(spaces))
-                        }.joined(separator: "\n")
-                    }
-                }
+                string = formattedXML(string)
             }
         }
         if options.terminal || color { string = safe(string) }
-        if color && (json || media.contains("xml")) {
-            string = RequestTerminalColor.body(string, json: json)
+        let language: RequestTerminalColor.Language?
+        if json {
+            language = .json
+        } else if media.contains("xml") || media.contains("html") {
+            language = .markup
+        } else if media.contains("javascript") || media.contains("ecmascript")
+            || media.hasPrefix("text/css")
+        {
+            language = .script
+        } else if media.hasPrefix("application/x-www-form-urlencoded") {
+            language = .form
+        } else {
+            language = nil
+        }
+        if color, let language {
+            string = RequestTerminalColor.body(string, language: language)
             // Use placeholders to avoid cascading replacements in remapped styles.
             for code in [36, 32, 33] {
                 string = string.replacingOccurrences(
@@ -200,6 +193,36 @@ struct TerminalDisplay {
         if eventJSON { string = "data: " + string.replacingOccurrences(of: "\n", with: "\ndata: ") }
         try text(string)
         if (line || options.terminal) && !string.hasSuffix("\n") { try text("\n") }
+    }
+
+    private func formattedXML(_ source: String) -> String {
+        guard let pretty = try? XMLTextFormatter.pretty(source), pretty != source else {
+            return source
+        }
+        // Foundation chooses the declaration and indentation when serializing.
+        // Preserve the original declaration and scale the actual nesting width.
+        var rows = pretty.split(separator: "\n", omittingEmptySubsequences: false)[...]
+        if rows.first?.hasPrefix("<?xml ") == true { rows = rows.dropFirst() }
+        var result = ""
+        if source.hasPrefix("<?xml "), let end = source.range(of: "?>") {
+            result += source[..<end.upperBound] + "\n"
+        }
+        var width: Int?
+        for row in rows {
+            let spaces = row.prefix(while: { $0 == " " }).count
+            let tag = row.dropFirst(spaces)
+            if tag.first == "<", spaces > 0 {
+                let unit = width ?? spaces
+                width = unit
+                let depth = spaces / unit
+                guard depth <= 64 else { return source }
+                result += String(repeating: " ", count: depth * xmlIndent) + tag
+            } else {
+                result += row
+            }
+            result += "\n"
+        }
+        return String(result.dropLast())
     }
 
     private func encoding(_ mime: String?) -> String.Encoding {

@@ -52,7 +52,7 @@ def verify(image, source):
             )
             for file in ("MacOS/Rill", "Helpers/rill", "Resources/protoc"):
                 executable = app / "Contents" / file
-                subprocess.run(["lipo", "-verify_arch", arch, executable], check=True, timeout=10)
+                subprocess.run(["lipo", executable, "-verify_arch", arch], check=True, timeout=10)
                 if digest(executable) != digest(expected / file):
                     raise SystemExit("Mounted binary differs from packaged app.")
             plist = plistlib.loads((app / "Contents/Info.plist").read_bytes())

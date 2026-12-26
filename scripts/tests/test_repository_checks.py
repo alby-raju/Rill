@@ -91,7 +91,10 @@ class RepositoryChecks(unittest.TestCase):
             (audit.ROOT / name).read_text().strip()
             for name in ("requirements-dev.txt", "verification/grpc-requirements.txt")
         ]
-        count = swift_count + len(python_pins)
+        browser = json.loads((audit.ROOT / "web/package-lock.json").read_text())["packages"]
+        browser_pins = {k.split("node_modules/")[-1]: v["version"] for k, v in browser.items() if k}
+        self.assertIn("playwright", browser_pins)
+        count = swift_count + len(python_pins) + len(browser_pins)
         for results, expected in [([{}] * count, 0), ([{"vulns": [{"id": "TEST-1"}]}] * count, 1)]:
             response = io.BytesIO(json.dumps({"results": results}).encode())
             with (
@@ -100,6 +103,11 @@ class RepositoryChecks(unittest.TestCase):
             ):
                 self.assertEqual(audit.main(), expected)
                 queries = json.loads(request.call_args.args[0].data)["queries"]
+                for name, version in browser_pins.items():
+                    self.assertIn(
+                        {"package": {"name": name, "ecosystem": "npm"}, "version": version},
+                        queries,
+                    )
                 for pin in python_pins:
                     name, version = pin.split("==")
                     self.assertIn(
