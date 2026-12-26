@@ -1,6 +1,33 @@
 import RillCore
 import SwiftUI
 
+struct CredentialSidebar<Rows: View>: View {
+    let title: String
+    let count: Int
+    let selection: UUID?
+    let buttonTitle: String
+    let create: () -> Void
+    @ViewBuilder var rows: () -> Rows
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: RillSpacing.controls) {
+            Text("\(title) · \(count)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
+            ScrollViewReader { reader in
+                RillScrollView {
+                    LazyVStack(spacing: 4, content: rows)
+                }.onChange(of: selection) { _, next in
+                    if let next { reader.scrollTo(next) }
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+            Button(action: create) {
+                Label(buttonTitle, systemImage: "plus")
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }.buttonStyle(RillButtonStyle(emphasis: .primary))
+        }.padding(12).frame(width: 220).frame(maxHeight: .infinity).rillToolPanel()
+    }
+}
+
 struct AuthenticationManager: View {
     @EnvironmentObject private var store: WorkbenchStore
     @SwiftUI.Environment(\.dismiss) private var dismiss
@@ -52,21 +79,17 @@ struct AuthenticationManager: View {
 
     private var profilesPage: some View {
         HStack(alignment: .top, spacing: RillSpacing.section) {
-            VStack(alignment: .leading, spacing: RillSpacing.controls) {
-                Text("PROFILES").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                ScrollView {
-                    LazyVStack(spacing: 4) {
-                        ForEach(store.workspace.authProfiles ?? []) { profile in
-                            SelectionRow(
-                                title: profile.name, detail: profile.kind.rawValue,
-                                icon: "key.horizontal", selected: selection == profile.id
-                            ) { selection = profile.id }
-                        }
-                    }
-                }.frame(maxHeight: .infinity)
-                Button("New profile", systemImage: "plus", action: createProfile)
-                    .buttonStyle(RillButtonStyle(emphasis: .primary))
-            }.padding(12).frame(width: 205).frame(maxHeight: .infinity).rillToolPanel()
+            CredentialSidebar(
+                title: "PROFILES", count: store.workspace.authProfiles?.count ?? 0,
+                selection: selection, buttonTitle: "New profile", create: createProfile
+            ) {
+                ForEach(store.workspace.authProfiles ?? []) { profile in
+                    SelectionRow(
+                        title: profile.name, detail: profile.kind.rawValue,
+                        icon: "key.horizontal", selected: selection == profile.id
+                    ) { selection = profile.id }
+                }
+            }
             if let profile = store.workspace.authProfiles?.first(where: { $0.id == selection }) {
                 profileForm(profile).id(profile.id)
             } else {
@@ -81,25 +104,21 @@ struct AuthenticationManager: View {
 
     private var secretsPage: some View {
         HStack(alignment: .top, spacing: RillSpacing.section) {
-            VStack(alignment: .leading, spacing: RillSpacing.controls) {
-                Text("NATIVE SECRETS").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                ScrollView {
-                    LazyVStack(spacing: 4) {
-                        ForEach(store.workspace.namedSecrets ?? []) { secret in
-                            SelectionRow(
-                                title: secret.name, icon: "lock", selected: replacing == secret.id
-                            ) {
-                                replacing = secret.id
-                                secretName = secret.name
-                                secretValue = ""
-                            }
-                        }
+            CredentialSidebar(
+                title: "NATIVE SECRETS", count: store.workspace.namedSecrets?.count ?? 0,
+                selection: replacing, buttonTitle: "New secret", create: resetSecret
+            ) {
+                ForEach(store.workspace.namedSecrets ?? []) { secret in
+                    SelectionRow(
+                        title: secret.name, icon: "lock", selected: replacing == secret.id
+                    ) {
+                        replacing = secret.id
+                        secretName = secret.name
+                        secretValue = ""
                     }
-                }.frame(maxHeight: .infinity)
-                Button("New secret", systemImage: "plus", action: resetSecret)
-                    .buttonStyle(RillButtonStyle(emphasis: .primary))
-            }.padding(12).frame(width: 205).frame(maxHeight: .infinity).rillToolPanel()
-            ScrollView {
+                }
+            }
+            RillScrollView {
                 VStack(alignment: .leading, spacing: RillSpacing.section) {
                     RillSection(
                         title: replacing == nil ? "Create a secret" : "Replace secret value",
@@ -112,7 +131,8 @@ struct AuthenticationManager: View {
                             store.setNamedSecret(
                                 name: secretName, value: secretValue, replacing: replacing)
                             secretValue = ""
-                        }.disabled(secretName.isEmpty || secretValue.isEmpty)
+                        }.buttonStyle(RillButtonStyle(emphasis: .primary))
+                            .disabled(secretName.isEmpty || secretValue.isEmpty)
                     }
                     RillNotice(
                         text:
@@ -163,17 +183,16 @@ struct AuthenticationManager: View {
                     store.workspace.authProfiles?[current] = updated
                 }
             })
-        return ScrollView {
+        return RillScrollView {
             VStack(alignment: .leading, spacing: RillSpacing.section) {
                 RillSection(title: "Profile settings", subtitle: "", icon: "key.horizontal") {
                     TextField("Profile name", text: profile.name)
                         .accessibilityLabel("Profile name")
                     RillSelect(
                         title: "Authentication method", value: original.kind.rawValue,
-                        selection: profile.kind
-                    ) {
-                        ForEach(AuthKind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
+                        selection: profile.kind,
+                        options: AuthKind.allCases.map { ($0, $0.rawValue) }
+                    )
                     if profile.wrappedValue.kind == .basic {
                         TextField("Username", text: profile.username)
                     }
@@ -206,12 +225,9 @@ struct AuthenticationManager: View {
                         TextField("Key name", text: profile.apiKeyName)
                         RillSelect(
                             title: "Send in", value: original.apiKeyLocation.rawValue,
-                            selection: profile.apiKeyLocation
-                        ) {
-                            ForEach(APIKeyLocation.allCases, id: \.self) {
-                                Text($0.rawValue).tag($0)
-                            }
-                        }
+                            selection: profile.apiKeyLocation,
+                            options: APIKeyLocation.allCases.map { ($0, $0.rawValue) }
+                        )
                     }
                 }
                 RillSection(title: "OAuth 2.0", subtitle: "", icon: "person.badge.key") {
@@ -232,10 +248,10 @@ struct AuthenticationManager: View {
                             "The profile secret name above receives the access token. Client secrets use a different named entry. Tokens are acquired only by these buttons; refresh tokens are not retained."
                         ).font(.caption).foregroundStyle(.secondary)
                         HStack {
-                            Button("Client credentials") {
+                            Button("Client credentials", systemImage: "key.horizontal") {
                                 store.acquireOAuth(profileID: original.id, browser: false)
                             }
-                            Button("Browser + PKCE") {
+                            Button("Browser + PKCE", systemImage: "safari") {
                                 store.acquireOAuth(profileID: original.id, browser: true)
                             }
                         }
@@ -248,7 +264,7 @@ struct AuthenticationManager: View {
                     "Profiles store references and metadata. Secret values stay in Keychain or the process provider."
                 ).font(.caption).foregroundStyle(.secondary).fixedSize(
                     horizontal: false, vertical: true)
-                Button("Delete profile…", role: .destructive) {
+                Button("Delete profile…", systemImage: "trash", role: .destructive) {
                     let alert = NSAlert()
                     alert.messageText = "Delete this profile?"
                     alert.informativeText =
@@ -275,12 +291,9 @@ private struct OAuthConfigurationEditor: View {
             TextField("Scope", text: $configuration.scope)
             RillSelect(
                 title: "Client authentication", value: configuration.clientAuthentication.rawValue,
-                selection: $configuration.clientAuthentication
-            ) {
-                ForEach(OAuthClientAuthentication.allCases, id: \.self) {
-                    Text($0.rawValue).tag($0)
-                }
-            }
+                selection: $configuration.clientAuthentication,
+                options: OAuthClientAuthentication.allCases.map { ($0, $0.rawValue) }
+            )
             if configuration.clientAuthentication != .none {
                 TextField("Client secret name", text: $configuration.clientSecretName)
             }

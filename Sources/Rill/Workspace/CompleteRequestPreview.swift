@@ -21,22 +21,30 @@ struct CompleteRequestPreview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Label("Complete request", systemImage: "lock.open").font(.headline)
+                RillToolHeading(
+                    title: "Complete request",
+                    subtitle: "Prepare a local snapshot without sending a request.",
+                    icon: "lock.open")
                 Spacer()
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            Text(
-                "Sensitive data · Includes upload contents, masked variables, credentials, cookies and resolved Keychain secrets. Copying or saving can expose them. No request is sent."
+            Label(
+                "Includes upload contents, masked variables, credentials, cookies and resolved Keychain secrets. Copying or saving can expose this data.",
+                systemImage: "exclamationmark.triangle.fill"
             )
-            .foregroundStyle(.orange).fixedSize(horizontal: false, vertical: true)
+            .font(.callout.weight(.medium)).foregroundStyle(.orange)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12).background(.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
             if let snapshot {
                 FrozenMessageViewer(snapshot: snapshot, source: input.request.id)
             } else {
                 Text(
                     "Prepare one snapshot of “\(input.request.name)” using the current draft and environment. It stays open until you close this window or the draft changes."
                 )
-                ScrollView {
-                    VStack(alignment: .leading) {
+                RillScrollView {
+                    VStack(alignment: .leading, spacing: 10) {
+                        RequestMethodBadge(method: input.request.method.rawValue)
                         Text(input.request.url).textSelection(.enabled)
                         if input.request.graphql == nil {
                             if input.request.bodyMode == .binary,
@@ -52,17 +60,21 @@ struct CompleteRequestPreview: View {
                                 }
                             }
                         }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }
+                    }.font(.system(.body, design: .monospaced))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(RillSpacing.section)
+                }.rillToolPanel()
                 if let problem { Text(problem).foregroundStyle(.orange) }
                 if capture != nil {
                     ProgressView("Preparing…")
                 } else {
-                    Button("Read files and credentials, then reveal") { prepare() }
+                    Button("Read files and credentials, then reveal", systemImage: "eye") {
+                        prepare()
+                    }
                 }
             }
         }
-        .padding(20).frame(width: 760, height: 510)
+        .padding(RillSpacing.sheet).frame(width: 760, height: 510).rillToolControls()
         .onDisappear {
             capture?.cancel()
             capture = nil
@@ -107,21 +119,12 @@ private struct FrozenMessageViewer: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Picker(
-                    "View",
+                RequestFormatPicker(
                     selection: Binding(
                         get: { selection.representation },
-                        set: { selection = Selection(representation: $0) })
-                ) {
-                    Text("Raw HTTP").tag(RequestRepresentation.http)
-                    Text("Body").tag(RequestRepresentation.body)
-                    ForEach(CommandTarget.allCases, id: \.self) {
-                        Text($0.rawValue).tag(RequestRepresentation.command($0))
-                    }
-                    ForEach(ClientTarget.allCases, id: \.self) {
-                        Text($0.rawValue).tag(RequestRepresentation.client($0))
-                    }
-                }.frame(width: 210)
+                        set: { if let value = $0 { selection = Selection(representation: value) } }
+                    ),
+                    includesSummary: false)
                 Spacer()
                 if let page, rendered == selection {
                     MessageToolsButton(
@@ -131,7 +134,7 @@ private struct FrozenMessageViewer: View {
                         store.requestLinkMenu($0, source: source)
                     }
                 }
-                Menu("Copy") {
+                RillMenu("Copy") {
                     Button("HTTP message") {
                         MessageClipboard.copyBytes { [snapshot] in snapshot.message }
                     }
@@ -144,8 +147,8 @@ private struct FrozenMessageViewer: View {
                     if let page, rendered == selection {
                         Button("Displayed text") { MessageClipboard.copy(page.text) }
                     }
-                }
-                Menu("Export") {
+                }.rillMenu(size: .compact)
+                RillMenu("Export") {
                     Button("HTTP message…") {
                         MessageClipboard.export("request.http") { [snapshot] in snapshot.message }
                     }
@@ -163,8 +166,8 @@ private struct FrozenMessageViewer: View {
                             MessageClipboard.export("preview.txt") { Data(page.text.utf8) }
                         }
                     }
-                }
-            }.controlSize(.small)
+                }.rillMenu(size: .compact)
+            }
             Text(
                 "Frozen HTTP/1.1 representation · \(snapshot.body?.count ?? 0) body bytes. A new send can change cookies, dynamic values, multipart boundaries, negotiated protocol or transport headers."
             )
@@ -184,7 +187,8 @@ private struct FrozenMessageViewer: View {
                 ResponseTextView(
                     text: page.text, fontSize: 12, findTrigger: 0, highlight: false,
                     baseURL: snapshot.url, linkMenu: { store.requestLinkMenu($0, source: source) },
-                    previewLabel: "Complete request")
+                    previewLabel: "Complete request"
+                ).rillToolPanel()
             } else if let error {
                 Text(error).foregroundStyle(.orange)
                 Spacer()
@@ -193,6 +197,7 @@ private struct FrozenMessageViewer: View {
                 Spacer()
             }
         }
+        .rillControls(size: .compact)
         .task(id: selection) { [selection, snapshot] in
             error = nil
             let task = Task.detached(priority: .userInitiated) {

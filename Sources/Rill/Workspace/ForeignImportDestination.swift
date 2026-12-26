@@ -46,10 +46,9 @@ private struct ForeignDestinationPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             if canCreate {
-                Picker("Destination", selection: $choice.newSpace) {
-                    Text("Current workspace").tag(false)
-                    Text("New workspace").tag(true)
-                }.pickerStyle(.segmented)
+                RillSegments(
+                    title: "Destination", selection: $choice.newSpace,
+                    options: [(false, "Current workspace"), (true, "New workspace")])
             }
             if choice.newSpace {
                 TextField("New workspace name", text: $choice.name)
@@ -67,7 +66,7 @@ private struct ForeignDestinationPicker: View {
                     }
                 }
             }
-        }.frame(width: 460, alignment: .leading)
+        }.frame(width: 460, alignment: .leading).rillControls(size: .compact)
     }
 }
 

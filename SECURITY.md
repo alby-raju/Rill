@@ -19,7 +19,9 @@ Include the affected version/commit, platform, impact and a minimal synthetic re
 - Local sharing is token-protected and loopback by default. Explicit LAN HTTP is plaintext.
 - Native parsers and libraries have bounded entry points, but an in-process parser is not an OS sandbox or a promise of a hard memory/time ceiling for every dependency allocation.
 
-For exact supported behavior see [features and limits](docs/FEATURES.md). Dependency review records are dated; absence of an advisory match is not proof of safety. Developer ID signing/notarization remain deferred for development builds.
+For exact supported behavior see [features and limits](docs/FEATURES.md). Dependency reviews are dated and can miss advisories.
+
+The published preview and CI development builds use ad hoc signatures. The [release tools](docs/RELEASE.md) support Developer ID signing and notarization. Keep signing keys and notary credentials out of Git and logs. A signed, notarized release still needs verification on both Mac architectures, including Gatekeeper checks and continued Keychain access after upgrades.
 
 ## Automated checks and maintenance
 

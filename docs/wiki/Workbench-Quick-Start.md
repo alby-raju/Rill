@@ -1,10 +1,14 @@
 # Workbench quick start
 
-Open the installed [Rill preview](https://github.com/alby-raju/Rill/releases), choose **New request**, enter a URL, and click **Send**. Open the chevron beside **New request** for templates. Use the response tabs to inspect the body, headers, and checks.
+Press **⌘N** to start a blank request, enter a URL, and click **Send**. Use the response tabs to inspect the body, headers, and checks.
+
+In the development build, **New request** lets you choose a destination and start blank or use a REST, JSON, bearer token or GraphQL template. In [earlier previews](https://github.com/alby-raju/Rill/releases), open the chevron beside **New request** for templates.
 
 ## Organize requests
 
-Use **Collection actions** beside the Collections heading to create a collection or select all visible requests. Command-click to select individual requests or Shift-click for a range. Open the selection count menu to duplicate, copy, move, or delete. Moves keep request identity and unsaved edits. Delete shows a confirmation before removing selected requests and drafts.
+Use **Collection actions** beside the Collections heading to create a collection or select all visible requests. In the development build, right-click a collection or open **…** on its row to rename, customize or move it. You can also drag a collection onto another to reorder it.
+
+Command-click to select individual requests or Shift-click for a range. Open the selection count menu to duplicate, copy, move, or delete. Moves keep request identity and unsaved edits. Delete shows a confirmation before removing selected requests and drafts.
 
 ## Find tools
 

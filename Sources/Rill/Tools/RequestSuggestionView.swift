@@ -36,18 +36,18 @@ struct RequestSuggestionView: View {
                 subtitle:
                     "Choose a model you trust. Rill shares your prompt without workspace data. Review and edit the request before saving it as an unsent draft.",
                 icon: "text.bubble")
-            Picker("Provider", selection: $provider) {
-                ForEach(RequestSuggestion.Provider.allCases, id: \.self) {
-                    Text($0.rawValue).tag($0)
-                }
-            }.pickerStyle(.segmented).disabled(generating != nil || saving)
+            RillSegments(
+                title: "Provider", selection: $provider,
+                options: RequestSuggestion.Provider.allCases.map { ($0, $0.rawValue) }
+            ).disabled(generating != nil || saving)
             if provider == .device {
                 Text(
                     "Requires Apple Intelligence enabled on a compatible Mac running macOS 26 or later."
-                ).font(.caption)
+                ).font(.caption).foregroundStyle(.secondary)
             } else {
                 HStack {
                     TextField("Local endpoint, e.g. http://127.0.0.1:8080/suggest", text: $address)
+                        .font(.system(.callout, design: .monospaced))
                         .accessibilityLabel("Local provider URL")
                     Button("Remember endpoint") {
                         do {
@@ -86,7 +86,8 @@ struct RequestSuggestionView: View {
                     ProgressView().controlSize(.small)
                     Button("Cancel generation") { cancel() }
                 } else {
-                    Button(suggestion.isEmpty ? "Generate" : "Regenerate") {
+                    Button(suggestion.isEmpty ? "Generate" : "Regenerate", systemImage: "sparkles")
+                    {
                         if suggestion.isEmpty { generate() } else { confirm = true }
                     }.disabled(
                         saving || (provider != .device && address.isEmpty)
@@ -94,7 +95,7 @@ struct RequestSuggestionView: View {
                 }
                 Text(feedback).font(.caption).lineLimit(2).foregroundStyle(.secondary)
             }
-            Text("Review and edit the request").font(.headline)
+            Label("Review and edit the request", systemImage: "curlybraces").font(.headline)
             CodeEditor(
                 text: $suggestion, contentType: "application/json",
                 completions: [], label: "Suggested request JSON"
@@ -115,6 +116,7 @@ struct RequestSuggestionView: View {
                 Button(original == nil ? "Save as Draft" : "Open New Draft") {
                     save(replacing: false)
                 }
+                .buttonStyle(RillButtonStyle(emphasis: .primary))
                 .disabled(
                     !store.canEdit || saving || generating != nil
                         || validated?.text != suggestion)

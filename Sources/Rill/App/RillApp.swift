@@ -1,3 +1,4 @@
+import Combine
 import RillCore
 import SwiftUI
 
@@ -12,14 +13,15 @@ typealias ViewState<Value> = SwiftUI.State<Value>
     @StateObject private var spaces = LocalSpaces()
     private var store: WorkbenchStore { spaces.store }
     @ViewState<String> private var settingsSection = "General"
-    @AppStorage("appearance") private var appearance = "system"
+    @AppStorage("appearance", store: RillPreview.preferences) private var appearance = "system"
+    @StateObject private var colors = RillAppearance()
     var body: some Scene {
         WindowGroup {
             WorkbenchView().environmentObject(store).environmentObject(spaces)
                 .id(ObjectIdentifier(store)).defaultAppStorage(RillPreview.preferences)
-                // Give the window one toolbar surface. The native toolbar sidebar inset
-                // has a different edge from the resizable navigation column below.
-                .toolbarBackground(RillPalette.canvas, for: .windowToolbar)
+                // Full screen exposes the window backing beside the sidebar's toolbar.
+                .containerBackground(RillPalette.chrome, for: .window)
+                .toolbarBackground(RillPalette.chrome, for: .windowToolbar)
                 .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
                 .onAppear {
                     delegate.store = store
@@ -47,10 +49,10 @@ typealias ViewState<Value> = SwiftUI.State<Value>
                     RillUpdateView(discovery: discovery)
                 }
                 .task(id: discovery.automatic) { await discovery.schedule() }
-                .preferredColorScheme(
-                    RillPreview.scheme
-                        ?? (appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
-                )
+                #if DEBUG
+                    .background(AppearanceProbe(.workbench))
+                #endif
+                .environment(\.colorScheme, colors.scheme)
                 .task {
                     await InstallationCheck.verifyIfRequested()
                     await RillPreview.captureIfRequested()
@@ -59,6 +61,7 @@ typealias ViewState<Value> = SwiftUI.State<Value>
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1440, height: 920)
+        .onChange(of: appearance, initial: true) { _, value in colors.apply(value) }
         .commands {
             CommandGroup(after: .appInfo) {
                 Button("Copy Rill version · " + RillUpdates.currentTag) {
@@ -186,41 +189,37 @@ typealias ViewState<Value> = SwiftUI.State<Value>
             }
         }
         Settings {
-            VStack(alignment: .leading, spacing: 16) {
-                RillToolHeading(
-                    title: "Settings", subtitle: "Customize Rill on this Mac.",
-                    icon: "gearshape")
-                RillTabs(
-                    titles: ["General", "Response limits", "Snapshots"], selection: $settingsSection
-                )
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
-                        if settingsSection == "General" {
-                            RillSection(
-                                title: "Appearance", subtitle: "Choose a theme or follow macOS.",
-                                icon: "circle.lefthalf.filled"
-                            ) {
-                                Picker("Appearance", selection: $appearance) {
-                                    Text("System").tag("system")
-                                    Text("Light").tag("light")
-                                    Text("Dark").tag("dark")
-                                }.pickerStyle(.segmented).labelsHidden()
-                            }
-                            RillSection(title: "Local data", subtitle: "", icon: "lock") {
-                                Text(
-                                    "Authentication tokens and passwords are stored in macOS Keychain. Headers, bodies, URLs and environment values are stored locally as entered. Enable snapshots to retain response history across sessions."
-                                )
-                                .font(.callout).foregroundStyle(.secondary)
-                            }
-                        } else {
-                            ResponseSettingsView(snapshots: settingsSection == "Snapshots")
-                                .environmentObject(store)
-                        }
-                    }
-                }
-            }.padding(RillSpacing.sheet).frame(width: 650, height: 550).rillToolControls()
-                .preferredColorScheme(
-                    appearance == "dark" ? .dark : appearance == "light" ? .light : nil)
+            RillSettingsView(section: $settingsSection, appearance: $appearance)
+                .environmentObject(store)
+                #if DEBUG
+                    .background(AppearanceProbe(.settings, selection: $appearance))
+                #endif
+                .environment(\.colorScheme, colors.scheme)
+                .defaultAppStorage(RillPreview.preferences)
+        }
+    }
+}
+
+/// AppKit owns the override so new windows, sheets and split-pane hosts all inherit it.
+/// Publish the resolved scheme to SwiftUI even when switching back to System.
+@MainActor final class RillAppearance: ObservableObject {
+    @Published private(set) var scheme: ColorScheme = .light
+
+    init() {
+        NSApplication.shared.publisher(for: \.effectiveAppearance)
+            .map { appearance -> ColorScheme in
+                appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .dark : .light
+            }
+            .removeDuplicates()
+            .assign(to: &$scheme)
+    }
+
+    func apply(_ preference: String) {
+        let override =
+            RillPreview.scheme
+            ?? (preference == "dark" ? .dark : preference == "light" ? .light : nil)
+        NSApplication.shared.appearance = override.flatMap {
+            NSAppearance(named: $0 == .dark ? .darkAqua : .aqua)
         }
     }
 }

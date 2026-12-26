@@ -28,6 +28,10 @@ struct VariableActions: View {
             name: name, replacement: replacement)
         HStack {
             Button("Back", systemImage: "chevron.left", action: back)
+                .labelStyle(.iconOnly).buttonStyle(
+                    RillButtonStyle(emphasis: .quiet, size: .compactIcon)
+                )
+                .help("Back")
             Text("{{\(name)}}").font(.headline).lineLimit(1)
             Spacer()
             Button("Copy reference") {
@@ -50,18 +54,21 @@ struct VariableActions: View {
                 store.workspace = pending.workspace
                 store.editor = pending.editor
                 done()
-            }.disabled(!store.canEdit)
+            }.buttonStyle(RillButtonStyle(emphasis: .primary, size: .compact))
+                .disabled(!store.canEdit)
         } else if busy {
             ProgressView().controlSize(.small)
         }
         Divider()
         Text("Edit one reference in this draft").font(.headline)
         if draft == store.selected && !locations.isEmpty {
-            Picker("Reference", selection: $occurrence) {
-                ForEach(locations.indices, id: \.self) { index in
-                    Text("\(index+1). \(locations[index])").tag(index)
-                }
-            }.labelsHidden()
+            RillSelect(
+                title: "Reference",
+                value: locations.indices.contains(occurrence)
+                    ? "\(occurrence + 1). \(locations[occurrence])" : "Select a reference",
+                selection: $occurrence, size: .compact,
+                options: locations.indices.map { ($0, "\($0 + 1). \(locations[$0])") }
+            )
             Text(
                 "Inline writes the active environment value into the draft as plain text. Escape keeps the reference literal when sent."
             )

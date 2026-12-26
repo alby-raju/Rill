@@ -21,6 +21,10 @@ struct LiveStreamsView: View {
     @ViewState<Task<Void, Never>?> private var task: Task<Void, Never>?
     @ViewState<WebSocketClient> private var socket = WebSocketClient()
     @ViewState<GraphQLSubscriptionClient> private var subscription = GraphQLSubscriptionClient()
+    private let protocols = [
+        ("WebSocket", "WebSocket"), ("SSE", "Server-sent events"),
+        ("Subscription", "GraphQL subscription"),
+    ]
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -40,16 +44,17 @@ struct LiveStreamsView: View {
             ).font(.caption).foregroundStyle(.secondary)
             RillSection(title: "Connection", subtitle: "", icon: "link") {
                 HStack {
-                    Picker("Protocol", selection: $mode) {
-                        Text("WebSocket").tag("WebSocket")
-                        Text("Server-sent events").tag("SSE")
-                        Text("GraphQL subscription").tag("Subscription")
-                    }.frame(width: 250).disabled(busy)
+                    RillSelect(
+                        title: "Protocol",
+                        value: protocols.first { $0.0 == mode }?.1 ?? mode, selection: $mode,
+                        options: protocols
+                    ).frame(width: 240).disabled(busy)
                     TextField("Explicit ws(s):// or http(s):// endpoint", text: $endpoint).font(
                         .system(.body, design: .monospaced)
                     ).disabled(running || busy)
-                    Button("Connect") { connect() }.disabled(
-                        running || busy || endpoint.isEmpty || store.selected == nil)
+                    Button("Connect") { connect() }
+                        .buttonStyle(RillButtonStyle(emphasis: .primary))
+                        .disabled(running || busy || endpoint.isEmpty || store.selected == nil)
                     Button("Disconnect") { stop() }.disabled(!running && !busy)
                 }
                 if mode == "Subscription" {
@@ -67,20 +72,22 @@ struct LiveStreamsView: View {
                     icon: "paperplane"
                 ) {
                     HStack {
-                        Picker("Send as", selection: $encoding) {
-                            Text("Text").tag("Text")
-                            Text("Base64 binary").tag("Binary")
-                        }.frame(width: 160)
+                        RillSegments(
+                            title: "Send as", selection: $encoding,
+                            options: [("Text", "Text"), ("Binary", "Base64 binary")]
+                        ).frame(width: 240)
                         TextField("Message", text: $outgoing).font(
                             .system(.body, design: .monospaced))
-                        Button("Send") { send() }.disabled(!running || sending || busy)
+                        Button("Send") { send() }
+                            .buttonStyle(RillButtonStyle(emphasis: .primary))
+                            .disabled(!running || sending || busy)
                         Button("Ping") { ping() }.disabled(!running || sending || busy)
                     }
                 }
             }
             if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
             Label("Session timeline", systemImage: "clock").font(.headline)
-            ScrollView {
+            RillScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     if records.isEmpty {
                         RillToolEmpty(
@@ -109,7 +116,7 @@ struct LiveStreamsView: View {
                     retainedBytes = 0
                 }.disabled(running || busy || records.isEmpty)
             }
-        }.padding(RillSpacing.sheet).frame(width: 1050, height: 720).rillToolControls()
+        }.padding(RillSpacing.sheet).rillSheetFrame(width: 1050, height: 720).rillToolControls()
             .onAppear {
                 if let request = store.selected {
                     endpoint = request.url

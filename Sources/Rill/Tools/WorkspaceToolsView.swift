@@ -45,23 +45,27 @@ struct WorkspaceToolsView: View {
             if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
             Group {
                 switch section {
-                case "Git": ScrollView { git }
+                case "Git": RillScrollView { git }
                 case "Folder sync": WorkspaceFolderView()
-                case "Read-only sharing": ScrollView { sharing }
+                case "Read-only sharing": RillScrollView { sharing }
                 default: extensions
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             if section != "Folder sync" {
-                ScrollView {
-                    Text(result.isEmpty ? "Activity and results will appear here." : result)
-                        .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-                        .padding(
-                            14
-                        )
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                RillScrollView {
+                    VStack(alignment: .leading, spacing: RillSpacing.controls) {
+                        Label("Activity", systemImage: "list.bullet.rectangle").font(.headline)
+                        if result.isEmpty {
+                            Text("Results will appear here.").font(.callout).foregroundStyle(
+                                .secondary)
+                        } else {
+                            Text(result).font(.system(.callout, design: .monospaced))
+                                .textSelection(.enabled)
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
                 }.frame(height: 105).rillToolPanel()
             }
-        }.padding(RillSpacing.sheet).frame(width: 950, height: 680).rillToolControls()
+        }.padding(RillSpacing.sheet).rillSheetFrame(width: 950, height: 680).rillToolControls()
             .onDisappear { stop() }
             .onChange(of: section) { _, _ in stop() }
     }
@@ -76,7 +80,9 @@ struct WorkspaceToolsView: View {
             ) {
                 HStack {
                     TextField("Repository directory", text: $repository)
-                    Button("Choose…") { chooseDirectory { repository = $0.path } }
+                    Button("Choose…", systemImage: "folder") {
+                        chooseDirectory { repository = $0.path }
+                    }
                 }
                 HStack {
                     Button("Initialize repository") {
@@ -85,12 +91,12 @@ struct WorkspaceToolsView: View {
                             result = "Repository initialized"
                         }
                     }
-                    Button("Status") {
+                    Button("Status", systemImage: "list.bullet") {
                         perform {
                             result = try await WorkspaceGit.status(URL(fileURLWithPath: repository))
                         }
                     }
-                    Button("Export saved workspace") {
+                    Button("Export saved workspace", systemImage: "square.and.arrow.up") {
                         let workspace = store.workspace
                         let directory = URL(fileURLWithPath: repository)
                         perform {
@@ -132,16 +138,17 @@ struct WorkspaceToolsView: View {
                 SecureField("Access token (generate or paste 32–256 characters)", text: $token)
                     .disabled(!shareURL.isEmpty)
                 HStack {
-                    Button("Generate token") {
+                    Button("Generate token", systemImage: "key") {
                         do { token = try WorkspaceSharing.token() } catch {
                             self.error = error.localizedDescription
                         }
                     }.disabled(!shareURL.isEmpty)
-                    Button("Copy token") {
+                    Button("Copy token", systemImage: "doc.on.doc") {
                         NSPasteboard.general.clearContents()
                         NSPasteboard.general.setString(token, forType: .string)
                     }.disabled(token.isEmpty)
-                    Text("Port")
+                    Spacer()
+                    Text("Port").foregroundStyle(.secondary)
                     TextField("Port", value: $port, format: .number).frame(
                         width: RillControlWidth.number
                     ).disabled(
@@ -158,7 +165,10 @@ struct WorkspaceToolsView: View {
                         }
                     }.disabled(busy || shareURL.isEmpty)
                     Spacer()
-                    if !shareURL.isEmpty { Text(shareURL).textSelection(.enabled) }
+                    if !shareURL.isEmpty {
+                        Text(shareURL).font(.system(.callout, design: .monospaced)).textSelection(
+                            .enabled)
+                    }
                     RillToolStatus(
                         title: shareURL.isEmpty ? "Stopped" : "Listening",
                         active: !shareURL.isEmpty)
@@ -169,6 +179,7 @@ struct WorkspaceToolsView: View {
                 subtitle: "Pull a sanitized copy into a new file.", icon: "square.and.arrow.down"
             ) {
                 TextField("Share URL to pull", text: $pullURL)
+                    .font(.system(.body, design: .monospaced))
                 Button("Pull sanitized copy to a new file…") { pull() }.disabled(
                     busy || pullURL.isEmpty || token.isEmpty)
             }
@@ -187,11 +198,15 @@ struct WorkspaceToolsView: View {
             ) {
                 HStack {
                     TextField("Extension directory", text: $pluginDirectory)
-                    Button("Choose…") { chooseDirectory { pluginDirectory = $0.path } }
-                    Button("Discover") { discover() }.disabled(busy || pluginDirectory.isEmpty)
+                    Button("Choose…", systemImage: "folder") {
+                        chooseDirectory { pluginDirectory = $0.path }
+                    }
+                    Button("Discover") { discover() }
+                        .buttonStyle(RillButtonStyle(emphasis: .primary))
+                        .disabled(busy || pluginDirectory.isEmpty)
                 }
             }
-            ScrollView {
+            RillScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if plugins.isEmpty {
                         RillToolEmpty(
@@ -201,32 +216,34 @@ struct WorkspaceToolsView: View {
                             icon: "puzzlepiece.extension")
                     }
                     ForEach(plugins) { plugin in
+                        let allowed = trust.allows(plugin)
                         VStack(alignment: .leading, spacing: 10) {
                             Text(
                                 plugin.descriptor.name + " · " + plugin.id + " · "
                                     + plugin.descriptor.version
                             ).font(.headline)
                             HStack {
-                                Text(
-                                    trust.allows(plugin)
-                                        ? "Enabled for this exact content" : "Disabled"
-                                ).font(.caption)
-                                Button(trust.allows(plugin) ? "Revoke" : "Review and enable…") {
+                                RillToolStatus(
+                                    title: allowed ? "Enabled for this exact content" : "Disabled",
+                                    active: allowed)
+                                Spacer()
+                                Button(allowed ? "Revoke" : "Review and enable…") {
                                     enable(plugin)
                                 }.disabled(busy)
                             }
                             ForEach(plugin.descriptor.services) { service in
                                 HStack {
                                     Text(service.id + " · " + service.kind.rawValue).font(.caption)
+                                    Spacer()
                                     if service.kind == .mockRoutes {
                                         Button("Export routes…") {
                                             exportRoutes(plugin, service: service.id)
-                                        }.disabled(busy || !trust.allows(plugin))
+                                        }.disabled(busy || !allowed)
                                     }
                                     if service.kind == .requestTemplate {
                                         Button("Import template") {
                                             importTemplate(plugin, service: service.id)
-                                        }.disabled(busy || !trust.allows(plugin))
+                                        }.disabled(busy || !allowed)
                                     }
                                 }
                             }

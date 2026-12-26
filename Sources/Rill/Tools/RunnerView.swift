@@ -23,8 +23,36 @@ struct RunnerView: View {
     private var requests: [RequestDraft] {
         store.workspace.requests.filter { collectionID == nil || $0.collectionID == collectionID }
     }
+    private var targets: some View {
+        HStack(spacing: RillSpacing.section) {
+            HStack {
+                Text("Saved collection").foregroundStyle(.secondary)
+                RillSelect(
+                    title: "Saved collection",
+                    value: store.workspace.collections.first { $0.id == collectionID }?.name
+                        ?? "All saved requests",
+                    selection: $collectionID, size: .compact,
+                    options: [(nil, "All saved requests")]
+                        + store.workspace.collections.map { (Optional($0.id), $0.name) }
+                )
+            }
+            if mode == "Load test" {
+                HStack {
+                    Text("Saved request").foregroundStyle(.secondary)
+                    RillSelect(
+                        title: "Saved request",
+                        value: requests.first { $0.id == requestID }?.name ?? "Choose request",
+                        selection: $requestID, size: .compact,
+                        options: [(nil, "Choose request")]
+                            + requests.map { (Optional($0.id), $0.name) }
+                    )
+                }
+            }
+        }
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
                 RillToolHeading(
                     title: "Run and compare",
@@ -41,48 +69,49 @@ struct RunnerView: View {
             ).font(.caption).foregroundStyle(.secondary)
             RillTabs(titles: ["Collection", "Environment matrix", "Load test"], selection: $mode)
                 .disabled(running)
-            RillSection(title: "Targets and execution", subtitle: "", icon: "slider.horizontal.3") {
-                Picker("Saved collection", selection: $collectionID) {
-                    Text("All saved requests").tag(nil as UUID?)
-                    ForEach(store.workspace.collections) { Text($0.name).tag(Optional($0.id)) }
-                }
+            VStack(alignment: .leading, spacing: RillSpacing.controls) {
+                Label("Targets and execution", systemImage: "slider.horizontal.3")
+                    .font(.headline).accessibilityAddTraits(.isHeader)
+                targets
                 if mode == "Load test" {
-                    Picker("Saved request", selection: $requestID) {
-                        Text("Choose request").tag(nil as UUID?)
-                        ForEach(requests) { Text($0.name).tag(Optional($0.id)) }
-                    }
-                    HStack {
+                    HStack(spacing: RillSpacing.sheet) {
                         number("Requests", $loadConfiguration.count)
                         number("Concurrency", $loadConfiguration.concurrency)
                         number("Ramp (ms)", $loadConfiguration.rampMilliseconds)
                     }
                     Text(
                         "1–10,000 requests · 1–64 concurrent · ramp up to 60,000 ms. Each request starts with isolated variables. No implicit retries."
-                    ).font(.caption)
+                    ).font(.caption).foregroundStyle(.secondary)
                 } else {
-                    HStack {
+                    HStack(spacing: RillSpacing.sheet) {
                         number("Iterations", $configuration.iterations)
                         number("Retries", $configuration.retries)
                         number("Execution limit", $configuration.executionLimit)
                     }
-                    HStack {
+                    HStack(spacing: RillSpacing.sheet) {
                         number("Delay (ms)", $configuration.delayMilliseconds)
                         number("Retry delay (ms)", $configuration.retryDelayMilliseconds)
                         Toggle("Stop on failure", isOn: $configuration.stopOnFailure)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    Toggle(
-                        "Use run-local cookies",
-                        isOn: Binding(
-                            get: { configuration.cookieSession ?? false },
-                            set: { configuration.cookieSession = $0 })
-                    )
-                    .help(
-                        "Start an empty private jar per run/environment; share cookies across its requests and iterations."
-                    )
+                    HStack(spacing: RillSpacing.sheet) {
+                        Toggle(
+                            "Use run-local cookies",
+                            isOn: Binding(
+                                get: { configuration.cookieSession ?? false },
+                                set: { configuration.cookieSession = $0 })
+                        )
+                        .help(
+                            "Start an empty private jar per run/environment; share cookies across its requests and iterations."
+                        )
+                        if mode == "Environment matrix" {
+                            Spacer()
+                            RillStepper(
+                                title: "Concurrent environments", value: $matrixConcurrency,
+                                range: 1...4)
+                        }
+                    }
                     if mode == "Environment matrix" {
-                        Stepper(
-                            "Concurrent environments: \(matrixConcurrency)",
-                            value: $matrixConcurrency, in: 1...4)
                         ScrollView(.horizontal) {
                             HStack {
                                 ForEach(store.workspace.environments) { environment in
@@ -102,10 +131,11 @@ struct RunnerView: View {
                         }.frame(height: 30)
                         Text(
                             "Choose 1–16 environments. Parent values resolve independently; body fingerprints can differ because of dynamic data."
-                        ).font(.caption)
+                        ).font(.caption).foregroundStyle(.secondary)
                     }
                 }
-            }.disabled(running)
+            }.rillControls(size: .compact)
+                .padding(RillSpacing.section).rillToolPanel().disabled(running)
             HStack {
                 Button(running ? "Running…" : "Run selected targets") { start() }.buttonStyle(
                     RillButtonStyle(emphasis: .primary)
@@ -122,17 +152,17 @@ struct RunnerView: View {
                 Label("Results", systemImage: "list.bullet.rectangle").font(.headline)
                 Spacer()
                 if report != nil || matrix != nil || load != nil {
-                    Menu("Export results") {
+                    RillMenu("Export results") {
                         if report != nil || matrix != nil {
                             ForEach(RunReportFormat.allCases, id: \.self) { format in
                                 Button("Redacted " + format.rawValue) { export(format) }
                             }
                         }
                         if load != nil { Button("Load metrics") { exportLoad() } }
-                    }
+                    }.rillMenu(size: .compact)
                 }
             }
-            ScrollView {
+            RillScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     if let report { results(report) }
                     if let matrix {
@@ -166,7 +196,7 @@ struct RunnerView: View {
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
             }.rillToolPanel()
-        }.padding(RillSpacing.sheet).frame(width: 980, height: 720).rillToolControls()
+        }.padding(RillSpacing.sheet).rillSheetFrame(width: 980, height: 720).rillToolControls()
             .onAppear {
                 collectionID = store.focusedCollectionID
                 environmentIDs = Set(store.workspace.selectedEnvironmentID.map { [$0] } ?? [])
@@ -178,9 +208,11 @@ struct RunnerView: View {
     }
     private func number(_ label: String, _ binding: Binding<Int>) -> some View {
         HStack {
-            Text(label)
+            Text(label).foregroundStyle(.secondary)
+            Spacer()
             TextField(label, value: binding, format: .number).frame(width: RillControlWidth.number)
-        }
+                .monospacedDigit()
+        }.frame(maxWidth: .infinity)
     }
     private func metric(_ value: Double?) -> String {
         value.map { String(format: "%.4f", $0) } ?? "—"

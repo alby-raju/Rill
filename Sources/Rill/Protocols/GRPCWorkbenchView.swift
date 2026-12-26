@@ -2,13 +2,24 @@ import RillCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+private extension GRPCCallMode {
+    var title: String {
+        switch self {
+        case .unary: "Unary"
+        case .clientStreaming: "Client streaming"
+        case .serverStreaming: "Server streaming"
+        case .bidirectional: "Bidirectional"
+        }
+    }
+}
+
 struct GRPCWorkbenchView: View {
     @EnvironmentObject private var store: WorkbenchStore
     @SwiftUI.Environment(\.dismiss) private var dismiss
     @ViewState<GRPCConfiguration> private var configuration = GRPCConfiguration()
     @ViewState<ProtobufSchema?> private var schema: ProtobufSchema?
     @ViewState<String> private var selection = ""
-    @ViewState<String> private var mode = "All"
+    @ViewState private var mode: GRPCCallMode?
     @ViewState<String> private var search = ""
     @ViewState<String> private var message = "{}"
     @ViewState<[URL]> private var roots = []
@@ -47,47 +58,50 @@ struct GRPCWorkbenchView: View {
                 connectionControls
             }
             HSplitView {
-                VStack(alignment: .leading) {
-                    Label("Service catalog", systemImage: "list.bullet.rectangle").font(.headline)
-                    definitionControls
-                    TextField("Find service/method", text: $search)
-                    Picker("Call mode", selection: $mode) {
-                        Text("All").tag("All")
-                        ForEach(GRPCCallMode.allCases, id: \.self) {
-                            Text($0.rawValue).tag($0.rawValue)
-                        }
-                    }
-                    if schema?.methods.isEmpty ?? true {
-                        RillToolEmpty(
-                            title: "No methods loaded",
-                            detail:
-                                "Load a .proto or descriptor set, or discover methods by reflection.",
-                            icon: "doc.badge.plus"
-                        ).rillToolPanel()
-                    } else {
-                        List(selection: $selection) {
-                            ForEach(
-                                (schema?.methods ?? []).filter {
-                                    (mode == "All" || $0.mode.rawValue == mode)
-                                        && (search.isEmpty
-                                            || $0.id.localizedCaseInsensitiveContains(search))
+                RillScrollView {
+                    VStack(alignment: .leading, spacing: RillSpacing.controls) {
+                        Label("Service catalog", systemImage: "list.bullet.rectangle").font(
+                            .headline)
+                        definitionControls
+                        TextField("Find service/method", text: $search)
+                        RillSelect(
+                            title: "Call mode", value: mode?.title ?? "All call modes",
+                            selection: $mode, size: .compact,
+                            options: [(nil, "All call modes")]
+                                + GRPCCallMode.allCases.map { (Optional($0), $0.title) }
+                        )
+                        if schema?.methods.isEmpty ?? true {
+                            RillToolEmpty(
+                                title: "No methods loaded",
+                                detail:
+                                    "Load a .proto or descriptor set, or discover methods by reflection.",
+                                icon: "doc.badge.plus"
+                            ).rillToolPanel()
+                        } else {
+                            List(selection: $selection) {
+                                ForEach(
+                                    (schema?.methods ?? []).filter {
+                                        (mode == nil || $0.mode == mode)
+                                            && (search.isEmpty
+                                                || $0.id.localizedCaseInsensitiveContains(search))
+                                    }
+                                ) { method in
+                                    VStack(alignment: .leading) {
+                                        Text(method.id).font(.system(.caption, design: .monospaced))
+                                        Text(method.mode.title).font(.caption).foregroundStyle(
+                                            .secondary)
+                                    }.tag(method.id)
                                 }
-                            ) { method in
-                                VStack(alignment: .leading) {
-                                    Text(method.id).font(.system(.caption, design: .monospaced))
-                                    Text(method.mode.rawValue).font(.caption2).foregroundStyle(
-                                        .secondary)
-                                }.tag(method.id)
-                            }
+                            }.scrollContentBackground(.hidden).frame(height: 170).rillToolPanel()
                         }
-                    }
-                    Label("Call metadata", systemImage: "list.bullet").font(.headline)
-                    Text(
-                        "Metadata: lowercase keys; -bin values are base64. Selected environment/named-secret templates resolve only for explicit network actions."
-                    ).font(.caption).foregroundStyle(.secondary)
-                    FieldEditor(fields: $configuration.metadata, noun: "metadata").frame(
-                        height: 150
-                    ).disabled(running || busy)
+                        Label("Call metadata", systemImage: "list.bullet").font(.headline)
+                        Text(
+                            "Metadata: lowercase keys; -bin values are base64. Selected environment/named-secret templates resolve only for explicit network actions."
+                        ).font(.caption).foregroundStyle(.secondary)
+                        FieldEditor(fields: $configuration.metadata, noun: "metadata").frame(
+                            height: 150
+                        ).disabled(running || busy)
+                    }.padding(.trailing, 12)
                 }.frame(minWidth: 340, idealWidth: 390)
                 VStack(alignment: .leading) {
                     Label("Request message", systemImage: "curlybraces").font(.headline)
@@ -98,10 +112,11 @@ struct GRPCWorkbenchView: View {
                     CodeEditor(
                         text: $message, contentType: "application/json", completions: [],
                         label: "Protobuf JSON message"
-                    ).frame(minHeight: 170, idealHeight: 210, maxHeight: 250)
+                    ).frame(minHeight: 130, idealHeight: 210, maxHeight: 250)
                     HStack {
-                        Button("Start call") { start() }.disabled(
-                            running || busy || selected == nil)
+                        Button("Start call") { start() }
+                            .buttonStyle(RillButtonStyle(emphasis: .primary))
+                            .disabled(running || busy || selected == nil)
                         Button("Send message") { send() }.disabled(
                             !running || !streamingInput || halfClosed || busy)
                         Button("Finish sending") { finishSending() }.disabled(
@@ -109,7 +124,7 @@ struct GRPCWorkbenchView: View {
                         Button("Cancel call") { stop() }.disabled(!running && !busy)
                     }
                     if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
-                    ScrollView {
+                    RillScrollView {
                         LazyVStack(alignment: .leading, spacing: 10) {
                             if records.isEmpty {
                                 RillToolEmpty(
@@ -127,12 +142,12 @@ struct GRPCWorkbenchView: View {
                                 Divider()
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                    }.rillToolPanel()
+                    }.frame(minHeight: 95).rillToolPanel()
                     Text("\(records.count) records · \(bytes) bytes retained").font(.caption)
                         .foregroundStyle(.secondary)
                 }.padding(.leading, 12).frame(minWidth: 570)
             }
-        }.padding(RillSpacing.sheet).frame(width: 1150, height: 800).rillToolControls()
+        }.padding(RillSpacing.sheet).rillSheetFrame(width: 1150, height: 800).rillToolControls()
             .onDisappear { stop() }
             .onChange(of: selection) { _, _ in
                 stop()
@@ -158,7 +173,7 @@ struct GRPCWorkbenchView: View {
             HStack {
                 Button("Load .proto / descriptor set…") { load() }.disabled(running || busy)
                 Button("Add import folder…") { addRoot() }.disabled(running || busy)
-            }
+            }.rillControls(size: .compact)
             Text("\(roots.count) additional import folders · \(schema?.methods.count ?? 0) methods")
                 .font(.caption).foregroundStyle(.secondary)
             Text(
@@ -311,7 +326,7 @@ struct GRPCWorkbenchView: View {
             try Task.checkCancellation()
             guard generation == id else { return }
             running = true
-            status = "Calling \(method.mode.rawValue)…"
+            status = "Calling \(method.mode.title)…"
             do {
                 try await session.start(
                     config, method: method, initialMessage: initial,

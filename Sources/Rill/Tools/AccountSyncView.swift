@@ -31,14 +31,19 @@ struct AccountSyncView: View {
                     destination: RillUpdates.releases)
             }
             if !controller.status.isEmpty { Text(controller.status).bold().textSelection(.enabled) }
-            ScrollView {
+            RillScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if !controller.newKey.isEmpty {
-                        Text(
-                            "Save this account key in your password manager now. Anyone with it can access every space on this account. It is shown only once."
-                        )
-                        Text(verbatim: controller.newKey).monospaced().textSelection(.enabled)
-                        Button("I saved my key") { controller.newKey = "" }
+                        RillSection(
+                            title: "Save your account key",
+                            subtitle:
+                                "Save this key in your password manager now. Anyone with it can access every space on this account. It is shown only once.",
+                            icon: "key"
+                        ) {
+                            Text(verbatim: controller.newKey).monospaced().textSelection(.enabled)
+                            Button("I saved my key") { controller.newKey = "" }
+                                .buttonStyle(RillButtonStyle(emphasis: .primary))
+                        }
                     } else if controller.connected {
                         connected
                     } else {
@@ -94,10 +99,9 @@ struct AccountSyncView: View {
 
     private var signIn: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Picker("Account", selection: $create) {
-                Text("Sign in").tag(false)
-                Text("Create with invitation").tag(true)
-            }.pickerStyle(.segmented)
+            RillSegments(
+                title: "Account", selection: $create,
+                options: [(false, "Sign in"), (true, "Create with invitation")])
             RillSection(
                 title: create ? "Create an account" : "Connect a workspace",
                 subtitle: create
@@ -131,7 +135,7 @@ struct AccountSyncView: View {
                                 server: server, space: space, token: token, create: create)
                             token = ""
                         }
-                    }.buttonStyle(.borderedProminent).disabled(
+                    }.buttonStyle(RillButtonStyle(emphasis: .primary)).disabled(
                         token.isEmpty || server.isEmpty || space.isEmpty)
                 }
             }
@@ -179,7 +183,7 @@ struct AccountSyncView: View {
             }
             Text(
                 "Listens for server changes and checks after local saves. Changes to the linked selection, including future requests and plain text, transfer both ways. Conflicts, private local data and unsaved drafts pause automatic replacement."
-            ).font(.caption)
+            ).font(.caption).foregroundStyle(.secondary)
         }
         SyncSelection(selection: $selection)
         ForEach(store.workspace.requests.filter { $0.collectionID == nil }) { request in
@@ -194,7 +198,7 @@ struct AccountSyncView: View {
                     }))
         }
         HStack {
-            Button("Check for changes") {
+            Button("Check for changes", systemImage: "arrow.triangle.2.circlepath") {
                 Task { await controller.check(store, selection: selection) }
             }
             Button("Show recovery copies") { NSWorkspace.shared.open(store.syncRecovery) }
@@ -221,9 +225,10 @@ struct AccountSyncView: View {
                     : "Replaces linked items after making a local backup.")
         }
         if !controller.preview.isEmpty {
-            Text("Review transfer").font(.headline)
-            Text(verbatim: controller.preview).font(.system(.caption, design: .monospaced))
-                .textSelection(.enabled)
+            RillSection(title: "Review transfer", subtitle: "", icon: "doc.text.magnifyingglass") {
+                Text(verbatim: controller.preview).font(.system(.caption, design: .monospaced))
+                    .textSelection(.enabled)
+            }
         }
     }
 }

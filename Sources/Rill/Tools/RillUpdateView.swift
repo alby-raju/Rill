@@ -185,18 +185,18 @@ struct RillUpdateView: View {
                         .textSelection(.enabled)
                 }
             }
-            Button("Copy installed version") {
+            Button("Copy installed version", systemImage: "doc.on.doc") {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(
                     RillUpdates.currentTag + " (" + RillVersion.build + ")", forType: .string)
-            }
+            }.buttonStyle(RillButtonStyle(size: .compact))
             Toggle("Check automatically once a day", isOn: $discovery.automatic)
             Text(
                 "Checks contact GitHub for public release metadata. No workspace or credentials are shared."
             )
             .font(.caption).foregroundStyle(.secondary)
             Divider()
-            Text("Install and recover").font(.headline)
+            Label("Install and recover", systemImage: "arrow.down.circle").font(.headline)
             if discovery.canUpgrade {
                 Toggle(
                     "Download verified stable upgrades and install at quit",
@@ -242,11 +242,14 @@ struct RillUpdateView: View {
                 "View releases at github.com/alby-raju/Rill",
                 destination: discovery.release?.url ?? RillUpdates.releases)
             HStack {
-                Button("Check again") { Task { await discovery.check() } }
-                    .disabled(
-                        discovery.checking || discovery.worker != nil || discovery.staged != nil)
+                Button("Check again", systemImage: "arrow.clockwise") {
+                    Task { await discovery.check() }
+                }
+                .disabled(
+                    discovery.checking || discovery.worker != nil || discovery.staged != nil)
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button("Done") { dismiss() }.buttonStyle(RillButtonStyle(emphasis: .primary))
+                    .keyboardShortcut(.defaultAction)
             }
         }.padding(RillSpacing.sheet).frame(width: 480).rillToolControls().disabled(
             discovery.installing)

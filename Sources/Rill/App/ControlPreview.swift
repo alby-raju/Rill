@@ -1,0 +1,213 @@
+#if DEBUG
+    import SwiftUI
+
+    /// Only mounted in the synthetic click test. Use real window events outside the text.
+    struct ControlProbe: NSViewRepresentable {
+        let name: String
+        var selected = false
+        final class Marker: NSView {
+            var selected = false
+            override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        }
+        func makeNSView(context: Context) -> Marker { Marker() }
+        func updateNSView(_ view: Marker, context: Context) {
+            view.identifier = NSUserInterfaceItemIdentifier(name)
+            view.selected = selected
+        }
+    }
+
+    extension RillPreview {
+        static let checkingControls =
+            isRendering
+            && CommandLine.arguments.contains(
+                where: [
+                    "control-clicks", "collection-actions", "method-colors", "tls-dropdown",
+                    "dropdown-edge",
+                ]
+                .contains)
+
+        static func find(_ name: String, in root: NSView?) -> ControlProbe.Marker? {
+            guard let root else { return nil }
+            if let match = root as? ControlProbe.Marker, match.identifier?.rawValue == name,
+                !match.visibleRect.isEmpty
+            {
+                return match
+            }
+            for child in root.subviews {
+                if let match = find(name, in: child) { return match }
+            }
+            return nil
+        }
+        static func fail(_ message: String) -> CocoaError {
+            fputs("Control test failed: \(message)\n", stderr)
+            return CocoaError(.coderInvalidValue)
+        }
+        static func click(_ name: String, in target: NSWindow, trailing: Bool = false) async throws
+        {
+            guard let mark = find(name, in: target.contentView) else {
+                throw fail("missing \(name)")
+            }
+            let rect = mark.bounds
+            let point = mark.convert(
+                NSPoint(
+                    x: trailing ? rect.maxX - 4 : rect.minX + 4,
+                    y: rect.midY), to: nil)
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                guard
+                    let event = NSEvent.mouseEvent(
+                        with: type, location: point,
+                        modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: target.windowNumber, context: nil, eventNumber: 1,
+                        clickCount: 1, pressure: 1)
+                else { throw fail("mouse event") }
+                target.sendEvent(event)
+                try await Task.sleep(for: .milliseconds(40))
+            }
+            try await Task.sleep(for: .milliseconds(230))
+        }
+        static func key(_ character: String, _ code: UInt16, in target: NSWindow) async throws {
+            guard
+                let event = NSEvent.keyEvent(
+                    with: .keyDown, location: .zero,
+                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: target.windowNumber, context: nil, characters: character,
+                    charactersIgnoringModifiers: character, isARepeat: false, keyCode: code)
+            else { throw fail("key event") }
+            target.sendEvent(event)
+            try await Task.sleep(for: .milliseconds(150))
+        }
+        static func dropdown(_ title: String, in window: NSWindow, actions: Bool = false) throws
+            -> NSWindow
+        {
+            guard let mark = find(actions ? title : "picker." + title, in: window.contentView),
+                let panel = window.childWindows?.first(where: {
+                    $0.isVisible && find(actions ? "actions" : "choices", in: $0.contentView) != nil
+                }), let screen = panel.screen
+            else { throw fail("missing dropdown for " + title) }
+            let trigger = window.convertToScreen(mark.convert(mark.bounds, to: nil))
+            guard abs(panel.frame.maxY - (trigger.minY - 6)) < 1,
+                screen.visibleFrame.contains(panel.frame), panel.frame.height >= 50
+            else {
+                throw fail("placement of \(title) at \(trigger) with panel \(panel.frame)")
+            }
+            return panel
+        }
+
+        static func verifyDropdown(_ title: String, in window: NSWindow, store: WorkbenchStore)
+            async throws -> NSWindow
+        {
+            window.makeKeyAndOrderFront(nil)
+            try await Task.sleep(for: .milliseconds(270))
+            try await click("picker." + title, in: window)
+            var panel = try dropdown(title, in: window)
+            if title == "HTTP method" {
+                try await click("choice.DELETE", in: panel)
+                guard store.selected?.method == .DELETE else { throw fail("method selection") }
+                try await click("picker.HTTP method", in: window)
+                panel = try dropdown(title, in: window)
+                guard find("choice.DELETE", in: panel.contentView)?.selected == true,
+                    find("choice.GET", in: panel.contentView)?.selected == false
+                else { throw fail("method row selection") }
+            }
+            print("RILL_DROPDOWN_PLACEMENT_OK", title)
+            return panel
+        }
+
+        /// Test the smallest available space with a nested, scrolling action list.
+        static func verifyEdge(in window: NSWindow) async throws -> NSWindow {
+            guard let root = window.contentView, let screen = window.screen else {
+                throw fail("edge window")
+            }
+            window.setFrameOrigin(NSPoint(x: screen.visibleFrame.minX, y: screen.visibleFrame.minY))
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            var choice: Int?
+            let host = NSHostingView(
+                rootView:
+                    RillMenu("Actions") {
+                        RillMenu("Submenu") {
+                            ForEach(0..<24, id: \.self) { i in
+                                Button("Action \(i)") { choice = i }
+                            }
+                        }
+                        Button("Skip") {}.disabled(true)
+                    }
+                    .rillMenu().background(ControlProbe(name: "edge"))
+            )
+            host.frame = NSRect(
+                x: root.bounds.midX, y: root.isFlipped ? root.bounds.height - 40 : 6,
+                width: 120, height: 34)
+            root.addSubview(host)
+            try await Task.sleep(for: .milliseconds(220))
+            try await click("edge", in: window)
+            guard let fallback = window.attachedSheet,
+                find("actions", in: fallback.contentView) != nil
+            else { throw fail("missing bottom-edge chooser") }
+            try await key("\u{f701}", 125, in: fallback)
+            try await key("\u{f703}", 124, in: fallback)
+            try await key("\u{f72b}", 119, in: fallback)
+            try await key("\r", 36, in: fallback)
+            try await Task.sleep(for: .milliseconds(300))
+            guard choice == 23, window.attachedSheet == nil else { throw fail("nested selection") }
+            host.setFrameOrigin(
+                NSPoint(x: root.bounds.midX, y: root.isFlipped ? root.bounds.height - 138 : 104))
+            try await click("edge", in: window)
+            let panel = try dropdown("edge", in: window, actions: true)
+            print("RILL_DROPDOWN_EDGE_OK nested=1 sheet=1")
+            return panel
+        }
+
+        static func verifyControlClicks(in window: NSWindow, store: WorkbenchStore) async throws
+            -> NSWindow
+        {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            try await Task.sleep(for: .milliseconds(270))
+            for title in [
+                "Headers", "Body", "GraphQL", "Auth", "Checks", "Workflow", "Parameters", "Body",
+            ] {
+                try await click(
+                    "tab." + title, in: window, trailing: title == "Headers" || title == "Auth")
+                guard find("tab." + title, in: window.contentView)?.selected == true else {
+                    throw fail("padding missed \(title)")
+                }
+            }
+            print("RILL_TAB_PADDING_OK clicks=8")
+            try await click("picker.Content type", in: window)
+            let panel = try dropdown("Content type", in: window)
+            try await key("\u{f701}", 125, in: panel)
+            try await key("\r", 36, in: panel)
+            guard store.selected?.contentType == "text/plain" else { throw fail("arrow selection") }
+            try await Task.sleep(for: .milliseconds(220))
+            try await click("picker.Content type", in: window)
+            try await click("choice.JSON", in: dropdown("Content type", in: window), trailing: true)
+            guard store.selected?.contentType == "application/json" else {
+                throw fail("row padding")
+            }
+            try await click("picker.Preview format", in: window)
+            let preview = try dropdown("Preview format", in: window)
+            guard find("choice.Summary", in: preview.contentView)?.selected == true else {
+                throw fail("optional selection")
+            }
+            // Move past the first screen of choices and confirm the new selection on re-open.
+            try await key("r", 15, in: preview)
+            try await key("u", 32, in: preview)
+            guard find("choice.Rust reqwest", in: preview.contentView) != nil else {
+                throw fail("type to select below the fold")
+            }
+            try await key("\r", 36, in: preview)
+            try await Task.sleep(for: .milliseconds(220))
+            try await click("picker.Preview format", in: window)
+            let reopened = try dropdown("Preview format", in: window)
+            guard find("choice.Rust reqwest", in: reopened.contentView)?.selected == true else {
+                throw fail("scroll to selection")
+            }
+            try await key("\u{1b}", 53, in: reopened)
+            try await Task.sleep(for: .milliseconds(220))
+            guard !reopened.isVisible else { throw fail("Escape") }
+            print("RILL_DROPDOWN_OK arrow=1 pointer=1 optional=1 typeahead=1 scroll=1 escape=1")
+            try await click("picker.Body type", in: window)
+            return try dropdown("Body type", in: window)
+        }
+    }
+#endif

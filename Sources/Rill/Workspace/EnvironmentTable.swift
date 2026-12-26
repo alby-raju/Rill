@@ -106,7 +106,7 @@ struct EnvironmentTable: View {
                                 HStack {
                                     Text(name).lineLimit(1).textSelection(.enabled)
                                     Spacer()
-                                    Menu {
+                                    RillMenu {
                                         Button("Rename everywhere…") { rename(name) }
                                         Button(
                                             protected.contains(name)
@@ -119,9 +119,8 @@ struct EnvironmentTable: View {
                                     } label: {
                                         Image(systemName: "ellipsis.circle")
                                     }
-                                    .menuStyle(.borderlessButton).menuIndicator(.hidden).frame(
-                                        width: 24
-                                    )
+                                    .rillMenu(size: .compactIcon)
+                                    .disabled(!store.canEdit)
                                     .accessibilityLabel("Actions for " + name)
                                 }.frame(width: 155, alignment: .leading)
                                 ForEach(sets) { set in
@@ -142,7 +141,8 @@ struct EnvironmentTable: View {
                     }
                 }
             }
-        }.frame(minWidth: embedded ? 0 : 700, minHeight: embedded ? 0 : 400).padding(18)
+        }.frame(minWidth: embedded ? 0 : 700, minHeight: embedded ? 0 : 400)
+            .padding(18).rillToolControls()
     }
     @ViewBuilder private func cell(
         _ name: String, environment: RillCore.Environment, masked: Bool, effective: Field?
@@ -180,7 +180,9 @@ struct EnvironmentTable: View {
             } label: {
                 Image(systemName: "minus.circle")
             }
-            .buttonStyle(.plain).disabled(field == nil).help("Remove local value")
+            .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
+            .disabled(field == nil).help("Remove local value").accessibilityLabel(
+                "Remove local value")
         }
     }
 }

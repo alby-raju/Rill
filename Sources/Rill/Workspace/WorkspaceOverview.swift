@@ -15,22 +15,23 @@ struct WorkspaceOverview: View {
                 }
                 Button("Environments…") { store.showEnvironments = true }
             }.padding(.horizontal, 20)
-            Picker("Show", selection: $showVariables) {
-                Text("Library").tag(false)
-                Text("Variables").tag(true)
-            }.pickerStyle(.segmented).labelsHidden().frame(width: 250).padding(.horizontal, 20)
+            RillSegments(
+                title: "Show", selection: $showVariables,
+                options: [(false, "Library"), (true, "Variables")]
+            )
+            .frame(width: 250).padding(.horizontal, 20)
             Divider()
             if showVariables {
                 EnvironmentTable(embedded: true)
             } else {
-                ScrollView {
+                RillScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
                         HStack {
                             Text("Collections").font(.headline)
                             Spacer()
-                            Button("New collection", systemImage: "folder.badge.plus") {
+                            Button("New collection…", systemImage: "folder.badge.plus") {
                                 store.newCollection()
-                            }
+                            }.buttonStyle(RillButtonStyle(emphasis: .primary))
                         }
                         let counts = Dictionary(
                             grouping: store.workspace.requests, by: \.collectionID)
@@ -47,16 +48,15 @@ struct WorkspaceOverview: View {
                                             .foregroundStyle(.secondary).monospacedDigit()
                                     }.contentShape(Rectangle())
                                 }.buttonStyle(.plain)
-                                Menu("Settings") {
-                                    Button("Rename…") { store.renameCollection(group) }
-                                    CollectionSettingsMenu(collection: group)
-                                    Button("Duplicate") { store.duplicateCollection(group) }
-                                    Button("Delete…", role: .destructive) {
-                                        store.deleteCollection(group)
-                                    }
-                                }.fixedSize()
-                            }.padding(10).background(
-                                RillPalette.surface, in: RoundedRectangle(cornerRadius: 9))
+                                RillMenu("Settings") {
+                                    CollectionSettingsMenu(store: store, collection: group)
+                                }.rillMenu(size: .compact).fixedSize().disabled(!store.canEdit)
+                            }
+                            .padding(10).rillToolPanel().contentShape(Rectangle())
+                            .contextMenu {
+                                CollectionSettingsMenu(store: store, collection: group)
+                                    .disabled(!store.canEdit)
+                            }
                         }
                         if store.workspace.collections.isEmpty {
                             Text("Create a collection to group requests and share authentication.")
@@ -108,28 +108,38 @@ struct CollectionOverview: View {
                 WorkspaceIconView(icon: collection.icon).font(.title)
                 Text(collection.name).font(.title2.bold()).lineLimit(1)
                 Spacer()
-                Menu("Collection settings") {
-                    Button("Rename…") { store.renameCollection(collection) }
-                    CollectionSettingsMenu(collection: collection)
-                    Button("Duplicate") { store.duplicateCollection(collection) }
-                    Button("Delete…", role: .destructive) { store.deleteCollection(collection) }
-                }.fixedSize()
+                Button("Edit", systemImage: "pencil") {
+                    store.renameCollection(collection)
+                }.disabled(!store.canEdit).help("Rename or edit this collection")
+                RillMenu {
+                    CollectionSettingsMenu(store: store, collection: collection, showOpen: false)
+                } label: {
+                    Image(systemName: "ellipsis")
+                }.rillMenu(size: .icon).disabled(!store.canEdit)
+                    .accessibilityLabel("Collection actions").help("Collection actions")
+            }
+            .contentShape(Rectangle())
+            .contextMenu {
+                CollectionSettingsMenu(store: store, collection: collection, showOpen: false)
+                    .disabled(!store.canEdit)
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("Inherited authentication").font(.headline)
                 HStack {
-                    Picker(
-                        "Profile",
+                    RillSelect(
+                        title: "Profile",
+                        value: store.workspace.authProfiles?.first {
+                            $0.id == collection.authProfileID
+                        }?.name ?? "None",
                         selection: Binding(
                             get: { collection.authProfileID },
                             set: { store.setCollectionAuth($0, for: collection.id) }
-                        )
-                    ) {
-                        Text("None").tag(nil as UUID?)
-                        ForEach(store.workspace.authProfiles ?? []) { profile in
-                            Text(profile.name).tag(Optional(profile.id))
-                        }
-                    }.frame(maxWidth: 340)
+                        ),
+                        options: [(nil, "None")]
+                            + (store.workspace.authProfiles ?? []).map {
+                                (Optional($0.id), $0.name)
+                            }
+                    ).frame(maxWidth: 340)
                     Button("Manage profiles…") { store.showAuthentication = true }
                 }
                 Text(
@@ -137,10 +147,10 @@ struct CollectionOverview: View {
                 )
                 .font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading)
-                .padding(14).background(RillPalette.surface, in: RoundedRectangle(cornerRadius: 10))
+                .padding(RillSpacing.section).rillToolPanel()
             HStack {
                 TextField("Filter by name or method", text: $search)
-                Button("New request", systemImage: "plus") { store.newRequest(in: collection.id) }
+                NewRequestControl(collectionID: collection.id).fixedSize()
             }
             let visible = requests
             if visible.isEmpty {
@@ -150,7 +160,7 @@ struct CollectionOverview: View {
                 )
                 .foregroundStyle(.secondary)
             }
-            ScrollView {
+            RillScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     ForEach(visible) { item in OverviewRequestRow(request: item) }
                 }
@@ -181,13 +191,13 @@ private struct OverviewRequestRow: View {
                     Spacer()
                 }.contentShape(Rectangle())
             }.buttonStyle(.plain)
-            Menu {
+            RillMenu {
                 Button("Duplicate as draft") { store.duplicateDrafts([request.id]) }
                 Button("Duplicate request") { store.duplicateRequests([request.id]) }
                 Button("Delete…", role: .destructive) { store.deleteRequests([request.id]) }
             } label: {
                 Image(systemName: "ellipsis")
-            }.menuIndicator(.hidden).fixedSize().accessibilityLabel("Request actions")
+            }.rillMenu(size: .compactIcon).accessibilityLabel("Request actions")
         }.padding(.horizontal, 10).padding(.vertical, 6)
     }
 }

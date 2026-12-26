@@ -26,13 +26,14 @@ struct EnvironmentEditor: View {
                 VStack(alignment: .leading, spacing: 12) {
                     Text("VARIABLE SETS · \(store.workspace.environments.count)")
                         .font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
-                    ScrollView {
+                    RillScrollView {
                         LazyVStack(spacing: 5) {
                             ForEach(store.workspace.environments) { environment in
                                 SelectionRow(
                                     title: environment.name
                                         + (environment.isDefault == true ? " · Default" : ""),
-                                    detail: "\(environment.variables.count) variables",
+                                    detail: environment.variables.count == 1
+                                        ? "1 variable" : "\(environment.variables.count) variables",
                                     icon: "square.stack.3d.up", selected: selected == environment.id
                                 ) { selected = environment.id }
                             }
@@ -48,7 +49,7 @@ struct EnvironmentEditor: View {
                 }.padding(14).frame(
                     minWidth: 210, idealWidth: 235, maxWidth: 270, maxHeight: .infinity
                 )
-                .background(RillPalette.surface, in: RoundedRectangle(cornerRadius: 12))
+                .rillToolPanel()
                 Group {
                     if let environment = store.workspace.environments.first(where: {
                         $0.id == selected
@@ -73,7 +74,7 @@ struct EnvironmentEditor: View {
                     }
                 }.frame(minWidth: 430, maxWidth: .infinity, maxHeight: .infinity)
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
-        }.padding(RillSpacing.sheet).frame(width: 900, height: 590).rillToolControls()
+        }.padding(RillSpacing.sheet).rillSheetFrame(width: 900, height: 650).rillToolControls()
             .alert(
                 "Delete environment?",
                 isPresented: Binding(
@@ -145,11 +146,12 @@ struct EnvironmentEditor: View {
                             set: { environment.wrappedValue.isLocalOnly = $0 })
                     )
                     .help("Exclude from HTTPie space exports unless explicitly selected.")
-                    Menu(original.color ?? "Color") {
-                        ForEach(WorkspaceIcon.colors, id: \.self) { color in
-                            Button(color) { environment.wrappedValue.color = color }
-                        }
-                    }.frame(maxWidth: 105)
+                    Spacer(minLength: 0)
+                    RillSelect(
+                        title: "Color", value: original.color?.capitalized ?? "Color",
+                        selection: environment.color, size: .compact,
+                        options: WorkspaceIcon.colors.map { (Optional($0), $0.capitalized) }
+                    ).frame(width: 94)
                     Button("Duplicate") {
                         store.attempt {
                             selected = try WorkspaceOperations.duplicateEnvironment(
@@ -157,20 +159,18 @@ struct EnvironmentEditor: View {
                             ).id
                         }
                     }
-                }
+                }.rillControls(size: .compact)
                 RillSelect(
                     title: "Inherits from",
                     value: store.workspace.environments.first {
                         $0.id == original.parentID
                     }?.name ?? "No parent environment",
-                    selection: environment.parentID
-                ) {
-                    Text("No parent environment").tag(nil as UUID?)
-                    ForEach(
-                        EnvironmentResolver.validParents(
-                            for: original.id, in: store.workspace.environments)
-                    ) { Text($0.name).tag(Optional($0.id)) }
-                }.disabled(original.isDefault == true)
+                    selection: environment.parentID,
+                    options: [(nil, "No parent environment")]
+                        + EnvironmentResolver.validParents(
+                            for: original.id, in: store.workspace.environments
+                        ).map { (Optional($0.id), $0.name) }
+                ).disabled(original.isDefault == true)
             }
             FieldEditor(
                 fields: Binding(

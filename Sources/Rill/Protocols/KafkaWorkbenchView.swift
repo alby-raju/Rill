@@ -1,6 +1,17 @@
 import RillCore
 import SwiftUI
 
+private extension KafkaSecurity {
+    var title: String {
+        switch self {
+        case .plaintext: "Plaintext"
+        case .tls: "TLS"
+        case .saslPlaintext: "SASL over plaintext"
+        case .saslTLS: "SASL over TLS"
+        }
+    }
+}
+
 struct KafkaWorkbenchView: View {
     @EnvironmentObject private var store: WorkbenchStore
     @SwiftUI.Environment(\.dismiss) private var dismiss
@@ -41,13 +52,14 @@ struct KafkaWorkbenchView: View {
                 "Native librdkafka, no JVM. Connecting discovers advertised brokers and inspects existing partitions from their current end without committing offsets. Manual assignment does not balance a consumer group or give an atomic start across partitions. Native connectivity retries may occur until the five-minute session deadline; publishing has no application retries and waits for broker acknowledgement."
             ).font(.caption).foregroundStyle(.secondary)
             HSplitView {
-                ScrollView {
+                RillScrollView {
                     VStack(alignment: .leading, spacing: 10) {
                         Label("Connection", systemImage: "link").font(.headline)
                         settings.disabled(running || busy)
                         HStack {
-                            Button("Connect and inspect latest") { connect() }.disabled(
-                                running || busy)
+                            Button("Connect and inspect latest") { connect() }
+                                .buttonStyle(RillButtonStyle(emphasis: .primary))
+                                .disabled(running || busy)
                             Button("Disconnect") { stop() }.disabled(!running && !busy)
                         }
                         Divider()
@@ -74,7 +86,7 @@ struct KafkaWorkbenchView: View {
                 VStack(alignment: .leading) {
                     if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
                     Label("Session timeline", systemImage: "clock").font(.headline)
-                    ScrollView {
+                    RillScrollView {
                         LazyVStack(alignment: .leading, spacing: 10) {
                             if records.isEmpty {
                                 RillToolEmpty(
@@ -101,27 +113,38 @@ struct KafkaWorkbenchView: View {
                         .foregroundStyle(.secondary)
                 }.padding(.leading, 12).frame(minWidth: 420)
             }
-        }.padding(RillSpacing.sheet).frame(width: 1080, height: 760).rillToolControls()
+        }.padding(RillSpacing.sheet).frame(
+            maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading
+        ).rillToolControls()
             .onDisappear { stop() }
     }
     private var settings: some View {
         VStack(alignment: .leading, spacing: 10) {
             TextField(
-                "Bootstrap host:port pairs, comma-separated", text: $configuration.bootstrapServers)
+                "Bootstrap host:port pairs, comma-separated", text: $configuration.bootstrapServers
+            )
+            .font(.system(.body, design: .monospaced))
             TextField("Existing topic", text: $configuration.topic)
             TextField("Group ID (offsets never committed)", text: $configuration.groupID)
             TextField("Partition (blank: all, at most 16)", text: $partition)
-            Picker("Security", selection: $configuration.security) {
-                ForEach(KafkaSecurity.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            HStack {
+                Text("Security").foregroundStyle(.secondary)
+                Spacer()
+                RillSelect(
+                    title: "Security", value: configuration.security.title,
+                    selection: $configuration.security,
+                    options: KafkaSecurity.allCases.map { ($0, $0.title) }
+                ).frame(width: RillControlWidth.selector)
             }
             if configuration.security == .saslPlaintext || configuration.security == .saslTLS {
                 TextField("SASL/PLAIN username", text: $configuration.username)
                 SecureField("Password or {{secret:name}}", text: $configuration.password)
             }
             HStack {
-                Text("Operation timeout (seconds)")
+                Text("Operation timeout (seconds)").foregroundStyle(.secondary)
+                Spacer()
                 TextField("Timeout", value: $configuration.timeout, format: .number).frame(
-                    width: 70)
+                    width: RillControlWidth.number)
             }
         }
     }

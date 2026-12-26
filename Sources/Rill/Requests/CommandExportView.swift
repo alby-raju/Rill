@@ -16,20 +16,27 @@ struct CommandExportView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("Generate command or client").font(.title2)
+                RillToolHeading(
+                    title: "Generate command or client",
+                    subtitle: "Create a runnable example from the current draft.", icon: "terminal")
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
-            Toggle("Generate a client program", isOn: $clientSnippet)
-            if clientSnippet {
-                Picker("Client", selection: $clientTarget) {
-                    ForEach(ClientTarget.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            HStack {
+                Toggle("Generate a client program", isOn: $clientSnippet)
+                Spacer()
+                if clientSnippet {
+                    RillSelect(
+                        title: "Client", value: clientTarget.rawValue, selection: $clientTarget,
+                        options: ClientTarget.allCases.map { ($0, $0.rawValue) }
+                    ).frame(width: 285)
+                } else {
+                    RillSegments(
+                        title: "Target", selection: $target,
+                        options: CommandTarget.allCases.map { ($0, $0.rawValue) }
+                    )
+                    .frame(maxWidth: 220)
                 }
-            }
-            if !clientSnippet {
-                Picker("Target", selection: $target) {
-                    ForEach(CommandTarget.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                }.pickerStyle(.segmented)
             }
             Toggle(
                 "Include auth, cookie, API-key and masked variable values",
@@ -86,18 +93,20 @@ struct CommandExportView: View {
                     }
                     if generation == id { generating = false }
                 }
-            }.disabled(generating || store.selected == nil)
+            }.buttonStyle(RillButtonStyle(emphasis: .primary))
+                .disabled(generating || store.selected == nil)
             ScrollView([.vertical, .horizontal]) {
                 Text(output).font(.system(.body, design: .monospaced)).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading)
-            }
+                    .padding(RillSpacing.section)
+            }.rillToolPanel()
             if let error { Text(error).foregroundStyle(.red) }
             HStack {
                 Text(
                     "Clients embed bodies up to 1 MiB and disable redirects. CLI binary bodies keep file references; unsupported CLI forms and TLS profiles fail explicitly."
                 ).font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("Copy") {
+                Button("Copy", systemImage: "doc.on.doc") {
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString(output, forType: .string)
                 }.disabled(output.isEmpty)

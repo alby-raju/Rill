@@ -186,4 +186,6 @@ Select `materials/plugins` as the extension root. The `rill-kit` extension offer
 
 ## Reporting findings
 
-Record request name, exact steps, expected/actual result, app version, macOS/CPU, screenshot or redacted report and whether the issue survives restart. Use CHECKLIST.csv as a template; **nothing is pre-marked passed**. These checks cover many roadmap journeys but do not replace actual fresh-machine, real-provider, full format/conformance, accessibility or release-signing acceptance. Paid signing remains deferred.
+Record the request name, steps, expected and actual results, app version, macOS version, CPU, screenshot or redacted report and whether the issue survives restart. Use CHECKLIST.csv as a template. **Nothing is pre-marked passed.** Fresh-machine, real-provider, format conformance and accessibility checks require separate evidence.
+
+The published preview and CI development builds use ad hoc signatures. Developer ID setup is underway. Keep A18 open until signed, notarized release artifacts pass Gatekeeper and upgrades preserve Keychain access on both architectures.

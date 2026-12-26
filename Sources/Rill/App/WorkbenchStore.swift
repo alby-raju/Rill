@@ -67,6 +67,8 @@ import UniformTypeIdentifiers
                         try editor.open(selection)
                         if selection == editor.spaceTabID {
                             focusedCollectionID = nil
+                        } else if let selected {
+                            focusedCollectionID = selected.collectionID
                         } else if let group = editor.collectionTab(selection, in: workspace) {
                             focusedCollectionID = group.id
                         }
@@ -104,6 +106,8 @@ import UniformTypeIdentifiers
         return result
     }
     @Published var focusedCollectionID: UUID?
+    @Published var newRequestDestination: NewRequestSheet.Destination?
+    @Published var collectionEdit: CollectionEdit?
     @Published var composingDescription: UUID?
     @Published var inspectedHistoryID: UUID?
     @Published private(set) var secretRevision = UUID()
@@ -565,14 +569,35 @@ import UniformTypeIdentifiers
             return false
         }
     }
-    func newRequest(in collection: UUID? = nil, template: RequestTemplate? = nil) {
+    private var defaultCollectionID: UUID? {
+        if let focusedCollectionID,
+            workspace.collections.contains(where: { $0.id == focusedCollectionID })
+        {
+            return focusedCollectionID
+        }
+        return selected?.collectionID ?? workspace.collections.first?.id
+    }
+    func chooseNewRequest(in collection: UUID? = nil) {
         guard canEdit else { return }
-        let id = collection ?? focusedCollectionID ?? workspace.collections.first?.id
+        newRequestDestination = .init(collectionID: collection ?? defaultCollectionID)
+    }
+    func newRequest() { newRequest(in: defaultCollectionID) }
+    func newRequest(in id: UUID?, template: RequestTemplate? = nil) {
+        guard canEdit else { return }
+        let group = workspace.collections.first { $0.id == id }
+        guard id == nil || group != nil else {
+            error = EditingError.missingItem.localizedDescription
+            return
+        }
         var request = template?.make(in: id) ?? RequestDraft(collectionID: id)
         if template == nil { request.bodyMode = RequestBodyMode.none }
-        request.updateInheritedProfile(workspace.collections.first { $0.id == id }?.authProfileID)
-        workspace.requests.append(request)
-        selection = request.id
+        request.updateInheritedProfile(group?.authProfileID)
+        attempt {
+            // A full tab bar must not leave a saved request the user couldn't open.
+            try editor.open(request.id)
+            workspace.requests.append(request)
+            selection = request.id
+        }
     }
     var reviewTestID: UUID?
     func makeResponseTest() {
@@ -586,23 +611,14 @@ import UniformTypeIdentifiers
     }
     func newCollection() {
         guard canEdit else { return }
-        workspace.collections.append(RequestCollection(name: "New collection"))
+        collectionEdit = CollectionEdit(creating: true, collection: RequestCollection(name: ""))
     }
     func renameCollection(_ collection: RequestCollection) {
-        let alert = NSAlert()
-        alert.messageText = "Rename collection"
-        let field = NSTextField(string: collection.name)
-        field.frame = NSRect(x: 0, y: 0, width: 280, height: 24)
-        alert.accessoryView = field
-        alert.addButton(withTitle: "Rename")
-        alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        attempt {
-            try WorkspaceOperations.renameCollection(
-                collection.id, to: field.stringValue, in: &workspace)
-        }
+        guard canEdit else { return }
+        collectionEdit = CollectionEdit(creating: false, collection: collection)
     }
     func deleteCollection(_ collection: RequestCollection) {
+        guard canEdit else { return }
         let associated = Set(
             (workspace.requests + editor.drafts).filter { $0.collectionID == collection.id }.map(
                 \.id))
@@ -613,6 +629,7 @@ import UniformTypeIdentifiers
             "This removes \(count) request(s), their open tabs and any associated unsaved drafts."
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Delete Collection")
+        alert.buttons.last?.hasDestructiveAction = true
         guard alert.runModal() == .alertSecondButtonReturn else { return }
         attempt {
             let removed = try WorkspaceOperations.deleteCollection(collection.id, in: &workspace)

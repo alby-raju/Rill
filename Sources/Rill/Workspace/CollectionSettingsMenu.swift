@@ -43,13 +43,13 @@ struct IconMenus: View {
     let icon: WorkspaceIcon?
     let apply: (WorkspaceIcon) -> Void
     var body: some View {
-        Menu("Icon") {
+        RillMenu("Icon") {
             ForEach(WorkspaceIcon.names, id: \.self) { name in
                 let item = WorkspaceIcon(name: name, color: icon?.color ?? "gray")
                 Button(name, systemImage: item.symbol) { apply(item) }
             }
         }
-        Menu("Color") {
+        RillMenu("Color") {
             ForEach(WorkspaceIcon.colors, id: \.self) { color in
                 let item = WorkspaceIcon(name: icon?.name ?? "default", color: color)
                 Button {
@@ -62,41 +62,92 @@ struct IconMenus: View {
     }
 }
 
+/// Share the same commands across the sidebar, the library and collection tabs.
 struct CollectionSettingsMenu: View {
-    @EnvironmentObject private var store: WorkbenchStore
+    let store: WorkbenchStore
     let collection: RequestCollection
+    var showOpen = true
+
     var body: some View {
-        Menu("Collection authentication") {
-            Button("None", systemImage: collection.authProfileID == nil ? "checkmark" : "minus") {
-                store.setCollectionAuth(nil, for: collection.id)
-            }
-            ForEach(store.workspace.authProfiles ?? []) { profile in
-                Button(
-                    profile.name,
-                    systemImage: collection.authProfileID == profile.id ? "checkmark" : "key"
-                ) {
-                    store.setCollectionAuth(profile.id, for: collection.id)
-                }
-            }
-            Divider()
-            Button("Manage profiles…") { store.showAuthentication = true }
-        }
-        IconMenus(icon: collection.icon) { icon in
-            if let index = store.workspace.collections.firstIndex(where: { $0.id == collection.id })
-            {
-                store.workspace.collections[index].icon = icon
+        if showOpen {
+            Button("Open collection", systemImage: "folder") {
+                store.openCollectionTab(collection.id)
             }
         }
-        if let index = store.workspace.collections.firstIndex(where: { $0.id == collection.id }) {
-            Button("Move collection up") { store.workspace.collections.swapAt(index, index - 1) }
-                .disabled(index == 0)
-            Button("Move collection down") { store.workspace.collections.swapAt(index, index + 1) }
-                .disabled(index + 1 == store.workspace.collections.count)
+        Button("New request…", systemImage: "plus") { store.chooseNewRequest(in: collection.id) }
+        Divider()
+        Button("Rename and edit…", systemImage: "pencil") {
+            store.renameCollection(collection)
+        }
+        Button("Duplicate collection", systemImage: "doc.on.doc") {
+            store.duplicateCollection(collection)
+        }
+        Divider()
+        Button("Move collection up", systemImage: "arrow.up") {
+            store.moveCollection(collection.id, offset: -1)
+        }
+        .disabled(store.workspace.collections.first?.id == collection.id)
+        Button("Move collection down", systemImage: "arrow.down") {
+            store.moveCollection(collection.id, offset: 1)
+        }
+        .disabled(store.workspace.collections.last?.id == collection.id)
+        Divider()
+        Button("Delete collection…", systemImage: "trash", role: .destructive) {
+            store.deleteCollection(collection)
         }
     }
 }
 
 extension WorkbenchStore {
+    func moveCollection(_ id: UUID, offset: Int) {
+        // Resolve the row at action time. An open menu can outlive the ordering it showed.
+        guard canEdit, let source = workspace.collections.firstIndex(where: { $0.id == id }),
+            workspace.collections.indices.contains(source + offset)
+        else { return }
+        workspace.collections.swapAt(source, source + offset)
+    }
+
+    func handleCollectionDrop(_ value: String, on target: UUID) -> Bool {
+        guard canEdit else { return false }
+        if value.hasPrefix("rill.collection."),
+            let id = UUID(uuidString: String(value.dropFirst("rill.collection.".count)))
+        {
+            guard id != target,
+                let source = workspace.collections.firstIndex(where: { $0.id == id }),
+                let destination = workspace.collections.firstIndex(where: { $0.id == target })
+            else { return false }
+            var groups = workspace.collections
+            groups.insert(groups.remove(at: source), at: destination)
+            workspace.collections = groups
+            return true
+        }
+        guard let id = UUID(uuidString: value) else { return false }
+        do {
+            try transferRequest(id, to: target, copy: false)
+            return true
+        } catch {
+            self.error = error.localizedDescription
+            return false
+        }
+    }
+
+    func saveCollection(_ edit: CollectionEdit) throws {
+        guard canEdit else { throw WorkspaceError.unavailable }
+        let collection = edit.collection
+        var copy = workspace
+        if edit.creating { copy.collections.append(collection) }
+        try WorkspaceOperations.renameCollection(collection.id, to: collection.name, in: &copy)
+        guard let index = copy.collections.firstIndex(where: { $0.id == collection.id }) else {
+            throw EditingError.missingItem
+        }
+        copy.collections[index].icon = collection.icon
+        if edit.creating || copy.collections[index].authProfileID != collection.authProfileID {
+            try applyCollectionAuth(collection.authProfileID, for: collection.id, in: &copy)
+        }
+        workspace = copy
+        if edit.creating { focusedCollectionID = collection.id }
+    }
+
     func duplicateCollection(_ collection: RequestCollection) {
         guard canEdit else { return }
         attempt {
@@ -120,13 +171,18 @@ extension WorkbenchStore {
         guard canEdit else { return }
         attempt {
             var copy = workspace
-            try WorkspaceOperations.setCollectionProfile(profileID, collection: id, in: &copy)
-            var session = editor
-            for index in session.drafts.indices where session.drafts[index].collectionID == id {
-                session.drafts[index].updateInheritedProfile(profileID)
-            }
-            if session != editor { editor = session }
+            try applyCollectionAuth(profileID, for: id, in: &copy)
             workspace = copy
         }
+    }
+    private func applyCollectionAuth(_ profileID: UUID?, for id: UUID, in copy: inout Workspace)
+        throws
+    {
+        try WorkspaceOperations.setCollectionProfile(profileID, collection: id, in: &copy)
+        var session = editor
+        for index in session.drafts.indices where session.drafts[index].collectionID == id {
+            session.drafts[index].updateInheritedProfile(profileID)
+        }
+        if session != editor { editor = session }
     }
 }

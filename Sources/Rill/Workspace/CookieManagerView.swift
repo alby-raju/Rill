@@ -27,7 +27,8 @@ struct CookieManagerView: View {
                     subtitle: "Cookie scope for the selected request before redirects or scripts.",
                     icon: "tray.full")
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Done") { dismiss() }.buttonStyle(RillButtonStyle(emphasis: .primary))
+                    .keyboardShortcut(.cancelAction)
             }
             HStack {
                 TextField("Filter by domain or name", text: $filter)
@@ -44,13 +45,13 @@ struct CookieManagerView: View {
                     icon: "tray"
                 ).rillToolPanel()
             } else {
-                ScrollView {
+                RillScrollView {
                     LazyVStack(alignment: .leading, spacing: 10) {
                         ForEach(visible, id: \.self) { cookie in
                             row(cookie)
                         }
-                    }.padding(12)
-                }.rillToolPanel()
+                    }.padding(.vertical, 2)
+                }
             }
             Divider()
             HStack {
@@ -86,8 +87,8 @@ struct CookieManagerView: View {
                     .font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
                 Text(eligibility(cookie)).font(.callout)
                 HStack {
-                    if cookie.isSecure { Text("Secure") }
-                    if cookie.isHTTPOnly { Text("HttpOnly") }
+                    if cookie.isSecure { Label("Secure", systemImage: "lock.fill") }
+                    if cookie.isHTTPOnly { Label("HttpOnly", systemImage: "eye.slash") }
                     if let expires = cookie.expiresDate {
                         Text("Expires \(expires.formatted(date: .abbreviated, time: .shortened))")
                     } else {
@@ -106,7 +107,7 @@ struct CookieManagerView: View {
             } label: {
                 Image(systemName: "trash")
             }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .icon))
-                .accessibilityLabel("Delete cookie \(cookie.name)")
+                .help("Delete cookie").accessibilityLabel("Delete cookie \(cookie.name)")
         }.padding(12).rillToolPanel()
     }
 

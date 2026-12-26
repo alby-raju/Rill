@@ -22,30 +22,19 @@ struct TLSManagerView: View {
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
             }
             HStack(alignment: .top, spacing: RillSpacing.section) {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("PROFILES · \((store.workspace.tlsProfiles ?? []).count)")
-                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    ScrollView {
-                        LazyVStack(spacing: 5) {
-                            ForEach(store.workspace.tlsProfiles ?? []) { profile in
-                                SelectionRow(
-                                    title: profile.name, detail: profile.mode.rawValue,
-                                    icon: profile.mode == .insecure
-                                        ? "exclamationmark.shield" : "lock.shield",
-                                    selected: selection == profile.id
-                                ) { selection = profile.id }
-                            }
-                        }
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    Button("New profile", systemImage: "plus") {
-                        let profile = TLSProfile()
-                        if store.workspace.tlsProfiles == nil { store.workspace.tlsProfiles = [] }
-                        store.workspace.tlsProfiles?.append(profile)
-                        selection = profile.id
-                    }.buttonStyle(RillButtonStyle(emphasis: .primary))
-                }.padding(14)
-                    .frame(width: 205).frame(maxHeight: .infinity)
-                    .rillToolPanel()
+                CredentialSidebar(
+                    title: "PROFILES", count: store.workspace.tlsProfiles?.count ?? 0,
+                    selection: selection, buttonTitle: "New profile", create: createProfile
+                ) {
+                    ForEach(store.workspace.tlsProfiles ?? []) { profile in
+                        SelectionRow(
+                            title: profile.name, detail: profile.mode.rawValue,
+                            icon: profile.mode == .insecure
+                                ? "exclamationmark.shield" : "lock.shield",
+                            selected: selection == profile.id
+                        ) { selection = profile.id }
+                    }
+                }
                 Group {
                     if let profile = (store.workspace.tlsProfiles ?? []).first(where: {
                         $0.id == selection
@@ -56,7 +45,8 @@ struct TLSManagerView: View {
                             title: "No TLS profile selected",
                             detail:
                                 "Create a profile to customize certificate trust or attach a Keychain identity.",
-                            icon: "lock.shield")
+                            icon: "lock.shield"
+                        ).rillToolPanel()
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -64,6 +54,23 @@ struct TLSManagerView: View {
         }.padding(RillSpacing.sheet).frame(width: 850, height: 600).rillToolControls()
             .onAppear { selection = store.workspace.tlsProfiles?.first?.id }
     }
+    private func createProfile() {
+        let profile = TLSProfile()
+        if store.workspace.tlsProfiles == nil { store.workspace.tlsProfiles = [] }
+        store.workspace.tlsProfiles?.append(profile)
+        selection = profile.id
+    }
+
+    private func identityOptions(for profile: TLSProfile) -> [(Data?, String)] {
+        var options: [(Data?, String)] = [(nil, "No client identity")]
+        if let current = profile.identityReference,
+            !identities.contains(where: { $0.reference == current })
+        {
+            options.append((current, profile.identityLabel ?? "Current identity"))
+        }
+        return options + identities.map { (Optional($0.reference), $0.label) }
+    }
+
     private func profileForm(_ original: TLSProfile) -> some View {
         let profile = Binding(
             get: { (store.workspace.tlsProfiles ?? []).first { $0.id == original.id } ?? original },
@@ -86,7 +93,7 @@ struct TLSManagerView: View {
                     setIdentity(nil, on: profile)
                 }
             })
-        return ScrollView {
+        return RillScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 RillSection(
                     title: "Certificate verification",
@@ -97,10 +104,9 @@ struct TLSManagerView: View {
                         .accessibilityLabel("Profile name")
                     RillSelect(
                         title: "Verification", value: original.mode.rawValue,
-                        selection: profile.mode
-                    ) {
-                        ForEach(TLSMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
+                        selection: profile.mode,
+                        options: TLSMode.allCases.map { ($0, $0.rawValue) }
+                    )
                     if profile.wrappedValue.mode == .insecure {
                         Text(
                             "Certificate and hostname verification are disabled for requests selecting this profile. Send asks for explicit confirmation."
@@ -110,7 +116,7 @@ struct TLSManagerView: View {
                         Toggle("Also trust system roots", isOn: profile.includeSystemRoots)
                         Text("\(profile.wrappedValue.anchors.count) custom anchor(s)").font(
                             .caption)
-                        Button("Add DER/PEM certificate…") {
+                        Button("Add DER/PEM certificate…", systemImage: "plus") {
                             let panel = NSOpenPanel()
                             panel.canChooseDirectories = false
                             if panel.runModal() == .OK, let url = panel.url {
@@ -134,7 +140,9 @@ struct TLSManagerView: View {
                                 }
                             }
                         }
-                        Button("Remove custom anchors", role: .destructive) {
+                        Button(
+                            "Remove custom anchors", systemImage: "minus.circle", role: .destructive
+                        ) {
                             profile.wrappedValue.anchors = []
                         }.disabled(profile.wrappedValue.anchors.isEmpty)
                         Text(
@@ -152,21 +160,11 @@ struct TLSManagerView: View {
                         value: original.identityLabel
                             ?? (original.requiresClientIdentity
                                 ? "Choose an identity" : "No client identity"),
-                        selection: identity
-                    ) {
-                        Text("No client identity").tag(nil as Data?)
-                        if let current = original.identityReference,
-                            !identities.contains(where: { $0.reference == current })
-                        {
-                            Text(original.identityLabel ?? "Current identity").tag(
-                                Optional(current))
-                        }
-                        ForEach(identities) { choice in
-                            Text(choice.label).tag(Optional(choice.reference))
-                        }
-                    }
+                        selection: identity,
+                        options: identityOptions(for: original)
+                    )
                     HStack(spacing: RillSpacing.controls) {
-                        Button("Load from Keychain") {
+                        Button("Load from Keychain", systemImage: "key.horizontal") {
                             busy = true
                             store.importing = true
                             Task {
@@ -179,7 +177,7 @@ struct TLSManagerView: View {
                                 }
                             }
                         }
-                        Button("Import PKCS#12…") {
+                        Button("Import PKCS#12…", systemImage: "square.and.arrow.down") {
                             let panel = NSOpenPanel()
                             panel.canChooseDirectories = false
                             guard panel.runModal() == .OK, let url = panel.url else { return }
@@ -220,7 +218,7 @@ struct TLSManagerView: View {
                 Text(
                     "Workspace files store public trust certificates and identity references, never private keys or import passwords. Removing a profile does not remove imported identities from Keychain."
                 ).font(.caption).foregroundStyle(.secondary)
-                Button("Delete TLS profile", role: .destructive) {
+                Button("Delete TLS profile", systemImage: "trash", role: .destructive) {
                     let alert = NSAlert()
                     alert.messageText = "Delete TLS profile?"
                     alert.informativeText =
