@@ -4,7 +4,7 @@ import { randomBytes } from "node:crypto";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { createRequire } from "node:module";
-import { mkdtemp, rm, readFile } from "node:fs/promises";
+import { mkdir, mkdtemp, rm, readFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import assert from "node:assert/strict";
@@ -23,6 +23,50 @@ const args = [
     join(root, "test.sqlite"),
 ];
 if (process.argv[2]) args.push("--tools", resolve(process.argv[2]));
+function waitForSyncServer(child) {
+    return new Promise((resolve, reject) => {
+        let output = "";
+        const timer = setTimeout(
+            () => fail(new Error("Timed out waiting for the sync server")),
+            15000,
+        );
+        function cleanup() {
+            clearTimeout(timer);
+            child.off("exit", exited);
+            child.off("error", fail);
+            child.stdout.off("data", read);
+            child.stdout.off("error", fail);
+        }
+        function fail(error) {
+            cleanup();
+            reject(error);
+        }
+        function exited(code, signal) {
+            fail(
+                new Error(
+                    `Sync server exited during startup (${signal ?? code})`,
+                ),
+            );
+        }
+        function read(chunk) {
+            output += chunk;
+            if (!output.includes("\n")) return;
+            const match = /^Listening on (http:\/\/127\.0\.0\.1:\d+)\r?\n/.exec(
+                output,
+            );
+            if (!match)
+                return fail(
+                    new Error("Unexpected sync server startup message"),
+                );
+            cleanup();
+            resolve(match[1]);
+        }
+        child.once("error", fail);
+        child.once("exit", exited);
+        child.stdout.once("error", fail);
+        child.stdout.on("data", read);
+    });
+}
 let service;
 const echo = createServer(async (req, res) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
@@ -71,10 +115,7 @@ try {
         env: { PATH: process.env.PATH, RILL_SYNC_INVITE: invite },
         stdio: ["ignore", "pipe", "inherit"],
     });
-    const url = String((await once(service.stdout, "data"))[0])
-        .trim()
-        .split(" ")
-        .at(-1);
+    const url = await waitForSyncServer(service);
     const engine = process.env.RILL_BROWSER || "chromium";
     if (engine !== "firefox")
         browser = await { chromium, webkit }[engine].launch({ headless: true });
@@ -86,9 +127,23 @@ try {
         let page;
         if (engine === "firefox") {
             const directory = await mkdtemp(join(root, "profile-"));
+            // On macOS Firefox also opens its application support directory
+            // even with an explicit profile. Keep it inside this test run.
+            let env;
+            if (process.platform === "darwin") {
+                const home = await mkdtemp(join(root, "firefox-home-"));
+                for (const folder of [
+                    "Library/Application Support",
+                    "Library/Caches",
+                    "Downloads",
+                ])
+                    await mkdir(join(home, folder), { recursive: true });
+                env = { ...process.env, HOME: home, CFFIXED_USER_HOME: home };
+            }
             const context = await firefox.launchPersistentContext(directory, {
                 viewport,
                 headless: true,
+                env,
             });
             profiles.push(context);
             page = context.pages()[0] || (await context.newPage());
@@ -213,7 +268,15 @@ try {
         "Use server sending for approved targets in this tab",
     ).check();
     await confirm(b, "Save settings");
-    await click(b, "Send");
+    const [sent] = await Promise.all([
+        b.waitForResponse(
+            (res) =>
+                res.url() === url + "/v1/send" &&
+                res.request().method() === "POST",
+        ),
+        click(b, "Send"),
+    ]);
+    assert.equal(sent.status(), 200);
     await input(b, "Response copy").waitFor();
     const relay = JSON.parse(await input(b, "Response copy").inputValue());
     assert.equal(relay.body, "q=round+trip");
@@ -314,7 +377,11 @@ try {
         await input(a, "URL or description").inputValue(),
         origin + "/from-ai",
     );
-    await a.evaluate(() => navigator.serviceWorker.ready.then(() => true));
+    await a.waitForFunction(
+        () => navigator.serviceWorker?.controller?.state === "activated",
+        undefined,
+        { timeout: 15000 },
+    );
     await a.context().setOffline(true);
     await a.reload();
     await input(a, "URL or description").waitFor();

@@ -5,7 +5,7 @@ To compare offline request preparation with a separately installed HTTPie 3.2.4,
 The initial synthetic cases compare method, target, explicit headers and body bytes.
 The harness isolates HTTPie config and uses offline modes with disposable inputs.
 
-Supply the same pinned client to the fixture suite to add live comparisons. The primary macOS CI job installs HTTPie 3.2.4 in a disposable Python 3.13 environment. HTTPie derives its TLS options from Python's SSL constants, which can vary across builds. CI checks `--offline --ssl=tls1.2` before compiling Swift. The loopback servers and Rill tests still use the runner's default Python.
+Supply the same pinned client to the fixture suite to add live comparisons. The primary macOS CI job installs HTTPie 3.2.4 in a disposable Python 3.13 environment and checks offline request preparation before compiling Swift. HTTPie's accepted TLS names depend on Python's SSL constants. Rill tests `--ssl=tls1.2` directly, including an actual handshake. The loopback servers and Rill tests use the runner's default Python.
 
 ```sh
 RILL_TEST_HTTPIE_PATH=/path/to/http bash scripts/test.sh
@@ -30,7 +30,9 @@ The [runtime check](TERMINAL-INTEGRATION.md#local-verification) tests executable
 and older HTTPie session upgrades in a separate trusted Python environment. See the
 [capability matrix](HTTPIE-COVERAGE.md) for boundaries and verification still needed.
 
-The mTLS fixture requires a client certificate and checks its identity. The terminal test checks the negotiated protocol for forced TLS 1.2 and automatic connections, including TLS 1.3 when the fixture supports it. On Python 3.15+ the fixture advertises the client signature schemes for its RSA and P-256 test keys. In local TLS 1.3 tests, Apple's LibreSSL 3.3.6 rejected the default 33-entry OpenSSL 4.1.1 client signature list with a decode alert, but accepted three different 32-entry lists. External servers that advertise long lists can still expose this system library limitation. The test changes no system trust or client protocol defaults.
+The wrapper verifies all three TLS listeners using the temporary CA and checks the client identity on both mTLS ports. The terminal suite tests automatic protocol negotiation once with an encrypted RSA key, including TLS 1.3 when the fixture supports it. Separate key-format and password cases use explicit TLS 1.2. On Python 3.15+ the fixture advertises the client signature schemes for its RSA and P-256 test keys. In local TLS 1.3 tests, Apple's LibreSSL 3.3.6 rejected the default 33-entry OpenSSL 4.1.1 client signature list with a decode alert, but accepted three different 32-entry lists. External servers that advertise long lists can still expose this system library limitation. The test changes no system trust or client protocol defaults.
+
+The cookie test issues Secure cookies over HTTPS and checks replay over HTTPS and exclusion over HTTP on the same host. For streaming, resume and cancellation, the HTTP fixture holds each response under a unique request ID until the test observes the expected state and releases it. Timeouts bound failed checks.
 
 The transport checks also exercise an authenticated TLS-wrapped CONNECT proxy using a
 disposable CA scoped to the proxy. They verify success with the matching hostname and

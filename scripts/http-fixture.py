@@ -20,7 +20,66 @@ class LoopbackServer(ThreadingHTTPServer):
 
 
 class Handler(BaseHTTPRequestHandler):
-    resume_started = threading.Event()
+    # Separate tokens prevent a previous request from satisfying a later test.
+    pending = set()
+    changed = threading.Condition()
+
+    def held_response(self, token, action):
+        if action in ("ready", "release"):
+            with self.changed:
+                ready = self.changed.wait_for(lambda: token in self.pending, timeout=5)
+                if ready and action == "release":
+                    self.pending.remove(token)
+                    self.changed.notify_all()
+            self.send_response(204 if ready else 503)
+            self.end_headers()
+            return
+
+        if action == "resume":
+            if (
+                self.headers.get("Range") != "bytes=6-"
+                or self.headers.get("If-Range") != '"fixture"'
+            ):
+                self.send_error(400)
+                return
+            self.send_response(206)
+            self.send_header("ETag", '"fixture"')
+            self.send_header("Content-Range", "bytes 6-11/12")
+            self.send_header("Content-Length", "6")
+            self.end_headers()
+            tail = b"second"
+        elif action == "chunks":
+            self.protocol_version = "HTTP/1.1"
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            self.wfile.write(b"1\r\nx\r\n")
+            self.wfile.flush()
+            tail = b"1\r\ny\r\n0\r\n\r\n"
+        elif action == "headers":
+            tail = b""
+        else:
+            self.send_error(404)
+            return
+
+        # Only finish after the test observes a byte or cancels the request.
+        # The deadline bounds failures and never turns buffering into a pass.
+        with self.changed:
+            self.pending.add(token)
+            self.changed.notify_all()
+            if not self.changed.wait_for(lambda: token not in self.pending, timeout=20):
+                self.pending.discard(token)
+                self.close_connection = True
+                return
+        try:
+            if action == "headers":
+                self.send_response(204)
+                self.end_headers()
+            else:
+                self.wfile.write(tail)
+        except (BrokenPipeError, ConnectionResetError):
+            pass
 
     def do_echo(self):
         length = int(self.headers.get("Content-Length", "0"))
@@ -33,7 +92,6 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header(
                 "Set-Cookie", "JSESSIONID=initial; Path=/echo; HttpOnly; SameSite=Strict"
             )
-            self.send_header("Set-Cookie", "private=secret; Path=/echo; Secure")
             self.send_header("Content-Length", "0")
             self.end_headers()
             return
@@ -188,7 +246,6 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/cookie/set":
                 self.send_header("Set-Cookie", "session=fixture; Path=/; HttpOnly")
                 self.send_header("Set-Cookie", "scoped=fixture; Path=/echo/scoped")
-                self.send_header("Set-Cookie", "secure=fixture; Path=/; Secure")
                 self.send_header("Set-Cookie", "foreign=fixture; Domain=example.invalid; Path=/")
             elif self.path == "/cookie/expire":
                 self.send_header("Set-Cookie", "session=expired; Path=/; Max-Age=0")
@@ -207,20 +264,9 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(body)
             return
-        if self.path == "/slow-chunks":
-            self.protocol_version = "HTTP/1.1"
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.send_header("Transfer-Encoding", "chunked")
-            self.end_headers()
-            try:
-                self.wfile.write(b"1\r\nx\r\n")
-                self.wfile.flush()
-                time.sleep(5)
-                self.wfile.write(b"1\r\ny\r\n0\r\n\r\n")
-            except (BrokenPipeError, ConnectionResetError):
-                pass
-            return
+        if self.path.startswith("/hold/") and self.path.count("/") == 3:
+            _, _, token, action = self.path.split("/")
+            return self.held_response(token, action)
         if self.path.startswith("/echo"):
             return self.do_echo()
         if self.path.startswith(("/bytes/", "/chunked/", "/unknown/")):
@@ -264,33 +310,6 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             if self.path == "/download-truncated":
                 self.wfile.write(b"x" * (70 * 1024))
-            return
-        if self.path == "/resume-ready":
-            ready = self.resume_started.wait(timeout=3)
-            body = b"ready" if ready else b"not ready"
-            self.send_response(200 if ready else 503)
-            self.send_header("Content-Length", str(len(body)))
-            self.end_headers()
-            self.wfile.write(body)
-            return
-        if self.path == "/resume-slow":
-            if (
-                self.headers.get("Range") != "bytes=6-"
-                or self.headers.get("If-Range") != '"fixture"'
-            ):
-                self.send_error(400)
-                return
-            self.send_response(206)
-            self.send_header("ETag", '"fixture"')
-            self.send_header("Content-Range", "bytes 6-11/12")
-            self.send_header("Content-Length", "6")
-            self.end_headers()
-            self.resume_started.set()
-            time.sleep(6)
-            try:
-                self.wfile.write(b"second")
-            except (BrokenPipeError, ConnectionResetError):
-                pass
             return
         if self.path in ("/resume", "/resume-restart", "/resume-invalid"):
             full = b"first-second"

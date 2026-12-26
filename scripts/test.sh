@@ -164,36 +164,54 @@ export RILL_TEST_TLS_DIR="$RILL_TLS_DIRECTORY"
 export RILL_TEST_TLS_URL=https://localhost:18750
 export RILL_TEST_MTLS_URL=https://localhost:18751
 export RILL_TEST_SECOND_MTLS_URL=https://localhost:18752
-python3 - "$RILL_TLS_PID" <<'PY_TLS_READY'
+python3 - "$RILL_TLS_PID" "$RILL_TLS_LOG" <<'PY_TLS_READY'
 import http.client
 import os
 import ssl
 import sys
 import time
+from pathlib import Path
 
 pid = int(sys.argv[1])
+log = Path(sys.argv[2])
+directory = Path(os.environ["RILL_TEST_TLS_DIR"])
 deadline = time.monotonic() + 30
-while time.monotonic() < deadline:
-    os.kill(pid, 0)
+
+
+def check_alive():
     try:
-        # This readiness probe connects only to our disposable loopback fixture.
-        connection = http.client.HTTPSConnection(
-            "127.0.0.1", 18750, timeout=0.5, context=ssl._create_unverified_context()
-        )
-        try:
-            connection.request("GET", "/json")
-            response = connection.getresponse()
-            if response.getheader("X-Fixture") == "RillTLS":
-                time.sleep(0.1)
-                os.kill(pid, 0)
-                break
-        finally:
-            connection.close()
-    except OSError:
-        pass
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        sys.exit("The TLS fixture exited before becoming ready.")
+
+
+# The fixture flushes this marker only after binding all three listeners.
+while time.monotonic() < deadline:
+    check_alive()
+    if b"TLS fixtures ready (" in log.read_bytes():
+        break
     time.sleep(0.1)
 else:
-    sys.exit("The TLS fixture did not become ready within 30 seconds.")
+    sys.exit("The TLS fixture did not bind all listeners within 30 seconds.")
+
+# Only this run's disposable CA can authenticate the servers. Both mTLS
+# endpoints also check the peer identity before returning a successful status.
+for port, path in [(18750, "/json"), (18751, "/client-rsa"), (18752, "/client-rsa")]:
+    check_alive()
+    context = ssl.create_default_context(cafile=directory / "ca.pem")
+    if path == "/client-rsa":
+        context.load_cert_chain(directory / "client.pem", directory / "client.key")
+    connection = http.client.HTTPSConnection("localhost", port, timeout=5, context=context)
+    try:
+        connection.request("GET", path)
+        response = connection.getresponse()
+        if response.status != 200 or response.getheader("X-Fixture") != "RillTLS":
+            sys.exit(f"Unexpected TLS fixture response on port {port}: HTTP {response.status}")
+    except (OSError, http.client.HTTPException) as error:
+        sys.exit(f"TLS fixture probe failed on port {port}: {error}")
+    finally:
+        connection.close()
+check_alive()
 PY_TLS_READY
 python3 scripts/test-http-terminal.py "$RILL_TEST_CLI_PATH" --tls-directory "$RILL_TEST_TLS_DIR"
 python3 scripts/test-ad-hoc-transport.py "$RILL_TEST_CLI_PATH" "$RILL_TEST_BASE_URL" --tls-directory "$RILL_TEST_TLS_DIR"

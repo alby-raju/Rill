@@ -614,49 +614,39 @@ def check(binary, root, origin, tls):
         )
         password = ["--cert-key-pass", " rill-fixture "]
         encrypted = ["--cert-key", tls / "client-encrypted.pem", *password]
-        failures = []
+        combo = root / "client-combined.pem"
+        combo.write_bytes((tls / "client.pem").read_bytes() + (tls / "client.key").read_bytes())
+        # Test negotiation once. Key parsing and identity checks should not also
+        # depend on the host libraries' automatic TLS version selection.
+        automatic = "TLSv1.3" if ssl.HAS_TLSv1_3 else "TLSv1.2"
+        fixed = ["--ssl", "tls1.2"]
         for cert, key, path, version in [
             (tls / "client.pem", encrypted, "client-rsa", []),
-            (tls / "client.pem", ["--cert-key", tls / "client.key"], "client-rsa", []),
-            (tls / "client.pem", encrypted, "client-rsa", ["--ssl", "tls1.2"]),
-            (encrypted_pair, password, "client-rsa", []),
+            (tls / "client.pem", encrypted, "client-rsa", fixed),
+            (tls / "client.pem", ["--cert-key", tls / "client.key"], "client-rsa", fixed),
+            (encrypted_pair, password, "client-rsa", fixed),
+            (combo, [], "client-rsa", fixed),
             (
                 tls / "ec-client.pem",
                 ["--cert-key", tls / "ec-client-encrypted.pem", *password],
                 "client-ec",
-                [],
+                fixed,
             ),
         ]:
-            try:
-                headers = run(
-                    "--debug",
-                    "--print=h",
-                    "--verify",
-                    tls / "ca.pem",
-                    "--cert",
-                    cert,
-                    *key,
-                    *version,
-                    "--check-status",
-                    "https://localhost:18751/" + path,
-                )
-            except AssertionError as error:
-                # Exercise every identity and protocol before failing the suite.
-                _, code, stderr, _ = error.args[0]
-                failures.append(
-                    (
-                        cert.name,
-                        "encrypted" if "--cert-key-pass" in key else "plain",
-                        version[-1] if version else "auto",
-                        code,
-                        stderr,
-                    )
-                )
-            else:
-                negotiated = "TLSv1.2" if version or not ssl.HAS_TLSv1_3 else "TLSv1.3"
-                assert f"x-fixture-tls: {negotiated}".lower().encode() in headers.lower(), headers
-        assert not failures, failures
-        automatic = "TLSv1.3" if ssl.HAS_TLSv1_3 else "TLSv1.2"
+            headers = run(
+                "--debug",
+                "--print=h",
+                "--verify",
+                tls / "ca.pem",
+                "--cert",
+                cert,
+                *key,
+                *version,
+                "--check-status",
+                "https://localhost:18751/" + path,
+            )
+            negotiated = "TLSv1.2" if version else automatic
+            assert f"x-fixture-tls: {negotiated}".lower().encode() in headers.lower(), headers
         print(
             f"PASS terminal mTLS: RSA, encrypted RSA/EC, combined PEM, TLSv1.2 and auto ({automatic})"
         )
@@ -665,6 +655,7 @@ def check(binary, root, origin, tls):
             tls / "ca.pem",
             "--cert",
             encrypted_pair,
+            *fixed,
             "--cert-key-pass",
             "wrong",
             "--check-status",
@@ -684,6 +675,7 @@ def check(binary, root, origin, tls):
                 tls / "client.pem",
                 "--cert-key",
                 tls / "client-encrypted.pem",
+                *fixed,
                 *prompt,
                 "--check-status",
                 "https://localhost:18751/client-rsa",
@@ -763,18 +755,6 @@ def check(binary, root, origin, tls):
         exchange(*session, "--session", "custom", echo, "User-Agent:client", "Accept:text/html")
         defaults = run("--offline", "--session", "custom", echo).lower()
         assert b"user-agent: client" in defaults and b"accept: text/html" in defaults
-        run(
-            "--verify",
-            tls / "ca.pem",
-            "--cert",
-            tls / "client.pem",
-            "--cert-key",
-            tls / "client.key",
-            "https://localhost:18751/",
-        )
-        combo = root / "client-combined.pem"
-        combo.write_bytes((tls / "client.pem").read_bytes() + (tls / "client.key").read_bytes())
-        run("--verify", tls / "ca.pem", "--cert", combo, "https://localhost:18751/")
     print("PASS terminal request, transport, output, proxy, authentication and session exercises")
 
 
@@ -836,7 +816,6 @@ def check_contract(command, root, origin, *, native):
     assert bearer["headers"]["Authorization"] == "Bearer synthetic"
     assert not run("--offline", "--ssl=bogus", url, code=1)
     assert not run("--ssl=bogus", origin + "/must-not-send", code=1)
-    assert b"GET /a HTTP/" in run("--offline", "--ssl=tls1.2", url)
 
     target = origin + "/routing"
     # A local HTTP proxy receives absolute-form paths. A direct connection
@@ -988,6 +967,8 @@ def check_contract(command, root, origin, *, native):
             ]
             == "/routing"
         )
+        # HTTPie derives accepted protocol names from the host Python SSL build.
+        assert b"GET /a HTTP/" in run("--offline", "--ssl=tls1.2", url)
         run("--offline", "--ssl=tls1.1", url, code=1)
         run("--offline", "--ciphers=", url, code=1)
         run("--offline", "--cert=fake", origin, code=2)

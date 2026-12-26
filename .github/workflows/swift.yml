@@ -143,7 +143,6 @@ jobs:
           echo "$RILL_FORMAT_SHA  $RUNNER_TEMP/shfmt" | shasum -a 256 -c -
           chmod +x "$RUNNER_TEMP/shfmt"
           RILL_RUFF="$RUNNER_TEMP/format-tools/bin/ruff" RILL_SHFMT="$RUNNER_TEMP/shfmt" bash scripts/format.sh --check
-      # HTTPie 3.2.4 derives its --ssl choices from legacy Python ssl constants.
       # Keep the system Python / OpenSSL for the actual Rill test servers.
       - name: Select a compatible Python for the HTTPie reference only
         if: matrix.runner == 'macos-15' && matrix.xcode == '26.3'
@@ -161,7 +160,7 @@ jobs:
           "$RUNNER_TEMP/reference-httpie/bin/pip" install --disable-pip-version-check httpie==3.2.4
           export HTTPIE_CONFIG_DIR="$RUNNER_TEMP/reference-preflight"
           "$RUNNER_TEMP/reference-httpie/bin/http" -I --ignore-netrc --pretty=none \
-            --offline --ssl=tls1.2 https://example.invalid/a
+            --offline https://example.invalid/a
           echo "RILL_TEST_HTTPIE_PATH=$RUNNER_TEMP/reference-httpie/bin/http" >> "$GITHUB_ENV"
       - name: Run unit and loopback integration tests
         env:
