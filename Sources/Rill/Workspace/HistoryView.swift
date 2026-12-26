@@ -15,7 +15,8 @@ struct HistoryView: View {
                     subtitle: "Inspect captured responses and compare JSON snapshots.",
                     icon: "clock.arrow.circlepath")
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                Button("Done") { dismiss() }.buttonStyle(RillButtonStyle(emphasis: .primary))
+                    .keyboardShortcut(.defaultAction)
             }
             HStack {
                 Text(store.historyStatus).font(.caption).foregroundStyle(.secondary)
@@ -23,7 +24,7 @@ struct HistoryView: View {
                 if let selected = store.workspace.history.first(where: {
                     $0.id == store.inspectedHistoryID
                 }) {
-                    Menu(comparing ? "Comparing…" : "Compare JSON with…") {
+                    RillMenu(comparing ? "Comparing…" : "Compare JSON with…") {
                         ForEach(store.workspace.history.filter { $0.id != selected.id }) { other in
                             Button(
                                 other.requestName + " · "
@@ -51,19 +52,27 @@ struct HistoryView: View {
                                 }
                             }
                         }
-                    }.disabled(comparing)
+                    }.rillMenu(size: .compact)
+                        .disabled(comparing || store.workspace.history.count < 2)
                 }
             }
             HSplitView {
                 List(selection: $store.inspectedHistoryID) {
                     ForEach(store.workspace.history) { exchange in
-                        VStack(alignment: .leading) {
-                            Text("\(exchange.status) · \(exchange.requestName)")
-                            Text(exchange.date, style: .time).font(.caption).foregroundStyle(
-                                .secondary)
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(exchange.requestName).font(.body.weight(.medium)).lineLimit(2)
+                            HStack {
+                                Text("HTTP \(exchange.status)").fontWeight(.semibold)
+                                    .foregroundStyle(
+                                        exchange.status < 400 ? RillPalette.accent : Color.orange)
+                                Text(exchange.date.formatted(date: .omitted, time: .standard))
+                                    .foregroundStyle(.secondary)
+                            }.font(.caption.monospacedDigit())
                         }.tag(exchange.id).padding(.vertical, 5)
                     }
-                }.frame(minWidth: 200, idealWidth: 250)
+                }
+                .listStyle(.plain).scrollContentBackground(.hidden)
+                .frame(minWidth: 200, idealWidth: 250, maxWidth: 320)
                 if store.workspace.history.isEmpty {
                     RillToolEmpty(
                         title: "No responses captured",
@@ -86,7 +95,7 @@ struct HistoryView: View {
                     store.clearHistory()
                 }
             }
-        }.padding(RillSpacing.sheet).frame(width: 1000, height: 600).rillToolControls()
+        }.padding(RillSpacing.sheet).rillSheetFrame(width: 1000, height: 600).rillToolControls()
             .onDisappear { comparisonTask?.cancel() }
             .sheet(
                 isPresented: Binding(
@@ -94,14 +103,19 @@ struct HistoryView: View {
             ) {
                 VStack {
                     HStack {
-                        Text("Semantic JSON comparison").font(.title2)
+                        Label("Semantic JSON comparison", systemImage: "arrow.left.arrow.right")
+                            .font(.title2.weight(.semibold))
                         Spacer()
-                        Button("Done") { comparison = nil }.keyboardShortcut(.defaultAction)
+                        Button("Done") { comparison = nil }.buttonStyle(
+                            RillButtonStyle(emphasis: .primary)
+                        ).keyboardShortcut(.defaultAction)
                     }
                     ScrollView([.vertical, .horizontal]) {
                         Text(comparison ?? "").font(.system(.body, design: .monospaced))
                             .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                    }
+                            .padding(RillSpacing.section)
+                    }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                        .rillToolPanel()
                 }.padding(RillSpacing.sheet).frame(width: 750, height: 550).rillToolControls()
             }
     }

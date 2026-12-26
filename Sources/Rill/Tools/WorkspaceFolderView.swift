@@ -12,37 +12,46 @@ struct WorkspaceFolderView: View {
     @ViewState private var showPreview = false
 
     var body: some View {
-        ScrollView {
+        RillScrollView {
             VStack(alignment: .leading, spacing: 12) {
-                Text(
-                    "Choose a dedicated folder on this Mac or in storage you already sync. Rill checks and transfers only when asked. Wait for the other device to finish syncing before continuing."
-                )
-                HStack {
-                    Button("Choose folder…") { choose() }
-                    Text(folder?.path ?? "No folder selected").lineLimit(1).truncationMode(.middle)
+                RillSection(
+                    title: "Sync folder",
+                    subtitle:
+                        "Choose a dedicated folder on this Mac or in storage you already sync. Rill checks and transfers only when asked. Wait for the other device to finish syncing before continuing.",
+                    icon: "folder"
+                ) {
+                    HStack {
+                        Button("Choose folder…") { choose() }
+                        Text(folder?.path ?? "No folder selected").lineLimit(1).truncationMode(
+                            .middle
+                        )
                         .textSelection(.enabled)
-                    Spacer()
-                    if store.linkedFolder != nil {
-                        Button("Unlink") {
-                            store.forgetSyncFolder()
-                            load()
-                            message = "Disconnected. Both copies remain in place."
+                        Spacer()
+                        if store.linkedFolder != nil {
+                            Button("Unlink") {
+                                store.forgetSyncFolder()
+                                load()
+                                message = "Disconnected. Both copies remain in place."
+                            }
+                            .help("Remove the local link without deleting any files.")
                         }
-                        .help("Remove the local link without deleting any files.")
-                    }
-                    Button("Show recovery copies") { NSWorkspace.shared.open(store.syncRecovery) }
+                        Button("Show recovery copies") {
+                            NSWorkspace.shared.open(store.syncRecovery)
+                        }
                         .disabled(!FileManager.default.fileExists(atPath: store.syncRecovery.path))
-                }
-                if let link = store.linkedFolder {
-                    Text("Last transfer \(link.date.formatted()) · \(link.folder.path)").font(
-                        .caption)
+                    }
+                    if let link = store.linkedFolder {
+                        Text("Last transfer \(link.date.formatted()) · \(link.folder.path)")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                 }
                 SyncSelection(selection: $selection)
                 HStack {
-                    Button("Review status") { check() }.disabled(folder == nil)
+                    Button("Review status", systemImage: "arrow.triangle.2.circlepath") { check() }
+                        .disabled(folder == nil)
                     if busy { ProgressView().controlSize(.small) }
                     if let plan {
-                        Text(plan.status.rawValue).bold()
+                        RillToolStatus(title: plan.status.rawValue, active: plan.status == .current)
                         Spacer()
                         if plan.status.canPublish || plan.status.canImport {
                             Button("Review JSON…") { showPreview = true }
@@ -89,13 +98,20 @@ struct WorkspaceFolderView: View {
             preview = ""
         }
         .sheet(isPresented: $showPreview) {
-            VStack(alignment: .leading) {
-                Button("Done") { showPreview = false }.keyboardShortcut(.cancelAction)
-                ScrollView {
-                    Text(verbatim: preview).font(.system(.caption, design: .monospaced))
-                        .textSelection(.enabled)
+            VStack(alignment: .leading, spacing: RillSpacing.section) {
+                HStack {
+                    RillToolHeading(
+                        title: "Review JSON", subtitle: "Check the transfer for private data.",
+                        icon: "curlybraces")
+                    Spacer()
+                    Button("Done") { showPreview = false }.keyboardShortcut(.cancelAction)
                 }
-            }.padding().frame(width: 740, height: 530)
+                RillScrollView {
+                    Text(verbatim: preview).font(.system(.callout, design: .monospaced))
+                        .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(RillSpacing.section)
+                }.rillToolPanel()
+            }.padding(RillSpacing.sheet).frame(width: 740, height: 530).rillToolControls()
         }
     }
     private func load() {
@@ -184,7 +200,7 @@ struct SyncSelection: View {
             subtitle: "Check items to publish. A first import creates a new selection.",
             icon: "checklist"
         ) {
-            HStack(alignment: .top) {
+            HStack(alignment: .top, spacing: RillSpacing.section) {
                 VStack(alignment: .leading) {
                     Text("Saved collections").font(.headline)
                     ForEach(store.workspace.collections) { item in
@@ -200,10 +216,10 @@ struct SyncSelection: View {
                             item.name, isOn: contains(item.id, in: $selection.environments))
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
-            }.toggleStyle(.checkbox)
+            }
             Text(
                 "Drafts, Keychain data, auth and TLS profiles, hooks, history, local environments, masked variables’ values and attachments stay out. URLs, ordinary fields and bodies are plain text. Review JSON for private data."
-            ).font(.caption)
+            ).font(.caption).foregroundStyle(.secondary)
         }
     }
     private func contains(_ id: UUID, in items: Binding<Set<UUID>>) -> Binding<Bool> {

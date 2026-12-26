@@ -8,7 +8,7 @@ struct BrokerWorkbenchView: View {
                 Label("MQTT / AMQP", systemImage: "antenna.radiowaves.left.and.right")
             }
             KafkaWorkbenchView().tabItem { Label("Kafka", systemImage: "arrow.triangle.branch") }
-        }.frame(width: 1100, height: 810)
+        }.rillSheetFrame(width: 1100, height: 810).tint(RillPalette.accent)
     }
 }
 struct MQTTAMQPWorkbenchView: View {
@@ -55,16 +55,18 @@ struct MQTTAMQPWorkbenchView: View {
                 "Explicit broker connections. mqtt/tcp use plaintext; mqtts/ssl and wss verify system TLS trust and hostname. ws/wss negotiate mqtt and preserve path/query. No automatic reconnect or redirects. AMQP uses existing queues only: consumption acknowledges received messages and can remove them from the queue. Default-exchange publishing requires broker confirms. Settings and message timelines are transient; passwords can use selected-environment or named-secret templates."
             ).font(.caption).foregroundStyle(.secondary)
             HSplitView {
-                ScrollView {
+                RillScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         Label("Connection", systemImage: "link").font(.headline)
-                        Picker("Protocol", selection: $protocolName) {
-                            Text("MQTT").tag("MQTT")
-                            Text("AMQP 0-9-1").tag("AMQP")
-                        }.disabled(running || busy)
+                        RillSegments(
+                            title: "Protocol", selection: $protocolName,
+                            options: [("MQTT", "MQTT"), ("AMQP", "AMQP 0-9-1")]
+                        ).disabled(running || busy)
                         connectionSettings.disabled(running || busy)
                         HStack {
-                            Button("Connect") { connect() }.disabled(running || busy)
+                            Button("Connect") { connect() }
+                                .buttonStyle(RillButtonStyle(emphasis: .primary))
+                                .disabled(running || busy)
                             Button("Disconnect") { stop() }.disabled(!running && !busy)
                         }
                         Divider()
@@ -82,11 +84,14 @@ struct MQTTAMQPWorkbenchView: View {
                                 ? "Concrete publish topic" : "Existing destination queue",
                             text: $topic)
                         if protocolName == "MQTT" {
-                            Picker("QoS", selection: $qos) {
-                                ForEach(MQTTQoS.allCases, id: \.self) {
-                                    Text(String($0.rawValue)).tag($0)
-                                }
-                            }.pickerStyle(.segmented)
+                            HStack {
+                                Text("Quality of service").foregroundStyle(.secondary)
+                                Spacer()
+                                RillSegments(
+                                    title: "QoS", selection: $qos,
+                                    options: MQTTQoS.allCases.map { ($0, String($0.rawValue)) }
+                                ).frame(width: RillControlWidth.selector)
+                            }
                             Toggle("Retain published message", isOn: $retain)
                         }
                         Toggle("Structured CloudEvent 1.0", isOn: $cloudEvent)
@@ -111,7 +116,7 @@ struct MQTTAMQPWorkbenchView: View {
                 VStack(alignment: .leading) {
                     if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
                     Label("Session timeline", systemImage: "clock").font(.headline)
-                    ScrollView {
+                    RillScrollView {
                         LazyVStack(alignment: .leading, spacing: 10) {
                             if timeline.isEmpty {
                                 RillToolEmpty(
@@ -137,7 +142,9 @@ struct MQTTAMQPWorkbenchView: View {
                     ).foregroundStyle(.secondary)
                 }.padding(.leading, 12).frame(minWidth: 400)
             }
-        }.padding(RillSpacing.sheet).frame(width: 1080, height: 760).rillToolControls()
+        }.padding(RillSpacing.sheet).frame(
+            maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading
+        ).rillToolControls()
             .onDisappear { stop() }
             .onChange(of: protocolName) { _, value in
                 stop()
@@ -150,9 +157,16 @@ struct MQTTAMQPWorkbenchView: View {
     private var connectionSettings: some View {
         VStack(alignment: .leading, spacing: 10) {
             TextField("Broker endpoint", text: $configuration.endpoint)
+                .font(.system(.body, design: .monospaced))
             if protocolName == "MQTT" {
-                Picker("MQTT version", selection: $configuration.version) {
-                    ForEach(MQTTVersion.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                HStack {
+                    Text("MQTT version").foregroundStyle(.secondary)
+                    Spacer()
+                    RillSelect(
+                        title: "MQTT version", value: configuration.version.rawValue,
+                        selection: $configuration.version,
+                        options: MQTTVersion.allCases.map { ($0, $0.rawValue) }
+                    ).frame(width: RillControlWidth.selector)
                 }
                 TextField("Client identifier", text: $configuration.clientID)
             } else {
@@ -161,9 +175,10 @@ struct MQTTAMQPWorkbenchView: View {
             TextField("Username", text: $configuration.username)
             SecureField("Password or {{secret:name}}", text: $configuration.password)
             HStack {
-                Text("Operation timeout (seconds)")
+                Text("Operation timeout (seconds)").foregroundStyle(.secondary)
+                Spacer()
                 TextField("Timeout", value: $configuration.timeout, format: .number).frame(
-                    width: 70)
+                    width: RillControlWidth.number)
             }
         }
     }

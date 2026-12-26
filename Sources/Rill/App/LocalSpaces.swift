@@ -147,7 +147,7 @@ struct LocalSpacesMenu: View {
     @EnvironmentObject private var spaces: LocalSpaces
     @EnvironmentObject private var store: WorkbenchStore
     var body: some View {
-        Menu {
+        RillMenu {
             Button("Open workspace tab") { store.openSpaceTab() }
             Button("New workspace…") { spaces.editName(create: true) }
             Button("Rename workspace…") { spaces.editName(create: false) }
@@ -163,9 +163,11 @@ struct LocalSpacesMenu: View {
         } label: {
             HStack {
                 WorkspaceIconView(icon: store.workspace.icon)
-                Text(spaces.title).lineLimit(1)
+                Text(spaces.title).font(.body.weight(.medium)).lineLimit(1)
+                Spacer(minLength: 0)
             }
         }
+        .rillMenu()
         .disabled(!store.canEdit || store.running)
         .accessibilityLabel("Switch local workspace")
         .help("Each workspace has separate requests, tabs, cookies and response history.")

@@ -14,7 +14,7 @@ Compose requests, inspect responses, run API workflows, and explore live protoco
 
 [Download Rill 0.4.6-dev.1](https://github.com/alby-raju/Rill/releases/tag/v0.4.6-dev.1) for **macOS 15+**. Choose the `arm64` installer for Apple Silicon or the `x86_64` installer for Intel. The preview includes the native app, a standalone CLI archive for each architecture, and a verification kit.
 
-Development installers are ad-hoc signed. Paid Developer ID signing and notarization are deferred. See [installation and release notes](docs/RELEASE.md) for the exact distribution status and remaining acceptance gates.
+The published preview and CI development builds use ad hoc signatures. [Developer ID setup](docs/RELEASE.md) is underway. Signing and notarization of a release, Gatekeeper acceptance and upgrades remain unverified.
 
 ## Current source and roadmap
 

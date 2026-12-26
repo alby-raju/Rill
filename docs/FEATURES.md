@@ -22,6 +22,8 @@ Default bounds include a 32 MiB workspace, 16 MiB HTTP response, 512 KiB preview
 
 ### Working with requests and responses
 
+- **New request** opens a chooser for a blank request, REST, JSON, bearer token or GraphQL. Choose a destination collection or **Unfiled** before creating the request. **⌘N** starts a blank request immediately.
+- Right-click a collection or click its **…** button. **Rename and edit…** changes its name, icon, color and inherited authentication. Use **Move collection up** or **Move collection down**, or drag a collection onto another collection to take its position.
 - Use **Preview** before sending or alongside the last result. It resolves the active environment, masks query and custom header values, and shows deferred credentials or uploads. Dynamic values can change. Open Cookies to check which rules apply to the URL.
 - Press **⌘L** to edit the URL, **⌥⌘V** to insert a variable or visit its definition and **⇧⌘[** or **⇧⌘]** to switch tabs. The tab strip shows the method and last available status. Section menus keep hidden tabs accessible in compact panes.
 - **⌥⌘F** searches the displayed response text. Formatting colors only the visible JSON region and a small margin. **Create test** opens a separate draft with an expected status. Review its checks and press **⌘S** to keep it.
@@ -87,7 +89,7 @@ Git init/status/export/commit operate only on an explicitly selected portable ch
 
 ## Release acceptance
 
-Developer ID signing/notarization are deferred. Fresh supported-Mac installs, upgrades/Keychain behavior, VoiceOver/keyboard/contrast/reduced motion, independent real services and full capability sign-off remain separate release gates. See [RELEASE.md](RELEASE.md) and [ROADMAP.md](../ROADMAP.md).
+The published preview and CI development builds use ad hoc signatures. [Release preparation](RELEASE.md) supports Developer ID signing and notarization. Verification still requires signed artifacts, Gatekeeper checks on fresh Macs and upgrades that preserve Keychain access. VoiceOver, keyboard navigation, contrast, reduced motion, independent services and full capability sign-off remain separate [roadmap](../ROADMAP.md) items.
 
 ### Collection import and navigation
 

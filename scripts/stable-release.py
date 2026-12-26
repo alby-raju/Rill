@@ -201,7 +201,7 @@ def build(args, images):
         "dist/Rill.app/Contents/Info.plist",
     )
     gate(args)
-    run("/bin/bash", "scripts/sign-and-notarize.sh")
+    run("/bin/bash", "scripts/sign-and-notarize.sh", "stable", "--team", args.team)
     inspect_image(image, args, arch)
     target.parent.mkdir(parents=True, exist_ok=True)
     with image.open("rb") as source, target.open("xb") as result:

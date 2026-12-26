@@ -101,21 +101,28 @@ struct CommandImportView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("Import request").font(.title2)
+                RillToolHeading(
+                    title: "Import request",
+                    subtitle:
+                        "Paste a command or HAR log, then review the request before importing.",
+                    icon: "square.and.arrow.down")
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            Text(
-                "Paste one command or a HAR JSON log. Review the selected request before Apply. Unsupported data fails explicitly."
-            ).font(.caption).foregroundStyle(.secondary)
-            Picker("Input mode", selection: $har) {
-                Text("cURL / HTTPie").tag(false)
-                Text("HAR 1.2 JSON").tag(true)
-            }.pickerStyle(.segmented)
-            TextEditor(text: $input).font(.system(.body, design: .monospaced)).frame(minHeight: 160)
-            Button(parsing ? "Parsing…" : "Preview import") {
-                review()
-            }.disabled(parsing || input.isEmpty)
+            HStack {
+                RillSegments(
+                    title: "Input mode", selection: $har,
+                    options: [(false, "cURL / HTTPie"), (true, "HAR 1.2 JSON")]
+                )
+                .frame(maxWidth: 310)
+                Spacer()
+                Button(parsing ? "Parsing…" : "Preview import", systemImage: "eye") {
+                    review()
+                }.disabled(parsing || input.isEmpty)
+            }
+            TextEditor(text: $input).font(.system(.body, design: .monospaced))
+                .scrollContentBackground(.hidden).padding(10).rillToolPanel().frame(minHeight: 135)
+                .accessibilityLabel(har ? "HAR JSON log" : "cURL or HTTPie command")
             if let needed {
                 Text(needed.localizedDescription).font(.callout)
                 Button("Select replacement file…") { choose(needed) }
@@ -127,17 +134,23 @@ struct CommandImportView: View {
                 }
             }
             if har && !entries.isEmpty {
-                Picker("Captured request", selection: $entryIndex) {
-                    ForEach(entries.indices, id: \.self) { Text(entries[$0].request.name).tag($0) }
-                }.onChange(of: entryIndex) { _, index in
+                RillSelect(
+                    title: "Captured request",
+                    value: entries.indices.contains(entryIndex)
+                        ? entries[entryIndex].request.name : "Choose a request",
+                    selection: $entryIndex,
+                    options: entries.indices.map { ($0, entries[$0].request.name) }
+                ).onChange(of: entryIndex) { _, index in
                     if entries.indices.contains(index) { preview = entries[index] }
                 }
             }
             if let preview {
-                ScrollView {
+                RillScrollView {
                     VStack(alignment: .leading, spacing: 8) {
-                        Text(preview.request.method.rawValue + " " + preview.request.url)
-                            .textSelection(.enabled)
+                        HStack(alignment: .firstTextBaseline) {
+                            RequestMethodBadge(method: preview.request.method.rawValue)
+                            Text(preview.request.url).textSelection(.enabled)
+                        }
                         Text(
                             "Body: " + (preview.request.bodyMode?.rawValue ?? "Raw text")
                                 + " · Auth: " + preview.request.auth.rawValue)
@@ -158,13 +171,15 @@ struct CommandImportView: View {
                             Text($0.element).font(.caption).foregroundStyle(.secondary)
                         }
                     }.frame(maxWidth: .infinity, alignment: .leading)
-                }.frame(maxHeight: 190)
+                        .padding(RillSpacing.section)
+                }.frame(maxHeight: 190).rillToolPanel()
                 HStack {
                     Spacer()
                     Button("Open as unsaved draft") { openDraft(preview) }.disabled(store.running)
                     Button("Apply Import") {
                         Task { if await store.importCommand(preview) { dismiss() } }
-                    }.keyboardShortcut(.defaultAction)
+                    }.buttonStyle(RillButtonStyle(emphasis: .primary)).keyboardShortcut(
+                        .defaultAction)
                 }
             }
             if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }

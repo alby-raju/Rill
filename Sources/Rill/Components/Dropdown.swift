@@ -1,0 +1,158 @@
+import AppKit
+import SwiftUI
+
+/// A popover's preferred edge is advisory on macOS. A child panel lets us keep the
+/// top of the list below its trigger even inside a clipped native split pane.
+extension View {
+    func rillDropdown<Panel: View>(
+        isPresented: Binding<Bool>,
+        @ViewBuilder panel: @escaping (CGFloat, @escaping () -> Void) -> Panel
+    ) -> some View {
+        background {
+            if isPresented.wrappedValue {
+                DropdownAnchor(isPresented: isPresented, panel: panel)
+                    .allowsHitTesting(false).accessibilityHidden(true)
+            }
+        }
+    }
+}
+
+private struct DropdownAnchor<Panel: View>: NSViewRepresentable {
+    @Binding var isPresented: Bool
+    var panel: (CGFloat, @escaping () -> Void) -> Panel
+
+    func makeNSView(context: Context) -> Anchor { Anchor() }
+    func updateNSView(_ anchor: Anchor, context: Context) {
+        // Wait for the actual button bounds, including a newly inserted List row.
+        anchor.present = { [weak anchor] in
+            guard let anchor, isPresented, anchor.panel == nil, let owner = anchor.window,
+                !anchor.visibleRect.isEmpty
+            else { return }
+            let trigger = owner.convertToScreen(anchor.convert(anchor.bounds, to: nil))
+            let point = NSPoint(x: trigger.midX, y: trigger.midY)
+            guard
+                let screen = NSScreen.screens.first(where: { $0.frame.contains(point) })
+                    ?? owner.screen
+            else { return }
+            let visible = screen.visibleFrame.insetBy(dx: 8, dy: 8)
+            let top = min(visible.maxY, trigger.minY - 6)
+            let space = floor(top - visible.minY)
+            // At the physical screen edge there may not even be room for one item.
+            // Let a sheet descend from the window instead of reversing the menu.
+            let useSheet = space < 56
+            let maxHeight = useSheet ? min(360, visible.height) : min(380, space)
+            let surface = DropdownWindow()
+            let close: () -> Void = { [weak anchor] in anchor?.dismiss() }
+            let content = panel(maxHeight, close)
+                .foregroundStyle(Color.primary)
+                .tint(RillPalette.accent)
+                .modifier(RillGlassSurface(cornerRadius: 16))
+                .onExitCommand { close() }
+            surface.appearance = owner.effectiveAppearance
+            let host = NSHostingController(rootView: content)
+            host.sizingOptions = []
+            let size = host.sizeThatFits(in: NSSize(width: visible.width, height: maxHeight))
+            let width = min(visible.width, ceil(size.width))
+            let height = min(maxHeight, ceil(size.height))
+            let origin = NSPoint(
+                x: max(visible.minX, min(trigger.minX, visible.maxX - width)),
+                y: max(visible.minY, top - height))
+            surface.contentViewController = host
+            surface.setFrame(
+                NSRect(origin: origin, size: NSSize(width: width, height: height)), display: false)
+            anchor.panel = surface
+            anchor.onDismiss = { isPresented = false }
+            surface.delegate = anchor
+            if useSheet {
+                owner.beginSheet(surface)
+            } else {
+                owner.addChildWindow(surface, ordered: .above)
+                surface.makeKeyAndOrderFront(nil)
+            }
+            anchor.observe(owner)
+        }
+        anchor.schedulePresentation()
+    }
+    static func dismantleNSView(_ anchor: Anchor, coordinator: ()) {
+        anchor.present = nil
+        anchor.onDismiss = nil
+        anchor.dismiss()
+    }
+
+    final class Anchor: NSView, NSWindowDelegate {
+        var present: (() -> Void)?
+        var panel: DropdownWindow?
+        func schedulePresentation() {
+            guard panel == nil, window != nil else { return }
+            DispatchQueue.main.async { [weak self] in self?.present?() }
+        }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            schedulePresentation()
+        }
+        override func layout() {
+            super.layout()
+            schedulePresentation()
+        }
+        override func hitTest(_ point: NSPoint) -> NSView? { nil }
+        var onDismiss: (() -> Void)?
+        private var monitor: Any?
+
+        func observe(_ owner: NSWindow) {
+            for name in [
+                NSWindow.willStartLiveResizeNotification, NSWindow.willCloseNotification,
+                NSWindow.willMoveNotification,
+            ] {
+                NotificationCenter.default.addObserver(
+                    self, selector: #selector(ownerChanged(_:)),
+                    name: name, object: owner)
+            }
+            monitor = NSEvent.addLocalMonitorForEvents(
+                matching: [.leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
+            ) { [weak self] event in
+                guard let self, let panel, event.window !== panel else { return event }
+                let trigger =
+                    event.window === window
+                    && bounds.contains(convert(event.locationInWindow, from: nil))
+                dismiss()
+                return trigger && event.type == .leftMouseDown ? nil : event
+            }
+        }
+        func windowDidResignKey(_ notification: Notification) { dismiss() }
+        @objc private func ownerChanged(_ notification: Notification) { dismiss() }
+        func dismiss() {
+            guard let panel else { return }
+            present = nil
+            self.panel = nil
+            panel.delegate = nil
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+            NotificationCenter.default.removeObserver(self)
+            if let parent = panel.sheetParent {
+                parent.endSheet(panel)
+            } else {
+                let owner = panel.parent
+                let restore = panel.isKeyWindow
+                owner?.removeChildWindow(panel)
+                panel.orderOut(nil)
+                if restore { owner?.makeKey() }
+            }
+            onDismiss?()
+            onDismiss = nil
+        }
+    }
+}
+
+private final class DropdownWindow: NSPanel {
+    init() {
+        super.init(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
+        isReleasedWhenClosed = false
+        isOpaque = false
+        backgroundColor = .clear
+        hasShadow = true
+        animationBehavior = .none
+        worksWhenModal = true
+    }
+    override var canBecomeKey: Bool { true }
+
+}

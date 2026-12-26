@@ -13,47 +13,13 @@ struct ResponseView: View {
     var body: some View {
         GeometryReader { viewport in
             pane(
-                compact: viewport.size.height < 300 && viewport.size.width >= 540,
+                compact: viewport.size.height < 360 && viewport.size.width >= 540,
                 narrow: viewport.size.width < 420)
         }
     }
     private func pane(compact: Bool, narrow: Bool) -> some View {
         VStack(spacing: 0) {
-            HStack(spacing: narrow ? 10 : 18) {
-                if !narrow || exchange == nil {
-                    Text(workbench && !running && exchange == nil ? "LIVE PREVIEW" : "RESPONSE")
-                        .font(
-                            .system(size: 10, weight: .semibold, design: .monospaced)
-                        )
-                        .foregroundStyle(.secondary)
-                }
-                if compact, let exchange { validationBanner(exchange, compact: true) }
-                if !narrow || exchange == nil { Spacer(minLength: 0) }
-                if let exchange {
-                    Label("HTTP \(exchange.status)", systemImage: "circle.fill").foregroundStyle(
-                        exchange.status < 400 ? Color.green : Color.orange)
-                    Text(String(format: "%.0f ms", exchange.duration * 1000))
-                    Text(
-                        ByteCountFormatter.string(
-                            fromByteCount: Int64(exchange.body.count), countStyle: .file))
-                    if narrow { Spacer(minLength: 0) }
-                    copyMenu(exchange)
-                    if workbench {
-                        Button {
-                            store.makeResponseTest()
-                        } label: {
-                            Label("Create test", systemImage: "plus.square.on.square").labelStyle(
-                                .iconOnly)
-                        }.buttonStyle(.plain).help(
-                            "Create a separate test draft expecting HTTP \(exchange.status)"
-                        )
-                        .accessibilityLabel("Create test from this response")
-                    }
-                }
-            }.font(.system(size: 11, weight: .medium, design: .monospaced)).lineLimit(1).padding(
-                .horizontal, narrow ? 15 : 24
-            )
-            .padding(.vertical, compact ? 4 : 10)
+            header(compact: compact, narrow: narrow)
             Divider()
             if running {
                 VStack(spacing: 12) {
@@ -71,7 +37,8 @@ struct ResponseView: View {
                             "Headers": exchange.headers.count, "Checks": exchange.checks.count,
                         ]
                     )
-                    .padding(.horizontal, 15).accessibilityLabel("Response section")
+                    .padding(.horizontal, RillSpacing.section).accessibilityLabel(
+                        "Response section")
                     if compact && section == "Body" {
                         bodyControls(exchange, compact: true).fixedSize()
                     }
@@ -84,7 +51,8 @@ struct ResponseView: View {
                                 Text(
                                     "Preview limited to \(ByteCountFormatter.string(fromByteCount: Int64(exchange.previewByteLimit), countStyle: .file)). Export or copy retained bytes to inspect more."
                                 )
-                                .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 20)
+                                .font(.caption).foregroundStyle(.secondary).padding(
+                                    .horizontal, RillSpacing.section)
                             }
                             ResponseBodyPreview(
                                 exchange: exchange, pretty: pretty, fontSize: fontSize,
@@ -92,103 +60,52 @@ struct ResponseView: View {
                             ).id(
                                 exchange.id)
                         } else if section == "Preview" && workbench {
-                            LiveRequestPreview()
+                            LiveRequestPreview(showsOfflineStatus: true)
                         } else if section == "Headers" {
                             messageTools(exchange.responseHeaderText, exchange)
                             List(exchange.headers) { field in
-                                HStack(alignment: .top) {
-                                    Text(field.name).fontWeight(.medium).frame(
-                                        width: 190, alignment: .leading)
-                                    Text(field.value).textSelection(.enabled).frame(
-                                        maxWidth: .infinity, alignment: .leading)
-                                    if let link = MessageLink.find(
-                                        in: field.value, baseURL: exchange.url
-                                    ).first {
-                                        linkButton(link.url, exchange)
-                                    }
-                                    Button {
-                                        NSPasteboard.general.clearContents()
-                                        NSPasteboard.general.setString(
-                                            field.value, forType: .string)
-                                    } label: {
-                                        Image(systemName: "doc.on.doc")
-                                    }.buttonStyle(.plain).help("Copy header value")
-                                }.font(.system(size: 11, design: .monospaced))
+                                headerRow(field, exchange, narrow: narrow)
                             }
+                            .listStyle(.plain).scrollContentBackground(.hidden)
                         } else if section == "Timeline" {
                             messageTools(
                                 (exchange.events ?? []).map { $0.title }.joined(separator: "\n"),
                                 exchange)
-                            ScrollView {
+                            RillScrollView {
                                 VStack(alignment: .leading, spacing: 12) {
                                     ForEach(exchange.events ?? []) { event in
-                                        HStack {
+                                        HStack(alignment: .firstTextBaseline, spacing: 10) {
                                             Text(String(format: "%.1f ms", event.elapsed * 1000))
-                                                .frame(
-                                                    width: 100, alignment: .leading)
+                                                .foregroundStyle(RillPalette.accent)
+                                                .frame(width: 100, alignment: .trailing)
+                                            Image(systemName: "circle.fill")
+                                                .font(.system(size: 6)).foregroundStyle(.secondary)
+                                                .accessibilityHidden(true)
                                             Text(event.title)
                                         }
                                     }
-                                    Text(
-                                        "Monotonic elapsed transport milestones. Local preparation precedes this timeline; DNS, connection and TLS phases are not separately measured."
-                                    ).font(.caption).foregroundStyle(.secondary)
+                                    RillNotice(
+                                        text:
+                                            "Monotonic elapsed transport milestones. Local preparation precedes this timeline. DNS, connection and TLS phases are not separately measured.",
+                                        icon: "clock")
                                 }.font(.system(size: fontSize, design: .monospaced)).frame(
                                     maxWidth: .infinity, maxHeight: .infinity,
                                     alignment: .topLeading
-                                ).padding(20)
+                                ).padding(RillSpacing.section)
                             }
                         } else if section == "Request" {
                             messageTools(
                                 exchange.url + "\n"
                                     + (exchange.preparedRequest?.maskedMessage ?? ""), exchange)
-                            ScrollView {
-                                VStack(alignment: .leading, spacing: 12) {
-                                    HStack {
-                                        Text("Effective response URL: " + exchange.url)
-                                            .textSelection(.enabled)
-                                        if let url = MessageLink.resolve(exchange.url, against: nil)
-                                        {
-                                            linkButton(url, exchange)
-                                        }
-                                    }
-                                    if let summary = exchange.preparedRequest {
-                                        Text(summary.method + " " + summary.url).textSelection(
-                                            .enabled)
-                                        Text("TLS: " + (summary.tlsPolicy ?? "System trust"))
-                                        if let limit = exchange.downloadLimit {
-                                            Text(
-                                                "Download budget: "
-                                                    + ByteCountFormatter.string(
-                                                        fromByteCount: Int64(limit),
-                                                        countStyle: .file))
-                                        }
-                                        Button("Export redacted prepared request…") {
-                                            exportPrepared(summary)
-                                        }
-                                        Text(
-                                            "Prepared body: \(summary.bodyBytes.map { String($0) + " bytes" } ?? "none")"
-                                        )
-                                        ForEach(summary.headers) { field in
-                                            Text(field.name + ": " + field.value).textSelection(
-                                                .enabled)
-                                        }
-                                    }
-                                    Text(
-                                        "Initial prepared request before redirects and transport-added headers. Query values and custom header values are masked; URL paths and response URLs may still contain sensitive data. Timing is total elapsed time; DNS/connect/TLS phases are not measured."
-                                    ).foregroundStyle(.secondary)
-                                }.font(.system(size: fontSize, design: .monospaced)).frame(
-                                    maxWidth: .infinity, alignment: .leading
-                                ).padding(20)
-                            }
+                            requestDetails(exchange)
                         } else if exchange.checks.isEmpty {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Label("Add response checks", systemImage: "checkmark.seal").font(
-                                    .callout.weight(.medium))
-                                Text(
-                                    "Set an expected status or body match in the request’s Checks tab."
-                                )
-                                .font(.caption).foregroundStyle(.secondary)
-                            }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
+                            RillScrollView {
+                                RillToolEmpty(
+                                    title: "Add response checks",
+                                    detail:
+                                        "Set an expected status or body match in the request’s Checks tab.",
+                                    icon: "checkmark.seal")
+                            }
                         } else {
                             messageTools(
                                 exchange.checks.map { $0.title }.joined(separator: "\n"), exchange)
@@ -197,8 +114,9 @@ struct ResponseView: View {
                                     check.title,
                                     systemImage: check.passed
                                         ? "checkmark.circle.fill" : "xmark.circle.fill"
-                                ).foregroundStyle(check.passed ? Color.green : Color.red)
-                            }
+                                ).foregroundStyle(check.passed ? RillPalette.accent : Color.red)
+                                    .font(.callout.weight(.medium)).padding(.vertical, 6)
+                            }.listStyle(.plain).scrollContentBackground(.hidden)
                         }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 }.clipped()
@@ -207,7 +125,10 @@ struct ResponseView: View {
                 if workbench {
                     LiveRequestPreview()
                 } else {
-                    ContentUnavailableView("Select a response", systemImage: "clock")
+                    RillToolEmpty(
+                        title: "Select a response",
+                        detail: "Choose a response from history to inspect it.",
+                        icon: "clock")
                 }
             }
         }
@@ -216,27 +137,147 @@ struct ResponseView: View {
             .onReceive(RillPreview.responseFormatting) { pretty = $0 }
         #endif
     }
-    private func messageTools(_ text: String, _ exchange: Exchange) -> some View {
-        HStack {
-            Text("Search and filter").foregroundStyle(.secondary)
-            MessageToolsButton(readOnly: text, kind: .text, baseURL: exchange.url) {
-                store.responseLinkMenu($0, for: exchange)
+
+    private func header(compact: Bool, narrow: Bool) -> some View {
+        HStack(spacing: narrow || compact ? 8 : 14) {
+            if (!narrow && !compact) || exchange == nil {
+                Text(workbench && !running && exchange == nil ? "LIVE PREVIEW" : "RESPONSE")
+                    .font(.system(.caption, design: .monospaced, weight: .semibold))
+                    .foregroundStyle(.secondary)
             }
-        }.font(.caption).padding(.horizontal, 20)
+            if compact, let exchange {
+                if !exchange.checks.isEmpty && section != "Checks" {
+                    Button {
+                        section = "Checks"
+                    } label: {
+                        validationBanner(exchange, compact: true)
+                    }.buttonStyle(.plain).layoutPriority(1).help("Review checks")
+                } else {
+                    validationBanner(exchange, compact: true).layoutPriority(1)
+                }
+            }
+            if !narrow || exchange == nil { Spacer(minLength: 0) }
+            if workbench && !running && exchange == nil { OfflinePreviewStatus() }
+            if let exchange {
+                let color: Color = exchange.status < 400 ? RillPalette.accent : .orange
+                Text("HTTP \(exchange.status)").fontWeight(.semibold)
+                    .foregroundStyle(color)
+                    .padding(.horizontal, 8).padding(.vertical, 4)
+                    .background(color.opacity(0.12), in: Capsule())
+                Text(String(format: "%.0f ms", exchange.duration * 1000))
+                Text(
+                    ByteCountFormatter.string(
+                        fromByteCount: Int64(exchange.body.count), countStyle: .file))
+                if narrow { Spacer(minLength: 0) }
+                copyMenu(exchange)
+                if workbench {
+                    Button {
+                        store.makeResponseTest()
+                    } label: {
+                        Image(systemName: "plus.square.on.square")
+                    }
+                    .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
+                    .help("Create a separate test draft expecting HTTP \(exchange.status)")
+                    .accessibilityLabel("Create test from this response")
+                }
+            }
+        }
+        .font(.system(.callout, design: .monospaced, weight: .medium)).lineLimit(1)
+        .padding(.horizontal, RillSpacing.section)
+        .frame(height: compact ? 34 : 42)
+    }
+
+    private func headerRow(_ field: Field, _ exchange: Exchange, narrow: Bool) -> some View {
+        let layout =
+            narrow
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
+        return HStack(alignment: .top, spacing: 4) {
+            layout {
+                Text(field.name).fontWeight(.semibold)
+                    .frame(width: narrow ? nil : 156, alignment: .leading)
+                Text(field.value).foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }.textSelection(.enabled)
+            if let link = MessageLink.find(in: field.value, baseURL: exchange.url).first {
+                linkButton(link.url, exchange)
+            }
+            Button {
+                MessageClipboard.copy(field.value)
+            } label: {
+                Image(systemName: "doc.on.doc")
+            }
+            .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
+            .help("Copy header value").accessibilityLabel("Copy \(field.name) value")
+        }.font(.system(.callout, design: .monospaced)).padding(.vertical, 5)
+    }
+
+    private func requestDetails(_ exchange: Exchange) -> some View {
+        RillScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text("Effective response URL").font(.headline)
+                    Spacer()
+                    if let url = MessageLink.resolve(exchange.url, against: nil) {
+                        linkButton(url, exchange)
+                    }
+                }
+                Text(exchange.url).textSelection(.enabled)
+                if let summary = exchange.preparedRequest {
+                    VStack(alignment: .leading, spacing: 10) {
+                        RequestMethodBadge(method: summary.method)
+                        Text(summary.url).textSelection(.enabled)
+                        Divider()
+                        LabeledContent("TLS", value: summary.tlsPolicy ?? "System trust")
+                        if let limit = exchange.downloadLimit {
+                            LabeledContent(
+                                "Download budget",
+                                value: ByteCountFormatter.string(
+                                    fromByteCount: Int64(limit), countStyle: .file))
+                        }
+                        LabeledContent(
+                            "Prepared body",
+                            value: summary.bodyBytes.map { "\($0) bytes" } ?? "None")
+                        ForEach(summary.headers) { field in
+                            Text(field.name + ": " + field.value).textSelection(.enabled)
+                        }
+                    }
+                    .padding(14).rillToolPanel()
+                    Button("Export redacted prepared request…", systemImage: "square.and.arrow.up")
+                    {
+                        exportPrepared(summary)
+                    }.buttonStyle(RillButtonStyle(size: .compact))
+                }
+                RillNotice(
+                    text:
+                        "Prepared before redirects and transport-added headers. Query values and custom header values are masked. URL paths and response URLs may contain sensitive data. Timing includes the entire request. DNS, connection and TLS phases are not measured.",
+                    icon: "lock.shield")
+            }
+            .font(.system(size: fontSize, design: .monospaced))
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(RillSpacing.section)
+        }
+    }
+
+    private func messageTools(_ text: String, _ exchange: Exchange) -> some View {
+        MessageToolsButton(readOnly: text, kind: .text, baseURL: exchange.url, showsLabel: true) {
+            store.responseLinkMenu($0, for: exchange)
+        }
+        .frame(maxWidth: .infinity, alignment: .trailing)
+        .padding(.horizontal, RillSpacing.section)
     }
 
     private func linkButton(_ url: URL, _ exchange: Exchange) -> some View {
-        Button {
-            store.responseLinkMenu(url, for: exchange).popUp(
-                positioning: nil, at: NSEvent.mouseLocation, in: nil)
+        RillMenu {
+            store.linkActions(url, source: exchange.requestID).buttons
         } label: {
             Image(systemName: "link")
         }
-        .buttonStyle(.plain).help("Link actions").accessibilityLabel("Link actions")
+        .rillMenu(size: .compactIcon).help("Link actions").accessibilityLabel("Link actions")
     }
 
     private func copyMenu(_ exchange: Exchange) -> some View {
-        Menu {
+        RillMenu {
             if let summary = exchange.preparedRequest {
                 Button("Copy prepared request headers (masked)") {
                     MessageClipboard.copy(summary.maskedMessage)
@@ -266,14 +307,14 @@ struct ResponseView: View {
             if exchange.bodyWasTruncated == true { Text("Only retained bytes are available.") }
         } label: {
             Image(systemName: "ellipsis.circle")
-        }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(width: 16)
+        }.rillMenu(size: .compactIcon)
             .help("Copy or export message details including response values").accessibilityLabel(
                 "Copy request or response")
     }
 
     private func bodyControls(_ exchange: Exchange, compact: Bool) -> some View {
         HStack {
-            Toggle("Pretty JSON", isOn: $pretty).toggleStyle(.checkbox)
+            Toggle("Pretty JSON", isOn: $pretty)
             if !compact { Spacer() }
             Button {
                 findTrigger += 1
@@ -291,17 +332,20 @@ struct ResponseView: View {
             } label: {
                 Label("Export", systemImage: "square.and.arrow.up")
             }.help("Export response")
-        }.font(.caption).buttonStyle(RillButtonStyle(size: .compact)).labelStyle(.iconOnly)
-            .padding(.horizontal, compact ? 10 : 20).padding(.vertical, compact ? 0 : 8)
+        }.font(.callout).buttonStyle(RillButtonStyle(size: .compactIcon)).labelStyle(.iconOnly)
+            .padding(.horizontal, RillSpacing.section).padding(.vertical, compact ? 0 : 6)
     }
     private func validationBanner(_ exchange: Exchange, compact: Bool = false) -> some View {
         let failed = exchange.checks.filter { !$0.passed }.count
-        let color: Color = failed > 0 ? .red : exchange.checks.isEmpty ? .secondary : .green
-        let title =
-            failed > 0
-            ? "\(failed) of \(exchange.checks.count) checks failed"
-            : exchange.checks.isEmpty
-                ? "No checks configured" : "\(exchange.checks.count) checks passed"
+        let color: Color =
+            failed > 0 ? .red : exchange.checks.isEmpty ? .secondary : RillPalette.accent
+        let title: String
+        switch exchange.checks.count {
+        case 0: title = "No checks configured"
+        case 1: title = failed == 0 ? "1 check passed" : "1 check failed"
+        case let total:
+            title = failed == 0 ? "\(total) checks passed" : "\(failed) of \(total) checks failed"
+        }
         return HStack(spacing: 8) {
             Image(
                 systemName: failed > 0
@@ -310,9 +354,15 @@ struct ResponseView: View {
             )
             .foregroundStyle(color)
             Text(title).font(.caption.weight(.semibold)).foregroundStyle(color).lineLimit(1)
-            Spacer(minLength: 6)
-            if !compact && !exchange.checks.isEmpty && section != "Checks" {
-                Button("Review checks") { section = "Checks" }.font(.caption)
+            if !compact { Spacer(minLength: 6) }
+            if !exchange.checks.isEmpty && section != "Checks" {
+                if compact {
+                    Image(systemName: "chevron.right").font(.caption2.bold())
+                        .foregroundStyle(color).accessibilityHidden(true)
+                } else {
+                    Button("Review checks") { section = "Checks" }
+                        .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
+                }
             }
         }
         .help(
@@ -322,8 +372,8 @@ struct ResponseView: View {
                     ? "HTTP status alone does not validate the result. Configure request checks to validate responses."
                     : "The response satisfied every configured check."
         )
-        .padding(.horizontal, 10).padding(.vertical, 6)
-        .background(color.opacity(0.07), in: RoundedRectangle(cornerRadius: 6))
+        .padding(.horizontal, 10).padding(.vertical, compact ? 4 : 6)
+        .background(color.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
         .padding(.horizontal, compact ? 0 : 16).padding(.top, compact ? 0 : 8).padding(
             .bottom, compact ? 0 : 4)
     }

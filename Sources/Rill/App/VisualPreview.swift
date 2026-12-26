@@ -57,8 +57,40 @@ import SwiftUI
                         }
                     store.selection = store.workspace.requests.first?.id
                 }
-                if state == "response-resize" {
-                    preferences.set(argument("--ui-layout") ?? "vertical", forKey: "requestLayout")
+                if state == "path-parameters", var request = store.selected {
+                    request.url += "/:name"
+                    RequestPathParameters.synchronize(&request)
+                    if request.pathParameters?.first?.name == "name" {
+                        request.pathParameters?[0].value = "Alex"
+                    }
+                    request.parameters = [Field(name: "details", value: "full")]
+                    store.update(request)
+                }
+                if let layout = argument("--ui-layout") {
+                    preferences.set(layout, forKey: "requestLayout")
+                } else if state == "response-resize" {
+                    preferences.set("vertical", forKey: "requestLayout")
+                }
+                if state == "graphql" {
+                    store.workspace.requests[0].graphql = GraphQLConfiguration()
+                }
+                if state == "workflow", var request = store.selected {
+                    request.assertions = [ResponseAssertion()]
+                    store.update(request)
+                }
+                if ["auth-collection", "tls-dropdown"].contains(state), var request = store.selected
+                {
+                    let group = RequestCollection(name: "Sample collection")
+                    store.workspace.collections = [group]
+                    store.workspace.requests[0].collectionID = group.id
+                    request.collectionID = group.id
+                    request.inheritsCollectionAuth = true
+                    store.update(request)
+                }
+                if state == "form", var request = store.selected {
+                    request.selectBody(.form, replaceAlternative: false)
+                    request.editForm([Field(name: "customer", value: "Alex Morgan")])
+                    store.update(request)
                 }
                 if ["collections-expanded", "collections-collapsed"].contains(state) {
                     let collection = RequestCollection(name: "Sample collection")
@@ -84,8 +116,9 @@ import SwiftUI
             if argument("--ui-snapshot") != nil {
                 switch argument("--ui-state") {
                 case "response-failed", "response-passed", "response-unchecked": return "Checks"
-                case "body", "blank": return "Body"
-                case "auth": return "Auth"
+                case "body", "blank", "form": return "Body"
+                case "graphql": return "GraphQL"
+                case "auth", "auth-collection", "tls-dropdown": return "Auth"
                 case "workflow": return "Workflow"
                 default: break
                 }
@@ -96,6 +129,7 @@ import SwiftUI
     static var scheme: ColorScheme? {
         #if DEBUG
             if argument("--ui-snapshot") != nil {
+                if argument("--ui-state") == "appearance-switch" { return nil }
                 return argument("--ui-appearance") == "light" ? .light : .dark
             }
         #endif
@@ -118,6 +152,15 @@ import SwiftUI
                 let previewHeight = argument("--ui-height").flatMap(Double.init) ?? 920
                 window.setContentSize(
                     NSSize(width: max(1050, compact), height: max(700, previewHeight)))
+                if argument("--ui-state") == "fullscreen" {
+                    window.makeKeyAndOrderFront(nil)
+                    NSApplication.shared.activate(ignoringOtherApps: true)
+                    if !window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
+                    try await Task.sleep(for: .seconds(2))
+                    guard window.styleMask.contains(.fullScreen) else {
+                        throw CocoaError(.coderInvalidValue)
+                    }
+                }
                 if argument("--ui-state") == "bulk-requests", let store = previewStore {
                     let active = store.selection
                     let tabs = store.editor.openTabs
@@ -127,6 +170,9 @@ import SwiftUI
                         throw CocoaError(.coderInvalidValue)
                     }
                     print("RILL_BULK_SELECTION_OK")
+                }
+                if argument("--ui-state") == "appearance-switch" {
+                    try await verifyAppearance(in: window)
                 }
                 if argument("--ui-state") == "control-sizes" {
                     try verifyControlSizes()
@@ -331,7 +377,29 @@ import SwiftUI
                     panel.orderFront(nil)
                 }
                 if let state = argument("--ui-state"), let store = previewStore {
-                    if state == "authentication-profiles" || state == "authentication-secrets" {
+                    let settings = [
+                        "settings-general": "General", "settings-limits": "Response limits",
+                        "settings-snapshots": "Snapshots",
+                    ]
+                    if let host = toolSurface(state, store: store) {
+                        showSurface(host, size: host.fittingSize)
+                        view = host
+                    } else if state == "api-schema" {
+                        let host = NSHostingView(
+                            rootView: APIToolsView().environmentObject(store)
+                                .preferredColorScheme(scheme))
+                        showSurface(host, size: host.fittingSize)
+                        view = host
+                    } else if let section = settings[state] {
+                        let host = NSHostingView(
+                            rootView: RillSettingsView(
+                                section: .constant(section), appearance: .constant("system")
+                            ).environmentObject(store).preferredColorScheme(scheme))
+                        showSurface(host, size: host.fittingSize)
+                        view = host
+                    } else if state == "authentication-profiles"
+                        || state == "authentication-secrets"
+                    {
                         var profile = AuthenticationProfile()
                         profile.name = "Sample service"
                         profile.oauth = OAuthConfiguration()
@@ -385,7 +453,7 @@ import SwiftUI
                         let host = NSHostingView(
                             rootView: EnvironmentEditor().environmentObject(store)
                                 .preferredColorScheme(scheme))
-                        showSurface(host, size: NSSize(width: 900, height: 590))
+                        showSurface(host, size: NSSize(width: 900, height: 650))
                         view = host
                     } else if state == "copy-request" || state == "move-request",
                         let request = store.workspace.requests.first
@@ -486,14 +554,44 @@ import SwiftUI
                         "Stable tab menu: 30 live state updates, one menu build, Close All action passed (100 tabs)"
                     )
                 }
+                var captureWindow = window
+                if checkingControls, let store = previewStore {
+                    switch argument("--ui-state") {
+                    case "dropdown-edge":
+                        captureWindow = try await verifyEdge(in: window)
+                    case "collection-actions":
+                        captureWindow = try await verifyCollectionActions(in: window, store: store)
+                    case "method-colors", "tls-dropdown":
+                        let method = argument("--ui-state") == "method-colors"
+                        captureWindow = try await verifyDropdown(
+                            method ? "HTTP method" : "TLS profile", in: window, store: store)
+                    default: captureWindow = try await verifyControlClicks(in: window, store: store)
+                    }
+                    if let content = captureWindow.contentView { view = content }
+                    try await Task.sleep(for: .milliseconds(250))
+                }
                 let bitmap: NSBitmapImageRep
                 if argument("--ui-window-preview") == "yes" {
                     // NSView caching can omit composited SwiftUI layers. Only
                     // capture the synthetic window owned by this debug process.
+                    if checkingControls, captureWindow.parent === window,
+                        let content = captureWindow.contentView, let root = window.contentView
+                    {
+                        // ScreenCaptureKit can reject separate borderless panels. After
+                        // testing the real child window, composite its view in the debug
+                        // window at the exact coordinates just verified.
+                        let bounds = window.convertFromScreen(captureWindow.frame)
+                        captureWindow.contentView = nil
+                        root.addSubview(content)
+                        content.frame = root.convert(bounds, from: nil)
+                        captureWindow.orderOut(nil)
+                        captureWindow = window
+                        try await Task.sleep(for: .milliseconds(300))
+                    }
                     let available = try await SCShareableContent.currentProcess
                     guard
                         let own = available.windows.first(where: {
-                            Int($0.windowID) == window.windowNumber
+                            Int($0.windowID) == captureWindow.windowNumber
                                 && $0.owningApplication?.processID
                                     == ProcessInfo.processInfo.processIdentifier
                         })
@@ -519,6 +617,10 @@ import SwiftUI
                     finish(1)
                 }
                 try data.write(to: URL(fileURLWithPath: path), options: .atomic)
+                if argument("--ui-state") == "fullscreen" {
+                    window.toggleFullScreen(nil)
+                    try await Task.sleep(for: .seconds(1))
+                }
                 finish(0)
             } catch {
                 fputs("Visual QA failed: \(error)\n", stderr)
@@ -566,12 +668,42 @@ import SwiftUI
                     width: expected)
             }
             try check(
+                "send",
+                measure(
+                    Button("Send", systemImage: "arrow.up.right") {}
+                        .buttonStyle(RillButtonStyle(emphasis: .primary, size: .send))), height: 44,
+                width: 108)
+            try check(
                 "selector",
                 measure(
                     RillSelect(
                         title: "Method", value: "GET",
-                        selection: .constant("GET")
-                    ) { Text("GET").tag("GET") }), height: 34)
+                        selection: .constant("GET"), options: [("GET", "GET")]
+                    )), height: 34)
+            try check(
+                "compact selector",
+                measure(
+                    RillSelect(
+                        title: "Format", value: "Summary", selection: .constant("Summary"),
+                        size: .compact, options: [("Summary", "Summary")]
+                    )), height: 28)
+            try check(
+                "segments",
+                measure(
+                    RillSegments(
+                        title: "Mode", selection: .constant(false),
+                        options: [(false, "First"), (true, "Second")])), height: 34)
+            try check(
+                "checkbox",
+                measure(
+                    Toggle("Enabled", isOn: .constant(true))
+                        .toggleStyle(RillCheckboxStyle(iconOnly: true))), height: 22, width: 22)
+            try check(
+                "stepper",
+                measure(
+                    RillStepper(
+                        title: "Preview", value: .constant(512),
+                        range: 1...8192, step: 128, unit: "KiB")), height: 28)
             if let store = previewStore {
                 // The sidebar is 220 pt at minimum, with 12 pt insets on both sides.
                 try check(
@@ -581,7 +713,7 @@ import SwiftUI
             } else {
                 throw CocoaError(.coderInvalidValue)
             }
-            print("RILL_CONTROL_SIZES_OK cases=9")
+            print("RILL_CONTROL_SIZES_OK cases=14")
         }
 
         @MainActor private final class MenuDiagnosticDriver: NSObject {

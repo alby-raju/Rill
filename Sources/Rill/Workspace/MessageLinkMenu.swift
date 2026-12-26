@@ -19,16 +19,52 @@ import SwiftUI
     }
 }
 
-@MainActor enum MessageLinkMenu {
-    static func make(_ url: URL) -> NSMenu {
+/// The toolbar button and native text context menu expose the same link operations.
+@MainActor struct MessageLinkMenu {
+    struct Action {
+        let title: String
+        let perform: @MainActor () -> Void
+    }
+
+    let url: URL
+    var requestActions = [Action]()
+    private var title: String { String(url.absoluteString.prefix(100)) }
+    private var linkActions: [Action] {
+        [
+            Action(title: "Copy URL") { MessageClipboard.copy(url.absoluteString) },
+            Action(title: "Open in Browser") { NSWorkspace.shared.open(url) },
+        ]
+    }
+
+    @ViewBuilder var buttons: some View {
+        Text(title).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+            .truncationMode(.middle)
+        ForEach(linkActions, id: \.title) { action in
+            Button(action.title, action: action.perform)
+        }
+        if !requestActions.isEmpty {
+            Divider()
+            ForEach(requestActions, id: \.title) { action in
+                Button(action.title, action: action.perform)
+            }
+        }
+    }
+
+    var nativeMenu: NSMenu {
         let menu = NSMenu()
         menu.autoenablesItems = false
-        let title = NSMenuItem(
-            title: String(url.absoluteString.prefix(100)), action: nil, keyEquivalent: "")
-        title.isEnabled = false
-        menu.addItem(title)
-        menu.addItem(MessageMenuItem("Copy URL") { MessageClipboard.copy(url.absoluteString) })
-        menu.addItem(MessageMenuItem("Open in Browser") { NSWorkspace.shared.open(url) })
+        let heading = NSMenuItem(title: title, action: nil, keyEquivalent: "")
+        heading.isEnabled = false
+        menu.addItem(heading)
+        for action in linkActions {
+            menu.addItem(MessageMenuItem(action.title, perform: action.perform))
+        }
+        if !requestActions.isEmpty {
+            menu.addItem(.separator())
+            for action in requestActions {
+                menu.addItem(MessageMenuItem(action.title, perform: action.perform))
+            }
+        }
         return menu
     }
 }
@@ -39,12 +75,15 @@ extension WorkbenchStore {
     }
 
     func requestLinkMenu(_ url: URL, source: UUID) -> NSMenu {
-        let menu = MessageLinkMenu.make(url)
+        linkActions(url, source: source).nativeMenu
+    }
+
+    func linkActions(_ url: URL, source: UUID) -> MessageLinkMenu {
+        var menu = MessageLinkMenu(url: url)
         guard canEdit else { return menu }
-        menu.addItem(.separator())
         func add(_ title: String, _ action: ResponseLinkAction) {
-            menu.addItem(
-                MessageMenuItem(title) { [weak self] in
+            menu.requestActions.append(
+                MessageLinkMenu.Action(title: title) { [weak self] in
                     self?.openResponseLink(url, source: source, destination: action)
                 })
         }
@@ -110,7 +149,7 @@ class MessageTextView: NSTextView {
             url = nearby.first { NSLocationInRange(index - start, $0.range) }?.url
         }
         guard let url else { return nil }
-        return linkMenu?(url) ?? MessageLinkMenu.make(url)
+        return linkMenu?(url) ?? MessageLinkMenu(url: url).nativeMenu
     }
     override func menu(for event: NSEvent) -> NSMenu? {
         actions(for: event) ?? super.menu(for: event)

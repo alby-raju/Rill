@@ -207,6 +207,7 @@ class StableReleaseTests(unittest.TestCase):
                 self.assertEqual(cmd[2:5], ("RillSourceRevision", "-string", SHA))
                 calls.append("stamp")
             if cmd[1] == "scripts/sign-and-notarize.sh":
+                self.assertEqual(cmd[2:], ("stable", "--team", self.args.team))
                 calls.append("sign")
                 (root / "dist" / images[arch]).write_bytes(b"synthetic")
 

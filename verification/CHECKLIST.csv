@@ -34,4 +34,4 @@ A15,External,"Independent Kafka, real brokers, provider auth/TLS/reflection",Req
 A16,CLI,"Summary/detail/JSON/quiet, reports, expected exits, Ctrl+C",Success0; usage2; runtime3; checks4; cancel130,,,,
 A17,Integrations,"Disposable Git workspace, share token rejection, reviewed data-only extension",Only explicit operations; no secrets in sanitized share,,,,
 A18,Release,Fresh installed app/upgrade/offline/Keychain on supported OS+CPU,Requires actual machines; record exact artifact and OS,,,,
-A18,Release,Developer ID/notarization,DEFERRED by owner; do not mark passed,,,,
+A18,Release,Developer ID signing and notarization on Apple Silicon and Intel,App and disk image signatures and stapled tickets validate. Gatekeeper accepts both. Keychain access survives an upgrade.,,,,

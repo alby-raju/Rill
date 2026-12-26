@@ -20,14 +20,24 @@ struct CodeEditor: View {
     @AppStorage("editorWrap") private var wrap = true
     @ViewState<String> private var query = ""
     @ViewState<Int> private var searchStep = 0
+    @FocusState private var finding: Bool
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: RillSpacing.controls) {
-                TextField("Find in body", text: $query).textFieldStyle(
-                    RillTextFieldStyle(size: .compact)
-                ).frame(
-                    maxWidth: RillControlWidth.search
-                ).onSubmit { searchStep += 1 }
+            HStack(spacing: 4) {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    TextField("Find", text: $query)
+                        .textFieldStyle(.plain).focused($finding)
+                        .accessibilityLabel("Find in \(label)")
+                        .onSubmit { searchStep += 1 }
+                }
+                .padding(.horizontal, RillControlSize.compact.inset)
+                .frame(
+                    minWidth: 84, maxWidth: RillControlWidth.search,
+                    minHeight: RillControlSize.compact.height
+                )
+                .modifier(RillFieldSurface(focused: finding, radius: 9))
                 Button {
                     searchStep += 1
                 } label: {
@@ -40,12 +50,38 @@ struct CodeEditor: View {
                         ? .xml : contentType.contains("html") ? .html : .json,
                     baseURL: baseURL)
                 Spacer(minLength: 0)
-                Toggle("Wrap", isOn: $wrap).toggleStyle(.checkbox).controlSize(.small)
-                Button("A−") { fontSize = max(10, fontSize - 1) }.help("Decrease editor text size")
-                    .accessibilityLabel("Decrease editor text size")
-                Button("A+") { fontSize = min(26, fontSize + 1) }.help("Increase editor text size")
-                    .accessibilityLabel("Increase editor text size")
-            }.font(.caption).padding(10).background(RillPalette.surface)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: RillSpacing.controls) {
+                        Toggle("Wrap", isOn: $wrap)
+                        HStack(spacing: 2) {
+                            Button("A−") { fontSize = max(10, fontSize - 1) }
+                                .help("Decrease editor text size").disabled(fontSize <= 10)
+                                .accessibilityLabel("Decrease editor text size")
+                            Text(fontSize, format: .number).font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                            Button("A+") { fontSize = min(26, fontSize + 1) }
+                                .help("Increase editor text size").disabled(fontSize >= 26)
+                                .accessibilityLabel("Increase editor text size")
+                        }
+                        .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
+                        .background(Color.primary.opacity(0.05), in: Capsule())
+                    }.fixedSize()
+                    RillMenu {
+                        Button(
+                            wrap ? "Disable wrapping" : "Enable wrapping", systemImage: "text.wrap"
+                        ) { wrap.toggle() }
+                        Divider()
+                        Button("Decrease editor text size") { fontSize = max(10, fontSize - 1) }
+                            .disabled(fontSize <= 10)
+                        Button("Increase editor text size") { fontSize = min(26, fontSize + 1) }
+                            .disabled(fontSize >= 26)
+                    } label: {
+                        Image(systemName: "textformat.size")
+                    }.rillMenu(size: .compactIcon)
+                        .accessibilityLabel("Editor font size and wrapping")
+                        .help("Editor font size and wrapping")
+                }
+            }.font(.callout).padding(RillSpacing.controls).background(Color.primary.opacity(0.025))
             Divider()
             NativeCodeEditor(
                 text: $text, contentType: contentType, fontSize: fontSize, wrap: wrap, query: query,
@@ -63,9 +99,12 @@ struct CodeEditor: View {
                     }.padding(.horizontal, 6)
                 }.frame(height: 30)
             }
-        }.background(RillPalette.canvas, in: RoundedRectangle(cornerRadius: 9))
-            .clipShape(RoundedRectangle(cornerRadius: 9))
-            .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(RillPalette.line))
+        }.background(RillPalette.canvas)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
+            .overlay {
+                RoundedRectangle(cornerRadius: 12).strokeBorder(RillPalette.line)
+                    .allowsHitTesting(false)
+            }
             .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
     }
 }
@@ -88,6 +127,7 @@ private struct NativeCodeEditor: NSViewRepresentable {
         scroll.hasHorizontalScroller = true
         scroll.borderType = .noBorder
         scroll.drawsBackground = false
+        scroll.clipsToBounds = true
         let view = CompletionTextView(frame: .zero)
         view.isRichText = false
         view.allowsUndo = true
@@ -107,6 +147,7 @@ private struct NativeCodeEditor: NSViewRepresentable {
         view.delegate = context.coordinator
         scroll.documentView = view
         let ruler = LineNumberRuler(scrollView: scroll, orientation: .verticalRuler)
+        ruler.clipsToBounds = true
         ruler.clientView = view
         scroll.verticalRulerView = ruler
         scroll.hasVerticalRuler = true
@@ -321,7 +362,11 @@ private final class CompletionTextView: MessageTextView {
 
 private final class LineNumberRuler: NSRulerView {
     override var requiredThickness: CGFloat { 44 }
-    override func drawHashMarksAndLabels(in rect: NSRect) {
+    override var isOpaque: Bool { false }
+
+    // The default NSRulerView drawing pass adds a vertical baseline that can
+    // extend into the search bar. Keep native ruler positioning and draw only numbers.
+    override func draw(_ dirtyRect: NSRect) {
         guard let view = clientView as? NSTextView, let layout = view.layoutManager,
             let container = view.textContainer
         else { return }

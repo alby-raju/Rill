@@ -7,3 +7,11 @@ __pycache__/
 *.pyc
 .ruff_cache/
 node_modules/
+
+# Keep local signing assets out of the repository.
+*.p12
+*.pfx
+*.p8
+*.cer
+*.certSigningRequest
+*.developerprofile

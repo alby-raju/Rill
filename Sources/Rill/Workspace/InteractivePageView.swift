@@ -41,11 +41,10 @@ struct InteractivePageView: View {
                 if target.hasQuery {
                     Toggle("Include the original query string", isOn: $includeQuery)
                 }
-                ScrollView {
+                RillScrollView {
                     Text(target.url.absoluteString).font(.system(.body, design: .monospaced))
                         .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                }.padding(12).background(
-                    RillPalette.surface, in: RoundedRectangle(cornerRadius: 10))
+                }.padding(12).rillToolPanel()
                 Text("Main page limited to \(target.origin)").font(.caption).textSelection(.enabled)
                 Button("Open live page") { approved = target }
                     .buttonStyle(RillButtonStyle(emphasis: .primary))
@@ -53,7 +52,7 @@ struct InteractivePageView: View {
                 Text("A live session requires a valid HTTPS or numeric loopback URL.")
             }
         }
-        .padding(20).frame(width: 820, height: 560)
+        .padding(RillSpacing.sheet).frame(width: 820, height: 560).rillToolControls()
     }
 }
 

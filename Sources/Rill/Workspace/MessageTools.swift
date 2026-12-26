@@ -5,6 +5,7 @@ struct MessageToolsButton: View {
     private let source: Binding<String>
     private let editable: Bool
     private var incomplete = false
+    private var showsLabel = false
     let kind: ResponseKind
     let baseURL: String?
     var linkMenu: ((URL) -> NSMenu)?
@@ -19,9 +20,10 @@ struct MessageToolsButton: View {
 
     init(
         readOnly: String, kind: ResponseKind, baseURL: String?, incomplete: Bool = false,
-        linkMenu: ((URL) -> NSMenu)? = nil
+        showsLabel: Bool = false, linkMenu: ((URL) -> NSMenu)? = nil
     ) {
         self.incomplete = incomplete
+        self.showsLabel = showsLabel
         source = .constant(readOnly)
         editable = false
         self.kind = kind
@@ -33,9 +35,13 @@ struct MessageToolsButton: View {
         Button {
             open = true
         } label: {
-            Image(systemName: "text.magnifyingglass")
+            if showsLabel {
+                Label("Search and filter", systemImage: "text.magnifyingglass")
+            } else {
+                Image(systemName: "text.magnifyingglass")
+            }
         }
-        .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
+        .buttonStyle(RillButtonStyle(emphasis: .quiet, size: showsLabel ? .compact : .compactIcon))
         .help(title).accessibilityLabel(title)
         .sheet(isPresented: $open) {
             MessageTools(
@@ -120,7 +126,11 @@ private struct MessageTools: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text(editable ? "Find and replace" : "Inspect a copy").font(.title2.bold())
+                Label(
+                    editable ? "Find and replace" : "Inspect a copy",
+                    systemImage: "text.magnifyingglass"
+                )
+                .font(.title2.weight(.semibold))
                 Spacer()
                 Button("Reset") {
                     input.text = original
@@ -142,24 +152,15 @@ private struct MessageTools: View {
                 Button("Copy result") {
                     if let result { MessageClipboard.copy(result.text) }
                 }.disabled(!ready || result == nil)
-                Button(editable ? "Cancel" : "Done") { dismiss() }.keyboardShortcut(.cancelAction)
-                if editable {
-                    Button("Apply changes") {
-                        guard original.utf8.elementsEqual(source.utf8) else {
-                            error = "The source changed. Close this sheet and reopen it."
-                            return
-                        }
-                        source = input.text
-                        dismiss()
-                    }.disabled(!hasEdits || replacing)
-                }
             }
             HStack {
-                Picker("Filter", selection: $input.kind) {
-                    Text("JSONPath").tag(ResponseKind.json)
-                    Text("XML XPath").tag(ResponseKind.xml)
-                    Text("HTML XPath").tag(ResponseKind.html)
-                }.frame(width: 192)
+                RillSelect(
+                    title: "Filter",
+                    value: input.kind == .json
+                        ? "JSONPath" : input.kind == .xml ? "XML XPath" : "HTML XPath",
+                    selection: $input.kind, size: .compact,
+                    options: [(.json, "JSONPath"), (.xml, "XML XPath"), (.html, "HTML XPath")]
+                ).frame(width: 144)
                 TextField(
                     input.kind == .json ? "$.items[?(@.price < 10)].name" : "//item/@id",
                     text: $input.path
@@ -182,12 +183,14 @@ private struct MessageTools: View {
                 } label: {
                     Image(systemName: "chevron.up")
                 }
+                .buttonStyle(RillButtonStyle(size: .compactIcon))
                 .accessibilityLabel("Previous match").disabled(selection == nil)
                 Button {
                     advance(1)
                 } label: {
                     Image(systemName: "chevron.down")
                 }
+                .buttonStyle(RillButtonStyle(size: .compactIcon))
                 .accessibilityLabel("Next match").disabled(selection == nil)
             }
             HStack {
@@ -227,14 +230,29 @@ private struct MessageTools: View {
                     highlight: input.kind == .json && !input.path.isEmpty, baseURL: baseURL,
                     linkMenu: linkMenu,
                     selection: selection, previewLabel: "Search results"
-                )
-                .background(
-                    Color(nsColor: .textBackgroundColor), in: RoundedRectangle(cornerRadius: 8))
+                ).rillToolPanel()
             } else {
                 Spacer()
             }
+            HStack {
+                Spacer()
+                Button(editable ? "Cancel" : "Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                if editable {
+                    Button("Apply changes") {
+                        guard original.utf8.elementsEqual(source.utf8) else {
+                            error = "The source changed. Close this sheet and reopen it."
+                            return
+                        }
+                        source = input.text
+                        dismiss()
+                    }.buttonStyle(RillButtonStyle(emphasis: .primary, size: .compact)).disabled(
+                        !hasEdits || replacing)
+                }
+            }
         }
-        .controlSize(.small).padding(20).frame(width: 800, height: 520)
+        .rillControls(size: .compact)
+        .padding(RillSpacing.sheet).frame(width: 800, height: 520)
+        .background(RillPalette.canvas)
         .onAppear { focused = true }
         .task(id: input) { [input] in
             if !input.query.isEmpty || !input.path.isEmpty {

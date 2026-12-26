@@ -16,8 +16,8 @@ struct SelectionRow: View {
             HStack(spacing: 12) {
                 Image(systemName: icon).foregroundStyle(RillPalette.accent).frame(width: 22)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(title).font(.system(size: 12, weight: .semibold)).lineLimit(2)
-                    if !detail.isEmpty { Text(detail).font(.caption).foregroundStyle(.secondary) }
+                    Text(title).font(.system(size: 14, weight: .medium)).lineLimit(2)
+                    if !detail.isEmpty { Text(detail).font(.callout).foregroundStyle(.secondary) }
                 }
                 Spacer(minLength: 10)
                 if selected {
@@ -38,7 +38,9 @@ struct SelectionRow: View {
             .onAppear { if focusOnAppear { focused = true } }
             .overlay(
                 RoundedRectangle(cornerRadius: 8).strokeBorder(
-                    focused ? RillPalette.accent : .clear, lineWidth: 1.5)
+                    focused ? RillPalette.accent : .clear, lineWidth: 1.5
+                )
+                .allowsHitTesting(false)
             )
             .onHover { hovered = $0 }.help(title).accessibilityAddTraits(
                 selected ? [.isSelected] : [])
@@ -53,14 +55,16 @@ struct EnvironmentSwitcher: View {
     @EnvironmentObject var store: WorkbenchStore
     var action: () -> Void
     var body: some View {
+        let name = store.environment?.name ?? "No environment"
         Button(action: action) {
             HStack(spacing: 8) {
                 Image(systemName: "square.stack.3d.up")
-                Text(store.environment?.name ?? "No environment").lineLimit(1)
+                Text(name).font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.down").font(.caption2)
-            }.frame(width: RillControlWidth.selector)
+                Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(.secondary)
+            }
         }.buttonStyle(RillButtonStyle()).accessibilityLabel("Choose environment")
+            .frame(width: RillControlWidth.search).accessibilityValue(name).help(name)
     }
 }
 
@@ -89,7 +93,7 @@ struct EnvironmentSelectionPanel: View {
                     }
                     .accessibilityHint("Press Return to select a single matching environment")
             }
-            ScrollView {
+            RillScrollView {
                 LazyVStack(spacing: 3) {
                     SelectionRow(
                         title: "No environment",
@@ -113,8 +117,11 @@ struct EnvironmentSelectionPanel: View {
                         Text("No matching environments").font(.caption).foregroundStyle(.secondary)
                             .padding(10)
                     }
-                }
-            }.frame(height: min(CGFloat(matches.count + 1) * 76, 270))
+                }.padding(.trailing, matches.count > 4 ? 12 : 0)
+            }.frame(
+                height: min(
+                    76 + (matches.isEmpty && !search.isEmpty ? 40 : CGFloat(matches.count) * 62),
+                    270))
             Divider()
             Button("Manage environments…", systemImage: "slider.horizontal.3") {
                 dismiss()
@@ -178,13 +185,16 @@ struct ContainedWorkbenchSelector<Content: View>: View {
     @ViewState private var contentHeight: CGFloat = 300
     var body: some View {
         GeometryReader { viewport in
+            // The top bar uses a standard control with nine points above and below.
+            let top = RillControlSize.icon.height + 18 + 6
+            let inset: CGFloat = 20
+            let width = min(360, max(0, viewport.size.width - 2 * inset))
+            let height = min(contentHeight, max(0, viewport.size.height - top - inset))
             ZStack(alignment: .topTrailing) {
                 SelectorDismissBackdrop(
                     panel: CGRect(
-                        x: viewport.size.width - min(360, max(0, viewport.size.width - 32)) - 16,
-                        y: 72,
-                        width: min(360, max(0, viewport.size.width - 32)),
-                        height: min(contentHeight, max(0, viewport.size.height - 88))
+                        x: viewport.size.width - width - inset, y: top,
+                        width: width, height: height
                     ), dismiss: dismiss
                 ).accessibilityHidden(true)
                 ScrollView {
@@ -196,8 +206,7 @@ struct ContainedWorkbenchSelector<Content: View>: View {
                             }
                         }
                 }
-                .frame(width: min(360, max(0, viewport.size.width - 32)))
-                .frame(height: min(contentHeight, max(0, viewport.size.height - 88)))
+                .frame(width: width, height: height)
                 .onPreferenceChange(SelectorHeightKey.self) { contentHeight = $0 }
                 .modifier(RillGlassSurface())
                 .overlay(alignment: .topTrailing) {
@@ -212,7 +221,7 @@ struct ContainedWorkbenchSelector<Content: View>: View {
                     .background(SelectorBoundsProbe())
                 #endif
                 .onExitCommand(perform: dismiss)
-                .padding(.top, 72).padding(.trailing, 16)
+                .padding(.top, top).padding(.trailing, inset)
             }
         }
     }

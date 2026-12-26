@@ -15,7 +15,7 @@ struct MockWorkbenchView: View {
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             MockWorkbenchContent()
-        }.padding(RillSpacing.sheet).frame(width: 1000, height: 740).rillToolControls()
+        }.padding(RillSpacing.sheet).rillSheetFrame(width: 1000, height: 740).rillToolControls()
     }
 }
 
@@ -29,6 +29,7 @@ struct MockWorkbenchContent: View {
     @ViewState<Bool> private var busy = false
     @ViewState<String?> private var error: String?
     @ViewState<Bool> private var deleting = false
+    @FocusState private var editingExpectedBody: Bool
     private var projects: [MockProject] { store.workspace.mockProjects ?? [] }
     private var project: MockProject? { projects.first { $0.id == selection } }
     var body: some View {
@@ -36,27 +37,31 @@ struct MockWorkbenchContent: View {
             VStack(alignment: .leading, spacing: 12) {
                 Text("PROJECTS · \(projects.count)/16").font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                ScrollView {
+                RillScrollView {
                     LazyVStack(spacing: 5) {
                         ForEach(projects) { item in
                             SelectionRow(
                                 title: item.name,
-                                detail: "\(item.routes.count) routes"
+                                detail: (item.routes.count == 1
+                                    ? "1 route" : "\(item.routes.count) routes")
                                     + (runningIDs.contains(item.id) ? " · Listening" : ""),
                                 icon: "server.rack", selected: selection == item.id
                             ) { selection = item.id }
                         }
                     }
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                Button("New project", systemImage: "plus") { add(MockProject()) }.disabled(
-                    projects.count >= 16)
-                Button("From response…") { responseFixture() }.disabled(
-                    store.response == nil || projects.count >= 16)
-                Button("From HAR…") { importProject(recording: true) }.disabled(
-                    projects.count >= 16)
+                Button("New project", systemImage: "plus") { add(MockProject()) }
+                    .disabled(projects.count >= 16)
+                Button("From response…", systemImage: "arrow.turn.down.right") { responseFixture() }
+                    .disabled(
+                        store.response == nil || projects.count >= 16)
+                Button("From HAR…", systemImage: "doc.text") { importProject(recording: true) }
+                    .disabled(
+                        projects.count >= 16)
                 Button("Import project…", systemImage: "square.and.arrow.down") { importProject() }
                     .disabled(projects.count >= 16)
-            }.padding(14).frame(width: 195).frame(maxHeight: .infinity).rillToolPanel()
+            }.rillControls(size: .compact).padding(14).frame(width: 224).frame(maxHeight: .infinity)
+                .rillToolPanel()
             VStack(alignment: .leading, spacing: 12) {
                 if let project {
                     projectContent(project).id(project.id)
@@ -131,6 +136,7 @@ struct MockWorkbenchContent: View {
                     width: RillControlWidth.number
                 ).accessibilityLabel("Mock port, zero chooses a free port")
                 Button(active ? "Restart" : "Start", systemImage: "play.fill") { start(original) }
+                    .buttonStyle(RillButtonStyle(emphasis: .primary))
                     .disabled(busy || session?.starting == true)
                 Button("Stop", systemImage: "stop.fill") {
                     let id = original.id
@@ -148,7 +154,8 @@ struct MockWorkbenchContent: View {
                 HStack {
                     Text(url.absoluteString).font(.system(.caption, design: .monospaced))
                         .textSelection(.enabled)
-                    Button("Copy URL") { copy(url.absoluteString) }
+                    Button("Copy URL", systemImage: "doc.on.doc") { copy(url.absoluteString) }
+                        .buttonStyle(RillButtonStyle(size: .compact))
                 }
             }
             Text(
@@ -179,20 +186,33 @@ struct MockWorkbenchContent: View {
     {
         HStack(alignment: .top, spacing: 12) {
             VStack(alignment: .leading, spacing: 8) {
-                ScrollView {
+                RillScrollView {
                     LazyVStack(alignment: .leading, spacing: 5) {
                         ForEach(Array(original.routes.enumerated()), id: \.element.id) {
                             index, route in
+                            let selected = routeSelection == route.id
                             Button {
                                 routeSelection = route.id
                             } label: {
-                                Text("\(index + 1). \(route.method.rawValue) \(route.path)").font(
-                                    .caption
-                                ).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack(spacing: 4) {
+                                        Text("\(index + 1).").foregroundStyle(.secondary)
+                                        Text(route.method.rawValue).bold()
+                                            .foregroundStyle(methodColor(route.method))
+                                    }
+                                    Text(route.path).truncationMode(.middle)
+                                }
+                                .font(.system(.callout, design: .monospaced)).lineLimit(1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
                             }.buttonStyle(
-                                RillButtonStyle(
-                                    emphasis: routeSelection == route.id ? .primary : .quiet,
-                                    size: .row))
+                                RillButtonStyle(emphasis: .quiet, size: .row)
+                            )
+                            .background(
+                                RillPalette.accent.opacity(selected ? 0.14 : 0),
+                                in: RoundedRectangle(cornerRadius: 12)
+                            )
+                            .accessibilityAddTraits(selected ? .isSelected : [])
+                            .help(route.method.rawValue + " " + route.path)
                         }
                     }
                 }
@@ -227,7 +247,7 @@ struct MockWorkbenchContent: View {
                 else { return }
                 project.wrappedValue.routes[index] = updated
             })
-        return ScrollView {
+        return RillScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 RillSection(
                     title: "Request match",
@@ -236,21 +256,25 @@ struct MockWorkbenchContent: View {
                     icon: "line.3.horizontal.decrease.circle"
                 ) {
                     HStack {
-                        Picker("Method", selection: route.method) {
-                            ForEach(HTTPMethod.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                        }.frame(width: 140)
+                        RillSelect(
+                            title: "Method", value: route.wrappedValue.method.rawValue,
+                            selection: route.method,
+                            options: HTTPMethod.allCases.map { ($0, $0.rawValue) },
+                            optionColor: methodColor
+                        ).frame(width: 120)
                         TextField("/path/{id}", text: route.path).accessibilityLabel("Route path")
+                            .font(.system(.body, design: .monospaced))
                     }
-                    Text("Query parameters").font(.caption)
-                    FieldEditor(
+                    routeFields(
+                        "Query parameters", noun: "query parameter",
                         fields: Binding(
                             get: { route.wrappedValue.query ?? [] },
-                            set: { route.wrappedValue.query = $0 }), noun: "query parameter")
-                    Text("Request headers").font(.caption)
-                    FieldEditor(
+                            set: { route.wrappedValue.query = $0 }))
+                    routeFields(
+                        "Request headers", noun: "request header",
                         fields: Binding(
                             get: { route.wrappedValue.requestHeaders ?? [] },
-                            set: { route.wrappedValue.requestHeaders = $0 }), noun: "request header"
+                            set: { route.wrappedValue.requestHeaders = $0 })
                     )
                     Toggle(
                         "Match exact UTF-8 request body",
@@ -262,7 +286,11 @@ struct MockWorkbenchContent: View {
                             text: Binding(
                                 get: { route.wrappedValue.expectedBody ?? "" },
                                 set: { route.wrappedValue.expectedBody = $0 })
-                        ).frame(height: 90).border(.quaternary)
+                        ).font(.system(.body, design: .monospaced))
+                            .focused($editingExpectedBody)
+                            .scrollContentBackground(.hidden).padding(8).frame(height: 90)
+                            .modifier(RillFieldSurface(focused: editingExpectedBody))
+                            .accessibilityLabel("Expected request body")
                     }
                 }
                 RillSection(
@@ -271,10 +299,10 @@ struct MockWorkbenchContent: View {
                     icon: "arrow.turn.down.right"
                 ) {
                     HStack {
-                        Text("Status")
+                        Text("Status").foregroundStyle(.secondary)
                         TextField("200", value: route.status, format: .number).frame(
                             width: RillControlWidth.number)
-                        Text("Delay (ms)")
+                        Text("Delay (ms)").foregroundStyle(.secondary)
                         TextField(
                             "0",
                             value: Binding(
@@ -287,7 +315,7 @@ struct MockWorkbenchContent: View {
                         isOn: Binding(
                             get: { route.wrappedValue.fault != nil },
                             set: { route.wrappedValue.fault = $0 ? .disconnect : nil }))
-                    FieldEditor(fields: route.headers, noun: "response header")
+                    routeFields("Response headers", noun: "response header", fields: route.headers)
                     CodeEditor(text: route.body, contentType: "application/json", completions: [])
                         .frame(height: 160)
                 }
@@ -353,6 +381,13 @@ struct MockWorkbenchContent: View {
             }.padding(.trailing, 4)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
+    private func routeFields(_ title: String, noun: String, fields: Binding<[Field]>) -> some View {
+        VStack(alignment: .leading, spacing: RillSpacing.controls) {
+            Text(title).font(.callout.weight(.medium))
+            // The surrounding form scrolls independently of the field list.
+            FieldEditor(fields: fields, noun: noun).frame(height: 200).rillToolPanel()
+        }
+    }
     private func move(_ id: UUID, in project: Binding<MockProject>, offset: Int) {
         guard let index = project.wrappedValue.routes.firstIndex(where: { $0.id == id }),
             project.wrappedValue.routes.indices.contains(index + offset)
@@ -408,12 +443,13 @@ struct MockWorkbenchContent: View {
                 }
                 Button("Clear calls") { Task { await store.mockSessions.clearJournal(project.id) } }
             }.disabled(session == nil)
-            ScrollView {
+            RillScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
                     ForEach((session?.records ?? []).reversed()) { record in
                         HStack {
                             Text(record.date, style: .time).monospacedDigit()
-                            Text(record.method.rawValue + " " + record.path).lineLimit(2)
+                            RequestMethodBadge(method: record.method.rawValue)
+                            Text(record.path).lineLimit(2)
                             Spacer()
                             Text(record.responseStatus.map(String.init) ?? "Disconnected")
                         }.font(.caption).textSelection(.enabled)

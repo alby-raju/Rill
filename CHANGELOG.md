@@ -5,7 +5,10 @@
 - Add [Rill Web](docs/WEB.md) with an offline workspace, browser requests, an optional allowlisted sender and shared Mac conversion tools. Encrypt account snapshots and notify listening clients after writes.
 - Correct HTTPie request targeting, session and proxy behavior, output selection, formatting, option validation and process exit codes.
 - Preserve alternate forms, GraphQL connection state, shared masks, collection and space tabs, draft imports and path parameters. Review interactive pages separately from offline response snapshots.
-- Update a request from a description, signal required sync upgrades and add an owner-operated signed release preparation path.
+- Update a request from a description and signal required sync upgrades.
+- Choose a blank request or template and a destination from **New request**. Rename and edit collections from the sidebar, or drag to reorder them.
+- Open dropdowns below their controls and show each HTTP method in its own color. Refine Liquid Glass controls, spacing and scrolling across the workbench and tools.
+- Support [Developer ID signing and notarization](docs/RELEASE.md) for stable release preparation. The published preview and CI development builds remain ad hoc. Signing, Gatekeeper and upgrade checks on release artifacts are still pending.
 
 - Select a unique environment search result with Return. Preserve the compact editor height while scrolling many open tabs.
 - Preserve supported repeated list headers in generated clients, fix generated HTTPie option order and resolve absolute temporary paths when compiling protobuf sources.
@@ -115,7 +118,7 @@
 - Organize app/core/test source by feature area and apply consistent first-party code formatting.
 - Replace initial-development logs and duplicated archive inventory with current architecture, feature/limit, testing, dependency and release guides. Preserve all 122 capability records and historical evidence.
 - Add app screenshots, an onboarding-focused contributor guide, MIT license, security/support guidance and issue/PR templates.
-- Include Rill's license in app and verification-kit packaging. Developer ID signing/notarization remain deferred.
+- Include Rill's license in app and verification-kit packaging. Developer ID signing and notarization were outside this preview’s scope.
 
 ## 0.3.3 — Tab interaction reliability
 

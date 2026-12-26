@@ -40,98 +40,19 @@ struct GraphQLComposer: View {
     @ViewState<Task<Void, Never>?> private var task: Task<Void, Never>?
     private var configuration: GraphQLConfiguration { request.graphql ?? GraphQLConfiguration() }
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Toggle(
-                "Use GraphQL JSON POST",
-                isOn: Binding(
-                    get: { request.graphql != nil },
-                    set: { value in
-                        if value {
-                            request.graphql = request.inactiveGraphQL ?? GraphQLConfiguration()
-                            request.inactiveGraphQL = nil
-                            request.method = .POST
-                        } else {
-                            cancel()
-                            request.inactiveGraphQL = request.graphql
-                            request.graphql = nil
-                            schema = nil
-                            typeCount = 0
-                        }
-                    }))
-            Text(
-                "Uses the endpoint and auth/header/TLS settings above. GraphQL owns the outgoing JSON body and Content-Type while enabled. Server GraphQL errors appear separately from HTTP status. Raw body settings remain available when disabled."
-            ).font(.caption).foregroundStyle(.secondary)
-            if request.graphql != nil {
-                HStack {
-                    TextField("Operation name (optional)", text: binding(\.operationName))
-                    Button("Format query") { format(query: true) }
-                    Button("Format JSON") { format(query: false) }
-                    Button("Checks…") { details.toggle() }.popover(isPresented: $details) { checks }
-                }.controlSize(.small)
-                Text(diagnostics).font(.caption)
-                    .foregroundStyle(problem ? Color.orange : Color.secondary)
-                    .lineLimit(2).help(diagnostics).textSelection(.enabled)
-                    .task(
-                        id: Check(
-                            revision: revision, query: Data(configuration.query.utf8),
-                            variables: Data(configuration.variables.utf8),
-                            operation: Data(configuration.operationName.utf8),
-                            endpoint: Data(request.url.utf8), environment: store.environment)
-                    ) { await validate() }
-                HSplitView {
-                    VStack(alignment: .leading) {
-                        Text("Query")
-                        CodeEditor(
-                            text: binding(\.query), contentType: "application/graphql",
-                            completions: [], baseURL: store.editorLinkBase,
-                            label: "GraphQL query editor",
-                            graphQLSchema: activeSchema)
-                    }
-                    VStack(alignment: .leading) {
-                        Text("Variables (JSON object)")
-                        CodeEditor(
-                            text: binding(\.variables), contentType: "application/json",
-                            completions: [], baseURL: store.editorLinkBase,
-                            label: "GraphQL variables editor"
-                        )
+        GeometryReader { viewport in
+            RillScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    requestMode
+                    if request.graphql != nil {
+                        document(narrow: viewport.size.width < 540)
+                        schemaTools
                     }
                 }
-                HStack {
-                    Button(loading ? "Loading…" : "Introspect endpoint") {
-                        introspect(automatic: false)
-                    }.disabled(loading)
-                    Button("Load schema JSON offline…") { loadOffline() }.disabled(loading)
-                    if loading { Button("Cancel") { cancel() } }
-                    Toggle(
-                        "Introspect on endpoint changes",
-                        isOn: binding(\.introspectOnEndpointChange))
-                }.font(.caption)
-                Text(
-                    "Automatic introspection can send credentials when the URL, environment, headers or auth change while this editor is visible. Imports disable this option. Use ⌃Space for suggestions and Checks for details."
-                ).font(.caption).foregroundStyle(.secondary)
-                HStack {
-                    Text(status).font(.caption)
-                    Spacer()
-                    TextField("Find schema name", text: $schemaSearch).frame(
-                        width: RillControlWidth.search)
-                }
-                ScrollView(.horizontal) {
-                    Text(
-                        names.filter {
-                            schemaSearch.isEmpty
-                                || $0.localizedCaseInsensitiveContains(schemaSearch)
-                        }.prefix(100).joined(separator: " · ")
-                    ).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
-                }.frame(height: 35)
-                if mismatch && configuration.schemaSnapshot != nil {
-                    Button("Use saved schema with current settings") {
-                        cancel()
-                        readSaved(rebind: true)
-                    }
-                    .disabled(loading)
-                }
+                .padding(RillSpacing.section)
+                .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .topLeading)
             }
-        }.padding(18)
+        }.rillControls(size: .compact)
             .onAppear { readSaved(refreshMismatch: true) }
             .onDisappear {
                 cancel()
@@ -151,6 +72,124 @@ struct GraphQLComposer: View {
             .onChange(of: request.graphql?.schemaSnapshot) { _, _ in readSaved() }
             .onChange(of: request.graphql?.schemaEndpoint) { _, _ in readSaved() }
     }
+
+    private var requestMode: some View {
+        VStack(alignment: .leading, spacing: RillSpacing.controls) {
+            Toggle(
+                "Use GraphQL JSON POST",
+                isOn: Binding(
+                    get: { request.graphql != nil },
+                    set: { value in
+                        if value {
+                            request.graphql = request.inactiveGraphQL ?? GraphQLConfiguration()
+                            request.inactiveGraphQL = nil
+                            request.method = .POST
+                        } else {
+                            cancel()
+                            request.inactiveGraphQL = request.graphql
+                            request.graphql = nil
+                            schema = nil
+                            typeCount = 0
+                        }
+                    })
+            ).font(.headline)
+            Text(
+                "GraphQL uses this request’s URL, headers, authentication and TLS settings. It supplies the JSON body and Content-Type until you turn it off. GraphQL errors appear separately from HTTP status."
+            ).font(.callout).foregroundStyle(.secondary)
+        }.frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12).rillToolPanel()
+    }
+    @ViewBuilder private func document(narrow: Bool) -> some View {
+        let layout =
+            narrow ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
+        layout {
+            TextField("Operation name (optional)", text: binding(\.operationName))
+            HStack {
+                Button("Format query") { format(query: true) }
+                Button("Format JSON") { format(query: false) }
+                Button("Checks…") { details = true }.sheet(isPresented: $details) { checks }
+            }
+        }
+        Text(diagnostics).font(.caption)
+            .foregroundStyle(problem ? Color.orange : Color.secondary)
+            .lineLimit(2).help(diagnostics).textSelection(.enabled)
+            .task(
+                id: Check(
+                    revision: revision, query: Data(configuration.query.utf8),
+                    variables: Data(configuration.variables.utf8),
+                    operation: Data(configuration.operationName.utf8),
+                    endpoint: Data(request.url.utf8), environment: store.environment)
+            ) { await validate() }
+        if narrow {
+            VStack(alignment: .leading, spacing: RillSpacing.section) { editors }
+        } else {
+            HSplitView { editors }.frame(minHeight: 225, maxHeight: .infinity)
+        }
+    }
+
+    @ViewBuilder private var editors: some View {
+        VStack(alignment: .leading) {
+            Text("Query").font(.headline)
+            CodeEditor(
+                text: binding(\.query), contentType: "application/graphql",
+                completions: [], baseURL: store.editorLinkBase,
+                label: "GraphQL query editor",
+                graphQLSchema: activeSchema)
+        }.frame(minWidth: 220, minHeight: 205, maxHeight: .infinity)
+        VStack(alignment: .leading) {
+            Text("Variables (JSON object)").font(.headline)
+            CodeEditor(
+                text: binding(\.variables), contentType: "application/json",
+                completions: [], baseURL: store.editorLinkBase,
+                label: "GraphQL variables editor"
+            )
+        }.frame(minWidth: 220, minHeight: 205, maxHeight: .infinity)
+    }
+
+    private var schemaTools: some View {
+        VStack(alignment: .leading, spacing: RillSpacing.controls) {
+            HStack {
+                Button(loading ? "Loading…" : "Introspect endpoint") {
+                    introspect(automatic: false)
+                }.disabled(loading)
+                Button("Load JSON…", systemImage: "folder") { loadOffline() }
+                    .help("Load schema JSON offline").disabled(loading)
+                if loading { Button("Cancel") { cancel() } }
+            }
+            Toggle(
+                "Introspect on endpoint changes",
+                isOn: binding(\.introspectOnEndpointChange))
+            Text(
+                "Automatic introspection can send credentials when the URL, environment, headers or auth change while this editor is visible. Imports disable this option. Use ⌃Space for suggestions and Checks for details."
+            ).font(.caption).foregroundStyle(.secondary)
+            HStack {
+                Text(status).font(.callout).fixedSize(horizontal: false, vertical: true)
+                if !names.isEmpty {
+                    Spacer()
+                    TextField("Find schema name", text: $schemaSearch).frame(
+                        maxWidth: RillControlWidth.search)
+                }
+            }
+            if !names.isEmpty {
+                ScrollView(.horizontal) {
+                    Text(
+                        names.filter {
+                            schemaSearch.isEmpty
+                                || $0.localizedCaseInsensitiveContains(schemaSearch)
+                        }.prefix(100).joined(separator: " · ")
+                    ).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                }.frame(height: 35)
+            }
+            if mismatch && configuration.schemaSnapshot != nil {
+                Button("Use saved schema with current settings") {
+                    cancel()
+                    readSaved(rebind: true)
+                }
+                .disabled(loading)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading).padding(12).rillToolPanel()
+    }
+
     private func scheduleRefresh() {
         let id = generation
         task = Task {
@@ -163,9 +202,15 @@ struct GraphQLComposer: View {
         }
     }
     private var checks: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Text("Local query checks").font(.headline)
-            ScrollView {
+        VStack(alignment: .leading, spacing: RillSpacing.section) {
+            HStack {
+                RillToolHeading(
+                    title: "Local query checks", subtitle: "Review diagnostics and scalar rules.",
+                    icon: "checkmark.seal")
+                Spacer()
+                Button("Done") { details = false }.keyboardShortcut(.cancelAction)
+            }
+            RillScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     Text(diagnostics).textSelection(.enabled).frame(
                         maxWidth: .infinity, alignment: .leading)
@@ -180,29 +225,30 @@ struct GraphQLComposer: View {
                             "Local rules apply to literals and variables until the schema reloads. Specification links are never fetched."
                         ).font(.caption)
                         ForEach(activeSchema.customScalars, id: \.self) { name in
-                            Picker(
-                                name,
-                                selection: Binding(
-                                    get: { self.schema?.scalarRule(name) ?? .server },
-                                    set: { rule in
-                                        self.schema?.setScalarRule(rule, for: name)
-                                        revision = UUID()
-                                    }
-                                )
-                            ) {
-                                ForEach(GraphQLScalarRule.allCases, id: \.self) { rule in
-                                    Text(rule.rawValue).tag(rule)
-                                }
+                            HStack {
+                                Text(name).font(.system(.callout, design: .monospaced))
+                                Spacer()
+                                RillSelect(
+                                    title: name, value: activeSchema.scalarRule(name).rawValue,
+                                    selection: Binding(
+                                        get: { self.schema?.scalarRule(name) ?? .server },
+                                        set: { rule in
+                                            self.schema?.setScalarRule(rule, for: name)
+                                            revision = UUID()
+                                        }
+                                    ), size: .compact,
+                                    options: GraphQLScalarRule.allCases.map { ($0, $0.rawValue) }
+                                ).frame(width: RillControlWidth.selector)
                             }
                             if let url = activeSchema.scalarSpecification(name) {
                                 Text(String(url.prefix(512))).textSelection(.enabled).font(.caption)
                             }
                         }
                     }
-                }
+                }.padding(RillSpacing.section)
             }
-            Button("Done") { details = false }
-        }.padding().frame(width: 440, height: 350)
+            .rillToolPanel()
+        }.padding(RillSpacing.sheet).frame(width: 510, height: 390).rillToolControls()
     }
     private func binding<T>(_ key: WritableKeyPath<GraphQLConfiguration, T>) -> Binding<T> {
         Binding(

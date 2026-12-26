@@ -147,6 +147,22 @@ The existing `--verify-installation` path opens only a disposable workspace. It 
 bash scripts/render-ui-previews.sh
 ```
 
+The default run exercises the padding on both sides of request tabs, chooses a content
+type by keyboard and by clicking the edge of a row, and checks that a long format list
+scrolls to the selected item when reopened. It also switches Light, Dark and System
+in the real Settings window with General open. It checks that SwiftUI and AppKit agree
+in Settings, the workbench and both split panes, using isolated app preferences.
+The API schema preview shows both editor gutters for visual inspection.
+
+The dropdown checks compare the parent button and child panel in screen coordinates.
+They cover method changes, body and content types, preview formats, TLS profiles,
+collection actions and choosing a destination from a sheet. At the bottom of the
+display a synthetic nested menu checks that a sheet descends when a row no longer
+fits. The collection check secondary-clicks unused row space while a request is
+selected, uses keyboard actions to reorder and rename, exercises the drop handler
+and creates a JSON request in a different collection. Additional tool captures
+use disposable data and do not start connections or send requests.
+
 Run `bash scripts/render-ui-previews.sh --services` to refresh the account, suggestion and environment screenshots using only the synthetic app window. A local WindowServer is required. The actual app renders isolated synthetic light/dark, compact/wide, welcome/loading/body/auth/workflow/response states into ignored `dist/ui-review`. The 100-tab diagnostics check bulk-close stability and one native menu build while 30 store updates occur during active menu tracking. Debug arguments are excluded from release builds. The expanded/collapsed collection captures also check the sidebar disclosure presentation. Layout/environment selector captures use compact and wide windows at minimum requested height, assert the panel stays inside the window with bounded height, and verify native Escape and click-away dismissal. The layout test selects each persisted value. The environment test checks initial search focus, ambiguous Return and unique-match Return. Additional DEBUG-only opaque/reduced-motion selector states exercise the accessibility fallback without changing system preferences; animated dismissal waits are bounded until the panel is removed. View-only bitmap captures cannot reproduce WindowServer glass/material compositing and may contain transparent regions or omit composited content. Use the opaque accessibility states for raster contrast/layout inspection and the live native states for interaction/containment checks; inspect glass appearance in the running app. These captures are not a substitute for VoiceOver, input/focus or owner acceptance. Run `bash scripts/render-ui-previews.sh --screenshots` to refresh the two tracked README screenshots from the current app build.
 
 The Close All interaction fix was retested successfully by the owner in installed 0.3.3. Its live sample traced the stall to repeated active context-menu rebuilding, not the ~1–2 ms tab-state operation. Raw process samples remain private and are not release assets. Detailed historical evidence is linked from the performance PR and capability checklist.

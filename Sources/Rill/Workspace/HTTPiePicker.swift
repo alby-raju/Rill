@@ -28,10 +28,13 @@ private struct HTTPiePicker: View {
         }
         VStack(spacing: 8) {
             if exporting {
-                Picker("Export as", selection: $selection.shape) {
-                    ForEach(HTTPieDesktopDocument.Shape.allCases, id: \.self) {
-                        Text($0.rawValue).tag($0)
-                    }
+                HStack {
+                    Text("Export as")
+                    RillSelect(
+                        title: "Export as", value: selection.shape.rawValue,
+                        selection: $selection.shape, size: .compact,
+                        options: HTTPieDesktopDocument.Shape.allCases.map { ($0, $0.rawValue) }
+                    )
                 }
                 HStack {
                     Toggle("Show private items", isOn: $showPrivate)
@@ -53,7 +56,6 @@ private struct HTTPiePicker: View {
                 )
             }
             TextField("Filter items", text: $filter)
-                .textFieldStyle(.roundedBorder)
             List(visible) { row in
                 Toggle(
                     isOn: Binding(
@@ -76,15 +78,15 @@ private struct HTTPiePicker: View {
                         Spacer()
                         Text(row.group).lineLimit(1).font(.caption).foregroundStyle(.secondary)
                     }
-                }.toggleStyle(.checkbox)
-            }.listStyle(.inset)
+                }
+            }.listStyle(.inset).scrollContentBackground(.hidden).rillToolPanel()
             HStack {
                 Text("\(selection.ids.count) selected").foregroundStyle(.secondary)
                 Spacer()
                 Button("Select visible") { selection.ids.formUnion(visible.map(\.id)) }
                 Button("Clear visible") { selection.ids.subtract(visible.map(\.id)) }
             }
-        }
+        }.rillControls(size: .compact)
     }
 }
 

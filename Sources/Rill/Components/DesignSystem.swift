@@ -11,65 +11,111 @@ enum RillPalette {
     static let canvas = Color(nsColor: .textBackgroundColor)
     static let surface = Color(nsColor: .controlBackgroundColor)
     static let line = Color.primary.opacity(0.10)
+    // Opaque across both columns, including when the system reveals the full-screen toolbar.
+    static let chrome = Color(
+        nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 0.12, green: 0.12, blue: 0.12, alpha: 1)
+                : NSColor.white
+        })
 }
 
-/// Glass belongs to navigation/chrome; editors and response content retain solid reading surfaces.
+/// Keep the content canvas solid. Use glass for floating surfaces and actions.
 struct RillGlassSurface: ViewModifier {
-    enum Role { case navigation, toolbar, floating, control }
+    enum Role { case floating, control, primary, selection }
     var role: Role = .floating
-    var cornerRadius: CGFloat = 12
+    var cornerRadius: CGFloat = 18
     @SwiftUI.Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
     @SwiftUI.Environment(\.isEnabled) private var enabled
+    @SwiftUI.Environment(\.colorScheme) private var scheme
+    @SwiftUI.Environment(\.controlActiveState) private var activeState
+    private var tint: Color? {
+        switch role {
+        case .primary: RillPalette.accent
+        case .selection: RillPalette.accent.opacity(scheme == .dark ? 0.20 : 0.13)
+        case .floating, .control: nil
+        }
+    }
     private var needsOpaqueSurface: Bool {
         #if DEBUG
             if RillPreview.accessibleSelector { return true }
         #endif
         return reduceTransparency || contrast == .increased
     }
-    private var backing: Color {
-        role == .navigation ? Color(nsColor: .windowBackgroundColor) : RillPalette.canvas
-    }
-    private var opacity: Double {
-        switch role {
-        case .navigation: 0.78
-        case .toolbar: 0.82
-        case .floating: 0.86
-        case .control: 0.72
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+        content.background {
+            if needsOpaqueSurface {
+                shape.fill(RillPalette.surface)
+                    .overlay(shape.fill(tint ?? .clear))
+                    .overlay(shape.strokeBorder(Color.primary.opacity(0.35)))
+            } else if #available(macOS 26.0, *) {
+                shape.fill(.clear)
+                    .glassEffect(
+                        .regular.tint(tint).interactive(
+                            (role == .control || role == .primary) && enabled
+                                && RillMotion.enabled(reduceMotion)),
+                        in: shape
+                    )
+                    .overlay {
+                        // System glass desaturates in inactive windows. Preserve the
+                        // label contrast and the distinction between primary and quiet actions.
+                        if role == .primary || role == .selection {
+                            shape.fill(
+                                (tint ?? .clear).opacity(activeState == .active ? 0.32 : 0.84))
+                        }
+                    }
+            } else {
+                shape.fill(.regularMaterial)
+                    .overlay(shape.fill(tint ?? .clear))
+                    .overlay(shape.strokeBorder(RillPalette.line))
+            }
+            if !needsOpaqueSurface {
+                // The workbench canvas has little detail to refract. A restrained
+                // highlight keeps the curved edge visible over a uniform background.
+                shape.fill(
+                    LinearGradient(
+                        colors: [
+                            .white.opacity(role == .primary ? 0.18 : 0.07), .clear,
+                            RillPalette.accent.opacity(role == .floating ? 0.05 : 0.025),
+                        ],
+                        startPoint: .topLeading, endPoint: .bottomTrailing))
+                shape.strokeBorder(
+                    LinearGradient(
+                        colors: [
+                            .white.opacity(0.44), .white.opacity(0.04),
+                            Color.primary.opacity(0.09), .white.opacity(0.25),
+                        ],
+                        startPoint: .topLeading, endPoint: .bottomTrailing),
+                    lineWidth: 0.8
+                )
+                .opacity(role == .control ? 0.56 : 1)
+            }
         }
     }
-    @ViewBuilder func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: cornerRadius)
-        content
-            .background {
-                if needsOpaqueSurface {
-                    shape.fill(backing)
-                } else if #available(macOS 26.0, *), role == .floating || role == .control {
-                    ZStack {
-                        shape.fill(.clear)
-                            .glassEffect(
-                                .regular.tint(RillPalette.accent.opacity(0.025))
-                                    .interactive(
-                                        role == .control && enabled
-                                            && RillMotion.enabled(reduceMotion)), in: shape)
-                        shape.fill(backing.opacity(opacity))
-                    }
-                } else {
-                    ZStack {
-                        shape.fill(.regularMaterial)
-                        shape.fill(backing.opacity(opacity))
-                    }
-                }
+}
+
+/// Restrict ambient color to entry surfaces so editor and results contrast is stable.
+struct RillGlassBackdrop: View {
+    @SwiftUI.Environment(\.accessibilityReduceTransparency) private var opaque
+    @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        ZStack {
+            RillPalette.canvas
+            if !opaque && contrast != .increased {
+                RadialGradient(
+                    colors: [RillPalette.accent.opacity(0.14), .clear],
+                    center: .topLeading, startRadius: 0, endRadius: 430)
+                RadialGradient(
+                    colors: [.cyan.opacity(0.08), .clear],
+                    center: .bottomTrailing, startRadius: 0, endRadius: 380)
             }
-            .overlay {
-                if cornerRadius > 0 {
-                    shape.strokeBorder(
-                        needsOpaqueSurface ? Color.primary.opacity(0.25) : RillPalette.line
-                    )
-                    .allowsHitTesting(false)
-                }
-            }
+        }
+        .allowsHitTesting(false)
     }
 }
 
@@ -86,13 +132,14 @@ struct RillGlassSurface: ViewModifier {
 }
 
 enum RillControlSize {
-    case standard, compact, icon, compactIcon, row
+    case standard, compact, icon, compactIcon, row, send
 
     var height: CGFloat {
         switch self {
         case .standard, .icon: 34
         case .compact, .compactIcon: 28
         case .row: 48
+        case .send: 44
         }
     }
 
@@ -101,6 +148,7 @@ enum RillControlSize {
     var inset: CGFloat {
         switch self {
         case .standard: 12
+        case .send: 20
         case .compact, .row: 9
         case .icon, .compactIcon: 0
         }
@@ -129,10 +177,16 @@ struct RillButtonStyle: ButtonStyle {
     @ViewState private var hovered = false
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 12, weight: .semibold))
+        let radius: CGFloat = size == .row ? 12 : size.height / 2
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        configuration.label
+            .font(
+                size == .send
+                    ? .headline : size.isIcon ? .body.weight(.medium) : .callout.weight(.semibold)
+            )
             .padding(.horizontal, size.inset)
             .padding(.vertical, size.isIcon ? 0 : 4)
-            .frame(minHeight: size.height)
+            .frame(minWidth: size == .send ? 108 : nil, minHeight: size.height)
             .frame(width: size.isIcon ? size.height : nil)
             .foregroundStyle(
                 configuration.role == .destructive
@@ -141,31 +195,49 @@ struct RillButtonStyle: ButtonStyle {
                         ? (scheme == .dark ? Color.black : .white) : Color.primary
             )
             .background {
-                if emphasis == .secondary {
-                    Color.clear.modifier(RillGlassSurface(role: .control, cornerRadius: 10))
+                if emphasis != .quiet {
+                    Color.clear.modifier(
+                        RillGlassSurface(
+                            role: emphasis == .primary ? .primary : .control, cornerRadius: radius))
                 }
-                RoundedRectangle(cornerRadius: 10).fill(
-                    background(pressed: configuration.isPressed))
-            }
-            .overlay {
-                if emphasis == .primary {
-                    RoundedRectangle(cornerRadius: 10).strokeBorder(.white.opacity(0.12))
-                } else if emphasis == .quiet && hovered {
-                    RoundedRectangle(cornerRadius: 10).strokeBorder(RillPalette.line)
-                }
+                shape.fill(background(pressed: configuration.isPressed))
             }
             .opacity(enabled ? 1 : 0.42)
-            .contentShape(RoundedRectangle(cornerRadius: 8))
+            .contentShape(shape)
             .onHover { hovered = $0 }
             .animation(
                 RillMotion.enabled(reduceMotion) ? .easeOut(duration: 0.12) : nil, value: hovered)
     }
     private func background(pressed: Bool) -> Color {
         if emphasis == .primary {
-            return RillPalette.accent.opacity(pressed ? 0.75 : hovered ? 0.88 : 1)
+            return Color.white.opacity(pressed ? 0.15 : hovered ? 0.07 : 0)
         }
         return Color.primary.opacity(
             pressed ? 0.12 : hovered ? 0.07 : emphasis == .quiet ? 0 : 0.035)
+    }
+}
+
+/// Shared inset well for editable text and the composite address field.
+struct RillFieldSurface: ViewModifier {
+    var focused: Bool
+    var radius: CGFloat = 11
+    @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
+    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        content
+            .background(Color.primary.opacity(focused ? 0.075 : 0.05), in: shape)
+            .overlay {
+                if focused || contrast == .increased {
+                    shape.strokeBorder(
+                        focused ? RillPalette.accent : Color.primary.opacity(0.4),
+                        lineWidth: focused ? 1.5 : 1
+                    )
+                    .allowsHitTesting(false)
+                }
+            }
+            .animation(RillMotion.transition(reduceMotion), value: focused)
     }
 }
 
@@ -176,39 +248,8 @@ struct RillTextFieldStyle: TextFieldStyle {
         configuration.textFieldStyle(.plain)
             .padding(.horizontal, size.inset)
             .frame(minHeight: size.height)
-            .background(RillPalette.surface, in: RoundedRectangle(cornerRadius: 7))
-            .overlay(
-                RoundedRectangle(cornerRadius: 7).strokeBorder(
-                    focused ? RillPalette.accent : RillPalette.line, lineWidth: focused ? 1.5 : 1)
-            )
+            .modifier(RillFieldSurface(focused: focused, radius: size == .compact ? 9 : 11))
             .focused($focused)
-    }
-}
-
-struct RillSelect<Value: Hashable, Options: View>: View {
-    let title: String
-    let value: String
-    @Binding var selection: Value
-    @ViewBuilder var options: () -> Options
-    var body: some View {
-        Menu {
-            Section(title) {
-                Picker(title, selection: $selection, content: options).pickerStyle(.inline)
-                    .labelsHidden()
-            }
-        } label: {
-            HStack(spacing: 9) {
-                Text(value).lineLimit(1)
-                Spacer(minLength: 8)
-                Image(systemName: "chevron.up.chevron.down").font(
-                    .system(size: 9, weight: .semibold)
-                ).foregroundStyle(.secondary)
-            }.font(.system(size: 12, weight: .medium))
-        }.menuStyle(.borderlessButton).menuIndicator(.hidden)
-            .padding(.horizontal, RillControlSize.standard.inset)
-            .frame(minHeight: RillControlSize.standard.height)
-            .modifier(RillGlassSurface(role: .control, cornerRadius: 10))
-            .accessibilityLabel(title).accessibilityValue(value)
     }
 }
 
@@ -223,17 +264,16 @@ struct RillSection<Content: View>: View {
                 Image(systemName: icon).foregroundStyle(RillPalette.accent).frame(width: 20)
                     .padding(.top, 2)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.system(size: 14, weight: .semibold))
+                    Text(title).font(.headline).accessibilityAddTraits(.isHeader)
                     if !subtitle.isEmpty {
-                        Text(subtitle).font(.system(size: 12)).foregroundStyle(.secondary)
+                        Text(subtitle).font(.callout).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                 }
             }
             content()
         }.padding(RillSpacing.section).frame(maxWidth: .infinity, alignment: .leading)
-            .background(RillPalette.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
-            .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(RillPalette.line))
+            .rillToolPanel()
     }
 }
 
@@ -241,17 +281,18 @@ struct RillNotice: View {
     let text: String
     var icon = "info.circle"
     var body: some View {
-        Label(text, systemImage: icon).font(.system(size: 12)).foregroundStyle(.secondary)
+        Label(text, systemImage: icon).font(.callout).foregroundStyle(.secondary)
             .fixedSize(horizontal: false, vertical: true).frame(
                 maxWidth: .infinity, alignment: .leading
             )
             .padding(12).background(
-                RillPalette.accent.opacity(0.065), in: RoundedRectangle(cornerRadius: 8))
+                RillPalette.accent.opacity(0.065), in: RoundedRectangle(cornerRadius: 12))
     }
 }
 
 struct RillTabs: View {
     @Namespace private var indicator
+    @ViewState private var overflow: Edge.Set = []
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
     let titles: [String]
     @Binding var selection: String
@@ -262,29 +303,50 @@ struct RillTabs: View {
             HStack(spacing: 2) {
                 ScrollViewReader { proxy in
                     ScrollView(.horizontal, showsIndicators: false) { strip }
+                        .onScrollGeometryChange(for: Edge.Set.self) { geometry in
+                            var edges: Edge.Set = []
+                            if geometry.visibleRect.minX > 1 { edges.insert(.leading) }
+                            if geometry.visibleRect.maxX < geometry.contentSize.width - 1 {
+                                edges.insert(.trailing)
+                            }
+                            return edges
+                        } action: { _, edges in
+                            overflow = edges
+                        }
+                        .mask {
+                            HStack(spacing: 0) {
+                                if overflow.contains(.leading) { fade }
+                                Rectangle()
+                                if overflow.contains(.trailing) {
+                                    fade.rotationEffect(.degrees(180))
+                                }
+                            }
+                        }
                         .onChange(of: selection, initial: true) { _, value in
                             proxy.scrollTo(value, anchor: .center)
                         }
                 }
                 Divider().frame(height: 18)
-                Menu {
-                    Picker("Section", selection: $selection) {
-                        ForEach(titles, id: \.self) { title in Text(title).tag(title) }
-                    }.pickerStyle(.inline)
-                } label: {
+                RillChoiceButton(
+                    title: "Section", selection: $selection, options: titles.map { ($0, $0) }
+                ) {
                     Image(systemName: "ellipsis.circle").frame(width: 28, height: 28)
                 }
-                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().padding(
+                .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon)).padding(
                     .trailing, 5
                 )
                 .help("Show all sections").accessibilityLabel("Choose section")
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
             .frame(height: RillControlSize.compact.height + 10)
-            .modifier(RillGlassSurface(role: .toolbar, cornerRadius: 11))
+            .background(Color.primary.opacity(0.045), in: Capsule())
+    }
+    private var fade: some View {
+        LinearGradient(colors: [.clear, .black], startPoint: .leading, endPoint: .trailing)
+            .frame(width: 20)
     }
     private var strip: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 0) {
             ForEach(titles, id: \.self) { title in
                 Button {
                     selection = title
@@ -297,24 +359,35 @@ struct RillTabs: View {
                                 .background(.secondary.opacity(0.12), in: Capsule())
                         }
                     }.font(
-                        .system(size: 12, weight: selection == title ? .semibold : .medium)
+                        .body.weight(selection == title ? .semibold : .medium)
                     )
                     .padding(.horizontal, RillControlSize.compact.inset)
                     .frame(minHeight: RillControlSize.compact.height)
                     .foregroundStyle(selection == title ? RillPalette.accent : .secondary)
                     .background {
                         if selection == title {
-                            RoundedRectangle(cornerRadius: 9).fill(
-                                RillPalette.accent.opacity(0.14)
+                            Color.clear.modifier(
+                                RillGlassSurface(role: .selection, cornerRadius: 14)
                             )
                             .matchedGeometryEffect(id: "selection", in: indicator)
                         }
                     }
+                    // The gap and the outer inset belong to the adjoining tabs.
+                    .padding(.horizontal, 2)
+                    .padding(.vertical, 5)
+                    .contentShape(Rectangle())
                 }.buttonStyle(.plain).accessibilityAddTraits(
                     selection == title ? .isSelected : []
                 ).id(title)
+                    #if DEBUG
+                        .background {
+                            if RillPreview.checkingControls {
+                                ControlProbe(name: "tab." + title, selected: selection == title)
+                            }
+                        }
+                    #endif
             }
-        }.padding(5)
+        }.padding(.horizontal, 3)
             .animation(RillMotion.transition(reduceMotion), value: selection)
     }
 }
@@ -376,19 +449,20 @@ struct RillToolEmpty: View {
 
 extension View {
     func rillToolPanel() -> some View {
-        background(RillPalette.surface.opacity(0.55), in: RoundedRectangle(cornerRadius: 12))
-            .overlay {
-                RoundedRectangle(cornerRadius: 12).strokeBorder(RillPalette.line)
-                    .allowsHitTesting(false)
-            }
+        background(
+            Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    func rillControls(size: RillControlSize = .standard) -> some View {
+        controlSize(size == .compact ? .small : .regular)
+            .textFieldStyle(RillTextFieldStyle(size: size))
+            .buttonStyle(RillButtonStyle(size: size))
+            .toggleStyle(RillCheckboxStyle())
+            .tint(RillPalette.accent)
     }
 
     func rillToolControls() -> some View {
-        controlSize(.regular)
-            .textFieldStyle(RillTextFieldStyle())
-            .buttonStyle(RillButtonStyle())
-            .tint(RillPalette.accent)
-            .background(RillPalette.canvas)
+        rillControls().background(RillPalette.canvas)
     }
 }
 

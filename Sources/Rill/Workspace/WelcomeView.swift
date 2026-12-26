@@ -9,8 +9,8 @@ struct LaunchView: View {
             Spacer()
             Image(systemName: "water.waves").font(.system(size: 50, weight: .medium))
                 .foregroundStyle(RillPalette.accent)
-                .frame(width: 100, height: 100).background(
-                    RillPalette.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 26))
+                .frame(width: 100, height: 100)
+                .modifier(RillGlassSurface(cornerRadius: 26))
             Text("rill").font(.system(size: 38, weight: .bold, design: .rounded)).padding(.top, 20)
             Text("Your API workspace").font(.system(size: 15)).foregroundStyle(.secondary).padding(
                 .top, 6)
@@ -25,7 +25,7 @@ struct LaunchView: View {
             Spacer()
             Label("Local workspace · Ready when you are", systemImage: "lock.shield").font(.caption)
                 .foregroundStyle(.secondary).padding(.bottom, 28)
-        }.frame(maxWidth: .infinity, maxHeight: .infinity).background(RillPalette.canvas)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).background(RillGlassBackdrop())
             .accessibilityLabel(loading ? "Opening Rill" : "Rill is ready").accessibilityValue(
                 status)
     }
@@ -35,14 +35,13 @@ struct WelcomeView: View {
     @EnvironmentObject private var store: WorkbenchStore
     var body: some View {
         GeometryReader { geometry in
-            ScrollView {
+            RillScrollView {
                 VStack(alignment: .leading, spacing: 28) {
                     VStack(alignment: .leading, spacing: 15) {
                         Image(systemName: "water.waves").font(.system(size: 32, weight: .medium))
                             .foregroundStyle(RillPalette.accent)
-                            .frame(width: 65, height: 65).background(
-                                RillPalette.accent.opacity(0.09),
-                                in: RoundedRectangle(cornerRadius: 18))
+                            .frame(width: 65, height: 65)
+                            .modifier(RillGlassSurface())
                         Text(
                             store.workspace.requests.isEmpty
                                 ? "A fresh start for your APIs." : "Back to your flow."
@@ -53,14 +52,7 @@ struct WelcomeView: View {
                         .font(.system(size: 14)).foregroundStyle(.secondary).fixedSize(
                             horizontal: false, vertical: true)
                         HStack(spacing: 10) {
-                            Button {
-                                store.newRequest()
-                            } label: {
-                                HStack(spacing: 14) {
-                                    Label("New request", systemImage: "plus")
-                                    Text("⌘N").opacity(0.65)
-                                }
-                            }.buttonStyle(RillButtonStyle(emphasis: .primary))
+                            NewRequestControl().fixedSize()
                             Button {
                                 store.showCommandImport = true
                             } label: {
@@ -88,7 +80,7 @@ struct WelcomeView: View {
                 }.frame(maxWidth: 710, alignment: .leading).padding(40)
                     .frame(maxWidth: .infinity, minHeight: geometry.size.height, alignment: .center)
             }
-        }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity).background(RillGlassBackdrop())
     }
     private func entry(_ title: String, detail: String, icon: String, action: @escaping () -> Void)
         -> some View

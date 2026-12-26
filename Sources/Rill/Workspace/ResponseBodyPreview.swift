@@ -23,11 +23,11 @@ struct ResponseBodyPreview: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text(render ? "Offline HTML" : kind?.rawValue ?? "Preparing preview…").font(
-                    .caption
-                ).foregroundStyle(
-                    .secondary)
+            HStack(spacing: 6) {
+                Text(render ? "Offline HTML" : kind?.rawValue ?? "Preparing preview…")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
                 if let preview, let kind, kind != .binary {
                     MessageToolsButton(
                         readOnly: completeText ?? preview, kind: kind, baseURL: exchange.url,
@@ -41,7 +41,7 @@ struct ResponseBodyPreview: View {
                     } label: {
                         Image(systemName: "globe")
                     }
-                    .buttonStyle(.plain)
+                    .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
                     .help(
                         "Review a fresh GET in a private browser with interactive forms and JavaScript"
                     )
@@ -49,10 +49,10 @@ struct ResponseBodyPreview: View {
                     .disabled(InteractivePage(exchange.url) == nil)
                     .sheet(isPresented: $live) { InteractivePageView(address: exchange.url) }
                     if render {
-                        Toggle("Reader", isOn: $simple).toggleStyle(.checkbox).controlSize(.small)
+                        Toggle("Reader", isOn: $simple)
                             .help("Use the native text reader without document styling")
                     }
-                    Toggle("Render", isOn: $render).toggleStyle(.checkbox).controlSize(.small)
+                    Toggle("Render", isOn: $render)
                         .help(
                             "Toggle source and offline HTML with local styles. Scripts and external resources are blocked."
                         )
@@ -60,31 +60,36 @@ struct ResponseBodyPreview: View {
                             exchange.body.count > 2 * 1024 * 1024
                                 || exchange.bodyWasTruncated == true)
                 }
-                if exchange.bodyWasTruncated == true {
-                    Text(
-                        "Retained snapshot: \(exchange.body.count) of \(exchange.originalBodyBytes ?? exchange.body.count) bytes"
-                    ).font(.caption).foregroundStyle(.orange)
-                }
-            }.padding(.horizontal, 20)
+            }.font(.callout).padding(.horizontal, RillSpacing.section)
+            if exchange.bodyWasTruncated == true {
+                Text(
+                    "Retained \(exchange.body.count) of \(exchange.originalBodyBytes ?? exchange.body.count) bytes in this snapshot"
+                )
+                .font(.caption).foregroundStyle(.orange).padding(.horizontal, RillSpacing.section)
+            }
             if exchange.bodyWasTruncated == true && exchange.body.isEmpty {
-                ContentUnavailableView(
-                    "Body not retained", systemImage: "archivebox",
-                    description: Text(
-                        "Snapshot bodies are omitted by default. Metadata and checks remain available."
-                    ))
+                RillScrollView {
+                    RillToolEmpty(
+                        title: "Body not retained",
+                        detail:
+                            "Snapshot bodies are omitted by default. Metadata and checks remain available.",
+                        icon: "archivebox")
+                }
             } else if kind == .image {
                 if let image {
-                    ScrollView {
+                    RillScrollView {
                         Image(decorative: image, scale: 1).resizable().scaledToFit().frame(
                             maxWidth: 1024
                         ).padding(20)
                     }
                 } else {
-                    ContentUnavailableView(
-                        "Image preview unavailable", systemImage: "photo",
-                        description: Text(
-                            "Only complete PNG/JPEG/GIF payloads within preview and pixel limits are decoded. Export retained bytes to inspect."
-                        ))
+                    RillScrollView {
+                        RillToolEmpty(
+                            title: "Image preview unavailable",
+                            detail:
+                                "Only complete PNG, JPEG and GIF payloads within preview and pixel limits can be shown. Export the retained bytes to inspect the image.",
+                            icon: "photo")
+                    }
                 }
             } else {
                 if render && kind == .html {
@@ -96,7 +101,8 @@ struct ResponseBodyPreview: View {
                             html: rendered, fontSize: fontSize, linkMenu: menu,
                             findTrigger: findTrigger)
                     } else if let renderError {
-                        Text(renderError).foregroundStyle(.orange).padding(.horizontal, 20)
+                        Text(renderError).foregroundStyle(.orange).padding(
+                            .horizontal, RillSpacing.section)
                     } else {
                         ProgressView().controlSize(.small)
                     }
@@ -113,7 +119,7 @@ struct ResponseBodyPreview: View {
                 if kind == .binary {
                     Text("Hex preview: first 4 KiB. Export preserves retained bytes.").font(
                         .caption
-                    ).foregroundStyle(.secondary).padding(.horizontal, 20)
+                    ).foregroundStyle(.secondary).padding(.horizontal, RillSpacing.section)
                 }
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

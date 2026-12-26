@@ -2,6 +2,13 @@ import RillCore
 import SwiftUI
 
 private let accent = RillPalette.accent
+
+// Legacy workspaces may reuse a UUID across requests and collections. Give List
+// a distinct tag for each kind so secondary clicks always address the right row.
+private enum SidebarItem: Hashable {
+    case collection(UUID), request(UUID)
+}
+
 struct WorkbenchView: View {
     @EnvironmentObject private var store: WorkbenchStore
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var systemReduceMotion
@@ -14,6 +21,7 @@ struct WorkbenchView: View {
     @ViewState private var launchIntroductionFinished = false
     private var showingLaunch: Bool { store.loading || !launchIntroductionFinished }
     @ViewState private var selector: WorkbenchSelector?
+    @FocusState private var searching: Bool
     @ViewState private var requestTransfer: RequestTransfer?
     @ViewState<Set<UUID>> private var selectedRows: Set<UUID> = []
     @ViewState<WorkspaceTool?> private var pendingTool: WorkspaceTool?
@@ -25,7 +33,7 @@ struct WorkbenchView: View {
             sidebar.onChange(of: store.search) { _, _ in collapsedSearchCollections.removeAll() }
                 .onChange(of: visibleRequestIDs) { _, ids in selectedRows.formIntersection(ids) }
                 .onChange(of: store.selection, initial: true) { _, id in
-                    guard let id else {
+                    guard let id, store.selected != nil else {
                         selectedRows.removeAll()
                         return
                     }
@@ -98,8 +106,8 @@ struct WorkbenchView: View {
             .onReceive(RillPreview.selectAllRequests) { _ in selectAllVisibleRequests() }
         #endif
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .buttonStyle(RillButtonStyle())
-        .textFieldStyle(RillTextFieldStyle())
+        .rillControls()
+        .background(RillPalette.chrome.ignoresSafeArea(edges: .top))
         .disabled(store.loading || store.importing || store.closing)
         .overlay {
             if showingLaunch {
@@ -117,7 +125,12 @@ struct WorkbenchView: View {
                 launchIntroductionFinished = true
             } catch { /* A closed window does not need to finish its introduction. */  }
         }
-        .tint(accent)
+        .sheet(item: $store.newRequestDestination) {
+            NewRequestSheet(collectionID: $0.collectionID).environmentObject(store)
+        }
+        .sheet(item: $store.collectionEdit) {
+            CollectionEditor(edit: $0).environmentObject(store)
+        }
         .sheet(item: $requestTransfer) {
             RequestTransferSheet(transfer: $0).environmentObject(store)
         }
@@ -181,20 +194,29 @@ struct WorkbenchView: View {
             if store.allowsLocalSpaces {
                 LocalSpacesMenu().padding(.horizontal, 14).padding(.bottom, 8)
             }
-            HStack {
-                Image(systemName: "magnifyingglass")
+            HStack(spacing: RillSpacing.controls) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Find a request", text: $store.search).textFieldStyle(.plain)
+                    .focused($searching)
+                if !store.search.isEmpty {
+                    Button {
+                        store.search = ""
+                    } label: {
+                        Image(systemName: "xmark.circle.fill")
+                    }
+                    .buttonStyle(.plain).accessibilityLabel("Clear search")
+                }
             }
             .font(.callout).padding(.horizontal, RillControlSize.standard.inset)
-            .frame(minHeight: RillControlSize.standard.height).background(
-                .quaternary.opacity(0.5), in: RoundedRectangle(cornerRadius: 8)
-            ).padding(.horizontal, 14)
+            .frame(minHeight: RillControlSize.standard.height)
+            .modifier(RillFieldSurface(focused: searching, radius: 17))
+            .padding(.horizontal, 14)
             HStack {
                 Text("COLLECTIONS").font(.system(size: 10, weight: .semibold)).foregroundStyle(
                     .secondary)
                 Spacer()
-                Menu {
-                    Button("New collection", systemImage: "folder.badge.plus") {
+                RillMenu {
+                    Button("New collection…", systemImage: "folder.badge.plus") {
                         store.newCollection()
                     }
                     Divider()
@@ -209,77 +231,32 @@ struct WorkbenchView: View {
                             width: RillControlSize.icon.height, height: RillControlSize.icon.height
                         )
                         .contentShape(Rectangle())
-                }.menuStyle(.borderlessButton).menuIndicator(.hidden)
-                    .frame(width: RillControlSize.icon.height, height: RillControlSize.icon.height)
+                }.rillMenu(size: .icon)
                     .help("Collection actions").accessibilityLabel("Collection actions")
             }
             .padding(.horizontal, 14).padding(.top, RillSpacing.section).padding(.bottom, 4)
             List(selection: sidebarSelection) {
                 ForEach(store.workspace.collections) { collection in
-                    Group {
-                        HStack(spacing: 6) {
-                            let expanded = collectionExpansion(collection.id)
-                            Button {
-                                expanded.wrappedValue.toggle()
-                            } label: {
-                                Image(
-                                    systemName: expanded.wrappedValue
-                                        ? "chevron.down" : "chevron.right"
-                                )
-                                .font(.system(size: 9, weight: .semibold))
-                                .frame(width: 16, height: 24).contentShape(Rectangle())
-                            }
-                            .accessibilityLabel(
-                                (expanded.wrappedValue ? "Collapse " : "Expand ") + collection.name
-                            )
-                            .accessibilityValue(expanded.wrappedValue ? "Expanded" : "Collapsed")
-                            Button {
-                                store.openCollectionTab(collection.id)
-                            } label: {
-                                HStack {
-                                    WorkspaceIconView(icon: collection.icon)
-                                    Text(collection.name).lineLimit(1)
-                                    Spacer()
-                                }.contentShape(Rectangle())
-                            }.help("Open collection tab")
-                        }
-                        .buttonStyle(.plain)
-                        .contextMenu {
-                            Button("Open collection tab") { store.openCollectionTab(collection.id) }
-                            Button("New request") { store.newRequest(in: collection.id) }
-                            Button("Rename…") { store.renameCollection(collection) }
-                            Button("Duplicate collection") { store.duplicateCollection(collection) }
-                            CollectionSettingsMenu(collection: collection)
-                            Divider()
-                            Button("Delete collection…", role: .destructive) {
-                                store.deleteCollection(collection)
-                            }
-                        }
-                        .font(.headline)
-                        .foregroundStyle(.secondary)
-                        .dropDestination(for: String.self) { values, _ in
-                            guard let raw = values.first, let id = UUID(uuidString: raw) else {
-                                return false
-                            }
-                            do {
-                                try store.transferRequest(id, to: collection.id, copy: false)
-                                return true
-                            } catch {
-                                store.error = error.localizedDescription
-                                return false
-                            }
-                        }
-                        if collectionExpansion(collection.id).wrappedValue {
-                            ForEach(filtered(collection.id)) { request in requestRow(request) }
-                        }
+                    let expanded = collectionExpansion(collection.id)
+                    SidebarCollectionRow(collection: collection, expanded: expanded)
+                        .tag(SidebarItem.collection(collection.id))
+                    if expanded.wrappedValue {
+                        ForEach(filtered(collection.id)) { request in requestRow(request) }
                     }
                 }
                 if !filtered(nil).isEmpty {
                     Section("Unfiled") { ForEach(filtered(nil)) { request in requestRow(request) } }
                 }
             }.listStyle(.sidebar).scrollContentBackground(.hidden)
-                .contextMenu(forSelectionType: UUID.self) { ids in
-                    requestActions(visibleRequestIDs.filter(ids.contains))
+                .contextMenu(forSelectionType: SidebarItem.self) { items in
+                    if items.count == 1, case .collection(let id) = items.first,
+                        let collection = store.workspace.collections.first(where: { $0.id == id })
+                    {
+                        CollectionSettingsMenu(store: store, collection: collection)
+                            .disabled(!store.canEdit)
+                    } else {
+                        requestActions(visibleRequestIDs.filter { items.contains(.request($0)) })
+                    }
                 }
                 .onDeleteCommand {
                     store.deleteRequests(visibleRequestIDs.filter(selectedRows.contains))
@@ -303,12 +280,12 @@ struct WorkbenchView: View {
             if selectedIDs.count > 1 {
                 Divider()
                 HStack(spacing: RillSpacing.controls) {
-                    Menu {
+                    RillMenu {
                         requestActions(selectedIDs)
                     } label: {
                         Label("\(selectedIDs.count) selected", systemImage: "checkmark.circle")
                             .lineLimit(1)
-                    }.menuStyle(.borderlessButton)
+                    }.rillMenu(size: .compact)
                         .accessibilityHint("Open actions for the selected requests")
                     Spacer(minLength: 0)
                     Button(action: clearBulkSelection) {
@@ -327,7 +304,7 @@ struct WorkbenchView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }.buttonStyle(RillButtonStyle(emphasis: .quiet))
             }.padding(12)
-        }.modifier(RillGlassSurface(role: .navigation, cornerRadius: 0))
+        }.background(Color(nsColor: .windowBackgroundColor), ignoresSafeAreaEdges: [])
     }
     private func openPendingTool() {
         guard let tool = pendingTool else { return }
@@ -374,11 +351,23 @@ struct WorkbenchView: View {
         }
     }
 
-    private var sidebarSelection: Binding<Set<UUID>> {
+    private var sidebarSelection: Binding<Set<SidebarItem>> {
         Binding(
-            get: { selectedRows.intersection(visibleRequestIDs) },
-            set: { ids in
-                let ordered = visibleRequestIDs.filter(ids.contains)
+            get: {
+                if store.selected == nil,
+                    let group = store.editor.collectionTab(store.selection, in: store.workspace)
+                {
+                    return [.collection(group.id)]
+                }
+                return Set(selectedRows.intersection(visibleRequestIDs).map(SidebarItem.request))
+            },
+            set: { items in
+                if items.count == 1, case .collection(let id) = items.first {
+                    store.openCollectionTab(id)
+                    return
+                }
+                // Shift-select across a collection boundary only selects requests.
+                let ordered = visibleRequestIDs.filter { items.contains(.request($0)) }
                 selectedRows = Set(ordered)
                 if let first = ordered.first,
                     store.selection.map({ !selectedRows.contains($0) }) ?? true
@@ -389,11 +378,11 @@ struct WorkbenchView: View {
     }
 
     private func selectAllVisibleRequests() {
-        sidebarSelection.wrappedValue = Set(visibleRequestIDs)
+        sidebarSelection.wrappedValue = Set(visibleRequestIDs.map(SidebarItem.request))
     }
 
     private func clearBulkSelection() {
-        selectedRows = Set(store.selection.map { [$0] } ?? [])
+        selectedRows = Set(store.selected.map { [$0.id] } ?? [])
     }
 
     @ViewBuilder private func requestActions(_ ids: [UUID]) -> some View {
@@ -439,15 +428,19 @@ struct WorkbenchView: View {
     private func filtered(_ collection: UUID?) -> [RequestDraft] {
         store.sidebarGroups[collection] ?? []
     }
-    private func requestRow(_ request: RequestDraft) -> some View {
-        HStack(spacing: 10) {
+    private func requestRow(_ saved: RequestDraft) -> some View {
+        let draft = store.editor.drafts.first { $0.id == saved.id }
+        let request = draft ?? saved
+        return HStack(spacing: 10) {
             Text(request.method.rawValue).font(.system(size: 9, weight: .bold, design: .monospaced))
-                .foregroundStyle(methodColor(request.method)).frame(width: 42, alignment: .leading)
+                .foregroundStyle(methodColor(request.method)).lineLimit(1)
+                .frame(width: 42, alignment: .leading).help(request.method.rawValue)
             Text(request.name).font(.system(size: 12)).lineLimit(1)
-            if store.editor.isDirty(request.id, in: store.workspace) {
+            if let draft, draft != saved {
                 Circle().frame(width: 5, height: 5).accessibilityLabel("Unsaved draft")
             }
-        }.frame(height: 28).padding(.vertical, 5).tag(request.id)
+        }.frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+            .padding(.vertical, 5).contentShape(Rectangle()).tag(SidebarItem.request(request.id))
             .draggable(request.id.uuidString)
             .dropDestination(for: String.self) { values, point in
                 guard let raw = values.first, let id = UUID(uuidString: raw) else { return false }
@@ -461,7 +454,7 @@ struct WorkbenchView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 6) {
                     ForEach(store.editor.openTabs, id: \.self) { id in
-                        HStack(spacing: 8) {
+                        HStack(spacing: 0) {
                             Button {
                                 store.selection = id
                             } label: {
@@ -503,21 +496,27 @@ struct WorkbenchView: View {
                                         .lineLimit(1).frame(maxWidth: 200)
                                     }
                                 }
+                                .padding(.leading, 12)
+                                .padding(.trailing, store.editor.pinnedTabs.contains(id) ? 12 : 8)
+                                .frame(minHeight: 36)
+                                .contentShape(Rectangle())
                             }.buttonStyle(.plain)
                             if !store.editor.pinnedTabs.contains(id) {
                                 Button {
                                     store.closeTab(id)
                                 } label: {
                                     Image(systemName: "xmark").font(.system(size: 9))
-                                }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
+                                }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
                                     .help("Close tab")
                                     .accessibilityLabel("Close tab")
                             }
-                        }.font(.caption).padding(.horizontal, 10).padding(.vertical, 4)
-                            .background(
-                                store.selection == id ? accent.opacity(0.13) : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 10)
-                            )
+                        }.font(.callout.weight(.medium))
+                            .padding(.trailing, store.editor.pinnedTabs.contains(id) ? 0 : 4)
+                            .background {
+                                if store.selection == id {
+                                    Color.clear.modifier(RillGlassSurface(role: .selection))
+                                }
+                            }
                             .overlay(
                                 RequestTabMenu(
                                     request: store.editor.request(id, in: store.workspace) != nil,
@@ -548,7 +547,7 @@ struct WorkbenchView: View {
         // A horizontal lazy stack otherwise competes with the editor for vertical
         // space. Reserve one compact control, 4 pt above and below, and a 6 pt gap.
         .frame(height: RillControlSize.compact.height + 14)
-        .modifier(RillGlassSurface(role: .toolbar, cornerRadius: 0))
+        .background(RillPalette.chrome, ignoresSafeAreaEdges: [])
     }
     private var topbar: some View {
         HStack {
@@ -556,8 +555,10 @@ struct WorkbenchView: View {
                 store.openSpaceTab()
             } label: {
                 Label("Workbench", systemImage: "square.split.2x2").font(.callout.weight(.medium))
-            }.buttonStyle(.plain).help("Open workspace tab")
-                .accessibilityLabel("Open workspace tab")
+            }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact)).help(
+                "Open workspace tab"
+            )
+            .accessibilityLabel("Open workspace tab")
             Spacer()
             Button {
                 store.showHistory = true
@@ -583,46 +584,72 @@ struct WorkbenchView: View {
             }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .icon)).help("Find request (⌘K)")
                 .accessibilityLabel("Find request")
         }.padding(.horizontal, 20).padding(.vertical, 9)
-            .modifier(RillGlassSurface(role: .toolbar, cornerRadius: 0))
+            .background(RillPalette.chrome, ignoresSafeAreaEdges: [])
     }
 }
-struct NewRequestControl: View {
+private struct SidebarCollectionRow: View {
     @EnvironmentObject private var store: WorkbenchStore
+    let collection: RequestCollection
+    @Binding var expanded: Bool
+    @ViewState private var targeted = false
 
     var body: some View {
-        HStack(spacing: RillSpacing.controls) {
+        HStack(spacing: 4) {
             Button {
-                store.newRequest()
+                expanded.toggle()
             } label: {
-                HStack {
-                    Image(systemName: "plus")
-                    Text("New request").fixedSize(horizontal: true, vertical: false)
-                    Spacer(minLength: 0)
-                }
-            }.buttonStyle(RillButtonStyle(emphasis: .primary))
-                .accessibilityLabel("New request")
-            Menu {
-                ForEach(RequestTemplate.allCases, id: \.self) { template in
-                    Button(template.rawValue) { store.newRequest(template: template) }
-                }
+                Image(systemName: expanded ? "chevron.down" : "chevron.right")
+                    .font(.system(size: 10, weight: .semibold))
+                    .frame(width: 20, height: 28).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel((expanded ? "Collapse " : "Expand ") + collection.name)
+            .accessibilityValue(expanded ? "Expanded" : "Collapsed")
+            HStack(spacing: 8) {
+                WorkspaceIconView(icon: collection.icon)
+                Text(collection.name).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 0)
+            }
+            .font(.headline)
+            .frame(minHeight: RillControlSize.standard.height)
+            .contentShape(Rectangle())
+            .draggable("rill.collection." + collection.id.uuidString)
+            .help(collection.name + " · Drag onto another collection to reorder")
+            RillMenu {
+                CollectionSettingsMenu(store: store, collection: collection)
             } label: {
-                Image(systemName: "chevron.down")
-                    .frame(width: RillControlSize.icon.height, height: RillControlSize.icon.height)
-                    .contentShape(Rectangle())
-            }.menuStyle(.borderlessButton).menuIndicator(.hidden)
-                .frame(width: RillControlSize.icon.height, height: RillControlSize.icon.height)
-                .help("Request templates").accessibilityLabel("Request templates")
+                Image(systemName: "ellipsis")
+            }
+            .rillMenu(size: .compactIcon)
+            .disabled(!store.canEdit)
+            .help("Actions for " + collection.name)
+            .accessibilityLabel("Actions for " + collection.name)
+            #if DEBUG
+                .background {
+                    if RillPreview.checkingControls {
+                        ControlProbe(name: "collectionActions." + collection.name)
+                    }
+                }
+            #endif
         }
-    }
-}
-
-func methodColor(_ method: HTTPMethod) -> Color {
-    switch method {
-    case .GET: accent
-    case .POST: .orange
-    case .DELETE: .red
-    case .PUT, .PATCH: .blue
-    default: .secondary
+        .contentShape(Rectangle())
+        .background(
+            targeted ? RillPalette.accent.opacity(0.14) : .clear,
+            in: RoundedRectangle(cornerRadius: 8)
+        )
+        .dropDestination(for: String.self) { values, _ in
+            guard let value = values.first else { return false }
+            return store.handleCollectionDrop(value, on: collection.id)
+        } isTargeted: {
+            targeted = $0
+        }
+        #if DEBUG
+            .background {
+                if RillPreview.checkingControls {
+                    ControlProbe(name: "collection." + collection.name)
+                }
+            }
+        #endif
     }
 }
 
@@ -702,77 +729,93 @@ struct RequestEditor: View {
                     title: "Collection",
                     value: store.workspace.collections.first(where: {
                         $0.id == request.collectionID
-                    })?.name ?? "Unfiled", selection: $request.collectionID
-                ) {
-                    Text("Unfiled").tag(nil as UUID?)
-                    ForEach(store.workspace.collections) { Text($0.name).tag(Optional($0.id)) }
-                }.frame(width: RillControlWidth.selector)
-            }.padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 12)
-            HStack(spacing: RillSpacing.controls) {
-                HTTPMethodPicker(method: $request.method).frame(width: RillControlWidth.method)
-                Button {
-                    urlFocused = true
-                } label: {
-                    Image(systemName: "link")
-                }
-                .buttonStyle(.plain).foregroundStyle(.secondary).keyboardShortcut("l")
-                .help("Focus URL (⌘L)").accessibilityLabel("Focus request URL")
-                .contextMenu {
-                    Picker("Default URL scheme", selection: $store.defaultRequestScheme) {
-                        Text("HTTPS").tag("https")
-                        Text("HTTP").tag("http")
+                    })?.name ?? "Unfiled", selection: $request.collectionID,
+                    options: [(nil, "Unfiled")]
+                        + store.workspace.collections.map { (Optional($0.id), $0.name) }
+                ).frame(width: RillControlWidth.selector)
+            }.fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 12)
+            HStack(spacing: 10) {
+                HStack(spacing: 3) {
+                    HTTPMethodPicker(method: $request.method).frame(width: RillControlWidth.method)
+                    Divider().frame(height: 18).padding(.horizontal, 6)
+                    if !prompting && !request.url.isEmpty && !request.url.contains("://")
+                        && !request.url.hasPrefix("{{")
+                    {
+                        RillSelect(
+                            title: "Default URL scheme", value: store.defaultRequestScheme + "://",
+                            selection: $store.defaultRequestScheme, size: .compact,
+                            options: [("https", "HTTPS"), ("http", "HTTP")]
+                        ).fixedSize()
+                            .help(
+                                "Choose the default scheme for bare hosts and localhost shortcuts")
                     }
-                }
-                if !prompting && !request.url.isEmpty && !request.url.contains("://")
-                    && !request.url.hasPrefix("{{")
-                {
-                    Menu(store.defaultRequestScheme + "://") {
-                        Button("HTTPS") { store.defaultRequestScheme = "https" }
-                        Button("HTTP") { store.defaultRequestScheme = "http" }
-                    }.menuStyle(.borderlessButton).fixedSize()
-                        .help("Choose the default scheme for bare hosts and localhost shortcuts")
-                }
-                Button("cURL") {
-                    store.commandImportText = ""
-                    store.showCommandImport = true
-                }
-                .buttonStyle(.plain).font(.caption)
-                .help("Enter a cURL or HTTPie command and review it as a new request")
-                .accessibilityLabel("Enter a cURL or HTTPie command")
-                Button {
-                    if prompting { endPrompt() } else { store.composingDescription = request.id }
-                    urlFocused = true
-                } label: {
-                    Image(systemName: prompting ? "xmark.circle.fill" : "wand.and.stars")
-                }.buttonStyle(.plain)
-                    .accessibilityLabel(prompting ? "Cancel description" : "Describe this request")
-                    .help(
+                    TextField(
                         prompting
-                            ? "Return to URL"
-                            : "Describe a request in this field, then review it before applying")
-                TextField(
-                    prompting
-                        ? "Describe a request without secrets"
-                        : "Enter a URL or describe a request",
-                    text: address
-                )
-                .textFieldStyle(.plain).font(.system(size: 13, design: .monospaced))
-                .onSubmit { submitAddress() }
-                .focused($urlFocused)
-                .accessibilityLabel(prompting ? "Request description" : "Request URL")
-                .onChange(of: urlFocused) { _, focused in
-                    if focused && !prompting { beforeTyping = request }
-                }
-                .sheet(item: $assistantTarget) { original in
-                    RequestSuggestionView(
-                        prompt: prompt, replacing: original, onApplied: { endPrompt() }
+                            ? "Describe a request without secrets"
+                            : "Enter a URL or describe a request",
+                        text: address
                     )
-                    .environmentObject(store)
+                    .textFieldStyle(.plain).font(.system(.body, design: .monospaced))
+                    .onSubmit { submitAddress() }
+                    .focused($urlFocused)
+                    .accessibilityLabel(prompting ? "Request description" : "Request URL")
+                    .onChange(of: urlFocused) { _, focused in
+                        if focused && !prompting { beforeTyping = request }
+                    }
+                    .sheet(item: $assistantTarget) { original in
+                        RequestSuggestionView(
+                            prompt: prompt, replacing: original, onApplied: { endPrompt() }
+                        )
+                        .environmentObject(store)
+                    }
+                    .frame(maxWidth: .infinity)
+                    Button {
+                        urlFocused = true
+                    } label: {
+                        Image(systemName: "link")
+                    }
+                    .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
+                    .keyboardShortcut("l")
+                    .help("Focus URL (⌘L)").accessibilityLabel("Focus request URL")
+                    .contextMenu {
+                        Picker("Default URL scheme", selection: $store.defaultRequestScheme) {
+                            Text("HTTPS").tag("https")
+                            Text("HTTP").tag("http")
+                        }
+                    }
+                    Button("cURL") {
+                        store.commandImportText = ""
+                        store.showCommandImport = true
+                    }
+                    .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
+                    .help("Enter a cURL or HTTPie command and review it as a new request")
+                    .accessibilityLabel("Enter a cURL or HTTPie command")
+                    Button {
+                        if prompting {
+                            endPrompt()
+                        } else {
+                            store.composingDescription = request.id
+                        }
+                        urlFocused = true
+                    } label: {
+                        Image(systemName: prompting ? "xmark.circle.fill" : "wand.and.stars")
+                    }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
+                        .accessibilityLabel(
+                            prompting ? "Cancel description" : "Describe this request"
+                        )
+                        .help(
+                            prompting
+                                ? "Return to URL"
+                                : "Describe a request in this field, then review it before applying"
+                        )
+                    if !prompting { VariableNavigator(address: $request.url) }
                 }
-                if !prompting { VariableNavigator(address: $request.url) }
-                Divider().frame(height: 20)
+                .padding(5)
+                .modifier(RillFieldSurface(focused: urlFocused, radius: 22))
                 if prompting {
                     Button("Review…") { submitAddress() }
+                        .buttonStyle(RillButtonStyle(emphasis: .primary, size: .send))
                         .keyboardShortcut(.return, modifiers: .command)
                         .disabled(
                             prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -782,27 +825,23 @@ struct RequestEditor: View {
                         store.cancel()
                     } label: {
                         Label("Cancel", systemImage: "stop.fill")
-                    }.buttonStyle(RillButtonStyle())
+                    }.buttonStyle(RillButtonStyle(size: .send))
                 } else {
                     Button {
                         store.send()
                     } label: {
                         Label("Send", systemImage: "arrow.up.right")
-                    }.buttonStyle(RillButtonStyle(emphasis: .primary)).keyboardShortcut(
-                        .return, modifiers: .command
-                    ).disabled(
-                        request.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                            || !store.canEdit
-                    ).help(
-                        request.url.isEmpty
-                            ? "Enter a URL to send this request" : "Send request (⌘↵)")
+                    }.buttonStyle(RillButtonStyle(emphasis: .primary, size: .send))
+                        .keyboardShortcut(
+                            .return, modifiers: .command
+                        ).disabled(
+                            request.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                                || !store.canEdit
+                        ).help(
+                            request.url.isEmpty
+                                ? "Enter a URL to send this request" : "Send request (⌘↵)")
                 }
-            }.padding(10).background(
-                Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10)
-            ).overlay(
-                RoundedRectangle(cornerRadius: 10).strokeBorder(
-                    urlFocused ? accent : RillPalette.line, lineWidth: urlFocused ? 1.5 : 1)
-            ).padding(.horizontal, 20).padding(.bottom, 12)
+            }.padding(.horizontal, 20).padding(.bottom, 12)
             GeometryReader { geometry in
                 let horizontal =
                     requestLayout == "horizontal"
@@ -835,8 +874,10 @@ struct RequestEditor: View {
         content.environmentObject(store)
             .disabled(store.loading || store.importing || store.closing)
             .defaultAppStorage(RillPreview.preferences)
-            .buttonStyle(RillButtonStyle())
-            .textFieldStyle(RillTextFieldStyle())
+            .rillControls()
+            #if DEBUG
+                .background(AppearanceProbe(.pane))
+            #endif
     }
 
     /// Keep the native split item's sizing identity independent of selected tab content.
@@ -856,12 +897,13 @@ struct RequestEditor: View {
                 titles: ["Parameters", "Headers", "Body", "GraphQL", "Auth", "Checks", "Workflow"],
                 selection: $section,
                 badges: [
-                    "Parameters": request.parameters.filter(\.enabled).count,
+                    "Parameters": request.parameters.filter(\.enabled).count
+                        + (request.pathParameters?.filter(\.enabled).count ?? 0),
                     "Headers": request.headers.filter(\.enabled).count,
                     "Checks": (request.expectedStatus.isEmpty ? 0 : 1)
                         + (request.bodyContains.isEmpty ? 0 : 1),
                 ]
-            ).padding(.horizontal, 14).padding(.bottom, 4)
+            ).padding(.horizontal, RillSpacing.section).padding(.bottom, 4)
             Divider()
             GeometryReader { _ in
                 Group {
@@ -874,28 +916,37 @@ struct RequestEditor: View {
                     case "GraphQL": GraphQLComposer(request: $request)
                     case "Workflow": WorkflowEditor(request: $request)
                     default:
-                        ScrollView {
+                        RillScrollView {
                             RillSection(
                                 title: "Response checks",
                                 subtitle: "Validate the result each time you send this request.",
                                 icon: "checkmark.seal"
                             ) {
-                                TextField(
-                                    "Expected status · e.g. 200", text: $request.expectedStatus)
-                                TextField("Response body contains", text: $request.bodyContains)
+                                HStack {
+                                    Text("Expected status")
+                                    Spacer()
+                                    TextField("e.g. 200", text: $request.expectedStatus)
+                                        .accessibilityLabel("Expected status")
+                                        .frame(width: RillControlWidth.number)
+                                }
+                                VStack(alignment: .leading, spacing: RillSpacing.controls) {
+                                    Text("Response body contains")
+                                    TextField("Text to match", text: $request.bodyContains)
+                                        .accessibilityLabel("Response body contains")
+                                }
                                 HStack {
                                     Text("Timeout")
+                                    Text("1–300 seconds").font(.caption).foregroundStyle(.secondary)
                                     Spacer()
                                     TextField("Seconds", value: $request.timeout, format: .number)
+                                        .accessibilityLabel("Timeout in seconds")
                                         .frame(width: RillControlWidth.number)
-                                    Text("seconds · 1–300").font(.caption).foregroundStyle(
-                                        .secondary)
                                 }
                                 RillNotice(
                                     text:
                                         "Leave a check empty to skip it. For JSON and header rules, open Workflow."
                                 )
-                            }.padding(20).frame(maxWidth: 740, alignment: .leading)
+                            }.padding(RillSpacing.section).frame(maxWidth: 740, alignment: .leading)
                         }
                     }
 
@@ -910,12 +961,55 @@ struct RequestEditor: View {
         }
     }
 }
+/// Workspaces can contain thousands of variable references. Build the lazy
+/// choice list only for the open field, keeping the other rows inexpensive.
+private struct FieldSuggestions: View {
+    let title: String
+    let icon: String
+    @Binding var selection: String
+    let items: [String]
+    var variables: [String] = []
+    @ViewState private var showing = false
+
+    var body: some View {
+        Button {
+            showing = true
+        } label: {
+            Image(systemName: icon)
+        }
+        .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
+        .disabled(items.isEmpty && variables.isEmpty)
+        .accessibilityLabel(title)
+        .rillDropdown(isPresented: $showing) { limit, close in
+            RillChoiceList(
+                title: title, selection: $selection,
+                options: (items + variables).map { ($0, $0) },
+                maxHeight: limit, close: close)
+        }
+    }
+}
+
 struct FieldEditor: View {
     @EnvironmentObject private var store: WorkbenchStore
     @Binding var fields: [Field]
     var noun: String
     var highlight: UUID?
+    var pathRequest: Binding<RequestDraft>?
     var body: some View {
+        GeometryReader { viewport in editor(width: viewport.size.width) }
+    }
+
+    private func editor(width: CGFloat) -> some View {
+        let narrow = width < (noun == "form field" ? 540 : 470)
+        let layout =
+            narrow
+            ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+            : AnyLayout(HStackLayout(spacing: 4))
+        // Variable rows need room for both the URL and the extra masking button.
+        let keyFraction: CGFloat = noun == "variable" ? 0.27 : 0.34
+        let keyWidth = min(280, max(76, (width - 2 * RillSpacing.section) * keyFraction))
+        // The path rows have no key menu. Keep the start of both value columns aligned.
+        let keyColumn = keyWidth + RillControlSize.compactIcon.height + 4
         let headers = noun == "header"
         let protected =
             noun == "variable"
@@ -925,15 +1019,20 @@ struct FieldEditor: View {
             drafts: headers ? store.editor.drafts.filter { $0.id != store.selection } : [])
         let variables = InputSuggestions.variables(in: store.environment)
         let baseURL = store.editorLinkBase
-        ScrollViewReader { proxy in
-            ScrollView {
-                VStack(spacing: 8) {
-                    HStack {
-                        Text("KEY").frame(maxWidth: .infinity, alignment: .leading)
-                        Text("VALUE").frame(maxWidth: .infinity, alignment: .leading)
-                    }.font(.system(size: 9, weight: .medium, design: .monospaced)).foregroundStyle(
-                        .secondary
-                    ).padding(.leading, 28).padding(.trailing, 28)
+        return ScrollViewReader { proxy in
+            RillScrollView {
+                VStack(alignment: .leading, spacing: RillSpacing.controls) {
+                    if let pathRequest {
+                        PathParameterFields(
+                            request: pathRequest, keyColumn: keyColumn, narrow: narrow)
+                    }
+                    if !narrow && !fields.isEmpty && noun != "form field" {
+                        HStack(spacing: 4) {
+                            Text("Key").frame(width: keyColumn, alignment: .leading)
+                            Text("Value")
+                        }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                            .padding(.leading, 26 + RillControlSize.standard.inset)
+                    }
                     ForEach(fields) { field in
                         let binding = $fields.element(field)
                         let hidden = field.isMasked == true || protected.contains(field.name)
@@ -945,89 +1044,87 @@ struct FieldEditor: View {
                             headers
                             ? InputSuggestions.headerValues(for: field.name, prefix: field.value)
                             : []
-                        HStack {
-                            Toggle("Enabled", isOn: binding.enabled).labelsHidden().toggleStyle(
-                                .checkbox)
-                            TextField("Key", text: binding.name)
-                                .textInputSuggestions(keys.prefix(headers ? 20 : 0), id: \.self) {
+                        layout {
+                            HStack(spacing: 4) {
+                                Toggle("Enable \(noun)", isOn: binding.enabled)
+                                    .toggleStyle(RillCheckboxStyle(iconOnly: true))
+                                TextField("Key", text: binding.name)
+                                    .frame(width: narrow ? nil : keyWidth)
+                                    .textInputSuggestions(keys.prefix(headers ? 20 : 0), id: \.self)
+                                {
                                     key in
                                     Text(key).textInputCompletion(key)
                                 }
-                            Menu {
-                                ForEach(keys, id: \.self) { value in
-                                    Button(value) { binding.wrappedValue.name = value }
-                                }
-                            } label: {
-                                Image(systemName: "chevron.down")
-                            }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(
-                                width: RillControlSize.compactIcon.height
-                            ).help("Key suggestions")
-                            if noun == "form field" {
-                                TextFileControl(name: binding.fileTextName, value: binding.value)
-                                    .frame(maxWidth: 120)
-                            }
-                            if hidden {
-                                SecureField("Masked value", text: binding.value)
-                            } else {
-                                TextField("Value or {{variable}}", text: binding.value)
-                                    .textInputSuggestions {
-                                        ForEach(values, id: \.self) { value in
-                                            Text(value).textInputCompletion(value)
-                                        }
-                                        ForEach(
-                                            variables.filter {
-                                                headers && $0.hasPrefix(field.value)
-                                            },
-                                            id: \.self
-                                        ) {
-                                            variable in Text(variable).textInputCompletion(variable)
-                                        }
-                                    }
-                                Menu {
-                                    ForEach(values, id: \.self) { value in
-                                        Button(value) { binding.wrappedValue.value = value }
-                                    }
-                                    if !values.isEmpty && !variables.isEmpty { Divider() }
-                                    ForEach(variables, id: \.self) {
-                                        value in
-                                        Button(value) { binding.wrappedValue.value = value }
-                                    }
-                                } label: {
-                                    Image(systemName: "curlybraces")
-                                }.menuStyle(.borderlessButton).menuIndicator(.hidden).frame(
-                                    width: RillControlSize.compactIcon.height
-                                ).help(
-                                    "Value suggestions and environment variables")
-                                MessageToolsButton(
-                                    text: binding.value, kind: .text, baseURL: baseURL)
-                            }
-                            if noun == "variable" {
-                                Button {
-                                    if field.name.isEmpty {
-                                        binding.wrappedValue.isMasked = hidden ? nil : true
-                                    } else {
-                                        SharedVariables.mask(
-                                            field.name, enabled: !hidden, in: &store.workspace)
-                                    }
-                                } label: {
-                                    Image(systemName: hidden ? "eye" : "eye.slash")
-                                }
-                                .buttonStyle(.plain)
-                                .help(
-                                    hidden
-                                        ? "Reveal this variable in all environments"
-                                        : "Mask this variable in all environments. Workspace values remain plain text."
+                                FieldSuggestions(
+                                    title: "Key suggestions", icon: "chevron.down",
+                                    selection: binding.name, items: keys
                                 )
-                                .accessibilityLabel(
-                                    hidden ? "Reveal variable" : "Mask variable")
+                                .help("Key suggestions")
+                                if noun == "form field" {
+                                    TextFileControl(
+                                        name: binding.fileTextName, value: binding.value
+                                    )
+                                    .labelStyle(.iconOnly).fixedSize()
+                                }
                             }
-                            Button {
-                                fields.removeAll { $0.id == field.id }
-                            } label: {
-                                Image(systemName: "minus.circle")
-                            }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .icon))
-                                .foregroundStyle(.secondary)
-                                .help("Remove \(noun)").accessibilityLabel("Remove \(noun)")
+                            HStack(spacing: 4) {
+                                if hidden {
+                                    SecureField("Masked value", text: binding.value)
+                                } else {
+                                    TextField("Value or {{variable}}", text: binding.value)
+                                        .textInputSuggestions {
+                                            ForEach(values, id: \.self) { value in
+                                                Text(value).textInputCompletion(value)
+                                            }
+                                            ForEach(
+                                                variables.filter {
+                                                    headers && $0.hasPrefix(field.value)
+                                                },
+                                                id: \.self
+                                            ) {
+                                                variable in
+                                                Text(variable).textInputCompletion(variable)
+                                            }
+                                        }
+                                    FieldSuggestions(
+                                        title: "Value suggestions", icon: "curlybraces",
+                                        selection: binding.value, items: values,
+                                        variables: variables
+                                    )
+                                    .help("Value suggestions and environment variables")
+                                    MessageToolsButton(
+                                        text: binding.value, kind: .text, baseURL: baseURL)
+                                }
+                                if noun == "variable" {
+                                    Button {
+                                        if field.name.isEmpty {
+                                            binding.wrappedValue.isMasked = hidden ? nil : true
+                                        } else {
+                                            SharedVariables.mask(
+                                                field.name, enabled: !hidden, in: &store.workspace)
+                                        }
+                                    } label: {
+                                        Image(systemName: hidden ? "eye" : "eye.slash")
+                                    }
+                                    .buttonStyle(
+                                        RillButtonStyle(emphasis: .quiet, size: .compactIcon)
+                                    )
+                                    .help(
+                                        hidden
+                                            ? "Reveal this variable in all environments"
+                                            : "Mask this variable in all environments. Workspace values remain plain text."
+                                    )
+                                    .accessibilityLabel(
+                                        hidden ? "Reveal variable" : "Mask variable")
+                                }
+                                Button {
+                                    fields.removeAll { $0.id == field.id }
+                                } label: {
+                                    Image(systemName: "minus.circle")
+                                }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
+                                    .foregroundStyle(.secondary)
+                                    .help("Remove \(noun)").accessibilityLabel("Remove \(noun)")
+                            }.padding(.leading, narrow ? 26 : 0)
                         }.textFieldStyle(RillTextFieldStyle()).font(
                             .system(size: 12, design: .monospaced)
                         )
@@ -1043,16 +1140,18 @@ struct FieldEditor: View {
                         fields.append(Field())
                     } label: {
                         Label("Add \(noun)", systemImage: "plus")
-                    }.buttonStyle(RillButtonStyle()).frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.top, 6)
+                    }.buttonStyle(RillButtonStyle(size: .compact)).frame(
+                        maxWidth: .infinity, alignment: .leading
+                    )
+                    .padding(.top, 4)
                     if fields.isEmpty {
                         RillNotice(
                             text:
                                 "Add a key and value, or use {{variables}} from your environment.",
                             icon: "list.bullet.rectangle"
-                        ).padding(.top, 12)
+                        )
                     }
-                }.padding(20)
+                }.padding(RillSpacing.section)
             }.task(id: highlight) {
                 if let highlight {
                     await Task.yield()

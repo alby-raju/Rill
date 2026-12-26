@@ -7,14 +7,18 @@ struct ForeignScriptReviewView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("Imported scripts · Disabled").font(.title2)
+                RillToolHeading(
+                    title: "Imported scripts",
+                    subtitle: "Scripts are disabled. Rill keeps their source for review only.",
+                    icon: "doc.text")
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
-            Text(
-                "Retained for review only. Rill does not execute this source or provide an enable action. Scripts may contain secrets and remain plain text in workspace exports and backups."
-            ).font(.caption).foregroundStyle(.secondary)
-            ScrollView {
+            RillNotice(
+                text:
+                    "Scripts may contain secrets and remain plain text in workspace exports and backups.",
+                icon: "exclamationmark.shield")
+            RillScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     ForEach(
                         Array((store.selected?.foreignScripts ?? []).enumerated()), id: \.offset
@@ -22,7 +26,8 @@ struct ForeignScriptReviewView: View {
                         Text(script.origin + " · " + script.stage).font(.headline)
                         Text(script.source).font(.system(.body, design: .monospaced)).textSelection(
                             .enabled
-                        ).frame(maxWidth: .infinity, alignment: .leading)
+                        ).padding(RillSpacing.section)
+                            .frame(maxWidth: .infinity, alignment: .leading).rillToolPanel()
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }

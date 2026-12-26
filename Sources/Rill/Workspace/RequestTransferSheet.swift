@@ -22,6 +22,9 @@ struct RequestTransferSheet: View {
         let requests = requests
         let source = requests.first?.collectionID
         let sameCollection = !requests.isEmpty && requests.allSatisfy { $0.collectionID == source }
+        let matches = store.workspace.collections.filter {
+            search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)
+        }
         VStack(alignment: .leading, spacing: 16) {
             Label(
                 transfer.copy ? "Copy to collection" : "Move to collection",
@@ -34,23 +37,23 @@ struct RequestTransferSheet: View {
             ).foregroundStyle(.secondary)
                 .lineLimit(2)
             TextField("Find a collection", text: $search).textFieldStyle(RillTextFieldStyle())
-            ScrollView {
+            RillScrollView {
                 LazyVStack(spacing: 4) {
                     SelectionRow(
                         title: "Unfiled", detail: "Keep outside collections", icon: "tray",
                         selected: destinationChosen && destination == nil
                     ) { choose(nil) }
-                    ForEach(
-                        store.workspace.collections.filter {
-                            search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)
-                        }
-                    ) { collection in
+                    ForEach(matches) { collection in
                         SelectionRow(
                             title: collection.name,
                             detail: sameCollection && collection.id == source
                                 ? "Current collection" : "",
                             selected: destinationChosen && destination == collection.id
                         ) { choose(collection.id) }
+                    }
+                    if matches.isEmpty && !search.isEmpty {
+                        Text("No matching collections").foregroundStyle(.secondary)
+                            .padding(RillSpacing.section)
                     }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -92,6 +95,7 @@ struct RequestTransferSheet: View {
     }
 
     private func choose(_ id: UUID?) {
+        failure = nil
         destination = id
         destinationChosen = true
     }

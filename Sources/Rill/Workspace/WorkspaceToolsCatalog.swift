@@ -163,7 +163,7 @@ struct WorkspaceToolsBrowser: View {
                     detail: "Try another search or choose All to search every category.",
                     icon: "magnifyingglass")
             } else {
-                ScrollView {
+                RillScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
                         ForEach(groups) { group in
                             VStack(alignment: .leading, spacing: 4) {

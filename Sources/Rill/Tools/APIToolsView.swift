@@ -21,6 +21,13 @@ struct APIToolsView: View {
     @ViewState<String> private var queryName = ""
     @ViewState<HTTPMethod> private var probeMethod = .GET
     @ViewState<Int> private var sampleCount = 1
+    private var source: APIDefinitionSource? {
+        store.workspace.apiDefinitions?.first { $0.id == refreshID }
+    }
+    private func sourceTitle(_ source: APIDefinitionSource) -> String {
+        source.title + " · " + String(source.id.uuidString.prefix(8))
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
@@ -46,8 +53,15 @@ struct APIToolsView: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
-        }.padding(RillSpacing.sheet).frame(width: 1000, height: 740).rillToolControls()
-            .onAppear { probeURL = store.selected?.url ?? "" }
+        }.padding(RillSpacing.sheet).rillSheetFrame(width: 1000, height: 740).rillToolControls()
+            .onAppear {
+                probeURL = store.selected?.url ?? ""
+                #if DEBUG
+                    if RillPreview.isRendering && CommandLine.arguments.contains("api-schema") {
+                        section = "Schema"
+                    }
+                #endif
+            }
             .onDisappear {
                 generation = UUID()
                 task?.cancel()
@@ -72,13 +86,15 @@ struct APIToolsView: View {
                 subtitle: "Load a local OpenAPI file or fetch a specific URL.",
                 icon: "doc.badge.plus"
             ) {
-                Picker("Import or refresh", selection: $refreshID) {
-                    Text("Import as a new source").tag(nil as UUID?)
-                    ForEach(store.workspace.apiDefinitions ?? []) {
-                        Text($0.title + " · " + String($0.id.uuidString.prefix(8))).tag(
-                            Optional($0.id))
-                    }
-                }.disabled(busy)
+                RillSelect(
+                    title: "Import or refresh",
+                    value: source.map { sourceTitle($0) } ?? "Import as a new source",
+                    selection: $refreshID,
+                    options: [(nil, "Import as a new source")]
+                        + (store.workspace.apiDefinitions ?? []).map {
+                            (Optional($0.id), sourceTitle($0))
+                        }
+                ).disabled(busy)
                 HStack {
                     Button("Load local definition…") {
                         let panel = NSOpenPanel()
@@ -87,6 +103,7 @@ struct APIToolsView: View {
                         loadFile(url)
                     }
                     TextField("https://example.test/openapi.json", text: $remoteURL)
+                        .font(.system(.body, design: .monospaced))
                     Button("Fetch this URL") { fetch() }.disabled(remoteURL.isEmpty)
                 }.disabled(busy)
             }
@@ -100,7 +117,7 @@ struct APIToolsView: View {
                         let definition = preview
                         let id = refreshID
                         perform { _ = await store.applyAPIDefinition(definition, refreshing: id) }
-                    }
+                    }.buttonStyle(RillButtonStyle(emphasis: .primary))
                     Button("Generate editable mock routes") {
                         perform {
                             let routes = try await detached { try DefinitionMocks.routes(preview) }
@@ -113,7 +130,7 @@ struct APIToolsView: View {
                         }
                     }
                 }.disabled(busy)
-                ScrollView {
+                RillScrollView {
                     LazyVStack(alignment: .leading, spacing: 8) {
                         ForEach(preview.warnings, id: \.self) {
                             Text($0).font(.caption).foregroundStyle(.secondary)
@@ -124,8 +141,8 @@ struct APIToolsView: View {
                                 Text($0.element).font(.caption).foregroundStyle(.secondary)
                             }
                         }
-                    }.frame(maxWidth: .infinity, alignment: .leading)
-                }
+                    }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                }.rillToolPanel()
             } else {
                 RillToolEmpty(
                     title: "No definition loaded",
@@ -134,9 +151,7 @@ struct APIToolsView: View {
                     icon: "doc.text.magnifyingglass"
                 ).rillToolPanel()
             }
-            if let refreshID,
-                let source = store.workspace.apiDefinitions?.first(where: { $0.id == refreshID })
-            {
+            if let source {
                 Button("Reload saved snapshot offline") {
                     perform {
                         preview = try await detached {
@@ -148,22 +163,30 @@ struct APIToolsView: View {
             }
         }
     }
+    private func jsonEditor(_ title: String, icon: String, text: Binding<String>) -> some View {
+        VStack(alignment: .leading, spacing: RillSpacing.controls) {
+            HStack(spacing: RillSpacing.controls) {
+                Image(systemName: icon).foregroundStyle(RillPalette.accent)
+                    .accessibilityHidden(true)
+                Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            }
+            CodeEditor(
+                text: text, contentType: "application/json", completions: [],
+                label: "\(title) editor"
+            ).disabled(busy)
+        }.frame(minWidth: 220)
+    }
+
     private var schemas: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 12) {
             Text(
-                "Explicit JSON Schema subset. Unsupported rules and external references cannot pass; instance values are omitted from findings. JSON input limit: 8 MiB; validation depth: 64."
-            ).font(.caption).foregroundStyle(.secondary)
+                "Only supported JSON Schema rules can pass. External references are unsupported. Findings omit instance values. Inputs are limited to 8 MiB and validation to 64 levels."
+            ).font(.callout).foregroundStyle(.secondary)
             HSplitView {
-                VStack(alignment: .leading) {
-                    Label("Schema JSON", systemImage: "curlybraces").font(.headline)
-                    CodeEditor(text: $schema, contentType: "application/json", completions: [])
-                        .disabled(busy)
-                }
-                VStack(alignment: .leading) {
-                    Label("Instance JSON", systemImage: "doc.text").font(.headline)
-                    CodeEditor(text: $instance, contentType: "application/json", completions: [])
-                        .disabled(busy)
-                }
+                jsonEditor("Schema JSON", icon: "curlybraces", text: $schema)
+                    .padding(.trailing, RillSpacing.controls)
+                jsonEditor("Instance JSON", icon: "doc.text", text: $instance)
+                    .padding(.leading, RillSpacing.controls)
             }
             Button("Validate instance", systemImage: "checkmark.seal") {
                 let schema = Data(schema.utf8)
@@ -183,9 +206,10 @@ struct APIToolsView: View {
                         result = (findings + unsupported).joined(separator: "\n")
                     }
                 }
-            }.disabled(busy)
-            ScrollView {
+            }.buttonStyle(RillButtonStyle(emphasis: .primary)).disabled(busy)
+            RillScrollView {
                 Text(result.isEmpty ? "Results will appear here." : result)
+                    .foregroundStyle(result.isEmpty ? Color.secondary : Color.primary)
                     .textSelection(.enabled).padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }.frame(height: 130).rillToolPanel()
@@ -221,17 +245,20 @@ struct APIToolsView: View {
                 Text(
                     "Active probes send additional unauthenticated requests to the exact URL below. They do not use selected request auth, headers or hooks. Query probes modify one existing query value and may re-encode the query; rate samples send at most ten sequential requests. Use targets you are authorized to test."
                 ).font(.caption).foregroundStyle(.secondary)
-                TextField("Explicit target URL", text: $probeURL).disabled(busy)
+                TextField("Explicit target URL", text: $probeURL)
+                    .font(.system(.body, design: .monospaced)).disabled(busy)
                 HStack {
-                    Picker("Method", selection: $probeMethod) {
-                        Text("GET").tag(HTTPMethod.GET)
-                        Text("HEAD").tag(HTTPMethod.HEAD)
-                    }
-                    Picker("Probe", selection: $probe) {
-                        ForEach(ActiveProbeKind.allCases, id: \.self) { Text($0.rawValue).tag($0) }
-                    }
+                    RillSelect(
+                        title: "Method", value: probeMethod.rawValue, selection: $probeMethod,
+                        options: [(.GET, "GET"), (.HEAD, "HEAD")], optionColor: methodColor
+                    ).frame(width: RillControlWidth.method)
+                    RillSelect(
+                        title: "Probe", value: probe.rawValue, selection: $probe,
+                        options: ActiveProbeKind.allCases.map { ($0, $0.rawValue) }
+                    ).frame(width: RillControlWidth.selector)
                     if probe == .rate {
-                        Stepper("Samples: \(sampleCount)", value: $sampleCount, in: 1...10)
+                        RillStepper(title: "Samples", value: $sampleCount, range: 1...10)
+                            .frame(width: RillControlWidth.selector)
                     } else {
                         TextField("One existing query name", text: $queryName)
                     }
@@ -254,7 +281,7 @@ struct APIToolsView: View {
                 }.disabled(busy || probeURL.isEmpty)
             }
             Label("Inspection results", systemImage: "list.bullet.rectangle").font(.headline)
-            ScrollView {
+            RillScrollView {
                 Text(result.isEmpty ? "Results will appear here." : result)
                     .textSelection(.enabled).padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
