@@ -1,6 +1,16 @@
 import Foundation
 
 public enum HTTPEncoding {
+    public static func canCombine(_ name: String) -> Bool {
+        let key = name.lowercased()
+        return !isSensitiveField(key) && !key.hasPrefix("proxy-") && !key.hasPrefix("content-")
+            && ![
+                "host", "connection", "upgrade", "transfer-encoding", "expect", "te",
+                "trailer", "range", "if-range", "origin", "referer", "user-agent", "date",
+                "location", "forwarded", "x-forwarded-host",
+            ].contains(key)
+    }
+
     public static func isSensitiveField(_ name: String) -> Bool {
         let key = name.lowercased().filter(\.isLetter)
         return [

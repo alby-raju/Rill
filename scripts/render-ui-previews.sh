@@ -74,6 +74,7 @@ for state, theme, width in states:
             str(width),
             "--ui-height",
             "700" if state.startswith("selector-") else "920",
+            *(["--ui-window-preview", "yes"] if mode == "--screenshots" else []),
             "--ui-snapshot",
             str(target),
         ],

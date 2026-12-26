@@ -58,6 +58,7 @@ public struct MultipartPart: Codable, Identifiable, Equatable, Sendable {
     public var filename = ""
     public var contentType = "text/plain"
     public var file: UploadFileReference?
+    public var fileTextName: String?
     public init() {}
 }
 
@@ -155,6 +156,24 @@ enum UploadBody {
         return (directory, count, contentType)
     }
 
+    /// Construct a readable multipart illustration without ever opening a selected file.
+    static func illustrated(_ draft: RequestDraft, environment: Environment?) throws -> (
+        Data, String
+    ) {
+        var data = Data()
+        func append(_ bytes: Data) throws {
+            guard bytes.count <= 1024 * 1024 - data.count else { throw CommandError.tooLarge }
+            data.append(bytes)
+        }
+        let contentType = try encode(
+            draft, environment: environment, secrets: nil,
+            boundary: "RillPreviewBoundary", write: append,
+            file: { reference in
+                try append(Data("[file · \(reference.byteCount) bytes]".utf8))
+            })
+        return (data, contentType)
+    }
+
     private static func encode(
         _ draft: RequestDraft, environment: Environment?, secrets: NamedSecretResolver?,
         boundary: String, write: (Data) throws -> Void, file: (UploadFileReference) throws -> Void
@@ -188,10 +207,11 @@ enum UploadBody {
         if draft.bodyMode == .binary {
             guard let reference = draft.binaryFile else { throw UploadError.unavailable }
             try file(reference)
-            contentType = try expand(draft.contentType)
+            contentType = try expand(draft.binaryContentType ?? draft.contentType)
         } else {
             contentType = "multipart/form-data; boundary=" + boundary
             for part in draft.multipartParts ?? [] where part.enabled && !part.name.isEmpty {
+                guard part.fileTextName == nil else { throw UploadError.unavailable }
                 let name = try quoted(expand(part.name))
                 var header = "--\(boundary)\r\nContent-Disposition: form-data; name=\"\(name)\""
                 if part.kind == .file {

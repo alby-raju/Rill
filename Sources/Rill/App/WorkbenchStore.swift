@@ -18,6 +18,7 @@ import UniformTypeIdentifiers
                 (try? resolvedEnvironment(in: oldValue)) != environment
                 || workspace.selectedEnvironmentID != oldValue.selectedEnvironmentID
                 || workspace.authProfiles != oldValue.authProfiles
+                || workspace.collections != oldValue.collections
                 || workspace.namedSecrets != oldValue.namedSecrets
                 || workspace.tlsProfiles != oldValue.tlsProfiles
                 || workspace.apiDefinitions != oldValue.apiDefinitions
@@ -91,6 +92,9 @@ import UniformTypeIdentifiers
     }
     @Published var focusedCollectionID: UUID?
     @Published var inspectedHistoryID: UUID?
+    @Published var followSameOriginRedirects = true {
+        didSet { preferences.set(followSameOriginRedirects, forKey: "followSameOriginRedirects") }
+    }
     @Published var responseSettings = ResponseSettings() {
         didSet {
             do { try responseSettings.validate() } catch {
@@ -128,6 +132,7 @@ import UniformTypeIdentifiers
     private var oauthGeneration: UUID?
     @Published var showForeignScripts = false
     @Published var showCommandImport = false
+    var commandImportText = ""
     @Published var showCommandExport = false
     @Published var showRunner = false
     @Published var showAPITools = false
@@ -188,6 +193,52 @@ import UniformTypeIdentifiers
     private let visualPreview: Bool
     private var installationFixture = false
 
+    private var folderSyncKey: String { "FolderSync/" + directory.path }
+    var linkedFolder: FolderSyncLink? {
+        guard allowsLocalSpaces, let data = preferences.data(forKey: folderSyncKey) else {
+            return nil
+        }
+        return try? JSONDecoder().decode(FolderSyncLink.self, from: data)
+    }
+    var syncRecovery: URL { directory.appendingPathComponent("Sync Recovery", isDirectory: true) }
+    func forgetSyncFolder() {
+        guard canEdit, allowsLocalSpaces else { return }
+        preferences.removeObject(forKey: folderSyncKey)
+    }
+    func transfer(_ plan: WorkspaceFolderSync) async throws -> FolderSyncLink {
+        guard allowsLocalSpaces, canEdit, !running, persistenceAvailable,
+            dirtyCount == 0
+        else { throw EditingError.unsavedChanges }
+        importing = true
+        defer { importing = false }
+        guard await saveWorkspaceNow(), await checkpoint() else { throw WorkspaceError.unavailable }
+        let recovery = syncRecovery.appendingPathComponent(UUID().uuidString + ".rillbackup")
+        let current = workspace
+        let link: FolderSyncLink
+        if plan.status.canPublish {
+            link = try await Task.detached {
+                try plan.publish(current: current, recovery: recovery)
+            }.value
+        } else {
+            let (updated, received) = try await persistence.applyFolderSync(
+                plan, current: current, recovery: recovery)
+            link = received
+            applyingWorkspace = true
+            workspace = updated
+            applyingWorkspace = false
+            var fresh = editor
+            fresh.drafts.removeAll()
+            try fresh.reconcile(with: updated)
+            editor = fresh
+            selection = fresh.activeID
+            hasUnsavedChanges = false
+            persistenceHealth = .saved
+            _ = await checkpoint()
+        }
+        preferences.set(try JSONEncoder().encode(link), forKey: folderSyncKey)
+        return link
+    }
+
     /// The last phase of the isolated installation check is in memory only.
     /// Never enqueue workspace saves, credential updates or draft checkpoints
     /// for the generated requests, even when the periodic timer fires.
@@ -219,6 +270,8 @@ import UniformTypeIdentifiers
                 .appendingPathComponent("Rill"))
         historyArchive = ExchangeHistory(
             url: directory.appendingPathComponent("exchange-history.json"))
+        followSameOriginRedirects =
+            preferences.object(forKey: "followSameOriginRedirects") as? Bool ?? true
         if let data = preferences.data(forKey: "responseSettings"),
             let settings = try? JSONDecoder().decode(ResponseSettings.self, from: data),
             (try? settings.validate()) != nil
@@ -329,6 +382,18 @@ import UniformTypeIdentifiers
     var environment: RillCore.Environment? { try? resolvedEnvironment(in: workspace) }
     var dirtyCount: Int { editor.drafts.filter { editor.isDirty($0.id, in: workspace) }.count }
     var canEdit: Bool { !loading && !importing && !closing && !oauthRunning }
+    var allowsLocalSpaces: Bool { !visualPreview && !InstallationCheck.enabled }
+    func prepareForSpaceSwitch() async -> Bool {
+        guard canEdit, !running, allowsLocalSpaces else { return false }
+        importing = true
+        cancel()
+        guard await saveWorkspaceNow(), await checkpoint() else {
+            importing = false
+            return false
+        }
+        await mockSessions.stopAll()
+        return true
+    }
     var saveStatus: String {
         if checkpointFailed { return "Draft checkpoint failed · edits retained in memory" }
         if dirtyCount > 0 {
@@ -352,6 +417,13 @@ import UniformTypeIdentifiers
         do { try operation() } catch { self.error = error.localizedDescription }
     }
     func update(_ request: RequestDraft) {
+        var request = request
+        let profile = workspace.collections.first { $0.id == request.collectionID }?.authProfileID
+        if request.inheritsCollectionAuth == true, request.collectionID == nil {
+            request.inheritsCollectionAuth = nil
+            request.authProfileID = nil
+        }
+        request.updateInheritedProfile(profile)
         // A field may commit an unchanged value as focus moves to the response.
         guard canEdit, request.id == selection, request != selected else { return }
         attempt {
@@ -443,6 +515,7 @@ import UniformTypeIdentifiers
         let id = collection ?? focusedCollectionID ?? workspace.collections.first?.id
         var request = template?.make(in: id) ?? RequestDraft(collectionID: id)
         if template == nil { request.bodyMode = RequestBodyMode.none }
+        request.updateInheritedProfile(workspace.collections.first { $0.id == id }?.authProfileID)
         workspace.requests.append(request)
         selection = request.id
     }
@@ -549,6 +622,9 @@ import UniformTypeIdentifiers
             if let index = editor.drafts.firstIndex(where: { $0.id == id }) {
                 editor.drafts[index].collectionID =
                     workspace.requests.first(where: { $0.id == id })?.collectionID
+                let collection = editor.drafts[index].collectionID
+                editor.drafts[index].updateInheritedProfile(
+                    workspace.collections.first { $0.id == collection }?.authProfileID)
             }
         }
     }
@@ -744,7 +820,8 @@ import UniformTypeIdentifiers
                     budget: try ResponseBudget(
                         downloadBytes: settings.downloadBytes, previewBytes: settings.previewBytes),
                     profiles: profiles, secrets: secrets, tlsProfiles: tlsProfiles,
-                    definitions: definitions, cookieJar: cookieJar)
+                    definitions: definitions, cookieJar: cookieJar,
+                    followRedirects: followSameOriginRedirects)
                 let exchange = result.exchange
                 try Task.checkCancellation()
                 guard activeContext == context.id else { return }
@@ -1037,6 +1114,7 @@ import UniformTypeIdentifiers
         guard panel.runModal() == .OK, let url = panel.url else { return }
         var snapshot = workspace
         snapshot.history = []
+        WorkspaceOperations.excludeMaskedValues(from: &snapshot)
         for index in snapshot.requests.indices { snapshot.requests[index].credential = "" }
         let exported = snapshot
         Task {
@@ -1106,7 +1184,7 @@ import UniformTypeIdentifiers
             "URLs, bodies, file paths and unmarked variables may contain secrets. Postman and Insomnia export saved requests; Insomnia includes the selected environment. Foreign scripts are omitted to avoid enabling them in another app; Bruno exports a ZIP bundle with plain environments and omits scripts; form/file-body exports fail explicitly. Native secret references need local configuration. HAR exports the current draft without sending it, with an explicitly unexecuted response placeholder. Masked HAR also redacts query values and nonessential headers. File references are exported as metadata only; unsupported profiles or bodies fail before writing."
         alert.addButton(withTitle: "Cancel")
         alert.addButton(withTitle: "Export Masked")
-        alert.addButton(withTitle: "Include Auth Values")
+        alert.addButton(withTitle: "Include Auth and Resolved Masked Values")
         let choice = alert.runModal()
         guard choice != .alertFirstButtonReturn else { return }
         let include = choice == .alertThirdButtonReturn
@@ -1209,8 +1287,22 @@ import UniformTypeIdentifiers
         panel.allowedContentTypes =
             format == .bruno
             ? [UTType(filenameExtension: "bru") ?? .plainText, .zip, .json]
-            : (format == .insomnia ? [.json, .yaml] : [.json])
+            : (format == .insomnia
+                ? [.json, .yaml, .zip] : format == .postman ? [.json, .zip] : [.json])
         guard panel.runModal() == .OK, let url = panel.url else { return }
+        importForeign(format, file: url)
+    }
+    func pasteForeign(_ format: ForeignImportFormat) {
+        guard canEdit, persistenceAvailable else { return }
+        guard let text = NSPasteboard.general.string(forType: .string),
+            text.utf8.count <= ResourceLimits.workspaceBytes
+        else {
+            error = "Paste a text document up to 32 MiB."
+            return
+        }
+        importForeign(format, data: Data(text.utf8))
+    }
+    private func importForeign(_ format: ForeignImportFormat, file: URL? = nil, data: Data? = nil) {
         importing = true
         cancel()
         saveTask?.cancel()
@@ -1222,18 +1314,38 @@ import UniformTypeIdentifiers
                 let current = workspace
                 let plan: ForeignImportPlan
                 if format == .httpieDesktop {
-                    let document = try await Task.detached { try HTTPieDesktopDocument(url: url) }
-                        .value
-                    guard let selected = try selectHTTPie(document, exporting: false) else {
+                    let document = try await Task.detached {
+                        if let file { return try HTTPieDesktopDocument(url: file) }
+                        return try HTTPieDesktopDocument(data: data ?? Data())
+                    }
+                    .value
+                    guard let selected = try selectHTTPie(document) else {
                         return
                     }
                     plan = try await Task.detached {
                         try ForeignImportPlan(document.imported(selected), current: current)
                     }.value
-                } else {
+                } else if let file, format != .bruno, file.pathExtension.lowercased() == "zip" {
+                    let dump = try await Task.detached {
+                        try ForeignDump(url: file, format: format)
+                    }.value
+                    guard let selected = selectDump(dump) else { return }
+                    plan = try await Task.detached {
+                        try ForeignImportPlan(dump.imported(selected), current: current)
+                    }.value
+                } else if let data {
+                    plan = try await Task.detached {
+                        let parsed =
+                            try format == .postman
+                            ? PostmanImporter.parse(data) : InsomniaImporter.parse(data)
+                        return try ForeignImportPlan(parsed, current: current)
+                    }.value
+                } else if let url = file {
                     plan = try await Task.detached {
                         try ForeignImportPlan(format.load(from: url), current: current)
                     }.value
+                } else {
+                    throw WorkspaceError.invalidStructure
                 }
                 let preview = plan.preview
                 let alert = NSAlert()
@@ -1277,6 +1389,7 @@ import UniformTypeIdentifiers
         do {
             var request = result.request
             request.collectionID = focusedCollectionID ?? workspace.collections.first?.id
+            request.inheritsCollectionAuth = false
             let imported = try await persistence.importRequest(request, current: workspace)
             applyingWorkspace = true
             workspace = imported.workspace

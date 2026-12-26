@@ -39,22 +39,28 @@ struct WorkspaceToolsView: View {
                     dismiss()
                 }.keyboardShortcut(.cancelAction)
             }
-            RillTabs(titles: ["Git", "Read-only sharing", "Local extensions"], selection: $section)
+            RillTabs(
+                titles: ["Git", "Folder sync", "Read-only sharing", "Local extensions"],
+                selection: $section)
             if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
             Group {
                 switch section {
                 case "Git": ScrollView { git }
+                case "Folder sync": WorkspaceFolderView()
                 case "Read-only sharing": ScrollView { sharing }
                 default: extensions
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            ScrollView {
-                Text(result.isEmpty ? "Activity and results will appear here." : result)
-                    .font(.system(.caption, design: .monospaced)).textSelection(.enabled).padding(
-                        14
-                    )
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }.frame(height: 105).rillToolPanel()
+            if section != "Folder sync" {
+                ScrollView {
+                    Text(result.isEmpty ? "Activity and results will appear here." : result)
+                        .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                        .padding(
+                            14
+                        )
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }.frame(height: 105).rillToolPanel()
+            }
         }.padding(RillSpacing.sheet).frame(width: 950, height: 680).rillToolControls()
             .onDisappear { stop() }
             .onChange(of: section) { _, _ in stop() }

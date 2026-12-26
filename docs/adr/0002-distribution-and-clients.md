@@ -2,6 +2,8 @@
 
 Evaluation on 26 December 2026. This records the development decision for each workflow. It does not authorize a release, a Homebrew submission or an upload of user data.
 
+The development branch now adds [reviewed manual folder sync](../DESKTOP-EXCHANGE.md#manual-folder-sync), an [explicit external runtime](../TERMINAL-INTEGRATION.md) and [opt-in update checks](../WORKBENCH-TOOLS.md#updates-and-recovery). Account services and automatic exchange between workspaces remain outside the execution path. The original evaluation follows.
+
 ## Standalone CLI and Homebrew
 
 Keep the standalone ZIP for the current development preview. A private Homebrew tap is viable for future immutable, versioned CLI builds. The app and CLI have separate installation needs. Installing the entire app to obtain one terminal command adds an unnecessary dependency on the GUI package.

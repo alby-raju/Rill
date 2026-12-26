@@ -5,7 +5,24 @@ import UniformTypeIdentifiers
 struct GraphQLComposer: View {
     @EnvironmentObject private var store: WorkbenchStore
     @Binding var request: RequestDraft
-    @ViewState<[String]> private var names = []
+    @ViewState<GraphQLSchema?> private var schema = nil
+    @ViewState private var revision = UUID()
+    @ViewState private var diagnostics = ""
+    @ViewState private var problem = false
+    @ViewState private var formatting: Task<Void, Never>?
+    private struct Check: Equatable {
+        var revision: UUID
+        var query: String
+        var variables: String
+        var operation: String
+        var endpoint: String
+        var environment: RillCore.Environment?
+    }
+    private var names: [String] { schema?.names ?? [] }
+    private var activeSchema: GraphQLSchema? {
+        if let endpoint = configuration.schemaEndpoint, endpoint != request.url { return nil }
+        return schema
+    }
     @ViewState<Int> private var typeCount = 0
     @ViewState<String> private var status = "No schema loaded"
     @ViewState<String> private var schemaSearch = ""
@@ -22,13 +39,14 @@ struct GraphQLComposer: View {
                     get: { request.graphql != nil },
                     set: { value in
                         if value {
-                            request.graphql = GraphQLConfiguration()
+                            request.graphql = request.inactiveGraphQL ?? GraphQLConfiguration()
+                            request.inactiveGraphQL = nil
                             request.method = .POST
-                            request.bodyMode = .text
                         } else {
                             cancel()
+                            request.inactiveGraphQL = request.graphql
                             request.graphql = nil
-                            names = []
+                            schema = nil
                             typeCount = 0
                         }
                     }))
@@ -36,19 +54,35 @@ struct GraphQLComposer: View {
                 "Uses the endpoint and auth/header/TLS settings above. GraphQL owns the outgoing JSON body and Content-Type while enabled. Server GraphQL errors appear separately from HTTP status. Raw body settings remain available when disabled."
             ).font(.caption).foregroundStyle(.secondary)
             if request.graphql != nil {
-                TextField("Operation name (optional)", text: binding(\.operationName))
+                HStack {
+                    TextField("Operation name (optional)", text: binding(\.operationName))
+                    Button("Format query") { format(query: true) }
+                    Button("Format JSON") { format(query: false) }
+                }.controlSize(.small)
+                Text(diagnostics).font(.caption)
+                    .foregroundStyle(problem ? Color.orange : Color.secondary)
+                    .lineLimit(2).help(diagnostics).textSelection(.enabled)
+                    .task(
+                        id: Check(
+                            revision: revision, query: configuration.query,
+                            variables: configuration.variables,
+                            operation: configuration.operationName,
+                            endpoint: request.url, environment: store.environment)
+                    ) { await validate() }
                 HSplitView {
                     VStack(alignment: .leading) {
                         Text("Query")
                         CodeEditor(
                             text: binding(\.query), contentType: "application/graphql",
-                            completions: names, label: "GraphQL query editor")
+                            completions: [], baseURL: request.url, label: "GraphQL query editor",
+                            graphQLSchema: activeSchema)
                     }
                     VStack(alignment: .leading) {
                         Text("Variables (JSON object)")
                         CodeEditor(
                             text: binding(\.variables), contentType: "application/json",
-                            completions: [], label: "GraphQL variables editor")
+                            completions: [], baseURL: request.url, label: "GraphQL variables editor"
+                        )
                     }
                 }
                 HStack {
@@ -62,7 +96,7 @@ struct GraphQLComposer: View {
                         isOn: binding(\.introspectOnEndpointChange))
                 }.font(.caption)
                 Text(
-                    "Opt-in automatic introspection may send the selected auth to each edited endpoint. It runs only while this editor is visible; imports disable it. Failed/disabled introspection never retries automatically. Completion is a schema-name prefix list, not a type-aware language server (Ctrl+Space/Escape)."
+                    "Opt-in automatic introspection may send the selected auth to each edited endpoint. It runs only while this editor is visible; imports disable it. Failed/disabled introspection never retries automatically. Suggestions use the cursor’s schema type (⌃Space). Local checks cover operations, fields, inputs and variables. The server enforces custom directives and scalars."
                 ).font(.caption).foregroundStyle(.secondary)
                 HStack {
                     Text(status).font(.caption)
@@ -90,6 +124,7 @@ struct GraphQLComposer: View {
             .onAppear { readSaved() }
             .onDisappear {
                 cancel()
+                formatting?.cancel()
                 schemaTask?.cancel()
                 schemaTask = nil
             }
@@ -121,13 +156,80 @@ struct GraphQLComposer: View {
         task = nil
         loading = false
     }
+    private func format(query: Bool) {
+        formatting?.cancel()
+        let snapshot = configuration
+        let id = request.id
+        formatting = Task {
+            let worker = Task.detached {
+                if query { return try GraphQL.formatted(snapshot.query) }
+                return try JSONTextFormatter.pretty(snapshot.variables)
+            }
+            do {
+                let result = try await withTaskCancellationHandler {
+                    try await worker.value
+                } onCancel: {
+                    worker.cancel()
+                }
+                guard !Task.isCancelled, id == request.id, snapshot == request.graphql else {
+                    return
+                }
+                if query {
+                    request.graphql?.query = result
+                } else {
+                    request.graphql?.variables = result
+                }
+            } catch {
+                if !Task.isCancelled && id == request.id && snapshot == request.graphql {
+                    problem = true
+                    diagnostics = error.localizedDescription
+                }
+            }
+        }
+    }
+    private func validate() async {
+        let snapshot = configuration
+        let environment = store.environment
+        let current = activeSchema
+        diagnostics = "Checking…"
+        do {
+            try await Task.sleep(for: .milliseconds(240))
+            let worker = Task.detached {
+                let values = VariableExpansion.previewValues(environment)
+                var input = snapshot
+                input.query = try VariableExpansion.resolve(input.query, values: values)
+                input.variables = try VariableExpansion.resolve(input.variables, values: values)
+                return try GraphQL.check(input, schema: current)
+            }
+            let issues = try await withTaskCancellationHandler {
+                try await worker.value
+            } onCancel: {
+                worker.cancel()
+            }
+            try Task.checkCancellation()
+            problem = !issues.isEmpty
+            diagnostics =
+                issues.isEmpty
+                ? (current == nil
+                    ? "Syntax checked · Load a schema to check field types"
+                    : "No local query or schema issues found")
+                : issues.map(\.localizedDescription).joined(separator: "\n")
+        } catch {
+            if !Task.isCancelled {
+                problem = true
+                diagnostics = error.localizedDescription
+            }
+        }
+    }
     private func readSaved() {
+        schemaTask?.cancel()
+        schema = nil
+        revision = UUID()
         guard let snapshot = configuration.schemaSnapshot else {
-            names = []
+            status = "No schema loaded"
             typeCount = 0
             return
         }
-        schemaTask?.cancel()
         let worker = Task.detached { try GraphQLSchema(snapshot) }
         schemaTask = Task {
             do {
@@ -138,7 +240,8 @@ struct GraphQLComposer: View {
                 }
                 try Task.checkCancellation()
                 if request.graphql?.schemaSnapshot == snapshot {
-                    names = schema.names
+                    self.schema = schema
+                    revision = UUID()
                     typeCount = schema.typeCount
                     status = "\(typeCount) types · \(names.count) completion names (saved schema)"
                 }

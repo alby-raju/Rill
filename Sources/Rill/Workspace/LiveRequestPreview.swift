@@ -8,18 +8,45 @@ struct LiveRequestPreview: View {
         var request: RequestDraft?
         var environment: RillCore.Environment?
         var profiles: [AuthenticationProfile]
+        var representation: RequestRepresentation?
+        var reveal: Bool
     }
     private enum State {
-        case empty, waiting, ready(RequestPreview), problem(String)
+        case empty, waiting, ready(RequestPreview), rendered(LiveRequestRepresentation, Input),
+            problem(String)
     }
     @ViewState private var state = State.empty
+    @ViewState private var representation: RequestRepresentation? = nil
+    @ViewState private var reveal = false
 
     var body: some View {
         let input = Input(
             request: store.selected, environment: store.environment,
-            profiles: store.workspace.authProfiles ?? [])
+            profiles: store.workspace.authProfiles ?? [],
+            representation: representation, reveal: reveal)
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Picker("Preview", selection: $representation) {
+                        Text("Summary").tag(nil as RequestRepresentation?)
+                        Text("Raw HTTP").tag(RequestRepresentation.http as RequestRepresentation?)
+                        Text("Body").tag(RequestRepresentation.body as RequestRepresentation?)
+                        ForEach(CommandTarget.allCases, id: \.self) { target in
+                            Text(target.rawValue).tag(
+                                RequestRepresentation.command(target) as RequestRepresentation?)
+                        }
+                        ForEach(ClientTarget.allCases, id: \.self) { target in
+                            Text(target.rawValue).tag(
+                                RequestRepresentation.client(target) as RequestRepresentation?)
+                        }
+                    }.labelsHidden().frame(maxWidth: 215)
+                    if representation != nil {
+                        Toggle("Reveal values", isOn: $reveal).toggleStyle(.checkbox)
+                            .help(
+                                "Show query, custom header and body data. They may contain secrets."
+                            )
+                    }
+                }
                 switch state {
                 case .empty:
                     Label("Start with a URL", systemImage: "link").font(.headline)
@@ -33,6 +60,52 @@ struct LiveRequestPreview: View {
                         .headline)
                     Text(message).foregroundStyle(.secondary).textSelection(.enabled)
                     Button("Manage variables…") { store.showEnvironments = true }
+                case .rendered(let content, let captured):
+                    if captured == input, let source = captured.request?.id {
+                        let links: (URL) -> NSMenu = { url in
+                            store.requestLinkMenu(url, source: source)
+                        }
+                        HStack {
+                            Label("Offline", systemImage: "eye").font(.caption)
+                            Spacer()
+                            MessageToolsButton(
+                                readOnly: content.text, kind: .text,
+                                baseURL: content.snapshot.summary.url, linkMenu: links)
+                            Button("Copy") {
+                                NSPasteboard.general.clearContents()
+                                NSPasteboard.general.setString(content.text, forType: .string)
+                            }.disabled(content.text.isEmpty)
+                        }
+                        Text(
+                            reveal
+                                ? "Revealed data can include sensitive fields. Credentials and masked variables stay hidden."
+                                : "Query, custom header and body values are masked. URL paths remain visible."
+                        )
+                        .font(.caption).foregroundStyle(reveal ? Color.orange : Color.secondary)
+                        if content.placeholderBody || content.snapshot.deferredSecrets
+                            || content.hasTLSProfile
+                        {
+                            Text(
+                                "Illustration only. Masked bodies, files and secrets use placeholders. TLS profiles are omitted."
+                            )
+                            .font(.caption).foregroundStyle(.secondary)
+                        }
+                        if representation == .http {
+                            Text("HTTP/1.1 illustration before transport headers and cookies.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        if content.text.isEmpty {
+                            Text("No body").foregroundStyle(.secondary)
+                        } else {
+                            ResponseTextView(
+                                text: content.text, fontSize: 12, findTrigger: 0, highlight: false,
+                                baseURL: content.snapshot.summary.url, linkMenu: links,
+                                previewLabel: "Prepared request preview"
+                            )
+                            .frame(height: 280)
+                        }
+                        Button("Export with options…") { store.showCommandExport = true }
+                    }
                 case .ready(let snapshot):
                     let summary = snapshot.summary
                     HStack {
@@ -83,6 +156,12 @@ struct LiveRequestPreview: View {
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(18)
         }
+        .onChange(of: store.selection) { reveal = false }
+        .onChange(of: store.workspace.selectedEnvironmentID) { reveal = false }
+        .onDisappear {
+            reveal = false
+            state = .empty
+        }
         .task(id: input) {
             guard let draft = input.request,
                 !draft.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -93,6 +172,22 @@ struct LiveRequestPreview: View {
             state = .waiting
             do {
                 try await Task.sleep(for: .milliseconds(180))
+                if let target = input.representation {
+                    let worker = Task.detached(priority: .userInitiated) {
+                        try LiveRequestRepresentation(
+                            draft, environment: input.environment,
+                            profiles: input.profiles, representation: target,
+                            revealValues: input.reveal)
+                    }
+                    let value = try await withTaskCancellationHandler {
+                        try await worker.value
+                    } onCancel: {
+                        worker.cancel()
+                    }
+                    try Task.checkCancellation()
+                    state = .rendered(value, input)
+                    return
+                }
                 let task = Task.detached(priority: .userInitiated) {
                     try RequestEngine.preview(
                         draft, environment: input.environment, profiles: input.profiles)
@@ -116,6 +211,7 @@ struct VariableNavigator: View {
     @Binding var address: String
     @ViewState private var filter = ""
     @ViewState private var expanded = false
+    @ViewState private var editing: String? = nil
     @FocusState private var searching: Bool
 
     var body: some View {
@@ -130,45 +226,59 @@ struct VariableNavigator: View {
         .accessibilityLabel("Browse environment variables")
         .popover(isPresented: $expanded) {
             VStack(alignment: .leading, spacing: 10) {
-                Text(store.environment?.name ?? "Variables").font(.headline)
-                TextField("Find a variable", text: $filter).focused($searching)
-                let names = WorkflowEngine.variables(in: store.environment).keys.sorted().filter {
-                    filter.isEmpty || $0.localizedCaseInsensitiveContains(filter)
-                }
-                if names.isEmpty {
-                    Text("No matching variables").foregroundStyle(.secondary)
+                if let editing {
+                    VariableActions(
+                        name: editing, back: { self.editing = nil },
+                        done: { expanded = false })
                 } else {
-                    ScrollView {
-                        LazyVStack(spacing: 4) {
-                            ForEach(names, id: \.self) { name in
-                                HStack {
-                                    Button {
-                                        address += "{{" + name + "}}"
-                                        expanded = false
-                                    } label: {
-                                        Text("{{" + name + "}}").lineLimit(1)
-                                            .font(.system(.body, design: .monospaced))
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                    }.buttonStyle(.plain).help("Append to the URL")
-                                    Button {
-                                        expanded = false
-                                        store.revealVariable(name)
-                                    } label: {
-                                        Image(systemName: "arrow.up.forward.square")
+                    Text(store.environment?.name ?? "Variables").font(.headline)
+                    TextField("Find a variable", text: $filter).focused($searching)
+                    let names = WorkflowEngine.variables(in: store.environment).keys.sorted().filter
+                    {
+                        filter.isEmpty || $0.localizedCaseInsensitiveContains(filter)
+                    }
+                    if names.isEmpty {
+                        Text("No matching variables").foregroundStyle(.secondary)
+                    } else {
+                        ScrollView {
+                            LazyVStack(spacing: 4) {
+                                ForEach(names, id: \.self) { name in
+                                    HStack {
+                                        Button {
+                                            address += "{{" + name + "}}"
+                                            expanded = false
+                                        } label: {
+                                            Text("{{" + name + "}}").lineLimit(1)
+                                                .font(.system(.body, design: .monospaced))
+                                                .frame(maxWidth: .infinity, alignment: .leading)
+                                        }.buttonStyle(.plain).help("Append to the URL")
+                                        Button {
+                                            editing = name
+                                        } label: {
+                                            Image(systemName: "pencil")
+                                        }.help("Rename, inline or escape \(name)")
+                                            .accessibilityLabel("Edit references to \(name)")
+                                        Button {
+                                            expanded = false
+                                            store.revealVariable(name)
+                                        } label: {
+                                            Image(systemName: "arrow.up.forward.square")
+                                        }
+                                        .help("Go to definition").accessibilityLabel(
+                                            "Go to definition of \(name)")
                                     }
-                                    .help("Go to definition").accessibilityLabel(
-                                        "Go to definition of \(name)")
                                 }
                             }
-                        }
-                    }.frame(maxHeight: 240)
+                        }.frame(maxHeight: 240)
+                    }
+                    Divider()
+                    Button("Manage environments…") {
+                        expanded = false
+                        store.showEnvironments = true
+                    }
                 }
-                Divider()
-                Button("Manage environments…") {
-                    expanded = false
-                    store.showEnvironments = true
-                }
-            }.padding(14).frame(width: 310).onAppear {
+            }.padding(14).frame(width: 350).onAppear {
+                editing = nil
                 filter = ""
                 searching = true
             }

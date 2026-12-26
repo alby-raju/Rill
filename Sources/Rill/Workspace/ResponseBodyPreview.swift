@@ -3,6 +3,7 @@ import RillCore
 import SwiftUI
 
 struct ResponseBodyPreview: View {
+    @EnvironmentObject private var store: WorkbenchStore
     let exchange: Exchange
     let pretty: Bool
     let fontSize: Double
@@ -10,11 +11,36 @@ struct ResponseBodyPreview: View {
     @ViewState private var image: CGImage?
     @ViewState private var kind: ResponseKind?
     @ViewState private var preview: String?
+    @ViewState private var completeText: String?
+    @ViewState private var render = false
+    @ViewState private var rendered: RenderedHTML?
+    @ViewState private var renderError: String?
+    private func menu(_ url: URL) -> NSMenu {
+        store.responseLinkMenu(url, for: exchange)
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Text(kind?.rawValue ?? "Preparing preview…").font(.caption).foregroundStyle(
+                Text(render ? "Offline HTML" : kind?.rawValue ?? "Preparing preview…").font(
+                    .caption
+                ).foregroundStyle(
                     .secondary)
+                if let preview, let kind, kind != .binary {
+                    MessageToolsButton(
+                        readOnly: completeText ?? preview, kind: kind, baseURL: exchange.url,
+                        incomplete: completeText == nil
+                            && (exchange.previewIsTruncated || exchange.bodyWasTruncated == true),
+                        linkMenu: menu)
+                }
+                if kind == .html {
+                    Toggle("Render", isOn: $render).toggleStyle(.checkbox).controlSize(.small)
+                        .help(
+                            "Render text, layout and links without loading scripts, stylesheets or remote resources"
+                        )
+                        .disabled(
+                            exchange.body.count > 2 * 1024 * 1024
+                                || exchange.bodyWasTruncated == true)
+                }
                 if exchange.bodyWasTruncated == true {
                     Text(
                         "Retained snapshot: \(exchange.body.count) of \(exchange.originalBodyBytes ?? exchange.body.count) bytes"
@@ -42,14 +68,20 @@ struct ResponseBodyPreview: View {
                         ))
                 }
             } else {
-                if kind == .html {
-                    Text("HTML is shown as source. Scripts and remote resources are never loaded.")
-                        .font(.caption).foregroundStyle(.secondary).padding(.horizontal, 20)
-                }
-                if let preview {
+                if render && kind == .html {
+                    if let rendered {
+                        RenderedMessageView(
+                            html: rendered, fontSize: fontSize, linkMenu: menu,
+                            findTrigger: findTrigger)
+                    } else if let renderError {
+                        Text(renderError).foregroundStyle(.orange).padding(.horizontal, 20)
+                    } else {
+                        ProgressView().controlSize(.small)
+                    }
+                } else if let preview {
                     ResponseTextView(
                         text: preview, fontSize: fontSize, findTrigger: findTrigger,
-                        highlight: kind == .json && pretty
+                        highlight: kind == .json && pretty, baseURL: exchange.url, linkMenu: menu
                     )
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
@@ -63,6 +95,23 @@ struct ResponseBodyPreview: View {
                 }
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .task(id: render) {
+                guard render, rendered == nil else { return }
+                renderError = nil
+                let work = Task.detached(priority: .userInitiated) { [exchange] in
+                    try RenderedHTML(exchange.text, baseURL: exchange.url)
+                }
+                let result = await withTaskCancellationHandler {
+                    await work.result
+                } onCancel: {
+                    work.cancel()
+                }
+                guard !Task.isCancelled else { return }
+                switch result {
+                case .success(let html): rendered = html
+                case .failure(let error): renderError = error.localizedDescription
+                }
+            }
             .task(id: pretty) {
                 // The parent keys this view by exchange ID. Keep the last render visible
                 // during a mode change and never publish a cancelled formatter's result.
@@ -74,7 +123,12 @@ struct ResponseBodyPreview: View {
                     case .binary: text = ResponseInspection.hex(exchange.body)
                     default: text = exchange.previewText(pretty: pretty)
                     }
-                    return (kind, text)
+                    let complete =
+                        exchange.previewIsTruncated && exchange.bodyWasTruncated != true
+                            && exchange.body.count <= 8 * 1024 * 1024 && kind != .image
+                            && kind != .binary
+                        ? String(data: exchange.body, encoding: .utf8) : nil
+                    return (kind, text, complete)
                 }
                 let result = await withTaskCancellationHandler {
                     await work.value
@@ -84,6 +138,7 @@ struct ResponseBodyPreview: View {
                 guard !Task.isCancelled else { return }
                 kind = result.0
                 preview = result.1
+                completeText = result.2
                 guard kind == .image, image == nil, !exchange.previewIsTruncated,
                     exchange.bodyWasTruncated != true
                 else { return }
@@ -123,18 +178,31 @@ struct ResponseBodyPreview: View {
 
 /// Lay out only the visible text in a bounded native viewport. A single fixed-size
 /// SwiftUI Text can exceed the drawing surface for a long line or many JSON rows.
-private struct ResponseTextView: NSViewRepresentable {
+struct ResponseTextView: NSViewRepresentable {
     let text: String
     let fontSize: Double
     let findTrigger: Int
     let highlight: Bool
+    var baseURL: String?
+    var linkMenu: ((URL) -> NSMenu)?
+    var selection: NSRange?
+    var previewLabel: String?
     func makeCoordinator() -> ResponseTextCoordinator { ResponseTextCoordinator(findTrigger) }
 
     func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
+        Self.scrollView(context.coordinator)
+    }
+
+    static func scrollView(_ coordinator: ResponseTextCoordinator) -> NSScrollView {
+        let scroll = NSScrollView()
+        scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
         scroll.hasHorizontalScroller = false
-        guard let view = scroll.documentView as? NSTextView else { return scroll }
+        let view = MessageTextView(frame: .zero)
+        view.minSize = .zero
+        view.maxSize = NSSize(
+            width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+        scroll.documentView = view
         view.identifier = NSUserInterfaceItemIdentifier("rill.response.text")
         view.setAccessibilityLabel("Response body")
         view.isEditable = false
@@ -148,21 +216,71 @@ private struct ResponseTextView: NSViewRepresentable {
         view.autoresizingMask = [.width]
         view.textContainer?.widthTracksTextView = true
         view.layoutManager?.allowsNonContiguousLayout = true
-        context.coordinator.attach(view, in: scroll)
+        coordinator.attach(view, in: scroll)
         return scroll
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard let view = scroll.documentView as? NSTextView else { return }
+        guard let view = scroll.documentView as? MessageTextView else { return }
+        view.baseURL = baseURL
+        view.linkMenu = linkMenu
+        view.identifier = NSUserInterfaceItemIdentifier(
+            previewLabel == nil ? "rill.response.text" : "rill.preview.text")
+        view.setAccessibilityLabel(previewLabel ?? "Response body")
         let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
         if view.font != font { view.font = font }
-        if context.coordinator.previous != findTrigger {
-            context.coordinator.previous = findTrigger
-            view.window?.makeFirstResponder(view)
-            let command = NSMenuItem()
-            command.tag = Int(NSTextFinder.Action.showFindInterface.rawValue)
-            view.performTextFinderAction(command)
-        }
+        context.coordinator.find(findTrigger)
         context.coordinator.update(text: text, highlight: highlight)
+        if let selection, view.selectedRange() != selection,
+            NSMaxRange(selection) <= view.string.utf16.count
+        {
+            view.setSelectedRange(selection)
+            view.scrollRangeToVisible(selection)
+        }
+    }
+}
+
+private struct RenderedMessageView: NSViewRepresentable {
+    var html: RenderedHTML
+    var fontSize: Double
+    var linkMenu: (URL) -> NSMenu
+    var findTrigger: Int
+    func makeCoordinator() -> ResponseTextCoordinator { ResponseTextCoordinator(findTrigger) }
+    func makeNSView(context: Context) -> NSScrollView {
+        ResponseTextView.scrollView(context.coordinator)
+    }
+
+    func updateNSView(_ scroll: NSScrollView, context: Context) {
+        guard let view = scroll.documentView as? MessageTextView else { return }
+        view.rendered = true
+        view.linkMenu = linkMenu
+        context.coordinator.find(findTrigger)
+        guard context.coordinator.renderSize != fontSize else { return }
+        context.coordinator.renderSize = fontSize
+        view.renderedLinks = []
+        let text = NSMutableAttributedString()
+        for run in html.runs {
+            let size = fontSize + 2 + (run.heading == 0 ? 0 : Double(7 - run.heading) * 2)
+            let weight: NSFont.Weight = run.bold ? .bold : .regular
+            var font: NSFont =
+                run.code
+                ? .monospacedSystemFont(ofSize: size, weight: weight)
+                : .systemFont(ofSize: size, weight: weight)
+            if run.italic {
+                font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask)
+            }
+            var attributes: [NSAttributedString.Key: Any] = [
+                .font: font, .foregroundColor: NSColor.textColor,
+            ]
+            if let link = run.link {
+                attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
+                attributes[.foregroundColor] = NSColor.linkColor
+                view.renderedLinks.append(
+                    (NSRange(location: text.length, length: run.text.utf16.count), link))
+            }
+            text.append(NSAttributedString(string: run.text, attributes: attributes))
+        }
+        view.isRichText = true
+        view.textStorage?.setAttributedString(text)
     }
 }

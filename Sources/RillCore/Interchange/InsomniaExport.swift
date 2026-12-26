@@ -74,7 +74,9 @@ public enum InsomniaExporter {
                 ]
             case .binary:
                 guard let file = draft.binaryFile else { throw ForeignExportError.unsupported }
-                result["body"] = ["mimeType": draft.contentType, "fileName": file.path]
+                result["body"] = [
+                    "mimeType": draft.binaryContentType ?? draft.contentType, "fileName": file.path,
+                ]
             case .multipart:
                 result["body"] = [
                     "mimeType": "multipart/form-data",
@@ -106,7 +108,10 @@ public enum InsomniaExporter {
                 })
             {
                 headers.append([
-                    "name": "Content-Type", "value": draft.contentType, "disabled": false,
+                    "name": "Content-Type",
+                    "value": mode == .binary
+                        ? draft.binaryContentType ?? draft.contentType : draft.contentType,
+                    "disabled": false,
                 ])
             }
             result["headers"] = headers
@@ -139,7 +144,7 @@ public enum InsomniaExporter {
                     "id": "env_" + environment.id.uuidString.replacingOccurrences(of: "-", with: "")
                 ], "environmentType": "kv", "data": [:] as [String: Any],
                 "kvPairData": environment.variables.map { field -> [String: Any] in
-                    let secret = field.value.contains("secret:")
+                    let secret = field.isMasked == true || field.value.contains("secret:")
                     return [
                         "id": field.id.uuidString, "name": field.name,
                         "value": secret ? "" : field.value, "type": secret ? "secret" : "str",

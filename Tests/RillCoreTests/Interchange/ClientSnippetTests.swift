@@ -177,9 +177,11 @@ import XCTest
         draft.apiKeyName = "Accept"
         draft.credential = "never-export"
         reject()
-        // Neither shared transport nor foreign import gains a new duplicate policy.
-        draft.auth = .none
+        // The native sender combines ordered list values. Foreign import remains strict.
         XCTAssertThrowsError(try RequestEngine.prepare(draft, environment: nil))
+        draft.auth = .none
+        let prepared = try RequestEngine.prepare(draft, environment: nil)
+        XCTAssertEqual(prepared.value(forHTTPHeaderField: "Accept"), "one, two")
         XCTAssertThrowsError(try CommandImporter.header("Accept: third", into: &draft))
     }
 

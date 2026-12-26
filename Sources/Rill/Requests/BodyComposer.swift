@@ -5,7 +5,19 @@ struct BodyComposer: View {
     @EnvironmentObject private var store: WorkbenchStore
     @Binding var request: RequestDraft
     private var mode: Binding<RequestBodyMode> {
-        Binding(get: { request.bodyMode ?? .text }, set: { request.bodyMode = $0 })
+        Binding(
+            get: { request.bodyMode ?? .text },
+            set: { next in
+                if next == .binary && request.binaryContentType == nil {
+                    request.binaryContentType = "application/octet-stream"
+                } else if request.bodyMode == .binary && request.binaryContentType == nil {
+                    request.binaryContentType = request.contentType
+                    if request.body.isEmpty && request.hasTextAlternative != true {
+                        request.contentType = "application/json"
+                    }
+                }
+                request.bodyMode = next
+            })
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -54,7 +66,11 @@ struct BodyComposer: View {
                     Text(request.binaryFile?.path ?? "No file selected").lineLimit(2).textSelection(
                         .enabled)
                 }
-                TextField("Content type", text: $request.contentType)
+                TextField(
+                    "Content type",
+                    text: Binding(
+                        get: { request.binaryContentType ?? request.contentType },
+                        set: { request.binaryContentType = $0 }))
                 Text(
                     "Files are streamed through a private temporary snapshot, up to 256 MiB. Changed files must be selected again. Exports retain paths and metadata, not file contents."
                 ).font(.caption).foregroundStyle(.secondary)
@@ -74,13 +90,17 @@ struct BodyComposer: View {
                         title: "Content type",
                         value: request.contentType == "application/json"
                             ? "JSON"
-                            : request.contentType == "application/xml"
-                                ? "XML" : request.contentType == "text/plain" ? "Text" : "Raw form",
+                            : request.contentType == "text/yaml"
+                                ? "YAML"
+                                : request.contentType == "application/xml"
+                                    ? "XML"
+                                    : request.contentType == "text/plain" ? "Text" : "Raw form",
                         selection: $request.contentType
                     ) {
                         Text("JSON").tag("application/json")
                         Text("Text").tag("text/plain")
                         Text("XML").tag("application/xml")
+                        Text("YAML").tag("text/yaml")
                         Text("Raw form").tag("application/x-www-form-urlencoded")
                     }.frame(width: 155)
                     Spacer()
@@ -92,7 +112,8 @@ struct BodyComposer: View {
                 }
                 CodeEditor(
                     text: $request.body, contentType: request.contentType,
-                    completions: InputSuggestions.variables(in: store.environment)
+                    completions: InputSuggestions.variables(in: store.environment),
+                    baseURL: request.url
                 ).id(request.id)
                 if request.bodyMode == nil && request.body.isEmpty {
                     HStack {
@@ -198,6 +219,9 @@ private struct MultipartPartEditor: View {
                 Text(draft.file?.path ?? "No file selected").textSelection(.enabled)
                 TextField("Filename", text: $draft.filename)
             } else {
+                if draft.kind == .text {
+                    TextFileControl(name: $draft.fileTextName, value: $draft.value)
+                }
                 CodeEditor(
                     text: $draft.value,
                     contentType: draft.kind == .json ? "application/json" : draft.contentType,

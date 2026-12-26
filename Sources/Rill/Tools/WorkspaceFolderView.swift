@@ -1,0 +1,208 @@
+import RillCore
+import SwiftUI
+
+struct WorkspaceFolderView: View {
+    @EnvironmentObject private var store: WorkbenchStore
+    @ViewState private var folder: URL?
+    @ViewState private var selection = FolderSelection()
+    @ViewState private var plan: WorkspaceFolderSync?
+    @ViewState private var busy = false
+    @ViewState private var message = ""
+    @ViewState private var preview = ""
+    @ViewState private var showPreview = false
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(
+                    "Choose a dedicated folder on this Mac or in storage you already sync. Rill checks and transfers only when asked. Wait for the other device to finish syncing before continuing."
+                )
+                HStack {
+                    Button("Choose folder…") { choose() }
+                    Text(folder?.path ?? "No folder selected").lineLimit(1).truncationMode(.middle)
+                        .textSelection(.enabled)
+                    Spacer()
+                    if store.linkedFolder != nil {
+                        Button("Unlink") {
+                            store.forgetSyncFolder()
+                            load()
+                            message = "Disconnected. Both copies remain in place."
+                        }
+                        .help("Remove the local link without deleting any files.")
+                    }
+                    Button("Show recovery copies") { NSWorkspace.shared.open(store.syncRecovery) }
+                        .disabled(!FileManager.default.fileExists(atPath: store.syncRecovery.path))
+                }
+                if let link = store.linkedFolder {
+                    Text("Last transfer \(link.date.formatted()) · \(link.folder.path)").font(
+                        .caption)
+                }
+                RillSection(
+                    title: "Local selection",
+                    subtitle: "Check items to publish. A first import creates a new selection.",
+                    icon: "checklist"
+                ) {
+                    HStack(alignment: .top) {
+                        VStack(alignment: .leading) {
+                            Text("Saved collections").font(.headline)
+                            ForEach(store.workspace.collections) { item in
+                                Toggle(
+                                    item.name, isOn: contains(item.id, in: $selection.collections))
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                        VStack(alignment: .leading) {
+                            Text("Shareable environments").font(.headline)
+                            ForEach(store.workspace.environments.filter { $0.isLocalOnly == false })
+                            { item in
+                                Toggle(
+                                    item.name, isOn: contains(item.id, in: $selection.environments))
+                            }
+                        }.frame(maxWidth: .infinity, alignment: .leading)
+                    }.toggleStyle(.checkbox)
+                    Text(
+                        "Drafts, Keychain data, auth and TLS profiles, hooks, history, local environments, masked variables’ values and attachments stay out. URLs, ordinary fields and bodies are plain text. Review JSON for private data."
+                    ).font(.caption)
+                }
+                HStack {
+                    Button("Review status") { check() }.disabled(folder == nil)
+                    if busy { ProgressView().controlSize(.small) }
+                    if let plan {
+                        Text(plan.status.rawValue).bold()
+                        Spacer()
+                        if plan.status.canPublish || plan.status.canImport {
+                            Button("Review JSON…") { showPreview = true }
+                            Button(actionTitle(plan)) { confirm(plan) }
+                                .disabled(
+                                    store.dirtyCount > 0 || store.running
+                                        || !store.persistenceAvailable
+                                        || (plan.status.canPublish && selection.isEmpty))
+                        }
+                    }
+                }
+                if store.dirtyCount > 0 {
+                    Text("Save or discard unsaved drafts before transferring.")
+                }
+                if let plan {
+                    if let incoming = plan.incoming {
+                        Text(
+                            "\(incoming.collections) collections · \(incoming.requests) requests · \(incoming.environments) environments"
+                        )
+                        Text(incoming.requestNames.prefix(12).joined(separator: " · ")).lineLimit(3)
+                            .textSelection(.enabled)
+                        Text(
+                            plan.keepsBoth
+                                ? "Keeps both copies with fresh identities. The imported items become the linked selection."
+                                : "Replaces the prior linked selection. A local backup is retained first."
+                        )
+                    } else if plan.status.canPublish {
+                        Text(
+                            "\(plan.outboundCount) requests · \(selection.collections.count) collections · \(selection.environments.count) environments"
+                        )
+                    } else if plan.status == .missing {
+                        Text(
+                            "Wait for the provider, choose another folder or unlink before recreating the file."
+                        )
+                    }
+                }
+                if !message.isEmpty { Text(message).textSelection(.enabled) }
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
+        }
+        .disabled(busy || !store.canEdit || !store.allowsLocalSpaces)
+        .onAppear { load() }
+        .onChange(of: selection) { _, _ in
+            plan = nil
+            preview = ""
+        }
+        .sheet(isPresented: $showPreview) {
+            VStack(alignment: .leading) {
+                Button("Done") { showPreview = false }.keyboardShortcut(.cancelAction)
+                ScrollView {
+                    Text(verbatim: preview).font(.system(.caption, design: .monospaced))
+                        .textSelection(.enabled)
+                }
+            }.padding().frame(width: 740, height: 530)
+        }
+    }
+    private func contains(_ id: UUID, in items: Binding<Set<UUID>>) -> Binding<Bool> {
+        Binding(
+            get: { items.wrappedValue.contains(id) },
+            set: { enabled in
+                if enabled { items.wrappedValue.insert(id) } else { items.wrappedValue.remove(id) }
+            })
+    }
+    private func load() {
+        folder = store.linkedFolder?.folder
+        selection = store.linkedFolder?.selection ?? FolderSelection()
+        let allowed = FolderSelection(store.workspace)
+        selection.collections.formIntersection(allowed.collections)
+        selection.environments.formIntersection(allowed.environments)
+        plan = nil
+        preview = ""
+    }
+    private func choose() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        load()
+        folder = url
+        message = ""
+    }
+    private func check() {
+        guard let folder else { return }
+        let workspace = store.workspace
+        let chosen = selection
+        let link = store.linkedFolder
+        plan = nil
+        preview = ""
+        message = ""
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                let result = try await Task.detached {
+                    let inspected = try WorkspaceFolderSync(
+                        workspace: workspace, folder: folder, selection: chosen, link: link)
+                    return (inspected, try inspected.review())
+                }.value
+                plan = result.0
+                preview = result.1
+            } catch { message = error.localizedDescription }
+        }
+    }
+    private func actionTitle(_ plan: WorkspaceFolderSync) -> String {
+        if plan.status.canPublish { return "Publish selection…" }
+        return plan.keepsBoth ? "Import alongside local…" : "Apply folder changes…"
+    }
+    private func confirm(_ plan: WorkspaceFolderSync) {
+        let alert = NSAlert()
+        alert.messageText = actionTitle(plan)
+        if plan.status.canPublish {
+            alert.informativeText =
+                "Writes the entire selection to Rill Sync.json in \(plan.folder.path). This replaces any previous selection there after saving a local backup. Ordinary fields and bodies can contain private data."
+        } else {
+            alert.informativeText =
+                (plan.keepsBoth
+                    ? "Keeps all local items."
+                    : "Replaces the previously linked collections and environments after a local backup.")
+                + " Imported requests get fresh identities. Inspect URLs and variables before sending. No request runs automatically."
+        }
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: plan.status.canPublish ? "Publish" : "Import")
+        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            do {
+                _ = try await store.transfer(plan)
+                load()
+                message = "Transfer complete. Review status again after any changes."
+            } catch {
+                self.plan = nil
+                preview = ""
+                message = error.localizedDescription
+            }
+        }
+    }
+}

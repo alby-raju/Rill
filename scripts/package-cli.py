@@ -45,7 +45,8 @@ def main() -> None:
             shutil.copytree(APP / directory, installation / directory)
         for file in ("LICENSE", "THIRD_PARTY_NOTICES.txt", "Package.resolved"):
             shutil.copy2(ROOT / file, installation / file)
-        shutil.copy2(ROOT / "docs" / "CLI.md", installation / "CLI.md")
+        for guide in ("CLI.md", "TERMINAL-INTEGRATION.md"):
+            shutil.copy2(ROOT / "docs" / guide, installation / guide)
         completions = installation / "completions"
         completions.mkdir()
         for shell, filename in (("bash", "rill.bash"), ("zsh", "_rill"), ("fish", "rill.fish")):

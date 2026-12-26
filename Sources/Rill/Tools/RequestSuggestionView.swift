@@ -1,0 +1,147 @@
+import RillCore
+import SwiftUI
+
+struct RequestSuggestionView: View {
+    @EnvironmentObject private var store: WorkbenchStore
+    @SwiftUI.Environment(\.dismiss) private var dismiss
+    @ViewState private var address = ""
+    @ViewState private var prompt = ""
+    @ViewState private var suggestion = ""
+    @ViewState private var validated: (text: String, draft: RequestDraft)?
+    @ViewState private var problem = ""
+    @ViewState private var feedback = ""
+    @ViewState private var generating: Task<Void, Never>?
+    @ViewState private var saving = false
+    @ViewState private var confirm = false
+    private static let key = "requestSuggestionProvider"
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            RillToolHeading(
+                title: "Draft from a description",
+                subtitle:
+                    "Use a local model provider you trust. Only your prompt goes to the configured service. The suggested request stays unsent.",
+                icon: "text.bubble")
+            HStack {
+                TextField("Local endpoint, e.g. http://127.0.0.1:8080/suggest", text: $address)
+                    .accessibilityLabel("Local provider URL")
+                Button("Remember endpoint") {
+                    do {
+                        let url = try RequestSuggestion.endpoint(address)
+                        RillPreview.preferences.set(url.absoluteString, forKey: Self.key)
+                        feedback = "Endpoint saved on this Mac."
+                    } catch { feedback = error.localizedDescription }
+                }
+                Button("Forget") {
+                    RillPreview.preferences.removeObject(forKey: Self.key)
+                    address = ""
+                    feedback = ""
+                }
+            }.disabled(generating != nil || saving)
+            Text(
+                verbatim:
+                    #"The provider must accept POST {"prompt":"…"} and return JSON such as {"method":"GET","url":"https://example.test/items"}. Optional fields include name, headers, contentType and body."#
+            )
+            .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+            TextField("Describe the request without secrets", text: $prompt, axis: .vertical)
+                .lineLimit(2...4).disabled(generating != nil || saving)
+            HStack {
+                if generating != nil {
+                    ProgressView().controlSize(.small)
+                    Button("Cancel generation") { cancel() }
+                } else {
+                    Button(suggestion.isEmpty ? "Generate" : "Regenerate") {
+                        if suggestion.isEmpty { generate() } else { confirm = true }
+                    }.disabled(saving || address.isEmpty || prompt.isEmpty)
+                }
+                Text(feedback).font(.caption).lineLimit(2).foregroundStyle(.secondary)
+            }
+            Text("Review and edit the request").font(.headline)
+            CodeEditor(
+                text: $suggestion, contentType: "application/json",
+                completions: [], label: "Suggested request JSON"
+            )
+            .disabled(generating != nil || saving)
+            .task(id: suggestion) { await validate() }
+            HStack {
+                if let validated, validated.text == suggestion {
+                    Label(
+                        "\(validated.draft.method.rawValue) · \(URL(string: validated.draft.url)?.host ?? "")",
+                        systemImage: "checkmark.circle"
+                    ).foregroundStyle(RillPalette.accent)
+                } else {
+                    Text(problem).font(.caption).foregroundStyle(.orange)
+                }
+                Spacer()
+                Button("Close") { dismiss() }.disabled(saving)
+                Button("Save as Draft") { save() }
+                    .disabled(
+                        !store.canEdit || saving || generating != nil
+                            || validated?.text != suggestion)
+            }
+        }
+        .padding(RillSpacing.sheet).frame(width: 720, height: 560).rillToolControls()
+        .onAppear { address = RillPreview.preferences.string(forKey: Self.key) ?? "" }
+        .onDisappear { cancel() }
+        .confirmationDialog("Replace your edited suggestion?", isPresented: $confirm) {
+            Button("Replace on success", role: .destructive) { generate() }
+        }
+    }
+
+    private func cancel() {
+        generating?.cancel()
+        generating = nil
+    }
+    private func generate() {
+        let endpoint = address
+        let input = prompt
+        feedback = ""
+        generating = Task {
+            defer { if !Task.isCancelled { generating = nil } }
+            do {
+                let output = try await RequestSuggestion.generate(endpoint: endpoint, prompt: input)
+                try Task.checkCancellation()
+                suggestion = output
+            } catch {
+                if !Task.isCancelled { feedback = error.localizedDescription }
+            }
+        }
+    }
+    private func validate() async {
+        validated = nil
+        problem = ""
+        let text = suggestion
+        guard !text.isEmpty else { return }
+        do {
+            try await Task.sleep(for: .milliseconds(180))
+            let task = Task.detached { try RequestSuggestion.draft(text) }
+            let draft = try await withTaskCancellationHandler {
+                try await task.value
+            } onCancel: {
+                task.cancel()
+            }
+            try Task.checkCancellation()
+            validated = (text, draft)
+        } catch {
+            if !Task.isCancelled { problem = error.localizedDescription }
+        }
+    }
+    private func save() {
+        guard store.canEdit, let validated, validated.text == suggestion else { return }
+        do {
+            try store.editor.update(validated.draft, savedIn: store.workspace)
+            store.selection = validated.draft.id
+            saving = true
+            Task {
+                let durable = await store.checkpoint()
+                saving = false
+                if durable {
+                    dismiss()
+                } else {
+                    feedback =
+                        "Draft opened in memory. Checkpoint failed. Save it from the request tab."
+                }
+            }
+        } catch { feedback = error.localizedDescription }
+    }
+}

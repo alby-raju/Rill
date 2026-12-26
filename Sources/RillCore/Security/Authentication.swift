@@ -29,6 +29,7 @@ public struct AuthenticationProfile: Codable, Identifiable, Equatable, Sendable 
     public var tokenExpiresAt: Date?
     public var username = ""
     public var secretName = ""
+    public var credentialVariable: String?
     public var apiKeyName = ""
     public var apiKeyLocation: APIKeyLocation = .header
     public init() {}
@@ -37,7 +38,13 @@ public enum AuthenticationProfiles {
     public static func applying(to draft: RequestDraft, profiles: [AuthenticationProfile]) throws
         -> RequestDraft
     {
-        guard let id = draft.authProfileID else { return draft }
+        guard let id = draft.authProfileID else {
+            guard draft.inheritsCollectionAuth == true else { return draft }
+            var result = draft
+            result.auth = .none
+            result.credential = ""
+            return result
+        }
         guard let profile = profiles.first(where: { $0.id == id }) else {
             throw AuthenticationError.missingProfile
         }
@@ -48,12 +55,18 @@ public enum AuthenticationProfiles {
         }
         var result = draft
         result.authProfileID = nil
+        if result.inheritsCollectionAuth == true { result.inheritsCollectionAuth = false }
         result.auth = profile.kind
         result.username = profile.username
         result.apiKeyName = profile.apiKeyName
         result.apiKeyLocation = profile.apiKeyLocation
         if profile.kind == .none {
             result.credential = ""
+        } else if profile.oauth == nil, let variable = profile.credentialVariable {
+            guard RequestPathParameters.valid(variable) else {
+                throw AuthenticationError.invalidName
+            }
+            result.credential = "{{" + variable + "}}"
         } else {
             try NamedSecretResolver.validateName(profile.secretName)
             result.credential = "{{secret:" + profile.secretName + "}}"

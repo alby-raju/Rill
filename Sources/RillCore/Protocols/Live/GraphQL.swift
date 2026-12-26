@@ -112,9 +112,9 @@ public enum GraphQL {
           __schema {
             queryType { name } mutationType { name } subscriptionType { name }
             types {
-              kind name description
-              fields(includeDeprecated: true) { name description args { name description defaultValue type { kind name ofType { kind name ofType { kind name ofType { kind name } } } } } type { kind name ofType { kind name ofType { kind name ofType { kind name } } } } }
-              inputFields { name description type { kind name ofType { kind name ofType { kind name } } } }
+              kind name description possibleTypes { name }
+              fields(includeDeprecated: true) { name description args { name description defaultValue type { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name } } } } } } } } type { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name } } } } } } } }
+              inputFields { name description defaultValue type { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name } } } } } } }
               enumValues(includeDeprecated: true) { name description }
             }
           }
@@ -146,36 +146,5 @@ public enum GraphQL {
         }
         _ = try GraphQLSchema(response.body)
         return response.body
-    }
-}
-public struct GraphQLSchema: Sendable {
-    public let names: [String]
-    public let typeCount: Int
-    public init(_ data: Data) throws {
-        let root = try JSONValueParser(data).parse()
-        guard let types = root["data"]?["__schema"]?["types"]?.array, types.count <= 10_000 else {
-            throw GraphQLError.unavailableSchema
-        }
-        var names = Set<String>()
-        for type in types {
-            try Task.checkCancellation()
-            if let name = type["name"]?.string, GraphQL.isName(name) { names.insert(name) }
-            for field in (type["fields"]?.array ?? []) + (type["inputFields"]?.array ?? [])
-                + (type["enumValues"]?.array ?? [])
-            {
-                if let name = field["name"]?.string, GraphQL.isName(name) { names.insert(name) }
-                for argument in field["args"]?.array ?? [] {
-                    if let name = argument["name"]?.string, GraphQL.isName(name) {
-                        names.insert(name)
-                    }
-                }
-                guard names.count <= 20_000 else { throw WorkflowError.limit }
-            }
-        }
-        self.names = names.sorted()
-        typeCount = types.count
-    }
-    public func completions(prefix: String) -> [String] {
-        Array(names.lazy.filter { $0.hasPrefix(prefix) }.prefix(100))
     }
 }

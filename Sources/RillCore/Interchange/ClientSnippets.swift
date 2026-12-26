@@ -25,14 +25,18 @@ public struct FrozenClientRequest: Sendable {
     ) throws -> Self {
         try Task.checkCancellation()
         let prepared = try WorkflowEngine.prepare(
-            input, variables: WorkflowEngine.variables(in: inputEnvironment))
+            input,
+            variables: includeCredentials
+                ? WorkflowEngine.variables(in: inputEnvironment)
+                : VariableExpansion.previewValues(inputEnvironment))
         let draft = prepared.request
         guard draft.tlsProfileID == nil else {
             throw CommandError.unsupported("client TLS profiles")
         }
         let files =
-            (draft.bodyMode == .binary ? [draft.binaryFile].compactMap { $0 } : [])
-            + (draft.bodyMode == .multipart
+            (draft.graphql == nil && draft.bodyMode == .binary
+                ? [draft.binaryFile].compactMap { $0 } : [])
+            + (draft.graphql == nil && draft.bodyMode == .multipart
                 ? (draft.multipartParts ?? []).filter { $0.enabled && $0.kind == .file }.compactMap(
                     \.file) : [])
         var size: UInt64 = 0

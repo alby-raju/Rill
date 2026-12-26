@@ -40,7 +40,7 @@ public enum PostmanExporter {
     public static func environment(_ environment: Environment) throws -> Data {
         // Native secret references are not portable Postman values. Do not resolve them.
         let rows: [[String: Any]] = environment.variables.map { field in
-            let secret = field.value.contains("secret:")
+            let secret = field.isMasked == true || field.value.contains("secret:")
             return [
                 "key": field.name, "value": secret ? "" : field.value, "enabled": field.enabled,
                 "type": secret ? "secret" : "default",
@@ -186,7 +186,10 @@ public enum PostmanExporter {
             guard var headers = request["header"] as? [[String: Any]] else {
                 throw ForeignExportError.unsupported
             }
-            headers.append(["key": "Content-Type", "value": input.contentType, "disabled": false])
+            headers.append([
+                "key": "Content-Type", "value": input.binaryContentType ?? input.contentType,
+                "disabled": false,
+            ])
             request["header"] = headers
         }
         return ["name": input.name, "request": request]
@@ -206,8 +209,15 @@ public enum HARExporter {
     ) throws -> Data {
         guard draft.tlsProfileID == nil, draft.bodyMode != .binary, draft.bodyMode != .multipart
         else { throw ForeignExportError.unsupported }
+        var visible = environment
+        if !includeCredentials, var scope = visible {
+            for i in scope.variables.indices where scope.variables[i].isMasked == true {
+                scope.variables[i].value = "rill-redacted.invalid"
+            }
+            visible = scope
+        }
         let prepared = try RequestEngine.prepare(
-            draft, environment: environment, profiles: profiles, secrets: secrets)
+            draft, environment: visible, profiles: profiles, secrets: secrets)
         guard let url = prepared.url else { throw ForeignExportError.unsupported }
         // A privacy-preserving export deliberately redacts every query value and
         // every non-allowlisted header, including custom resolved API-key names.

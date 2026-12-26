@@ -5,7 +5,7 @@ To compare offline request preparation with a separately installed HTTPie 3.2.4,
 The initial synthetic cases compare method, target, explicit headers and body bytes.
 The harness isolates HTTPie config and uses offline modes with disposable inputs.
 
-To run the live terminal comparisons, supply the same pinned client to the fixture suite:
+Supply the same pinned client to the fixture suite to add live comparisons.
 
 ```sh
 RILL_TEST_HTTPIE_PATH=/path/to/http bash scripts/test.sh
@@ -16,9 +16,17 @@ restart, session header and auth replay, temporary overrides, and cross-origin r
 On the changed-ETag fixture Rill leaves the original partial file in place, while HTTPie
 3.2.4 appends the returned range. In the two-origin redirect fixture, HTTPie strips
 Authorization but forwards the synthetic custom API-key header. Rill stops the redirect
-and prints the hop number and decision without printing the destination or header values.
-A future opt-in cross-origin mode should build a fresh GET or HEAD request with no inherited
-headers, cookies, body, or client identity and reject HTTPS downgrades.
+in `rill request` and prints the hop number and decision without printing the destination or header values.
+
+The separate [terminal suite](../scripts/test-http-terminal.py) drives `rill http` against
+two loopback origins and the local TLS fixtures. It checks request bytes, Digest negotiation,
+sessions, redirect isolation, output selection, streaming, download names, resume checks and
+cancellation. In this sender, `--follow` can restart a bodyless cross-origin GET or HEAD
+without inherited headers, cookies, client identity or .netrc. HTTPS downgrades are blocked.
+With `RILL_TEST_HTTPIE_PATH`, the harness compares all 57 argument groups and aliases against the sibling `httpie` executable and sends ten additional requests using both Rill and HTTPie 3.2.4.
+The [runtime check](TERMINAL-INTEGRATION.md#local-verification) tests executable plugins
+and older HTTPie session upgrades in a separate trusted Python environment. See the
+[capability matrix](HTTPIE-COVERAGE.md) for boundaries and verification still needed.
 
 The transport checks also exercise an authenticated TLS-wrapped CONNECT proxy using a
 disposable CA scoped to the proxy. They verify success with the matching hostname and

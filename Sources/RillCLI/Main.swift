@@ -9,7 +9,11 @@ import RillCore
         signal(SIGTERM, SIG_IGN)
         let task = Task { () -> Int32 in
             do {
-                let arguments = try Arguments(Array(CommandLine.arguments.dropFirst()))
+                let raw = Array(CommandLine.arguments.dropFirst())
+                if let command = raw.first, ["http", "https", "httpie"].contains(command) {
+                    return try await TerminalCommand.run(command, Array(raw.dropFirst()))
+                }
+                let arguments = try Arguments(raw)
                 try await execute(arguments)
                 return Task.isCancelled ? 130 : 0
             } catch is CancellationError { return 130 } catch CLIError.assertion {

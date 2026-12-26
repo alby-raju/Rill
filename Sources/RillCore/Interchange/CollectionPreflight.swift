@@ -137,7 +137,7 @@ public struct CollectionPreflight: Encodable, Sendable {
         if translateScripts, variables.keys.contains(where: { !ResponseRules.validVariable($0) }) {
             issue("script.invalidVariable", "/variable")
         }
-        let pattern = try NSRegularExpression(pattern: #"\{\{([^{}]+)\}\}"#)
+        let pattern = VariableExpansion.template
         var remainingReferences = 100_000
         func references(_ text: String, seen: Set<String> = [], depth: Int = 0) -> Bool {
             guard depth <= 32, remainingReferences >= 0, !Task.isCancelled else { return false }
@@ -146,12 +146,13 @@ public struct CollectionPreflight: Encodable, Sendable {
                 match, _, stop in
                 remainingReferences -= 1
                 guard remainingReferences >= 0, let match,
-                    let range = Range(match.range(at: 1), in: text)
+                    let range = Range(match.range(at: 3), in: text)
                 else {
                     valid = false
                     stop.pointee = true
                     return
                 }
+                if match.range(at: 1).length % 2 == 1 { return }
                 let key = String(text[range]).trimmingCharacters(in: .whitespacesAndNewlines)
                 if key.hasPrefix("$") {
                     if !DynamicTemplates.supports(key) {

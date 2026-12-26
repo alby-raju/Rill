@@ -91,6 +91,10 @@ struct CommandImportView: View {
         }.padding(RillSpacing.sheet).frame(width: 800, height: 620).rillToolControls().disabled(
             store.importing
         )
+        .onAppear {
+            input = store.commandImportText
+            store.commandImportText = ""
+        }
         .onChange(of: input) { _, _ in
             parseTask?.cancel()
             entries = []

@@ -2,6 +2,10 @@
 
 Rill's original code is MIT licensed. Third-party libraries, vendored components, compiler resources and runtime compatibility libraries retain their own terms. The authoritative collected texts are [THIRD_PARTY_NOTICES.txt](../THIRD_PARTY_NOTICES.txt), generated from clean checkouts at the exact revisions in [Package.resolved](../Package.resolved). The app bundles both its own LICENSE and third-party notices.
 
+## System libraries
+
+On macOS 15 and newer the terminal sender links the system libcurl and zlib through [RillTransfer](../Sources/RillTransfer/include/RillTransfer.h). The SDK supplies the headers and macOS supplies both libraries on Apple Silicon and Intel. No new SwiftPM dependency or redistributed third-party binary is added. macOS updates determine supported TLS versions, cipher configuration, CA handling and network library fixes. The sender restricts protocols to HTTP(S) and handles redirects itself. See [limits and verification](CLI.md#httpie-style-terminal-commands). The optional [external HTTPie runtime](TERMINAL-INTEGRATION.md) remains outside Rill's process and package dependency graph.
+
 ## Production selections
 
 | Dependency | Exact selection | Purpose / license |

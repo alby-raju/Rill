@@ -41,14 +41,28 @@ final class HTTPieDesktopImportTests: XCTestCase {
         ]
         let result = try HTTPieDesktopImporter.parse(document(entry, kind: "workspace"))
         XCTAssertEqual(result.workspace.requests.count, 2)
-        XCTAssertEqual(result.workspace.collections.map(\.name), ["Space", "Space / API"])
-        XCTAssertEqual(result.workspace.requests[0].auth, .basic)
-        XCTAssertEqual(result.workspace.requests[0].credential, "PRIVATE_AUTH")
+        XCTAssertEqual(result.workspace.name, "Space")
+        XCTAssertEqual(result.workspace.collections.map(\.name), ["API"])
+        let profile = try XCTUnwrap(result.workspace.authProfiles?.first)
+        XCTAssertEqual(result.workspace.collections[0].authProfileID, profile.id)
+        XCTAssertEqual(result.workspace.requests[0].authProfileID, profile.id)
+        XCTAssertEqual(profile.kind, .basic)
+        XCTAssertEqual(result.workspace.requests[0].credential, "")
+        XCTAssertNil(result.workspace.requests[1].collectionID)
         XCTAssertEqual(result.workspace.requests[1].auth, .none)
-        XCTAssertEqual(result.secretValues.values.first, "PRIVATE_VAR")
+        XCTAssertEqual(Set(result.secretValues.values), ["PRIVATE_AUTH", "PRIVATE_VAR"])
         XCTAssertTrue(result.workspace.environments[0].variables[0].value.hasPrefix("{{secret:"))
         XCTAssertFalse(result.warnings.joined().contains("PRIVATE_"))
-        let prepared = try RequestEngine.prepare(result.workspace.requests[0], environment: nil)
+        let credentials = TestCredentials()
+        for (id, value) in result.secretValues { try credentials.write(value, id: id) }
+        let secrets = NamedSecretResolver(
+            catalog: result.workspace.namedSecrets ?? [], credentials: credentials,
+            processEnvironment: [:])
+        let prepared = try RequestEngine.prepare(
+            result.workspace.requests[0], environment: nil, profiles: [profile], secrets: secrets)
+        XCTAssertEqual(
+            prepared.value(forHTTPHeaderField: "Authorization"),
+            "Basic " + Data("user:PRIVATE_AUTH".utf8).base64EncodedString())
         XCTAssertEqual(prepared.url?.absoluteString, "https://example.test/?raw=%2f&tag=a%20%2B")
     }
     func testCollectionRequestAndStandaloneEnvironmentShapes() throws {
@@ -110,7 +124,10 @@ final class HTTPieDesktopImportTests: XCTestCase {
         XCTAssertThrowsError(try HTTPieDesktopImporter.parse(document(path, kind: "request")))
         var escaped = request()
         escaped["url"] = "https://example.test/\\{{literal}}"
-        XCTAssertThrowsError(try HTTPieDesktopImporter.parse(document(escaped, kind: "request")))
+        let literal = try HTTPieDesktopImporter.parse(document(escaped, kind: "request"))
+        XCTAssertEqual(
+            try VariableExpansion.resolve(literal.workspace.requests[0].url, values: [:]),
+            "https://example.test/{{literal}}")
         XCTAssertThrowsError(
             try HTTPieDesktopImporter.parse(
                 document(

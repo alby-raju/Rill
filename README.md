@@ -20,7 +20,9 @@ Development installers are ad-hoc signed. Paid Developer ID signing and notariza
 
 The **0.4.6 preview** adds streaming responses, proxy controls, resumable downloads, encrypted HTTPS header sessions, and updated workflow and mock tools. See the [changelog](CHANGELOG.md) and [CLI guide](docs/CLI.md).
 
-The [roadmap](ROADMAP.md) tracks remaining release acceptance, workflow compatibility, native performance, and Linux and Windows CLI portability.
+Development source also includes [HTTPie-style terminal commands](docs/CLI.md#httpie-style-terminal-commands), [live previews and GraphQL editing](docs/WORKBENCH-TOOLS.md), and [response search, filters and offline HTML previews](docs/FEATURES.md#response-retention-and-headers). For plugins or HTTPie session upgrades, see the [optional runtime guide](docs/TERMINAL-INTEGRATION.md).
+
+The [roadmap](ROADMAP.md) tracks the HTTPie capability comparison, release acceptance, native performance and portability.
 
 ## What you can do
 

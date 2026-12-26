@@ -7,18 +7,17 @@ public enum HTTPieDesktopImportError: LocalizedError {
         case .unsupportedSettings:
             "This HTTPie selection contains unknown settings or profiles. Remove them or select a portable request. No data was applied."
         case .unsupportedEnvironment:
-            "HTTPie cannot preserve inheritance or disabled variables. Select a standalone environment with enabled variables."
+            "Select the parent environment too or explicitly flatten inherited values before exporting. Disabled variables cannot be represented."
         case .invalid:
             "Expected a bounded HTTPie Desktop 1.0.0 JSON workspace, collection, request or environment export."
         case .postmanCollection:
             "This file is a Postman collection. Choose Import Postman JSON… to import it; it is not an HTTPie Desktop export."
         case .unsupported:
-            "The HTTPie export contains an unsupported path parameter, auth, file-text body or malformed active body. No data was applied."
+            "The HTTPie export contains a mismatched path parameter, unsupported auth or malformed body. No data was applied."
         }
     }
 }
-/// Independent format adapter. The common Postman parser supplies field validation,
-/// supported-body conversion and auth extraction; no foreign code is executed.
+/// No local path, Keychain or network access occurs while reading a document.
 public enum HTTPieDesktopImporter {
     public static func load(from url: URL) throws -> ForeignWorkspaceImport {
         try parse(WorkspaceFile.readBounded(from: url))
@@ -38,22 +37,13 @@ public enum HTTPieDesktopImporter {
             meta["version"] as? String == "1.0.0",
             let kind = meta["contentType"] as? String, let entry = root["entry"] as? [String: Any]
         else { throw HTTPieDesktopImportError.invalid }
-        func escaped(_ value: Any) -> Bool {
-            if let value = value as? String { return value.contains("\\{{") }
-            if let values = value as? [Any] { return values.contains(where: escaped) }
-            if let values = value as? [String: Any] {
-                return values.values.contains(where: escaped)
-            }
-            return false
-        }
-        guard !escaped(entry) else { throw HTTPieDesktopImportError.unsupported }
-        return try Adapter().decode(
-            entry, kind: kind,
-            restoreFlatGroups: meta["source"] as? String == HTTPieDesktopDocument.exportSource)
+        return try Adapter().decode(entry, kind: kind)
     }
+    private typealias Object = [String: Any]
     private final class Adapter {
-        var queryFields: [[Field]] = []
-        var graphQL: [Int: GraphQLConfiguration] = [:]
+        var workspace = Workspace()
+        var secrets: [UUID: String] = [:]
+        var warnings: Set<String> = []
         func rows(_ value: Any?) throws -> [[String: Any]] {
             guard let rows = value as? [[String: Any]], rows.count <= 10_000 else {
                 throw HTTPieDesktopImportError.invalid
@@ -72,6 +62,7 @@ public enum HTTPieDesktopImporter {
         }
         func fields(_ value: Any?) throws -> [Field] {
             try rows(value).map { row in
+                try checkSettings(row, allowed: ["name", "value", "enabled"])
                 guard let name = row["name"] as? String, let value = row["value"] as? String
                 else { throw HTTPieDesktopImportError.invalid }
                 var field = Field(name: name, value: value)
@@ -79,47 +70,172 @@ public enum HTTPieDesktopImporter {
                 return field
             }
         }
-        func auth(_ value: Any?, inherited: Bool) throws -> [String: Any]? {
-            guard let source = value as? [String: Any], let type = source["type"] as? String else {
+        func icon(_ value: Any?) throws -> WorkspaceIcon? {
+            guard let value else { return nil }
+            guard let icon = value as? Object, let name = icon["name"] as? String,
+                let color = icon["color"] as? String
+            else { throw HTTPieDesktopImportError.invalid }
+            let result = WorkspaceIcon(name: name, color: color)
+            try checkSettings(icon, allowed: ["name", "color"])
+            guard result.valid else { throw HTTPieDesktopImportError.invalid }
+            return result
+        }
+        func secret(_ value: String) throws -> String {
+            guard value.utf8.count <= 1024 * 1024 else { throw HTTPieDesktopImportError.invalid }
+            let secret = NamedSecret(name: "httpie-" + UUID().uuidString)
+            if workspace.namedSecrets == nil { workspace.namedSecrets = [] }
+            workspace.namedSecrets?.append(secret)
+            secrets[secret.id] = value
+            return secret.name
+        }
+        func auth(_ value: Any?, into request: inout RequestDraft) throws {
+            guard let source = value as? Object, let type = source["type"] as? String else {
                 throw HTTPieDesktopImportError.invalid
             }
             try checkSettings(source, allowed: ["type", "credentials", "target"])
+            request.inheritsCollectionAuth = type == "inherited"
             if type == "inherited" {
-                guard inherited else { throw HTTPieDesktopImportError.unsupported }
-                return nil
+                guard request.collectionID != nil else {
+                    throw HTTPieDesktopImportError.unsupported
+                }
+                return
             }
-            if type == "none" { return ["type": "noauth"] }
-            guard let credentials = source["credentials"] as? [String: Any],
+            if type == "none" { return }
+            guard let credentials = source["credentials"] as? Object,
                 let username = credentials["username"] as? String,
-                let password = credentials["password"] as? String
+                let password = credentials["password"] as? String,
+                password.utf8.count <= 1024 * 1024
             else { throw HTTPieDesktopImportError.invalid }
+            try checkSettings(credentials, allowed: ["username", "password"])
+            request.credential = password
             switch type {
             case "basic":
-                return [
-                    "type": "basic",
-                    "basic": [
-                        ["key": "username", "value": username],
-                        ["key": "password", "value": password],
-                    ],
-                ]
+                request.auth = .basic
+                request.username = username
             case "bearer":
                 guard username.isEmpty else { throw HTTPieDesktopImportError.unsupported }
-                return ["type": "bearer", "bearer": [["key": "token", "value": password]]]
+                request.auth = .bearer
             case "apiKey":
-                guard let target = source["target"] as? String,
+                guard !username.isEmpty, let target = source["target"] as? String,
                     ["headers", "params"].contains(target)
                 else { throw HTTPieDesktopImportError.unsupported }
-                return [
-                    "type": "apikey",
-                    "apikey": [
-                        ["key": "key", "value": username], ["key": "value", "value": password],
-                        ["key": "in", "value": target == "params" ? "query" : "header"],
-                    ],
-                ]
+                request.auth = .apiKey
+                request.apiKeyName = username
+                request.apiKeyLocation = target == "params" ? .query : .header
             default: throw HTTPieDesktopImportError.unsupported
             }
         }
-        func request(_ source: [String: Any], inherited: Bool) throws -> [String: Any] {
+        func body(_ object: Object, into request: inout RequestDraft) throws {
+            try checkSettings(object, allowed: ["type", "text", "form", "graphql", "file"])
+            guard let type = object["type"] as? String else {
+                throw HTTPieDesktopImportError.invalid
+            }
+            let active = type == "none" ? nil : object[type] as? Object
+            guard type == "none" || active != nil else { throw HTTPieDesktopImportError.invalid }
+            var formMode = RequestBodyMode.form
+            if let value = object["text"] {
+                guard let text = value as? Object, let raw = text["value"] as? String,
+                    let mime = text["format"] as? String,
+                    ["text/plain", "application/json", "application/xml", "text/yaml"].contains(
+                        mime)
+                else { throw HTTPieDesktopImportError.unsupported }
+                try checkSettings(text, allowed: ["format", "value"])
+                request.body = raw
+                request.contentType = mime
+                request.hasTextAlternative = true
+            }
+            if let value = object["graphql"] {
+                guard let gql = value as? Object, let query = gql["query"] as? String,
+                    let variables = gql["variables"] as? String, gql["operationName"] == nil
+                else { throw HTTPieDesktopImportError.unsupported }
+                try checkSettings(gql, allowed: ["query", "variables"])
+                var configuration = GraphQLConfiguration()
+                configuration.query = query
+                configuration.variables = variables
+                if type == "graphql" {
+                    guard request.method == .POST else {
+                        throw HTTPieDesktopImportError.unsupported
+                    }
+                    request.graphql = configuration
+                } else {
+                    request.inactiveGraphQL = configuration
+                }
+            }
+            func fileName(_ object: Any?) throws -> String {
+                guard let info = object as? Object, let name = info["name"] as? String,
+                    !name.isEmpty, name.utf8.count <= 4096, !name.contains("\0")
+                else {
+                    throw HTTPieDesktopImportError.invalid
+                }
+                try checkSettings(info, allowed: ["name"])
+                warnings.insert(
+                    "Upload filenames are placeholders. Select local files again before sending.")
+                return name
+            }
+            if let value = object["file"] {
+                request.binaryFile = try CommandImporter.reference(fileName(value))
+                request.binaryContentType = "application/octet-stream"
+            }
+            if let value = object["form"] {
+                guard let form = value as? Object else { throw HTTPieDesktopImportError.invalid }
+                try checkSettings(form, allowed: ["fields", "isMultipart"])
+                let multipart = try flag(form["isMultipart"])
+                formMode = multipart ? .multipart : .form
+                var parts: [MultipartPart] = []
+                var fields: [Field] = []
+                for row in try rows(form["fields"]) {
+                    try checkSettings(row, allowed: ["name", "type", "file", "enabled", "value"])
+                    guard let name = row["name"] as? String, let kind = row["type"] as? String
+                    else {
+                        throw HTTPieDesktopImportError.invalid
+                    }
+                    var field = Field(name: name)
+                    field.enabled = try flag(row["enabled"])
+                    var part = MultipartPart()
+                    part.name = name
+                    part.enabled = field.enabled
+                    switch kind {
+                    case "text":
+                        guard let value = row["value"] as? String else {
+                            throw HTTPieDesktopImportError.invalid
+                        }
+                        field.value = value
+                        part.value = value
+                    case "file" where multipart:
+                        let file = try fileName(row["file"])
+                        part.kind = .file
+                        part.file = try CommandImporter.reference(file)
+                        part.filename = URL(fileURLWithPath: file).lastPathComponent
+                        part.contentType = "application/octet-stream"
+                    case "filetext":
+                        let file = try fileName(row["file"])
+                        field.fileTextName = file
+                        part.fileTextName = file
+                    default: throw HTTPieDesktopImportError.unsupported
+                    }
+                    if multipart { parts.append(part) } else { fields.append(field) }
+                }
+                if multipart { request.multipartParts = parts } else { request.formFields = fields }
+            }
+            switch type {
+            case "none", "graphql": request.bodyMode = RequestBodyMode.none
+            case "text": request.bodyMode = .text
+            case "file": request.bodyMode = .binary
+            case "form": request.bodyMode = formMode
+            default: throw HTTPieDesktopImportError.unsupported
+            }
+            if request.method == .GET || request.method == .HEAD {
+                if type == "text" && request.body.isEmpty {
+                    request.bodyMode = RequestBodyMode.none
+                    warnings.insert(
+                        "An explicitly empty GET/HEAD text body was imported as an inactive alternative."
+                    )
+                } else if type != "none" {
+                    throw HTTPieDesktopImportError.unsupported
+                }
+            }
+        }
+        func request(_ source: Object, collection: RequestCollection? = nil) throws {
             try Task.checkCancellation()
             try checkSettings(
                 source,
@@ -127,197 +243,149 @@ public enum HTTPieDesktopImporter {
                     "id", "name", "method", "url", "headers", "queryParams", "pathParams", "auth",
                     "body",
                 ])
-            guard queryFields.count < 10_000, let url = source["url"] as? String,
-                let method = source["method"] as? String,
-                let body = source["body"] as? [String: Any], let bodyType = body["type"] as? String,
-                !(try fields(source["pathParams"])).contains(where: \.enabled)
+            guard workspace.requests.count < 10000, let url = source["url"] as? String,
+                let method = source["method"] as? String, let verb = HTTPMethod(rawValue: method),
+                let payload = source["body"] as? Object
             else { throw HTTPieDesktopImportError.unsupported }
-            try checkSettings(body, allowed: ["type", "text", "form", "graphql", "file"])
-            queryFields.append(try fields(source["queryParams"]))
-            var result: [String: Any] = [
-                "url": url, "method": method,
-                "header": try fields(source["headers"]).map {
-                    ["key": $0.name, "value": $0.value, "disabled": !$0.enabled] as [String: Any]
-                },
-            ]
-            if let authentication = try auth(source["auth"], inherited: inherited) {
-                result["auth"] = authentication
+            var item = RequestDraft(collectionID: collection?.id)
+            item.method = verb
+            item.url = url
+            item.parameters = try fields(source["queryParams"])
+            let paths = try fields(source["pathParams"])
+            item.pathParameters = paths.isEmpty ? nil : paths
+            do { try RequestPathParameters.validate(item) } catch is RequestPathError {
+                throw HTTPieDesktopImportError.unsupported
             }
-            switch bodyType {
-            case "none": break
-            case "graphql":
-                guard method == "POST", let gql = body["graphql"] as? [String: Any],
-                    let query = gql["query"] as? String,
-                    let variables = gql["variables"] as? String,
-                    gql["operationName"] == nil || gql["operationName"] as? String == "",
-                    !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                else { throw HTTPieDesktopImportError.unsupported }
-                var configuration = GraphQLConfiguration()
-                configuration.query = query
-                configuration.variables = variables
-                graphQL[queryFields.count - 1] = configuration
-            case "text":
-                guard let text = body["text"] as? [String: Any],
-                    let value = text["value"] as? String, let mime = text["format"] as? String,
-                    ["text/plain", "application/json", "application/xml", "text/yaml"].contains(
-                        mime)
-                else { throw HTTPieDesktopImportError.unsupported }
-                result["body"] = ["mode": "raw", "raw": value]
-                guard var headers = result["header"] as? [[String: Any]] else {
-                    throw HTTPieDesktopImportError.invalid
-                }
-                if !headers.contains(where: {
-                    ($0["key"] as? String)?.lowercased() == "content-type"
-                        && $0["disabled"] as? Bool == false
-                }) {
-                    headers.append(["key": "Content-Type", "value": mime, "disabled": false])
-                }
-                result["header"] = headers
-            case "file":
-                guard let file = body["file"] as? [String: Any], let name = file["name"] as? String
-                else { throw HTTPieDesktopImportError.unsupported }
-                result["body"] = ["mode": "file", "file": ["src": name]]
-            case "form":
-                guard let form = body["form"] as? [String: Any]
-                else { throw HTTPieDesktopImportError.unsupported }
-                let multipart = try flag(form["isMultipart"])
-                let converted: [[String: Any]] = try rows(form["fields"]).map { row in
-                    guard let name = row["name"] as? String,
-                        let type = row["type"] as? String
-                    else { throw HTTPieDesktopImportError.invalid }
-                    var field: [String: Any] = ["key": name, "disabled": try !flag(row["enabled"])]
-                    if type == "text", let value = row["value"] as? String {
-                        field["type"] = "text"
-                        field["value"] = value
-                    } else if type == "file", multipart, let file = row["file"] as? [String: Any],
-                        let name = file["name"] as? String
-                    {
-                        field["type"] = "file"
-                        field["src"] = name
-                    } else {
+            try auth(source["auth"], into: &item)
+            let allHeaders = try fields(source["headers"])
+            var seenHeaders = Set<String>()
+            let key =
+                item.apiKeyName
+                ?? workspace.authProfiles?.first { $0.id == collection?.authProfileID }?.apiKeyName
+            for field in allHeaders {
+                var scratch = RequestDraft()
+                try CommandImporter.header(field.name + ": " + field.value, into: &scratch)
+                if field.enabled {
+                    let name = field.name.lowercased()
+                    guard
+                        seenHeaders.insert(name).inserted
+                            || (HTTPEncoding.canCombine(name) && name != key?.lowercased())
+                    else {
                         throw HTTPieDesktopImportError.unsupported
                     }
-                    return field
+                    item.headers.append(field)
                 }
-                let mode = multipart ? "formdata" : "urlencoded"
-                result["body"] = ["mode": mode, mode: converted]
-            default: throw HTTPieDesktopImportError.unsupported
             }
-            return ["name": source["name"] as? String ?? "Imported request", "request": result]
+            try body(payload, into: &item)
+            let deferred = url.isEmpty || url.contains("{{")
+            if deferred
+                && url.range(of: #"^(?:[^:/?#]+://)?[^/?#]*@"#, options: .regularExpression) != nil
+            {
+                throw HTTPieDesktopImportError.unsupported
+            }
+            if deferred { item.url = "https://template.invalid/" }
+            let parsed = try CommandImporter.finalize(item, warnings: [])
+            item = parsed.request
+            if deferred { item.url = url }
+            let retained = Set(item.headers.map(\.id))
+            item.headers = allHeaders.filter { !$0.enabled || retained.contains($0.id) }
+            if item.inheritsCollectionAuth == true {
+                guard item.auth == .none else { throw HTTPieDesktopImportError.unsupported }
+                item.updateInheritedProfile(collection?.authProfileID)
+            }
+            item.name = source["name"] as? String ?? "Imported request"
+            guard item.name.utf8.count <= 4096 else { throw HTTPieDesktopImportError.invalid }
+            workspace.requests.append(item)
+            warnings.formUnion(parsed.warnings.filter { !$0.hasPrefix("Unspecified defaults") })
         }
-        func collection(_ source: [String: Any]) throws -> [String: Any] {
+        func collection(_ source: Object) throws {
             try checkSettings(source, allowed: ["id", "icon", "name", "auth", "requests"])
-            let authentication = try auth(source["auth"], inherited: false)
-            return [
-                "name": source["name"] as? String ?? "Imported collection",
-                "auth": authentication ?? ["type": "noauth"],
-                "item": try rows(source["requests"]).map { try request($0, inherited: true) },
-            ]
+            var group = RequestCollection(name: source["name"] as? String ?? "Imported collection")
+            group.icon = try icon(source["icon"])
+            var draft = RequestDraft()
+            try auth(source["auth"], into: &draft)
+            if draft.auth != .none {
+                var profile = AuthenticationProfile()
+                profile.name = group.name + " authentication"
+                profile.kind = draft.auth
+                profile.username = draft.username
+                profile.apiKeyName = draft.apiKeyName ?? ""
+                profile.apiKeyLocation = draft.apiKeyLocation ?? .header
+                if draft.credential.range(
+                    of: #"^\{\{[a-zA-Z0-9_-]+\}\}$"#, options: .regularExpression) != nil
+                {
+                    profile.credentialVariable = String(draft.credential.dropFirst(2).dropLast(2))
+                } else {
+                    profile.secretName = try secret(draft.credential)
+                }
+                group.authProfileID = profile.id
+                if workspace.authProfiles == nil { workspace.authProfiles = [] }
+                workspace.authProfiles?.append(profile)
+            }
+            workspace.collections.append(group)
+            for row in try rows(source["requests"]) { try request(row, collection: group) }
         }
-        func decode(_ entry: [String: Any], kind: String, restoreFlatGroups: Bool) throws
-            -> ForeignWorkspaceImport
-        {
-            var items: [[String: Any]] = []
-            var environments: [[String: Any]] = []
-            var collectionAuth: [String: Any]?
+        func environment(_ source: Object) throws {
+            try checkSettings(
+                source, allowed: ["id", "color", "name", "isDefault", "isLocalOnly", "variables"])
+            var environment = Environment(name: source["name"] as? String ?? "Default")
+            environment.isDefault = try flag(source["isDefault"])
+            environment.isLocalOnly = try flag(source["isLocalOnly"])
+            if let value = source["color"] {
+                guard let color = value as? String, WorkspaceIcon.colors.contains(color) else {
+                    throw HTTPieDesktopImportError.invalid
+                }
+                environment.color = color
+            }
+            var seen = Set<String>()
+            for row in try rows(source["variables"]) {
+                try checkSettings(row, allowed: ["id", "name", "value", "isSecret"])
+                guard let name = row["name"] as? String, !name.isEmpty, seen.insert(name).inserted,
+                    let value = row["value"] as? String
+                else { throw HTTPieDesktopImportError.invalid }
+                let masked = try flag(row["isSecret"])
+                var field = Field(
+                    name: name, value: masked ? "{{secret:" + (try secret(value)) + "}}" : value)
+                if masked { field.isMasked = true }
+                environment.variables.append(field)
+            }
+            workspace.environments.append(environment)
+        }
+        func decode(_ entry: Object, kind: String) throws -> ForeignWorkspaceImport {
             switch kind {
             case "workspace":
                 try checkSettings(
-                    entry,
-                    allowed: [
-                        "id", "name", "icon", "collections", "drafts", "environments",
-                    ])
-                let collections = try rows(entry["collections"])
-                guard collections.count <= 1_000 else { throw HTTPieDesktopImportError.invalid }
-                items = try collections.map(collection)
-                items += try rows(entry["drafts"]).map { try request($0, inherited: false) }
-                environments = try rows(entry["environments"])
-                guard environments.count <= 1_000 else { throw HTTPieDesktopImportError.invalid }
-            case "collection":
-                // A standalone collection already supplies the root name. Wrapping
-                // it in a second named folder grows the breadcrumb on every export.
-                let group = try collection(entry)
-                items = try rows(group["item"])
-                collectionAuth = group["auth"] as? [String: Any]
-            case "request": items = [try request(entry, inherited: false)]
-            case "environment": environments = [entry]
+                    entry, allowed: ["id", "name", "icon", "collections", "drafts", "environments"])
+                workspace.name = entry["name"] as? String
+                workspace.icon = try icon(entry["icon"])
+                let groups = try rows(entry["collections"])
+                let environments = try rows(entry["environments"])
+                guard groups.count <= 1000, environments.count <= 1000 else {
+                    throw HTTPieDesktopImportError.invalid
+                }
+                for item in groups { try collection(item) }
+                for item in try rows(entry["drafts"]) { try request(item) }
+                for item in environments { try environment(item) }
+                let defaults = workspace.environments.filter { $0.isDefault == true }
+                guard defaults.count <= 1 else { throw HTTPieDesktopImportError.invalid }
+                if let base = defaults.first {
+                    for i in workspace.environments.indices
+                    where workspace.environments[i].id != base.id {
+                        workspace.environments[i].parentID = base.id
+                    }
+                    workspace.selectedEnvironmentID = base.id
+                }
+            case "collection": try collection(entry)
+            case "request": try request(entry)
+            case "environment": try environment(entry)
             default: throw HTTPieDesktopImportError.invalid
             }
-            var object: [String: Any] = [
-                "info": [
-                    "name": entry["name"] as? String ?? "HTTPie import",
-                    "schema":
-                        "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-                ], "item": items,
-            ]
-            object["auth"] = collectionAuth
-            var imported =
-                items.isEmpty && kind != "collection"
-                ? ForeignWorkspaceImport(workspace: Workspace(), warnings: [])
-                : try PostmanImporter.parse(JSONSerialization.data(withJSONObject: object))
-            guard imported.workspace.requests.count == queryFields.count else {
-                throw HTTPieDesktopImportError.invalid
-            }
-            // The informational source marker only affects presentation. Every
-            // request and credential still passes through the same validation.
-            // Rill's workspace wrapper is synthetic. Avoid adding a new "Rill / "
-            // prefix on each round trip and keep exported drafts unfiled.
-            if restoreFlatGroups && (kind == "workspace" || kind == "request") {
-                let groups = kind == "workspace" ? try rows(entry["collections"]) : []
-                if imported.workspace.collections.count == groups.count + 1 {
-                    let wrapper = imported.workspace.collections.removeFirst().id
-                    for index in imported.workspace.requests.indices
-                    where imported.workspace.requests[index].collectionID == wrapper {
-                        imported.workspace.requests[index].collectionID = nil
-                    }
-                }
-                guard imported.workspace.collections.count == groups.count else {
-                    throw HTTPieDesktopImportError.invalid
-                }
-                for index in groups.indices {
-                    if let name = groups[index]["name"] as? String {
-                        imported.workspace.collections[index].name = name
-                    }
-                }
-            }
-            for i in queryFields.indices {
-                imported.workspace.requests[i].parameters = queryFields[i]
-                imported.workspace.requests[i].graphql = graphQL[i]
-            }
-            for environment in environments {
-                try checkSettings(
-                    environment,
-                    allowed: [
-                        "id", "color", "name", "isDefault", "isLocalOnly", "variables",
-                    ])
-                let values: [[String: Any]] = try rows(environment["variables"]).map { row in
-                    guard let name = row["name"] as? String, let value = row["value"] as? String,
-                        row["isSecret"] != nil
-                    else { throw HTTPieDesktopImportError.invalid }
-                    let secret = try flag(row["isSecret"])
-                    return ["key": name, "value": value, "type": secret ? "secret" : "default"]
-                }
-                let object: [String: Any] = [
-                    "_postman_variable_scope": "environment",
-                    "name": environment["name"] as? String ?? "Default", "values": values,
-                ]
-                let result = try PostmanImporter.parse(
-                    JSONSerialization.data(withJSONObject: object))
-                guard let added = result.workspace.environments.first else {
-                    throw HTTPieDesktopImportError.invalid
-                }
-                imported.workspace.environments.append(added)
-                imported.workspace.namedSecrets =
-                    (imported.workspace.namedSecrets ?? []) + (result.workspace.namedSecrets ?? [])
-                imported.secretValues.merge(result.secretValues) { _, new in new }
-            }
-            imported.warnings =
-                imported.warnings.filter { !$0.contains("Postman") } + [
-                    "HTTPie 1.0.0 workspace/collection/request/environment data is converted independently. Icons, local-only flags, inactive bodies and other presentation metadata are omitted; drafts become saved requests. Supported collection auth is flattened.",
-                    "Imported environment sets stay independent; default/local-only flags are omitted. Choose the intended environment before Send. Backslash-escaped templates and active path parameters reject explicitly; configure values locally.",
-                ]
-            try WorkspaceFile.validate(imported.workspace)
-            return imported
+            try WorkspaceFile.validate(workspace)
+            warnings.insert(
+                "HTTPie drafts become unfiled requests. Collection authentication stays linked. Select the intended environment before Send. Local-only flags govern HTTPie export selection."
+            )
+            return ForeignWorkspaceImport(
+                workspace: workspace, warnings: warnings.sorted(), secretValues: secrets)
         }
     }
 }

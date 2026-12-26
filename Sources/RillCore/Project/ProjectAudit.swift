@@ -309,11 +309,13 @@ public enum ProjectAudit {
             "apiDefinitions", "mockProjects", "preHook", "postHook", "extractions",
             "request", "response", "postData", "queryString", "cookies", "timings",
             "key", "value", "type", "enabled", "disabled", "variables", "isSecret", "isDefault",
-            "isLocalOnly", "queryParams", "pathParams", "authentication", "parentId",
+            "isLocalOnly", "isMasked", "queryParams", "pathParams", "authentication", "parentId",
             "data", "metaSortKey", "preRequestScript", "afterResponseScript", "scripts",
             "authProfileID", "tlsProfileID", "apiKeyName", "apiKeyLocation", "multipartParts",
-            "binaryFile", "foreignScripts", "apiLink", "bodyContains", "tlsProfiles",
-            "authProfiles",
+            "binaryFile", "binaryContentType", "foreignScripts", "apiLink", "bodyContains",
+            "tlsProfiles",
+            "authProfiles", "pathParameters", "inheritsCollectionAuth", "inactiveGraphQL",
+            "hasTextAlternative", "icon", "color",
         ]
         for entry in second.entries {
             try Task.checkCancellation()

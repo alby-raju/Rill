@@ -178,7 +178,14 @@ struct AuthenticationManager: View {
                         TextField("Username", text: profile.username)
                     }
                     if profile.wrappedValue.kind != .none {
-                        TextField("Secret name", text: profile.secretName)
+                        if let variable = profile.wrappedValue.credentialVariable {
+                            Text("Credential from environment variable {{" + variable + "}}")
+                            Button("Use a named secret instead") {
+                                profile.wrappedValue.credentialVariable = nil
+                            }
+                        } else {
+                            TextField("Secret name", text: profile.secretName)
+                        }
                     }
                     if profile.wrappedValue.kind == .apiKey {
                         TextField("Key name", text: profile.apiKeyName)

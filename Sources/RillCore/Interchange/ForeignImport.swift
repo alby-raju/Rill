@@ -105,7 +105,11 @@ public enum ForeignImportFormat: String, Sendable {
     case postman = "Postman JSON", httpieDesktop = "HTTPie Desktop JSON", insomnia =
         "Insomnia JSON / YAML", bruno = "Bruno file / folder / ZIP"
     public func load(from url: URL) throws -> ForeignWorkspaceImport {
-        switch self {
+        if (self == .postman || self == .insomnia) && url.pathExtension.lowercased() == "zip" {
+            let dump = try ForeignDump(WorkspaceFile.readBounded(from: url), format: self)
+            return try dump.imported(Set(dump.members.map(\.id)))
+        }
+        return switch self {
         case .postman: try PostmanImporter.load(from: url)
         case .httpieDesktop: try HTTPieDesktopImporter.load(from: url)
         case .insomnia: try InsomniaImporter.load(from: url)

@@ -12,6 +12,10 @@ extension RillCLI {
             throw CLIError.usage("Unknown help command; use --help.")
         }
         let focused: [String: String] = [
+            "http": TerminalCommand.help + "\n" + TerminalCommand.manual,
+            "https": TerminalCommand.help + "\n" + TerminalCommand.manual,
+            "httpie":
+                "Use rill httpie --help for optional external HTTPie runtime and update checks.",
             "project-inspect":
                 "project-inspect FILE [--json]\nList structural locations in native, Postman, HTTPie Desktop, Insomnia v4 or HAR 1.2 JSON. No traffic or Keychain access.",
             "project-diff":
@@ -47,7 +51,7 @@ extension RillCLI {
         }
     }
     static let commandNames = [
-        "project-inspect", "project-diff",
+        "project-inspect", "project-diff", "http", "https", "httpie",
         "report-diff", "help", "version", "doctor", "completion", "preflight", "request", "run",
         "init", "list",
         "search", "run-request", "run-collection", "run-folder", "backup", "restore", "diagnostics",
@@ -122,8 +126,14 @@ extension RillCLI {
                 "Use completion bash|zsh|fish; redirect stdout to your shell's completion file.")
         }
         let commands = commandNames.joined(separator: " ")
+        let terminalNames = TerminalOptions.switches.union(TerminalOptions.parameters)
+        let resets = Set(terminalNames.map { "no-" + $0 })
+        let flags = Arguments.booleanOptions.union(TerminalOptions.switches)
+            .union(resets).union(["no-config"])
+        let values = Arguments.valueOptions.union(TerminalOptions.parameters)
+            .union(["runtime-dir", "origin"]).subtracting(flags)
         let options =
-            (Arguments.booleanOptions.union(Arguments.valueOptions).sorted().map { "--" + $0 })
+            (flags.union(values).sorted().map { "--" + $0 })
             .joined(separator: " ")
         let result: String
         switch args.operands[0] {
@@ -144,8 +154,8 @@ extension RillCLI {
                 """
         case "zsh":
             let arguments =
-                Arguments.booleanOptions.sorted().map { "'--\($0)'" }
-                + Arguments.valueOptions.sorted().map { "'--\($0):value:_files'" }
+                flags.sorted().map { "'--\($0)'" }
+                + values.sorted().map { "'--\($0):value:_files'" }
             result = """
                 #compdef rill
                 _arguments \\
@@ -158,8 +168,8 @@ extension RillCLI {
                 "complete -c rill -f",
                 "complete -c rill -n '__fish_use_subcommand' -a '\(commands)'",
             ]
-            lines += Arguments.booleanOptions.sorted().map { "complete -c rill -l \($0)" }
-            lines += Arguments.valueOptions.sorted().map { "complete -c rill -l \($0) -r -F" }
+            lines += flags.sorted().map { "complete -c rill -l \($0)" }
+            lines += values.sorted().map { "complete -c rill -l \($0) -r -F" }
             result = lines.joined(separator: "\n")
         default: throw CLIError.usage("Completion shell must be bash, zsh or fish.")
         }

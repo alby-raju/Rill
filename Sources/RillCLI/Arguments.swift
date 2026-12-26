@@ -419,6 +419,9 @@ let usage = """
 
       doctor [--workspace FILE] [--json]  Read-only local installation/input diagnostics
       completion bash|zsh|fish           Print shell completion source
+      http [OPTIONS] [METHOD] URL [ITEM...]   Compose an HTTPie-style request (http --help)
+      https [OPTIONS] [METHOD] URL [ITEM...]  Default to HTTPS
+      httpie cli export-args            Show the terminal argument schema
       help COMMAND                      Show focused command help
 
       preflight FILE               Offline Postman v2 collection inspection; sends no requests

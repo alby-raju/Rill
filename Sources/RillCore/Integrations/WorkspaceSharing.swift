@@ -43,10 +43,15 @@ public enum WorkspaceSharing {
         workspace.namedSecrets = nil
         workspace.apiDefinitions = nil
         workspace.mockProjects = nil
+        WorkspaceOperations.excludeLocalEnvironments(from: &workspace)
+        for index in workspace.collections.indices {
+            workspace.collections[index].authProfileID = nil
+        }
         for index in workspace.environments.indices {
             for field in workspace.environments[index].variables.indices {
                 workspace.environments[index].variables[field].value = ""
                 workspace.environments[index].variables[field].enabled = false
+                workspace.environments[index].variables[field].fileTextName = nil
             }
         }
         for index in workspace.requests.indices {
@@ -63,27 +68,33 @@ public enum WorkspaceSharing {
             request.username = ""
             request.credential = ""
             request.authProfileID = nil
+            request.inheritsCollectionAuth = false
             request.tlsProfileID = nil
             request.headers = request.headers.map {
                 var field = $0
                 field.value = ""
+                field.fileTextName = nil
                 field.enabled = false
                 return field
             }
             request.parameters = request.parameters.map {
                 var field = $0
                 field.value = ""
+                field.fileTextName = nil
                 field.enabled = false
                 return field
             }
+            request.pathParameters = nil
             request.body = ""
             request.bodyMode = RequestBodyMode.none
             request.formFields = nil
             request.multipartParts = nil
             request.binaryFile = nil
+            request.binaryContentType = nil
             request.apiKeyName = nil
             request.apiKeyLocation = nil
             request.graphql = nil
+            request.inactiveGraphQL = nil
             request.apiLink = nil
             request.preHook = nil
             request.postHook = nil
