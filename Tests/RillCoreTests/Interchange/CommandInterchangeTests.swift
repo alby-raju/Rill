@@ -77,8 +77,8 @@ import XCTest
             "curl -o output https://example.test", "curl https://a.test https://b.test",
             "curl https://example.test -H 'X: one' -H 'x: two'",
             "curl https://example.test --data @file", "curl https://example.test -H 'Accept:'",
-            "curl https://example.test -X GET --data text", "http --verify=no https://example.test",
-            "http https://example.test 'nested[key]=value'",
+            "http --verify=no https://example.test",
+            "http https://example.test 'nested[key]:=not-json'",
         ] {
             XCTAssertThrowsError(try CommandImporter.parse(command), command)
         }

@@ -111,8 +111,12 @@ public enum GraphQL {
         query RillSchema {
           __schema {
             queryType { name } mutationType { name } subscriptionType { name }
+            directives {
+              name locations isRepeatable
+              args { name defaultValue type { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name } } } } } } }
+            }
             types {
-              kind name description possibleTypes { name }
+              kind name description specifiedByURL isOneOf possibleTypes { name }
               fields(includeDeprecated: true) { name description args { name description defaultValue type { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name } } } } } } } } type { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name } } } } } } } }
               inputFields { name description defaultValue type { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name ofType { kind name } } } } } } }
               enumValues(includeDeprecated: true) { name description }
@@ -122,11 +126,16 @@ public enum GraphQL {
         """
     public static func introspect(
         _ draft: RequestDraft, environment: Environment?, profiles: [AuthenticationProfile] = [],
-        secrets: NamedSecretResolver? = nil, tlsProfiles: [TLSProfile] = []
+        secrets: NamedSecretResolver? = nil, tlsProfiles: [TLSProfile] = [], legacy: Bool = false
     ) async throws -> Data {
         var request = draft
         var configuration = GraphQLConfiguration()
-        configuration.query = introspectionQuery
+        configuration.query =
+            legacy
+            ? introspectionQuery
+                .replacingOccurrences(of: "specifiedByURL isOneOf ", with: "")
+                .replacingOccurrences(of: "locations isRepeatable", with: "locations")
+            : introspectionQuery
         configuration.operationName = "RillSchema"
         request.graphql = configuration
         request.method = .POST

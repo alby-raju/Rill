@@ -7,7 +7,7 @@ public enum HTTPieDesktopImportError: LocalizedError {
         case .unsupportedSettings:
             "This HTTPie selection contains unknown settings or profiles. Remove them or select a portable request. No data was applied."
         case .unsupportedEnvironment:
-            "Select the parent environment too or explicitly flatten inherited values before exporting. Disabled variables cannot be represented."
+            "Include the parent environment when exporting. To preserve disabled variables, select Include Rill editing data for round trips."
         case .invalid:
             "Expected a bounded HTTPie Desktop 1.0.0 JSON workspace, collection, request or environment export."
         case .postmanCollection:
@@ -20,9 +20,11 @@ public enum HTTPieDesktopImportError: LocalizedError {
 /// No local path, Keychain or network access occurs while reading a document.
 public enum HTTPieDesktopImporter {
     public static func load(from url: URL) throws -> ForeignWorkspaceImport {
-        try parse(WorkspaceFile.readBounded(from: url))
+        try parse(BoundedFileInput.read(url, limit: ResourceLimits.workspaceBytes))
     }
-    public static func parse(_ input: Data) throws -> ForeignWorkspaceImport {
+    public static func parse(_ input: Data, restoreEditingData: Bool = false) throws
+        -> ForeignWorkspaceImport
+    {
         try WorkspaceFile.checkJSONBounds(input)
         let data = input.starts(with: [0xef, 0xbb, 0xbf]) ? Data(input.dropFirst(3)) : input
         guard String(data: data, encoding: .utf8) != nil,
@@ -37,11 +39,24 @@ public enum HTTPieDesktopImporter {
             meta["version"] as? String == "1.0.0",
             let kind = meta["contentType"] as? String, let entry = root["entry"] as? [String: Any]
         else { throw HTTPieDesktopImportError.invalid }
-        return try Adapter().decode(entry, kind: kind)
+        let adapter = Adapter()
+        if let extra = root["rillEditing"] as? Object {
+            if restoreEditingData {
+                adapter.extras = try HTTPieEditingData(extra)
+                adapter.warnings.insert(
+                    "Restoring Rill editing data for matching entries, including alternate form fields and environment parents."
+                )
+            } else {
+                adapter.warnings.insert(
+                    "Rill editing data was skipped. Only HTTPie entries will be imported.")
+            }
+        }
+        return try adapter.decode(entry, kind: kind)
     }
     private typealias Object = [String: Any]
     private final class Adapter {
         var workspace = Workspace()
+        var extras: HTTPieEditingData?
         var secrets: [UUID: String] = [:]
         var warnings: Set<String> = []
         func rows(_ value: Any?) throws -> [[String: Any]] {
@@ -224,16 +239,6 @@ public enum HTTPieDesktopImporter {
             case "form": request.bodyMode = formMode
             default: throw HTTPieDesktopImportError.unsupported
             }
-            if request.method == .GET || request.method == .HEAD {
-                if type == "text" && request.body.isEmpty {
-                    request.bodyMode = RequestBodyMode.none
-                    warnings.insert(
-                        "An explicitly empty GET/HEAD text body was imported as an inactive alternative."
-                    )
-                } else if type != "none" {
-                    throw HTTPieDesktopImportError.unsupported
-                }
-            }
         }
         func request(_ source: Object, collection: RequestCollection? = nil) throws {
             try Task.checkCancellation()
@@ -277,6 +282,13 @@ public enum HTTPieDesktopImporter {
                 }
             }
             try body(payload, into: &item)
+            if let extras {
+                if let metadata = try extras.record(source) {
+                    try extras.restoreRequest(metadata, into: &item, decode: body)
+                } else {
+                    warnings.insert("Changed or missing entries use the HTTPie data alone.")
+                }
+            }
             let deferred = url.isEmpty || url.contains("{{")
             if deferred
                 && url.range(of: #"^(?:[^:/?#]+://)?[^/?#]*@"#, options: .regularExpression) != nil
@@ -312,7 +324,7 @@ public enum HTTPieDesktopImporter {
                 profile.apiKeyName = draft.apiKeyName ?? ""
                 profile.apiKeyLocation = draft.apiKeyLocation ?? .header
                 if draft.credential.range(
-                    of: #"^\{\{[a-zA-Z0-9_-]+\}\}$"#, options: .regularExpression) != nil
+                    of: #"^\{\{[a-zA-Z0-9_.-]{1,128}\}\}$"#, options: .regularExpression) != nil
                 {
                     profile.credentialVariable = String(draft.credential.dropFirst(2).dropLast(2))
                 } else {
@@ -349,6 +361,9 @@ public enum HTTPieDesktopImporter {
                 if masked { field.isMasked = true }
                 environment.variables.append(field)
             }
+            if let extras, try !extras.rememberEnvironment(source, environment: environment) {
+                warnings.insert("Changed or missing entries use the HTTPie data alone.")
+            }
             workspace.environments.append(environment)
         }
         func decode(_ entry: Object, kind: String) throws -> ForeignWorkspaceImport {
@@ -380,6 +395,7 @@ public enum HTTPieDesktopImporter {
             case "environment": try environment(entry)
             default: throw HTTPieDesktopImportError.invalid
             }
+            try extras?.restoreHierarchy(&workspace)
             try WorkspaceFile.validate(workspace)
             warnings.insert(
                 "HTTPie drafts become unfiled requests. Collection authentication stays linked. Select the intended environment before Send. Local-only flags govern HTTPie export selection."

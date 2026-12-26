@@ -37,32 +37,7 @@ struct WorkspaceFolderView: View {
                     Text("Last transfer \(link.date.formatted()) · \(link.folder.path)").font(
                         .caption)
                 }
-                RillSection(
-                    title: "Local selection",
-                    subtitle: "Check items to publish. A first import creates a new selection.",
-                    icon: "checklist"
-                ) {
-                    HStack(alignment: .top) {
-                        VStack(alignment: .leading) {
-                            Text("Saved collections").font(.headline)
-                            ForEach(store.workspace.collections) { item in
-                                Toggle(
-                                    item.name, isOn: contains(item.id, in: $selection.collections))
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                        VStack(alignment: .leading) {
-                            Text("Shareable environments").font(.headline)
-                            ForEach(store.workspace.environments.filter { $0.isLocalOnly == false })
-                            { item in
-                                Toggle(
-                                    item.name, isOn: contains(item.id, in: $selection.environments))
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                    }.toggleStyle(.checkbox)
-                    Text(
-                        "Drafts, Keychain data, auth and TLS profiles, hooks, history, local environments, masked variables’ values and attachments stay out. URLs, ordinary fields and bodies are plain text. Review JSON for private data."
-                    ).font(.caption)
-                }
+                SyncSelection(selection: $selection)
                 HStack {
                     Button("Review status") { check() }.disabled(folder == nil)
                     if busy { ProgressView().controlSize(.small) }
@@ -122,13 +97,6 @@ struct WorkspaceFolderView: View {
                 }
             }.padding().frame(width: 740, height: 530)
         }
-    }
-    private func contains(_ id: UUID, in items: Binding<Set<UUID>>) -> Binding<Bool> {
-        Binding(
-            get: { items.wrappedValue.contains(id) },
-            set: { enabled in
-                if enabled { items.wrappedValue.insert(id) } else { items.wrappedValue.remove(id) }
-            })
     }
     private func load() {
         folder = store.linkedFolder?.folder
@@ -204,5 +172,45 @@ struct WorkspaceFolderView: View {
                 message = error.localizedDescription
             }
         }
+    }
+}
+
+struct SyncSelection: View {
+    @EnvironmentObject private var store: WorkbenchStore
+    @Binding var selection: FolderSelection
+    var body: some View {
+        RillSection(
+            title: "Local selection",
+            subtitle: "Check items to publish. A first import creates a new selection.",
+            icon: "checklist"
+        ) {
+            HStack(alignment: .top) {
+                VStack(alignment: .leading) {
+                    Text("Saved collections").font(.headline)
+                    ForEach(store.workspace.collections) { item in
+                        Toggle(
+                            item.name, isOn: contains(item.id, in: $selection.collections))
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+                VStack(alignment: .leading) {
+                    Text("Shareable environments").font(.headline)
+                    ForEach(store.workspace.environments.filter { $0.isLocalOnly == false }) {
+                        item in
+                        Toggle(
+                            item.name, isOn: contains(item.id, in: $selection.environments))
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading)
+            }.toggleStyle(.checkbox)
+            Text(
+                "Drafts, Keychain data, auth and TLS profiles, hooks, history, local environments, masked variables’ values and attachments stay out. URLs, ordinary fields and bodies are plain text. Review JSON for private data."
+            ).font(.caption)
+        }
+    }
+    private func contains(_ id: UUID, in items: Binding<Set<UUID>>) -> Binding<Bool> {
+        Binding(
+            get: { items.wrappedValue.contains(id) },
+            set: { enabled in
+                if enabled { items.wrappedValue.insert(id) } else { items.wrappedValue.remove(id) }
+            })
     }
 }

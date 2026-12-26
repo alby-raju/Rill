@@ -298,6 +298,29 @@ import SwiftUI
                 }
 
                 func showSurface(_ host: NSView, size: NSSize) {
+                    if argument("--ui-window-preview") == "yes", let container = window.contentView
+                    {
+                        let surface = NSVisualEffectView(frame: NSRect(origin: .zero, size: size))
+                        surface.blendingMode = .withinWindow
+                        surface.material = .sheet
+                        surface.state = .active
+                        surface.wantsLayer = true
+                        surface.layer?.cornerRadius = 14
+                        surface.layer?.masksToBounds = true
+                        let dimmer = NSView(frame: container.bounds)
+                        dimmer.wantsLayer = true
+                        dimmer.layer?.backgroundColor =
+                            NSColor.black.withAlphaComponent(0.35).cgColor
+                        container.addSubview(dimmer)
+                        surface.setFrameOrigin(
+                            NSPoint(
+                                x: (container.bounds.width - size.width) / 2,
+                                y: (container.bounds.height - size.height) / 2))
+                        dimmer.addSubview(surface)
+                        host.frame = surface.bounds
+                        surface.addSubview(host)
+                        return
+                    }
                     let panel = NSWindow(
                         contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
                         backing: .buffered, defer: false)
@@ -328,6 +351,18 @@ import SwiftUI
                             rootView: TLSManagerView().environmentObject(store)
                                 .preferredColorScheme(scheme))
                         showSurface(host, size: NSSize(width: 850, height: 600))
+                        view = host
+                    } else if state == "account-sync" {
+                        let host = NSHostingView(
+                            rootView: AccountSyncView(controller: store.accountSync)
+                                .environmentObject(store).preferredColorScheme(scheme))
+                        showSurface(host, size: NSSize(width: 740, height: 580))
+                        view = host
+                    } else if state == "request-suggestion" {
+                        let host = NSHostingView(
+                            rootView: RequestSuggestionView()
+                                .environmentObject(store).preferredColorScheme(scheme))
+                        showSurface(host, size: NSSize(width: 720, height: 600))
                         view = host
                     } else if state == "workspace-tools" {
                         let host = NSHostingView(

@@ -8,8 +8,8 @@ final class TerminalSession {
     let jar: CookieJar
     let readOnly: Bool
 
-    init(_ options: TerminalOptions, request: TerminalRequest) throws {
-        readOnly = options.has("session-read-only")
+    init(_ options: TerminalOptions, request: TerminalRequest, editing: Bool = false) throws {
+        readOnly = options.has("offline") || (options.has("session-read-only") && !editing)
         guard let value = options.value("session") ?? options.value("session-read-only") else {
             encrypted = nil
             jar = CookieJar()
@@ -17,10 +17,10 @@ final class TerminalSession {
         }
         guard !value.isEmpty,
             !["no", "false"].contains(options.value("verify")?.lowercased() ?? ""),
-            !options.has("offline"), request.header("Cookie") == nil
+            request.header("Cookie") == nil
         else {
             throw CLIError.usage(
-                "Sessions require a live request, verified TLS and no explicit Cookie.")
+                "Sessions require verification enabled and no explicit Cookie.")
         }
         let directory = options.configDirectory.appendingPathComponent("sessions")
         let file: URL
@@ -34,7 +34,7 @@ final class TerminalSession {
                 })
             else { throw CLIError.usage("Use a session name or an explicit path.") }
             let origin =
-                "\(request.url.scheme!)://\(request.url.host()!):\(request.url.port ?? (request.url.scheme == "https" ? 443 : 80))"
+                "\(request.url.scheme!)://\(request.url.host()!.lowercased()):\(request.url.port ?? (request.url.scheme == "https" ? 443 : 80))"
             let prefix = SHA256.hash(data: Data(origin.utf8)).map { String(format: "%02x", $0) }
                 .joined()
             file = directory.appendingPathComponent(prefix + "-" + value + ".rill")
@@ -42,7 +42,13 @@ final class TerminalSession {
         let key =
             options.value("session-key-file").map { URL(fileURLWithPath: $0) }
             ?? directory.appendingPathComponent("session.key")
-        if readOnly && !FileManager.default.fileExists(atPath: file.path) {
+        var existing = stat()
+        if (readOnly || options.has("session-read-only")) && lstat(file.path, &existing) != 0 {
+            if errno == ENOENT && options.has("offline") && options.has("session") {
+                encrypted = nil
+                jar = CookieJar()
+                return
+            }
             throw CLIError.usage("Read-only session does not exist.")
         }
         if !readOnly {
@@ -73,23 +79,58 @@ final class TerminalSession {
         else {
             throw CLIError.usage("Session, key and output must be distinct.")
         }
+        let canPersist = !readOnly && request.url.scheme == "https"
         let persisted = request.fields.map { $0.name.lowercased() }.filter {
-            !options.has("session-read-only") && request.url.scheme == "https"
-                && !["accept", "user-agent"].contains($0)
+            canPersist && !request.defaults.contains($0)
                 && CookieSessionScope.validHeader($0)
         }
         let session = try PersistentCookieSession(
-            file: file, keyFile: key, persistHeaders: Set(persisted))
+            file: file, keyFile: key, persistHeaders: Set(persisted), terminal: true,
+            readOnly: readOnly)
+        guard !readOnly || session.hasStoredSession else { throw CookieSessionError.invalid }
         encrypted = session
         jar = session.jar
     }
 
     func prepare(_ message: inout TerminalRequest) throws {
         var native = URLRequest(url: message.url)
-        for field in message.fields { native.addValue(field.value, forHTTPHeaderField: field.name) }
+        var edited = Set<String>()
+        var extras = encrypted?.extraValues ?? [:]
+        for field in message.fields where !message.defaults.contains(field.name.lowercased()) {
+            let key = field.name.lowercased()
+            if edited.insert(key).inserted {
+                native.setValue(field.value, forHTTPHeaderField: field.name)
+                extras.removeValue(forKey: key)
+            } else if CookieSessionScope.validHeader(key) {
+                extras[key, default: []].append(field.value)
+            }
+        }
         try jar.prepare(&native, insecure: false)
-        for (name, value) in native.allHTTPHeaderFields ?? [:] where message.header(name) == nil {
-            try message.put(name, value, defaultOnly: true)
+        if let encrypted, message.url.scheme == "https" {
+            if let credentials = message.credentials {
+                if !readOnly {
+                    var headers = encrypted.editingHeaders
+                    headers.removeValue(forKey: "authorization")
+                    try encrypted.replaceHeaders(headers)
+                    try encrypted.replaceDigest(credentials)
+                }
+            } else if message.header("Authorization") != nil {
+                if !readOnly { try encrypted.replaceDigest(nil) }
+            } else if !message.unset.contains("authorization") {
+                message.credentials = encrypted.digest
+            }
+            if !readOnly { try encrypted.replaceExtras(extras) }
+        }
+        for (name, value) in native.allHTTPHeaderFields ?? [:] {
+            let key = name.lowercased()
+            if key == "authorization" && message.credentials != nil { continue }
+            if message.defaults.remove(key) != nil {
+                message.fields.removeAll { $0.name.lowercased() == key }
+            }
+            if message.header(name) == nil && !message.unset.contains(key) {
+                try message.put(name, value)
+                for item in extras[key] ?? [] { try message.put(name, item) }
+            }
         }
     }
 

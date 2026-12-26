@@ -172,7 +172,7 @@ public struct SignedUpgrade: Sendable {
     public static func stage(_ release: RillRelease) async throws -> SignedUpgrade {
         let (current, team) = try installation()
         guard release.isNewer, !release.isPreview, let image = release.image,
-            image.version.compare(RillVersion.number, options: .numeric) == .orderedDescending,
+            image.version.compare(RillVersion.number, options: .numeric) != .orderedAscending,
             try appVersion(current) == RillVersion.number
         else { throw UpgradeError.unsupported }
         try await verify(current, team: team)

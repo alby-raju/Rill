@@ -161,10 +161,13 @@ public final class PersistentCookieSession {
         let origin: CookieSessionOrigin
         let cookies: [StoredCookie]
         let headers: [String: String]?
+        let digest: String?
+        let extraValues: [String: [String]]?
     }
 
     private static let magic = Data("RillCookieSession/1\n".utf8)
     private static let headersMagic = Data("RillCookieSession/2\n".utf8)
+    private static let terminalMagic = Data("RillCookieSession/3\n".utf8)
     private static let maximumBytes = 256 * 1024
     private static let maximumCookies = 128
 
@@ -175,14 +178,31 @@ public final class PersistentCookieSession {
     private let scope: CookieSessionScope
     private let descriptor: Int32
 
-    public init(file url: URL, keyFile: URL, persistHeaders: Set<String> = []) throws {
+    private let readOnly: Bool
+    package private(set) var digest: String?
+    package private(set) var extraValues: [String: [String]]
+
+    public convenience init(file url: URL, keyFile: URL, persistHeaders: Set<String> = []) throws {
+        try self.init(
+            file: url, keyFile: keyFile, persistHeaders: persistHeaders, terminal: false,
+            readOnly: false)
+    }
+
+    package init(
+        file url: URL, keyFile: URL, persistHeaders: Set<String>, terminal: Bool, readOnly: Bool
+    ) throws {
         try Task.checkCancellation()
         guard persistHeaders.count <= 32, persistHeaders.allSatisfy(CookieSessionScope.validHeader)
         else { throw CookieSessionError.invalidHeaders }
         let key = try Self.readKey(keyFile)
-        let descriptor = Darwin.open(
-            url.appendingPathExtension("lock").path,
-            O_RDWR | O_CREAT | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC, 0o600)
+        let mode = readOnly ? O_RDONLY : O_RDWR | O_CREAT
+        let flags = mode | O_NOFOLLOW | O_NONBLOCK | O_CLOEXEC
+        var descriptor = Darwin.open(url.appendingPathExtension("lock").path, flags, 0o600)
+        // A copied session may have no sidecar. Its ciphertext is an atomic snapshot,
+        // so a preview can lock the existing file without creating anything.
+        if readOnly && descriptor < 0 && errno == ENOENT {
+            descriptor = Darwin.open(url.path, flags)
+        }
         guard descriptor >= 0 else { throw CookieSessionError.invalid }
         var initialized = false
         defer { if !initialized { Darwin.close(descriptor) } }
@@ -197,9 +217,12 @@ public final class PersistentCookieSession {
         let snapshot: Snapshot?
         if let original {
             do {
-                let magic =
-                    original.starts(with: Self.headersMagic) ? Self.headersMagic : Self.magic
-                guard original.starts(with: magic) else { throw CookieSessionError.invalid }
+                guard
+                    let magic = [Self.magic, Self.headersMagic, Self.terminalMagic].first(where: {
+                        original.starts(with: $0)
+                    }),
+                    terminal || magic != Self.terminalMagic
+                else { throw CookieSessionError.invalid }
                 let box = try AES.GCM.SealedBox(combined: original.dropFirst(magic.count))
                 let clear = try AES.GCM.open(box, using: key, authenticating: magic)
                 try WorkspaceFile.checkJSONBounds(clear)
@@ -207,7 +230,14 @@ public final class PersistentCookieSession {
                 guard decoded.origin.isValid, decoded.cookies.count <= Self.maximumCookies,
                     CookieSessionScope.validHeaders(decoded.headers ?? [:]),
                     decoded.headers?.isEmpty != false
-                        || (magic == Self.headersMagic && decoded.origin.scheme == "https")
+                        || (magic != Self.magic && decoded.origin.scheme == "https"),
+                    (decoded.digest != nil || decoded.extraValues != nil)
+                        == (magic == Self.terminalMagic),
+                    Self.validExtras(
+                        decoded.extraValues ?? [:], digest: decoded.digest,
+                        headers: decoded.headers ?? [:]),
+                    Self.validDigest(
+                        decoded.digest, origin: decoded.origin, headers: decoded.headers ?? [:])
                 else {
                     throw CookieSessionError.invalid
                 }
@@ -236,6 +266,9 @@ public final class PersistentCookieSession {
         self.original = original
         self.scope = scope
         self.descriptor = descriptor
+        self.readOnly = readOnly
+        digest = snapshot?.digest
+        extraValues = snapshot?.extraValues ?? [:]
         initialized = true
     }
 
@@ -243,6 +276,39 @@ public final class PersistentCookieSession {
 
     package var hasStoredSession: Bool { original != nil }
     package var editingHeaders: [String: String] { scope.storedHeaders }
+
+    private static func validExtras(
+        _ values: [String: [String]], digest: String?, headers: [String: String]
+    ) -> Bool {
+        guard values.values.reduce(headers.count + (digest == nil ? 0 : 1), { $0 + $1.count }) <= 32
+        else { return false }
+        return values.allSatisfy { key, items in
+            headers[key] != nil && HTTPEncoding.canCombine(key) && !items.isEmpty
+                && items.allSatisfy { CookieSessionScope.validHeaders([key: $0]) }
+        }
+    }
+
+    package func replaceExtras(_ values: [String: [String]]) throws {
+        guard Self.validExtras(values, digest: digest, headers: scope.storedHeaders)
+        else { throw CookieSessionError.invalidHeaders }
+        extraValues = values
+    }
+
+    private static func validDigest(
+        _ pair: String?, origin: CookieSessionOrigin, headers: [String: String]
+    ) -> Bool {
+        guard let pair else { return true }
+        return origin.scheme == "https" && pair.contains(":") && pair.utf8.count <= 8192
+            && !pair.utf8.contains(where: { $0 < 32 || $0 == 127 })
+            && headers["authorization"] == nil && headers.count < 32
+    }
+
+    package func replaceDigest(_ pair: String?) throws {
+        guard let origin = scope.origin,
+            Self.validDigest(pair, origin: origin, headers: scope.storedHeaders)
+        else { throw CookieSessionError.invalidHeaders }
+        digest = pair
+    }
 
     package func replaceHeaders(_ values: [String: String]) throws {
         try scope.replaceHeaders(values)
@@ -260,17 +326,26 @@ public final class PersistentCookieSession {
 
     public func save() throws {
         try Task.checkCancellation()
-        guard let origin = scope.origin else { throw CookieSessionError.invalid }
+        guard !readOnly, let origin = scope.origin else { throw CookieSessionError.invalid }
         let cookies = jar.cookies.filter {
             origin.permits($0.domain) && $0.version == 0 && $0.portList?.isEmpty != false
         }
         guard cookies.count <= Self.maximumCookies else { throw CookieSessionError.writeFailed }
         do {
             let headers = scope.storedHeaders
-            let magic = headers.isEmpty ? Self.magic : Self.headersMagic
+            guard Self.validDigest(digest, origin: origin, headers: headers) else {
+                throw CookieSessionError.invalidHeaders
+            }
+            guard Self.validExtras(extraValues, digest: digest, headers: headers) else {
+                throw CookieSessionError.invalidHeaders
+            }
+            let magic =
+                digest != nil || !extraValues.isEmpty
+                ? Self.terminalMagic : headers.isEmpty ? Self.magic : Self.headersMagic
             let snapshot = Snapshot(
                 origin: origin, cookies: cookies.map(StoredCookie.init),
-                headers: headers.isEmpty ? nil : headers)
+                headers: headers.isEmpty ? nil : headers, digest: digest,
+                extraValues: extraValues.isEmpty ? nil : extraValues)
             // Verify that every record we write can be reopened with the same validation rules.
             let now = Date()
             for record in snapshot.cookies { _ = try record.restore(for: origin, now: now) }

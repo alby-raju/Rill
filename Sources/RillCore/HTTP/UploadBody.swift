@@ -40,7 +40,9 @@ public struct UploadFileReference: Codable, Equatable, Sendable {
             fileID: id.uint64Value)
     }
     public func validate() throws {
-        guard path.hasPrefix("/"), !path.contains("\0") else { throw UploadError.unavailable }
+        guard fileID != 0, modificationDate != .distantPast, path.hasPrefix("/"),
+            !path.contains("\0")
+        else { throw UploadError.unavailable }
         guard try Self.capture(URL(fileURLWithPath: path)) == self else {
             throw UploadError.changed
         }

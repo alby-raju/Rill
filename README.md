@@ -22,6 +22,8 @@ The **0.4.6 preview** adds streaming responses, proxy controls, resumable downlo
 
 Development source also includes [HTTPie-style terminal commands](docs/CLI.md#httpie-style-terminal-commands), [live previews and GraphQL editing](docs/WORKBENCH-TOOLS.md), and [response search, filters and offline HTML previews](docs/FEATURES.md#response-retention-and-headers). For plugins or HTTPie session upgrades, see the [optional runtime guide](docs/TERMINAL-INTEGRATION.md).
 
+Rill can also [sync selected collections and environments](docs/ACCOUNT-SYNC.md) through an optional private account service. Offline use requires no server. [Draft from Description](docs/WORKBENCH-TOOLS.md#draft-from-a-description) supports local providers and compatible on-device models.
+
 The [roadmap](ROADMAP.md) tracks the HTTPie capability comparison, release acceptance, native performance and portability.
 
 ## What you can do

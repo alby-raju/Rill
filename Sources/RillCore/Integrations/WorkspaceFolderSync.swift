@@ -8,6 +8,13 @@ public struct FolderSelection: Codable, Equatable, Sendable {
         collections = Set(document.collections.map(\.id))
         environments = Set(document.environments.filter { $0.isLocalOnly == false }.map(\.id))
     }
+    public func available(in workspace: Workspace) -> Self {
+        let allowed = Self(workspace)
+        var result = self
+        result.collections.formIntersection(allowed.collections)
+        result.environments.formIntersection(allowed.environments)
+        return result
+    }
     public var isEmpty: Bool { collections.isEmpty && environments.isEmpty }
     fileprivate func selected(in workspace: Workspace) -> Workspace {
         var document = Workspace()
@@ -36,12 +43,49 @@ public enum FolderSyncError: LocalizedError {
     }
 }
 
+/// A receive assigns fresh local IDs. Reuse the reviewed server IDs when sending
+/// edits back, so an unrelated collection can never silently join automatic sync.
+private struct RemoteIdentities: Codable, Sendable {
+    let collections: [UUID: UUID]
+    let environments: [UUID: UUID]
+
+    init(local: Workspace, remote: Workspace) {
+        collections = Dictionary(
+            uniqueKeysWithValues: zip(local.collections.map(\.id), remote.collections.map(\.id)))
+        environments = Dictionary(
+            uniqueKeysWithValues: zip(local.environments.map(\.id), remote.environments.map(\.id)))
+    }
+
+    func projected(_ local: Workspace) throws -> Workspace {
+        var copy = local
+        for i in copy.collections.indices {
+            let id = copy.collections[i].id
+            copy.collections[i].id = collections[id] ?? id
+        }
+        for i in copy.requests.indices {
+            if let id = copy.requests[i].collectionID {
+                copy.requests[i].collectionID = collections[id] ?? id
+            }
+        }
+        for i in copy.environments.indices {
+            let id = copy.environments[i].id
+            copy.environments[i].id = environments[id] ?? id
+            if let parent = copy.environments[i].parentID {
+                copy.environments[i].parentID = environments[parent] ?? parent
+            }
+        }
+        try WorkspaceFile.validate(copy)
+        return copy
+    }
+}
+
 public struct FolderSyncLink: Codable, Sendable {
     public let folder: URL
     public let selection: FolderSelection
     public let date: Date
     fileprivate let local: WorkspaceRevision
     fileprivate let remote: WorkspaceRevision
+    fileprivate var identities: RemoteIdentities? = nil
 }
 
 public enum FolderSyncStatus: String, Sendable {
@@ -57,8 +101,7 @@ public enum FolderSyncStatus: String, Sendable {
     public var canImport: Bool { self == .receive || self == .remote || self == .conflict }
 }
 
-/// A manual, reviewed transfer. The client never logs in to a provider or starts
-/// a background worker. A folder may be replicated by a separate user-chosen app.
+/// A revisioned transfer plan shared by manual folder exchange and optional account sync.
 public struct WorkspaceFolderSync: Sendable {
     private static let filename = "Rill Sync.json"
     public let folder: URL
@@ -66,6 +109,8 @@ public struct WorkspaceFolderSync: Sendable {
     public let status: FolderSyncStatus
     public let incoming: WorkspaceImportPreview?
     public let keepsBoth: Bool
+    public let allowsAutomaticTransfer: Bool
+    private let projected: Workspace
     public var outboundCount: Int { outgoing.requests.count }
     private let local: WorkspaceRevision
     private let remote: WorkspaceRevision
@@ -79,7 +124,6 @@ public struct WorkspaceFolderSync: Sendable {
     public init(
         workspace: Workspace, folder: URL, selection: FolderSelection, link: FolderSyncLink?
     ) throws {
-        try WorkspaceFile.validate(workspace)
         guard folder.isFileURL,
             try folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
         else {
@@ -95,6 +139,20 @@ public struct WorkspaceFolderSync: Sendable {
                 throw FolderSyncError.invalid
             }
         }
+        let url = folder.appendingPathComponent(Self.filename)
+        let data =
+            FileManager.default.fileExists(atPath: url.path)
+            ? try BoundedFileInput.read(url, limit: ResourceLimits.workspaceBytes) : nil
+        try self.init(
+            workspace: workspace, location: folder, selection: selection, link: link, snapshot: data
+        )
+    }
+
+    init(
+        workspace: Workspace, location folder: URL, selection: FolderSelection,
+        link: FolderSyncLink?, snapshot: Data?
+    ) throws {
+        try WorkspaceFile.validate(workspace)
         self.folder = folder
         self.selection = selection
         baseline = workspace
@@ -102,13 +160,13 @@ public struct WorkspaceFolderSync: Sendable {
         let raw = selection.selected(in: workspace)
         let outgoing = try Self.portable(raw, profiles: workspace.authProfiles ?? [])
         self.outgoing = outgoing
+        let projected = try link?.identities?.projected(outgoing) ?? outgoing
+        self.projected = projected
         let local = try Self.fingerprint(outgoing)
         self.local = local
-        let url = folder.appendingPathComponent(Self.filename)
         let prior: Workspace?
         let revision: WorkspaceRevision
-        if FileManager.default.fileExists(atPath: url.path) {
-            let bytes = try BoundedFileInput.read(url, limit: ResourceLimits.workspaceBytes)
+        if let bytes = snapshot {
             var saved = try WorkspaceFile.decode(bytes)
             guard try WorkspaceFile.encode(saved) == bytes, !FolderSelection(saved).isEmpty else {
                 throw FolderSyncError.invalid
@@ -154,6 +212,11 @@ public struct WorkspaceFolderSync: Sendable {
         // collection or an environment that is still needed by another child.
         let replace = status == .remote && raw == outgoing && !externalChild
         keepsBoth = !replace
+        let sameScope = prior.map { FolderSelection($0) == FolderSelection(projected) } ?? false
+        allowsAutomaticTransfer =
+            !folder.isFileURL && link?.selection == selection && !selection.isEmpty
+            && selection.available(in: workspace) == selection && sameScope
+            && (status == .local || replace)
         if replace {
             base.requests.removeAll { $0.collectionID.map(selection.collections.contains) == true }
             base.collections.removeAll { selection.collections.contains($0.id) }
@@ -177,7 +240,7 @@ public struct WorkspaceFolderSync: Sendable {
         WorkspaceRevision(data: try WorkspaceFile.encode(source))
     }
     public func review() throws -> String {
-        let document = status.canImport ? source ?? outgoing : outgoing
+        let document = status.canImport ? source ?? projected : projected
         return String(decoding: try WorkspaceFile.encode(document), as: UTF8.self)
     }
     private static func portable(_ source: Workspace, profiles: [AuthenticationProfile] = []) throws
@@ -251,39 +314,52 @@ public struct WorkspaceFolderSync: Sendable {
         return result
     }
 
-    public func publish(current: Workspace, recovery: URL) throws -> FolderSyncLink {
+    func publication(current: Workspace, recovery: URL) throws -> (Data, FolderSyncLink) {
         guard status.canPublish, !selection.isEmpty, !current.needsSave(comparedTo: baseline),
             FolderSelection(outgoing) == selection
         else { throw FolderSyncError.conflict }
         try validateRecovery(recovery)
-        let data = try WorkspaceFile.encode(outgoing)
+        let data = try WorkspaceFile.encode(projected)
+        if let source {
+            try requireReview()
+            try Self.recover(source, to: recovery)
+        }
+        let receipt = FolderSyncLink(
+            folder: folder, selection: selection, date: Date(), local: local,
+            remote: WorkspaceRevision(data: data),
+            identities: folder.isFileURL
+                ? nil : RemoteIdentities(local: outgoing, remote: projected))
+        return (data, receipt)
+    }
+
+    public func publish(current: Workspace, recovery: URL) throws -> FolderSyncLink {
         try checkLocation()
+        let (data, receipt) = try publication(current: current, recovery: recovery)
         try WorkspaceFileLock.withLock(at: location) {
-            if let source {
-                try requireReview()
-                try Self.recover(source, to: recovery)
+            if source != nil {
                 try requireReview()
                 try WorkspaceFile.atomicWrite(data, to: location)
             } else {
                 try WorkspaceFile.writeNew(data, to: location)
             }
         }
-        let next = WorkspaceRevision(data: data)
-        return FolderSyncLink(
-            folder: folder, selection: selection, date: Date(), local: local, remote: next)
+        return receipt
     }
 
     private func checkLocation() throws {
-        guard folder.resolvingSymlinksInPath() == folder,
+        guard folder.isFileURL, folder.resolvingSymlinksInPath() == folder,
             try folder.resourceValues(forKeys: [.isDirectoryKey]).isDirectory == true
         else { throw FolderSyncError.invalid }
     }
     private func requireReview() throws {
+        guard folder.isFileURL else { return }
         try checkLocation()
         let bytes = try BoundedFileInput.read(location, limit: ResourceLimits.workspaceBytes)
         guard WorkspaceRevision(data: bytes) == remote else { throw FolderSyncError.conflict }
     }
     func validateRecovery(_ url: URL) throws {
+        guard url.isFileURL else { throw FolderSyncError.invalid }
+        guard folder.isFileURL else { return }
         let location = url.standardizedFileURL.resolvingSymlinksInPath()
         guard
             !location.path.lowercased().hasPrefix(folder.path.lowercased() + "/")
@@ -298,7 +374,7 @@ public struct WorkspaceFolderSync: Sendable {
             WorkspaceBackup.encode(workspace: workspace, editor: nil), to: recovery)
     }
     func importing(current: Workspace) throws -> (Workspace, FolderSyncLink) {
-        guard let receiving, !current.needsSave(comparedTo: baseline) else {
+        guard let receiving, let source, !current.needsSave(comparedTo: baseline) else {
             throw FolderSyncError.conflict
         }
         try requireReview()
@@ -313,7 +389,9 @@ public struct WorkspaceFolderSync: Sendable {
         return (
             merged,
             FolderSyncLink(
-                folder: folder, selection: linked, date: Date(), local: local, remote: remote)
+                folder: folder, selection: linked, date: Date(), local: local, remote: remote,
+                identities: folder.isFileURL
+                    ? nil : RemoteIdentities(local: linked.selected(in: merged), remote: source))
         )
     }
 }

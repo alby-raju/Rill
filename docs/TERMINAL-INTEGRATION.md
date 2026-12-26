@@ -52,10 +52,20 @@ rill httpie cli sessions remove-header --origin "$origin" --session demo --name 
 ```
 
 - **Import** creates a fresh encrypted session from HTTPie 3.2.4 JSON up to 256 KiB. The plaintext source remains unchanged. Upgrade older JSON separately using the HTTPie commands above. The source and private value files must be regular, owned by your account, mode `0600`, with no symlinks or hard links.
-- The importer accepts an empty authentication record, Basic credentials with printable ASCII username and password, or a Bearer token. It accepts unique permitted header names. Repeated names, duplicate JSON keys, unknown fields, plugin authentication, direct Authorization headers, transport-managed fields and the sender defaults Accept and User-Agent fail the import. The native limit is 32 saved headers including authorization.
+- The importer accepts an empty authentication record, Basic or Digest credentials with printable ASCII username and password, or a Bearer token. Raw Basic and Digest pairs require an unambiguous `user:password` without backslash escapes. A direct Authorization field is allowed only in the absence of another authentication method.
+- Accept and User-Agent override sender defaults. Repeated ordinary fields keep their value order. Duplicate credentials, repeated singleton headers, duplicate JSON keys, unknown fields, plugin authentication and transport-managed fields fail the import. The native limit is 32 saved field values including authorization.
+- Terminal sessions carrying Digest credentials or repeated headers use a versioned encrypted record. Older readers and the masked `request` workflow reject these records. A Digest password is available only to the terminal sender for a verified connection to the bound HTTPS origin. Offline previews have no server challenge and cannot compute a Digest response.
 - Cookies without a domain bind to the specified host. Other cookies must match that host or a leading-dot parent domain. Imported cookies stay restricted to the exact origin, preserving their path, secure flag and future expiry. Expired records, mismatched hosts, malformed values and duplicate name/path pairs fail the import. The maximum is 128 cookies.
-- **Set** creates or replaces one entry and can start a new session. Supply a UTF-8 file containing a single value. One final LF or CRLF is removed. Header names are case-insensitive. Cookie names and paths are exact, with `/` as the default path. A manually set cookie is secure and host-bound with no expiry date. **Remove** requires an existing entry. Use `remove-header --name Authorization` with the origin and session to clear stored authentication.
+- **Set** creates or replaces one entry and can start a new session. Supply a UTF-8 file containing a single value. One final LF or CRLF is removed. Header names are case-insensitive. Setting or removing a repeated header replaces or removes the whole group. Cookie names and paths are exact, with `/` as the default path. A manually set cookie is secure and host-bound with no expiry date. **Remove** requires an existing entry. Use `remove-header --name Authorization` with the origin and session to clear stored authentication.
 - Successful commands print JSON containing header and cookie names with masked values. Inspection leaves ciphertext unchanged. The sender and editor share the exclusive lock, origin check and atomic save. File, origin and lock errors do not replace a prior session. Keep the source and key private.
+
+### Preview without sending
+
+```sh
+rill https --offline --session-read-only demo api.example.test/v1
+```
+
+A preview may print saved cookies, headers and Basic or Bearer credentials. Use `inspect` for masked output. Neither preview mode creates a key, session or lock file. A missing `--session` starts with an empty preview, while `--session-read-only` requires the file to exist. A copied session without a lock sidecar uses a read lock on the encrypted file itself.
 
 ## Checking for a Rill release
 
@@ -69,7 +79,7 @@ To use HTTPie’s own update checker, explicitly select the runtime and invoke `
 
 ## Local verification
 
-Use the existing HTTPie 3.2.4 virtual environment you want to verify. The following check creates a temporary profile with an in-memory transport, authentication, binary converter and formatter. It exercises plugin discovery, all four hooks, both session upgrade commands on synthetic 3.0.0 files and encrypted import of the upgraded result. It builds two small test wheels locally. With package indexes and dependencies disabled, HTTPie installs, lists, upgrades and removes the synthetic plugin in the temporary profile. No public registry or external test service is needed.
+Use the existing HTTPie 3.2.4 virtual environment you want to verify. The following check creates a temporary profile with an in-memory transport, authentication, binary converter and formatter. It exercises plugin discovery, all four hooks, both session upgrade commands on synthetic 3.0.0 files and encrypted import of the upgraded Basic result. It also creates a real Digest record through the runtime, imports it, and checks that a native preview preserves the encrypted bytes. It builds two small test wheels locally. With package indexes and dependencies disabled, HTTPie installs, lists, upgrades and removes the synthetic plugin in the temporary profile. No public registry or external test service is needed.
 
 ```sh
 swift build --product RillCLI

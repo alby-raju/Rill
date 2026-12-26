@@ -55,11 +55,10 @@ final class HTTPSemanticsTests: XCTestCase {
             XCTAssertEqual(
                 try RequestEngine.prepare(draft, environment: nil).httpMethod, method.rawValue)
             draft.bodyMode = .text
-            if method == .GET || method == .HEAD {
-                XCTAssertThrowsError(try RequestEngine.prepare(draft, environment: nil))
-            } else {
-                XCTAssertEqual(try RequestEngine.prepare(draft, environment: nil).httpBody, Data())
-            }
+            XCTAssertEqual(try RequestEngine.prepare(draft, environment: nil).httpBody, Data())
+            draft.body = "value"
+            XCTAssertEqual(
+                try RequestEngine.prepare(draft, environment: nil).httpBody, Data("value".utf8))
         }
     }
     func testAPIKeyReplacesMatchingQueryKeysWithoutReencodingOthers() throws {

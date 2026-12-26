@@ -32,7 +32,7 @@ import RillCore
 
     func update(text: String, highlight: Bool) {
         guard let view else { return }
-        let changed = view.string != text
+        let changed = !view.string.utf8.elementsEqual(text.utf8)
         guard changed || highlight != self.highlight else { return }
         enabled = false
         clear()

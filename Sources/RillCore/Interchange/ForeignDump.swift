@@ -12,7 +12,8 @@ public struct ForeignDump: Sendable {
     public let skipped: Int
     let format: ForeignImportFormat
     public init(url: URL, format: ForeignImportFormat) throws {
-        try self.init(WorkspaceFile.readBounded(from: url), format: format)
+        try self.init(
+            BoundedFileInput.read(url, limit: ResourceLimits.workspaceBytes), format: format)
     }
 
     public init(_ input: Data, format: ForeignImportFormat) throws {

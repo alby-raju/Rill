@@ -198,8 +198,68 @@ def verify(cli, runtime, home):
         assert {f["name"] for f in masked["headers"]} == {"authorization", "x-demo"}
         assert masked["cookies"] == [{"name": "sample", "value": "[redacted]"}]
         assert upgraded.read_bytes() == before
+    # Create a real current-format record through HTTPie's own offline sender.
+    run(
+        "http",
+        "--ignore-stdin",
+        "--ignore-netrc",
+        "--offline",
+        "--session",
+        "digest",
+        "--auth-type",
+        "digest",
+        "--auth",
+        "demo:private-value",
+        "https://example.test",
+        "User-Agent:synthetic-agent",
+        "Accept:application/test",
+    )
+    record = sessions / "digest.json"
+    record.chmod(0o600)
+    target = home / "native" / "digest.rill"
+    result = subprocess.run(
+        [
+            cli,
+            "httpie",
+            "cli",
+            "sessions",
+            "import",
+            "--session",
+            target,
+            "--origin",
+            "https://example.test",
+            "--file",
+            record,
+        ],
+        cwd=home,
+        env=env,
+        input=b"",
+        capture_output=True,
+        timeout=10,
+        check=True,
+    )
+    assert b"private-value" not in result.stdout + result.stderr + target.read_bytes()
+    assert {row["name"] for row in json.loads(result.stdout)["headers"]} == {
+        "accept",
+        "user-agent",
+        "authorization",
+    }
+    before_preview = target.read_bytes()
+    preview = subprocess.run(
+        [cli, "https", "--offline", "--ignore-netrc", "--session", target, "example.test"],
+        cwd=home,
+        env=env,
+        input=b"",
+        capture_output=True,
+        timeout=10,
+        check=True,
+    )
+    assert b"user-agent: synthetic-agent" in preview.stdout.lower()
+    assert b"accept: application/test" in preview.stdout.lower()
+    assert b"private-value" not in preview.stdout + preview.stderr
+    assert before_preview == target.read_bytes()
     print(
-        "PASS HTTPie 3.2.4 discovery, four hooks, both session upgrades and native encrypted import."
+        "PASS HTTPie 3.2.4 discovery, four hooks, both session upgrades and native Basic and Digest import."
     )
 
 

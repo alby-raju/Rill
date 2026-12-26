@@ -257,7 +257,13 @@ class Handler(BaseHTTPRequestHandler):
             subject = dict(pair for group in (peer or {}).get("subject", ()) for pair in group)
             if subject.get("commonName") != expected_client:
                 status = 403
-        if self.path == "/session-echo":
+        if self.path == "/payload":
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 <= length <= 1024 * 1024:
+                self.send_error(413)
+                return
+            body = self.rfile.read(length)
+        elif self.path == "/session-echo":
             body = json.dumps({"headers": dict(self.headers)}).encode()
         else:
             body = b'{"message":"TLS fixture"}'

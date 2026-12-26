@@ -12,6 +12,92 @@ struct CommandImportView: View {
     @ViewState<String?> private var error: String?
     @ViewState<Bool> private var parsing = false
     @ViewState<Task<Void, Never>?> private var parseTask: Task<Void, Never>? = nil
+    @ViewState private var needed: CommandFileInput?
+    @ViewState private var files: [CommandFileInput: Data] = [:]
+    @ViewState private var showDetails = false
+    @ViewState private var operation = UUID()
+
+    private func reset() {
+        operation = UUID()
+        parseTask?.cancel()
+        parsing = false
+        entries = []
+        preview = nil
+        needed = nil
+        files.removeAll()
+        error = nil
+        showDetails = false
+    }
+
+    private func review(selecting selection: (CommandFileInput, URL)? = nil) {
+        let snapshot = input
+        let isHAR = har
+        let prior = files
+        let id = UUID()
+        operation = id
+        parsing = true
+        error = nil
+        preview = nil
+        needed = nil
+        parseTask?.cancel()
+        parseTask = Task {
+            defer { if id == operation { parsing = false } }
+            do {
+                var available = prior
+                if let (requested, url) = selection {
+                    let bytes = try await Task.detached {
+                        try BoundedFileInput.read(url, limit: 1024 * 1024)
+                    }.value
+                    guard operation == id && !Task.isCancelled else { return }
+                    available[requested] = bytes
+                    files = available
+                }
+                let chosen = available
+                let worker = Task.detached {
+                    try isHAR
+                        ? HARImporter.parse(Data(snapshot.utf8))
+                        : [CommandImporter.parse(snapshot, selectedFiles: chosen)]
+                }
+                let result = try await withTaskCancellationHandler {
+                    try await worker.value
+                } onCancel: {
+                    worker.cancel()
+                }
+                guard operation == id && !Task.isCancelled else { return }
+                entries = result
+                entryIndex = 0
+                preview = result.first
+            } catch {
+                guard operation == id && !Task.isCancelled else { return }
+                if let required = error as? CommandFileInput {
+                    needed = required
+                } else {
+                    self.error = error.localizedDescription
+                }
+            }
+        }
+    }
+
+    private func choose(_ file: CommandFileInput) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = false
+        panel.message =
+            "Choose a UTF-8 file up to 1 MiB. Review its contents before importing. The pasted path is never opened."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        review(selecting: (file, url))
+    }
+    private func openDraft(_ item: CommandImport) {
+        guard store.canEdit, !store.running else { return }
+        do {
+            var draft = item.request
+            draft.id = UUID()
+            draft.collectionID = nil
+            draft.inheritsCollectionAuth = false
+            try store.editor.update(draft, savedIn: store.workspace)
+            store.selection = draft.id
+            dismiss()
+        } catch { self.error = error.localizedDescription }
+    }
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
@@ -22,40 +108,24 @@ struct CommandImportView: View {
             Text(
                 "Paste one command or a HAR JSON log. Review the selected request before Apply. Unsupported data fails explicitly."
             ).font(.caption).foregroundStyle(.secondary)
-            Toggle("HAR 1.2 JSON (select one captured request)", isOn: $har)
+            Picker("Input mode", selection: $har) {
+                Text("cURL / HTTPie").tag(false)
+                Text("HAR 1.2 JSON").tag(true)
+            }.pickerStyle(.segmented)
             TextEditor(text: $input).font(.system(.body, design: .monospaced)).frame(minHeight: 160)
             Button(parsing ? "Parsing…" : "Preview import") {
-                let snapshot = input
-                let isHAR = har
-                parsing = true
-                error = nil
-                preview = nil
-                parseTask?.cancel()
-                parseTask = Task {
-                    let worker = Task.detached {
-                        try isHAR
-                            ? HARImporter.parse(Data(snapshot.utf8))
-                            : [CommandImporter.parse(snapshot)]
-                    }
-                    do {
-                        let result = try await withTaskCancellationHandler {
-                            try await worker.value
-                        } onCancel: {
-                            worker.cancel()
-                        }
-                        if input == snapshot && !Task.isCancelled {
-                            entries = result
-                            entryIndex = 0
-                            preview = result.first
-                        }
-                    } catch {
-                        if input == snapshot && !Task.isCancelled {
-                            self.error = error.localizedDescription
-                        }
-                    }
-                    parsing = false
-                }
+                review()
             }.disabled(parsing || input.isEmpty)
+            if let needed {
+                Text(needed.localizedDescription).font(.callout)
+                Button("Select replacement file…") { choose(needed) }
+            }
+            if !files.isEmpty {
+                HStack {
+                    Text("Reviewed file inputs: " + String(files.count)).font(.caption)
+                    Button("Clear file inputs") { reset() }
+                }
+            }
             if har && !entries.isEmpty {
                 Picker("Captured request", selection: $entryIndex) {
                     ForEach(entries.indices, id: \.self) { Text(entries[$0].request.name).tag($0) }
@@ -75,6 +145,15 @@ struct CommandImportView: View {
                             Text("The imported auth value will be stored in Keychain on Apply.")
                                 .font(.caption)
                         }
+                        DisclosureGroup(
+                            "Review request data (may contain private text)",
+                            isExpanded: $showDetails
+                        ) {
+                            if showDetails {
+                                Text(verbatim: preview.reviewText).textSelection(.enabled).font(
+                                    .system(.caption, design: .monospaced))
+                            }
+                        }
                         ForEach(Array(preview.warnings.enumerated()), id: \.offset) {
                             Text($0.element).font(.caption).foregroundStyle(.secondary)
                         }
@@ -82,6 +161,7 @@ struct CommandImportView: View {
                 }.frame(maxHeight: 190)
                 HStack {
                     Spacer()
+                    Button("Open as unsaved draft") { openDraft(preview) }.disabled(store.running)
                     Button("Apply Import") {
                         Task { if await store.importCommand(preview) { dismiss() } }
                     }.keyboardShortcut(.defaultAction)
@@ -95,22 +175,11 @@ struct CommandImportView: View {
             input = store.commandImportText
             store.commandImportText = ""
         }
-        .onChange(of: input) { _, _ in
-            parseTask?.cancel()
-            entries = []
-            preview = nil
-            error = nil
-        }
-        .onChange(of: har) { _, _ in
-            parseTask?.cancel()
-            entries = []
-            preview = nil
-            error = nil
-        }
+        .onChange(of: input) { _, _ in reset() }
+        .onChange(of: har) { _, _ in reset() }
         .onDisappear {
-            parseTask?.cancel()
+            reset()
             input = ""
-            preview = nil
         }
     }
 }

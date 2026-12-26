@@ -10,6 +10,7 @@ static inline long rill_digest(void) { return (long)CURLAUTH_DIGEST; }
 // and give each synchronous transfer sole ownership of its callback context.
 CURLcode rill_number(CURL *easy, CURLoption option, long value);
 CURLcode rill_text(CURL *easy, CURLoption option, const char *value);
+CURLcode rill_wire_headers(CURL *easy, void *context, curl_debug_callback debug);
 CURLcode rill_callbacks(CURL *easy, void *context, curl_write_callback write,
                         curl_write_callback header, curl_read_callback read,
                         curl_seek_callback seek, curl_xferinfo_callback progress,

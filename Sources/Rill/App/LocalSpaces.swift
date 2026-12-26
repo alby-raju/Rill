@@ -16,8 +16,7 @@ import SwiftUI
             .appendingPathComponent("Rill", isDirectory: true)
     }
     private static func location(_ id: UUID) -> URL {
-        base.appendingPathComponent("Spaces", isDirectory: true)
-            .appendingPathComponent(id.uuidString, isDirectory: true)
+        LocalSpaceStorage(root: base, id: id).directory
     }
     private static var catalog: [Entry] {
         guard let data = UserDefaults.standard.data(forKey: catalogKey),
@@ -86,26 +85,24 @@ import SwiftUI
         Task {
             guard await store.prepareForSpaceSwitch() else { return }
             let directory = id.map(Self.location) ?? Self.base
-            if let name, let id {
+            if let id {
+                let target = LocalSpaceStorage(root: Self.base, id: id)
                 do {
                     try await Task.detached {
-                        try FileManager.default.createDirectory(
-                            at: directory,
-                            withIntermediateDirectories: true,
-                            attributes: [.posixPermissions: 0o700])
-                        var initial = Workspace()
-                        initial.name = name
-                        try WorkspaceFile.writeNew(
-                            WorkspaceFile.encode(initial),
-                            to: directory.appendingPathComponent("workspace.json"))
+                        if let name { try target.create(name: name) }
+                        try target.verify()
                     }.value
                 } catch {
                     store.importing = false
-                    store.error = error.localizedDescription
+                    store.error =
+                        "Could not open that workspace. Your current workspace remains open. "
+                        + error.localizedDescription
                     return
                 }
-                entries.append(Entry(id: id, name: name))
-                saveCatalog()
+                if let name {
+                    entries.append(Entry(id: id, name: name))
+                    saveCatalog()
+                }
             }
             activeID = id
             UserDefaults.standard.set(id?.uuidString, forKey: Self.activeKey)

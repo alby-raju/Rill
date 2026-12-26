@@ -6,6 +6,7 @@ private final class HTTPieSelection: ObservableObject {
     @Published var ids: Set<String>
     @Published var shape = HTTPieDesktopDocument.Shape.automatic
     @Published var embed = false
+    @Published var editingData = false
     init(_ ids: Set<String>) { self.ids = ids }
 }
 
@@ -14,6 +15,7 @@ private struct HTTPiePicker: View {
     let rows: [HTTPieDesktopDocument.Row]
     var exporting = false
     var canEmbed = false
+    var canRestore = false
     @ViewState private var showPrivate = false
     @ViewState private var filter = ""
 
@@ -37,6 +39,17 @@ private struct HTTPiePicker: View {
                         }
                     Toggle("Embed environment values", isOn: $selection.embed).disabled(!canEmbed)
                 }
+                Toggle("Include Rill editing data for round trips", isOn: $selection.editingData)
+                    .help(
+                        "Includes alternate forms, GraphQL source, media types, timeout and environment parents. Other clients may discard it."
+                    )
+            } else if canRestore {
+                Toggle(
+                    "Restore Rill editing data for unchanged items", isOn: $selection.editingData
+                )
+                .help(
+                    "Includes alternate form fields, GraphQL source, media types, timeout and parent relationships."
+                )
             }
             TextField("Filter items", text: $filter)
                 .textFieldStyle(.roundedBorder)
@@ -75,12 +88,13 @@ private struct HTTPiePicker: View {
 }
 
 extension WorkbenchStore {
-    func selectHTTPie(_ document: HTTPieDesktopDocument) throws -> Set<String>? {
+    func selectHTTPie(_ document: HTTPieDesktopDocument) throws -> (Set<String>, Bool)? {
         guard !document.rows.isEmpty else { throw HTTPieDesktopImportError.invalid }
         return chooseImport(
             document.rows, title: "Choose HTTPie items",
             description:
-                "Review the selected requests, collections and environments before applying them to the current workspace."
+                "Review the selected requests, collections and environments before applying them to the current workspace.",
+            canRestore: document.hasEditingData
         )
     }
     func selectDump(_ archive: ForeignDump) -> Set<String>? {
@@ -89,17 +103,19 @@ extension WorkbenchStore {
             rows, title: "Choose ZIP documents",
             description:
                 "\(archive.skipped) metadata or unrelated file(s) skipped. A failed document blocks the entire selection. No files are extracted."
-        )
+        )?.0
     }
     private func chooseImport(
-        _ rows: [HTTPieDesktopDocument.Row], title: String, description: String
-    ) -> Set<String>? {
+        _ rows: [HTTPieDesktopDocument.Row], title: String, description: String,
+        canRestore: Bool = false
+    ) -> (Set<String>, Bool)? {
         let selection = HTTPieSelection(Set(rows.map(\.id)))
         let alert = NSAlert()
         alert.messageText = title
         alert.informativeText = description
         alert.accessoryView = NSHostingView(
-            rootView: HTTPiePicker(selection: selection, rows: rows).frame(width: 480, height: 288))
+            rootView: HTTPiePicker(selection: selection, rows: rows, canRestore: canRestore).frame(
+                width: 480, height: 320))
         alert.addButton(withTitle: "Cancel")
         let proceed = alert.addButton(withTitle: "Review…")
         let observer = selection.$ids.sink { proceed.isEnabled = !$0.isEmpty }
@@ -107,7 +123,7 @@ extension WorkbenchStore {
         guard alert.runModal() == .alertSecondButtonReturn, !selection.ids.isEmpty else {
             return nil
         }
-        return selection.ids
+        return (selection.ids, selection.editingData)
     }
 
     func exportHTTPie() {
@@ -153,13 +169,18 @@ extension WorkbenchStore {
         let ids = selection.ids
         let shape = selection.shape
         let embedding = selection.embed ? environment : nil
+        let includeEditingData = selection.editingData
         Task {
             do {
                 let bytes = try await Task.detached {
                     guard let destination else {
-                        return try document.encoded(ids, shape: shape, embedding: embedding)
+                        return try document.encoded(
+                            ids, shape: shape, embedding: embedding,
+                            includeEditingData: includeEditingData)
                     }
-                    try document.export(ids, to: destination, shape: shape, embedding: embedding)
+                    try document.export(
+                        ids, to: destination, shape: shape, embedding: embedding,
+                        includeEditingData: includeEditingData)
                     return Data()
                 }.value
                 if destination == nil {

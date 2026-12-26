@@ -126,9 +126,6 @@ public enum PostmanExporter {
             ]
         }
         let mode = input.bodyMode ?? (input.body.isEmpty ? .none : .text)
-        guard mode == .none || (input.method != .GET && input.method != .HEAD) else {
-            throw ForeignExportError.unsupported
-        }
         switch mode {
         case .none: break
         case .text:

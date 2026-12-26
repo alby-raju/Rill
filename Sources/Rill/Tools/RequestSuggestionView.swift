@@ -4,6 +4,8 @@ import SwiftUI
 struct RequestSuggestionView: View {
     @EnvironmentObject private var store: WorkbenchStore
     @SwiftUI.Environment(\.dismiss) private var dismiss
+    @ViewState private var provider = RequestSuggestion.Provider.custom
+    @ViewState private var model = ""
     @ViewState private var address = ""
     @ViewState private var prompt = ""
     @ViewState private var suggestion = ""
@@ -20,29 +22,51 @@ struct RequestSuggestionView: View {
             RillToolHeading(
                 title: "Draft from a description",
                 subtitle:
-                    "Use a local model provider you trust. Only your prompt goes to the configured service. The suggested request stays unsent.",
+                    "Choose a model you trust. Rill shares your prompt without workspace data. Review and edit the request before saving it as an unsent draft.",
                 icon: "text.bubble")
-            HStack {
-                TextField("Local endpoint, e.g. http://127.0.0.1:8080/suggest", text: $address)
-                    .accessibilityLabel("Local provider URL")
-                Button("Remember endpoint") {
-                    do {
-                        let url = try RequestSuggestion.endpoint(address)
-                        RillPreview.preferences.set(url.absoluteString, forKey: Self.key)
-                        feedback = "Endpoint saved on this Mac."
-                    } catch { feedback = error.localizedDescription }
+            Picker("Provider", selection: $provider) {
+                ForEach(RequestSuggestion.Provider.allCases, id: \.self) {
+                    Text($0.rawValue).tag($0)
                 }
-                Button("Forget") {
-                    RillPreview.preferences.removeObject(forKey: Self.key)
-                    address = ""
-                    feedback = ""
+            }.pickerStyle(.segmented).disabled(generating != nil || saving)
+            if provider == .device {
+                Text(
+                    "Requires Apple Intelligence enabled on a compatible Mac running macOS 26 or later."
+                ).font(.caption)
+            } else {
+                HStack {
+                    TextField("Local endpoint, e.g. http://127.0.0.1:8080/suggest", text: $address)
+                        .accessibilityLabel("Local provider URL")
+                    Button("Remember endpoint") {
+                        do {
+                            let url = try RequestSuggestion.endpoint(address)
+                            RillPreview.preferences.set(url.absoluteString, forKey: Self.key)
+                            RillPreview.preferences.set(
+                                provider.rawValue, forKey: Self.key + "Kind")
+                            RillPreview.preferences.set(model, forKey: Self.key + "Model")
+                            feedback = "Provider saved on this Mac."
+                        } catch { feedback = error.localizedDescription }
+                    }
+                    Button("Forget") {
+                        RillPreview.preferences.removeObject(forKey: Self.key)
+                        RillPreview.preferences.removeObject(forKey: Self.key + "Kind")
+                        RillPreview.preferences.removeObject(forKey: Self.key + "Model")
+                        model = ""
+                        address = ""
+                        feedback = ""
+                    }
+                }.disabled(generating != nil || saving)
+                if provider == .ollama {
+                    TextField("Installed model name", text: $model).disabled(
+                        generating != nil || saving)
+                } else {
+                    Text(
+                        verbatim:
+                            #"The provider must accept POST {"prompt":"…"} and return JSON such as {"method":"GET","url":"https://example.test/items"}. Optional fields include name, headers, contentType and body."#
+                    )
+                    .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                 }
-            }.disabled(generating != nil || saving)
-            Text(
-                verbatim:
-                    #"The provider must accept POST {"prompt":"…"} and return JSON such as {"method":"GET","url":"https://example.test/items"}. Optional fields include name, headers, contentType and body."#
-            )
-            .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
+            }
             TextField("Describe the request without secrets", text: $prompt, axis: .vertical)
                 .lineLimit(2...4).disabled(generating != nil || saving)
             HStack {
@@ -52,7 +76,9 @@ struct RequestSuggestionView: View {
                 } else {
                     Button(suggestion.isEmpty ? "Generate" : "Regenerate") {
                         if suggestion.isEmpty { generate() } else { confirm = true }
-                    }.disabled(saving || address.isEmpty || prompt.isEmpty)
+                    }.disabled(
+                        saving || (provider != .device && address.isEmpty)
+                            || (provider == .ollama && model.isEmpty) || prompt.isEmpty)
                 }
                 Text(feedback).font(.caption).lineLimit(2).foregroundStyle(.secondary)
             }
@@ -80,8 +106,24 @@ struct RequestSuggestionView: View {
                             || validated?.text != suggestion)
             }
         }
-        .padding(RillSpacing.sheet).frame(width: 720, height: 560).rillToolControls()
-        .onAppear { address = RillPreview.preferences.string(forKey: Self.key) ?? "" }
+        .padding(RillSpacing.sheet).frame(width: 720, height: 600).rillToolControls()
+        .onChange(of: provider) { _, choice in
+            let remembered =
+                RillPreview.preferences.string(forKey: Self.key + "Kind")
+                ?? RequestSuggestion.Provider.custom.rawValue
+            address =
+                remembered == choice.rawValue
+                ? (RillPreview.preferences.string(forKey: Self.key) ?? "")
+                : choice == .ollama ? "http://127.0.0.1:11434/api/generate" : ""
+        }
+        .onAppear {
+            provider =
+                RequestSuggestion.Provider(
+                    rawValue: RillPreview.preferences.string(forKey: Self.key + "Kind") ?? "")
+                ?? .custom
+            address = RillPreview.preferences.string(forKey: Self.key) ?? ""
+            model = RillPreview.preferences.string(forKey: Self.key + "Model") ?? ""
+        }
         .onDisappear { cancel() }
         .confirmationDialog("Replace your edited suggestion?", isPresented: $confirm) {
             Button("Replace on success", role: .destructive) { generate() }
@@ -99,7 +141,8 @@ struct RequestSuggestionView: View {
         generating = Task {
             defer { if !Task.isCancelled { generating = nil } }
             do {
-                let output = try await RequestSuggestion.generate(endpoint: endpoint, prompt: input)
+                let output = try await RequestSuggestion.generate(
+                    endpoint: endpoint, prompt: input, provider: provider, model: model)
                 try Task.checkCancellation()
                 suggestion = output
             } catch {

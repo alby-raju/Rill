@@ -9,13 +9,15 @@ struct GraphQLComposer: View {
     @ViewState private var revision = UUID()
     @ViewState private var diagnostics = ""
     @ViewState private var problem = false
+    @ViewState private var details = false
+    @ViewState private var legacy = false
     @ViewState private var formatting: Task<Void, Never>?
     private struct Check: Equatable {
         var revision: UUID
-        var query: String
-        var variables: String
-        var operation: String
-        var endpoint: String
+        var query: Data
+        var variables: Data
+        var operation: Data
+        var endpoint: Data
         var environment: RillCore.Environment?
     }
     private var names: [String] { schema?.names ?? [] }
@@ -58,16 +60,17 @@ struct GraphQLComposer: View {
                     TextField("Operation name (optional)", text: binding(\.operationName))
                     Button("Format query") { format(query: true) }
                     Button("Format JSON") { format(query: false) }
+                    Button("Checks…") { details.toggle() }.popover(isPresented: $details) { checks }
                 }.controlSize(.small)
                 Text(diagnostics).font(.caption)
                     .foregroundStyle(problem ? Color.orange : Color.secondary)
                     .lineLimit(2).help(diagnostics).textSelection(.enabled)
                     .task(
                         id: Check(
-                            revision: revision, query: configuration.query,
-                            variables: configuration.variables,
-                            operation: configuration.operationName,
-                            endpoint: request.url, environment: store.environment)
+                            revision: revision, query: Data(configuration.query.utf8),
+                            variables: Data(configuration.variables.utf8),
+                            operation: Data(configuration.operationName.utf8),
+                            endpoint: Data(request.url.utf8), environment: store.environment)
                     ) { await validate() }
                 HSplitView {
                     VStack(alignment: .leading) {
@@ -96,7 +99,7 @@ struct GraphQLComposer: View {
                         isOn: binding(\.introspectOnEndpointChange))
                 }.font(.caption)
                 Text(
-                    "Opt-in automatic introspection may send the selected auth to each edited endpoint. It runs only while this editor is visible; imports disable it. Failed/disabled introspection never retries automatically. Suggestions use the cursor’s schema type (⌃Space). Local checks cover operations, fields, inputs and variables. The server enforces custom directives and scalars."
+                    "Opt-in automatic introspection may send the selected auth to each edited endpoint. It runs only while this editor is visible; imports disable it. Failed/disabled introspection never retries automatically. Suggestions use the cursor’s schema type (⌃Space). Local checks cover operations, fields, inputs and variables. Use Checks for details, custom scalar rules and older servers."
                 ).font(.caption).foregroundStyle(.secondary)
                 HStack {
                     Text(status).font(.caption)
@@ -140,6 +143,48 @@ struct GraphQLComposer: View {
                 }
             }
             .onChange(of: request.graphql?.schemaSnapshot) { _, _ in readSaved() }
+    }
+    private var checks: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Local query checks").font(.headline)
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    Text(diagnostics).textSelection(.enabled).frame(
+                        maxWidth: .infinity, alignment: .leading)
+                    Divider()
+                    Toggle("Use legacy introspection", isOn: $legacy)
+                    Text(
+                        "Omits scalar URLs, OneOf and directive repeatability on the next schema request."
+                    ).font(.caption)
+                    if let activeSchema, !activeSchema.customScalars.isEmpty {
+                        Text("Custom scalar inputs").font(.headline)
+                        Text(
+                            "Local rules apply to literals and variables until the schema reloads. Specification links are never fetched."
+                        ).font(.caption)
+                        ForEach(activeSchema.customScalars, id: \.self) { name in
+                            Picker(
+                                name,
+                                selection: Binding(
+                                    get: { self.schema?.scalarRule(name) ?? .server },
+                                    set: { rule in
+                                        self.schema?.setScalarRule(rule, for: name)
+                                        revision = UUID()
+                                    }
+                                )
+                            ) {
+                                ForEach(GraphQLScalarRule.allCases, id: \.self) { rule in
+                                    Text(rule.rawValue).tag(rule)
+                                }
+                            }
+                            if let url = activeSchema.scalarSpecification(name) {
+                                Text(String(url.prefix(512))).textSelection(.enabled).font(.caption)
+                            }
+                        }
+                    }
+                }
+            }
+            Button("Done") { details = false }
+        }.padding().frame(width: 440, height: 350)
     }
     private func binding<T>(_ key: WritableKeyPath<GraphQLConfiguration, T>) -> Binding<T> {
         Binding(
@@ -279,7 +324,7 @@ struct GraphQLComposer: View {
             do {
                 let data = try await GraphQL.introspect(
                     snapshot, environment: environment, profiles: profiles, secrets: secrets,
-                    tlsProfiles: tls)
+                    tlsProfiles: tls, legacy: legacy)
                 try Task.checkCancellation()
                 guard generation == id, request == snapshot, store.environment == environment,
                     (store.workspace.authProfiles ?? []) == profiles,

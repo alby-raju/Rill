@@ -30,6 +30,7 @@ struct TerminalOptions {
     ]
     var settings: [String: [String]] = [:]
     var words: [String] = []
+    var formatting: [(String, String)] = []
     var configDirectory: URL
     var secureDefault: Bool
     func has(_ key: String) -> Bool { settings[key] != nil }
@@ -62,7 +63,7 @@ struct TerminalOptions {
             env["RILL_HTTP_CONFIG_DIR"].map { URL(fileURLWithPath: $0) }
             ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
                 ".config/rill/http")
-        if !arguments.contains("--no-config") {
+        if !arguments.prefix(while: { $0 != "--" }).contains("--no-config") {
             let file = configDirectory.appendingPathComponent("config.json")
             if FileManager.default.fileExists(atPath: file.path) {
                 struct Defaults: Decodable { var default_options: [String] }
@@ -116,14 +117,16 @@ struct TerminalOptions {
                             || reset == "config"
                     else { throw CLIError.usage("Unknown option reset.") }
                     settings[reset] = nil
+                    formatting.removeAll { $0.0 == reset }
                     if reset == "sorted" || reset == "unsorted" {
-                        settings[reset == "sorted" ? "unsorted" : "sorted"] = ["1"]
+                        flag(reset == "sorted" ? "unsorted" : "sorted")
                     }
                 } else if Self.parameters.contains(name) {
                     guard let argument = pair.count == 2 ? String(pair[1]) : iterator.next() else {
                         throw CLIError.usage("Missing --\(name) value.")
                     }
                     settings[name, default: []].append(argument)
+                    if name == "format-options" { formatting.append((name, argument)) }
                 } else if Self.switches.contains(name), pair.count == 1 {
                     flag(name)
                 } else {
@@ -136,7 +139,11 @@ struct TerminalOptions {
                         throw CLIError.usage("Unknown short option.")
                     }
                     if Self.parameters.contains(name) {
-                        guard let argument = rest.isEmpty ? iterator.next() : String(rest) else {
+                        guard
+                            let argument = rest.isEmpty
+                                ? iterator.next()
+                                : String(rest.first == "=" ? rest.dropFirst() : rest)
+                        else {
                             throw CLIError.usage("Missing option value.")
                         }
                         settings[name, default: []].append(argument)
@@ -148,6 +155,10 @@ struct TerminalOptions {
         }
     }
     private mutating func flag(_ name: String) {
+        if name == "sorted" || name == "unsorted" {
+            let value = name == "sorted" ? "true" : "false"
+            formatting.append((name, "json.sort_keys:\(value),headers.sort:\(value)"))
+        }
         if name == "sorted" { settings["unsorted"] = nil }
         if name == "unsorted" { settings["sorted"] = nil }
         settings[name, default: []].append("1")

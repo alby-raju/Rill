@@ -15,6 +15,31 @@ final class TerminalTransfer {
     var headers: [Field] = []
     var offset = 0
     var body = Data()
+    var uploaded = Data()
+    var sent: [(String, [Field])] = []
+    private var wireBytes = 0
+
+    // Only parse outgoing header blocks. Ignore TLS debug records, proxy tunnels
+    // and credentials supplied invisibly by netrc or a proxy.
+    private func capture(_ bytes: Data) {
+        wireBytes += bytes.count
+        guard wireBytes <= 1024 * 1024, sent.count < 32 else { return }
+        let lines = String(decoding: bytes, as: UTF8.self).components(separatedBy: "\r\n")
+        guard let first = lines.first, first.hasPrefix(request.method + " ") else { return }
+        var fields: [Field] = []
+        for line in lines.dropFirst() {
+            guard let colon = line.firstIndex(of: ":") else { continue }
+            let name = String(line[..<colon])
+            let key = name.lowercased()
+            if key.hasPrefix("proxy-") { continue }
+            if key == "authorization" && request.header(name) == nil && !options.has("auth") {
+                continue
+            }
+            let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+            fields.append(Field(name: name, value: value))
+        }
+        sent.append((first, fields))
+    }
     var headerBytes = 0
     var received = 0
     var error: Error?
@@ -95,12 +120,28 @@ final class TerminalTransfer {
             else { throw CLIError.runtime }
             redirect = target
         }
-        try display.request(request, selection: selection)
         let history =
             options.value("history-print")
             ?? (options.has("all") || options.has("verbose") ? options.selection : "")
-        if history.contains("h") {
-            for (line, fields) in intermediate { try display.headers(line, fields: fields) }
+        var sentIndex = 0
+        for (line, fields) in intermediate {
+            if history.contains("H"), sentIndex + 1 < sent.count {
+                try display.headers(sent[sentIndex].0, fields: sent[sentIndex].1)
+                sentIndex += 1
+            }
+            if history.contains("h") { try display.headers(line, fields: fields) }
+        }
+        if selection.contains("H") {
+            if let (line, fields) = sent.last {
+                try display.headers(line, fields: fields)
+            } else {
+                try display.headers(request.startLine, fields: request.fields)
+            }
+        }
+        if selection.contains("B") && request.body.exists {
+            try display.body(
+                request.body.streaming ? uploaded : request.body.data,
+                mime: request.header("Content-Type"), response: false)
         }
         if selection.contains("h") { try display.headers(statusLine, fields: headers) }
         let isDownload = options.has("download")
@@ -196,7 +237,7 @@ final class TerminalTransfer {
             stoppedEarly = true
             return false
         }
-        let maxBytes = saving || options.has("stream") ? 256 * 1024 * 1024 : 16 * 1024 * 1024
+        let maxBytes = saving || streaming ? 256 * 1024 * 1024 : 16 * 1024 * 1024
         guard prefix + received + chunk.count <= maxBytes else { throw RillError.responseTooLarge }
         received += chunk.count
         if redirect == nil, let sink, !saving || (200...299).contains(status) {
@@ -273,6 +314,12 @@ final class TerminalTransfer {
             let amount = Darwin.read(STDIN_FILENO, pointer, count)
             if amount < 0 && errno == EINTR { continue }
             guard amount >= 0, offset + amount <= 256 * 1024 * 1024 else { break }
+            if !options.quiet
+                && (options.selection.contains("B")
+                    || options.value("history-print")?.contains("B") == true)
+            {
+                uploaded.append(pointer.assumingMemoryBound(to: UInt8.self), count: amount)
+            }
             offset += amount
             return amount
         }
@@ -285,7 +332,8 @@ final class TerminalTransfer {
         let duration = start.duration(to: deadline).components
         let milliseconds =
             Int(duration.seconds) * 1000 + Int(duration.attoseconds / 1_000_000_000_000_000)
-        guard milliseconds > 0, let easy = curl_easy_init() else { throw CLIError.runtime }
+        guard milliseconds > 0 else { throw TerminalFailure.timeout }
+        guard let easy = curl_easy_init() else { throw CLIError.runtime }
         var list: UnsafeMutablePointer<curl_slist>?
         defer {
             curl_easy_cleanup(easy)
@@ -381,15 +429,31 @@ final class TerminalTransfer {
                     transfer.offset = Int(offset)
                     return Int32(CURL_SEEKFUNC_OK)
                 }, { _, _, _, _, _ in Task.isCancelled ? 1 : 0 }, list))
+        if options.selection.contains("H") || options.value("history-print")?.contains("H") == true
+        {
+            try check(
+                rill_wire_headers(easy, context) { _, kind, bytes, count, context in
+                    guard kind == CURLINFO_HEADER_OUT, let bytes, let context, count <= 1024 * 1024
+                    else { return 0 }
+                    Unmanaged<TerminalTransfer>.fromOpaque(context).takeUnretainedValue().capture(
+                        Data(bytes: bytes, count: count))
+                    return 0
+                })
+        }
         let result = curl_easy_perform(easy)
         try Task.checkCancellation()
         if let error { throw error }
+        if result == CURLE_OPERATION_TIMEDOUT
+            || (result == CURLE_ABORTED_BY_CALLBACK && .now >= deadline)
+        {
+            throw TerminalFailure.timeout
+        }
         guard
             result == CURLE_OK || (stoppedEarly && result == CURLE_WRITE_ERROR)
                 || (request.method == "HEAD" && status > 0 && result == CURLE_PARTIAL_FILE
                     && received == 0)
         else {
-            if options.has("debug") || options.has("traceback") {
+            if options.count("quiet") < 2 && (options.has("debug") || options.has("traceback")) {
                 let detail = String(cString: curl_easy_strerror(result))
                 try FileHandle.standardError.write(
                     contentsOf: Data("libcurl \(result.rawValue): \(detail)\n".utf8))
@@ -472,8 +536,9 @@ final class TerminalTransfer {
             let address = scoped ? String(split[1]) : entry
             guard let proxy = URLComponents(string: address),
                 let scheme = proxy.scheme?.lowercased(),
-                ["http", "https", "socks5", "socks5h"].contains(scheme),
-                proxy.host?.isEmpty == false
+                ["http", "https", "socks4", "socks4a", "socks5", "socks5h"].contains(scheme),
+                proxy.host?.isEmpty == false, ["", "/"].contains(proxy.percentEncodedPath),
+                proxy.query == nil, proxy.fragment == nil, (1...65535).contains(proxy.port ?? 80)
             else {
                 throw CLIError.usage("Invalid proxy URL.")
             }

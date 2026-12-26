@@ -93,11 +93,66 @@ import XCTest
         XCTAssertTrue(saved.jar.cookies.first?.isSecure == true)
     }
 
+    func testDigestNeedsTheTerminalSenderAndCanBeClearedWithoutRevealingItsValue() async throws {
+        let root = try directory()
+        let digest = document.replacingOccurrences(of: "bearer", with: "digest")
+            .replacingOccurrences(of: "PRIVATE_TOKEN", with: "user:PRIVATE_PASSWORD")
+            .replacingOccurrences(of: "X-Demo", with: "Accept")
+        let result = try await invoke("import", root, file: put(digest, in: root))
+        XCTAssertTrue(result.contains("authorization"))
+        let inspect = try await invoke("inspect", root)
+        XCTAssertEqual(inspect, result)
+        let session = root.appendingPathComponent("saved.rill")
+        let key = root.appendingPathComponent("sessions/session.key")
+        let original = try Data(contentsOf: session)
+        XCTAssertNil(original.range(of: Data("PRIVATE".utf8)))
+        XCTAssertThrowsError(try PersistentCookieSession(file: session, keyFile: key))
+        do {
+            let saved = try PersistentCookieSession(
+                file: session, keyFile: key, persistHeaders: [], terminal: true, readOnly: true)
+            XCTAssertEqual(saved.digest, "user:PRIVATE_PASSWORD")
+            XCTAssertEqual(saved.editingHeaders, ["accept": "PRIVATE_HEADER"])
+            XCTAssertThrowsError(try saved.save())
+            XCTAssertEqual(try Data(contentsOf: session), original)
+        }
+        _ = try await invoke("remove-header", root, name: "Authorization")
+        let saved = try PersistentCookieSession(file: session, keyFile: key)
+        XCTAssertNil(saved.digest)
+        XCTAssertEqual(saved.editingHeaders, ["accept": "PRIVATE_HEADER"])
+    }
+
+    func testImportedRepeatsKeepWireOrderAndReplaceTogether() async throws {
+        let root = try directory()
+        let repeated = document.replacingOccurrences(
+            of: #"{"type":"bearer","raw_auth":"PRIVATE_TOKEN"}"#, with: "{}"
+        )
+        .replacingOccurrences(
+            of: #""value":"PRIVATE_HEADER"}"#,
+            with:
+                #""value":"PRIVATE_HEADER"},{"name":"x-demo","value":"PRIVATE_EDIT"},{"name":"Authorization","value":"Bearer PRIVATE_TOKEN"}"#
+        )
+        let report = try await invoke("import", root, file: put(repeated, in: root))
+        XCTAssertEqual(report.components(separatedBy: "x-demo").count, 3)
+        let session = root.appendingPathComponent("saved.rill")
+        let key = root.appendingPathComponent("sessions/session.key")
+        do {
+            let saved = try PersistentCookieSession(
+                file: session, keyFile: key, persistHeaders: [], terminal: true, readOnly: true)
+            XCTAssertEqual(saved.editingHeaders["x-demo"], "PRIVATE_HEADER")
+            XCTAssertEqual(saved.extraValues, ["x-demo": ["PRIVATE_EDIT"]])
+        }
+        _ = try await invoke("set-header", root, file: put("replacement", in: root), name: "x-demo")
+        let saved = try PersistentCookieSession(file: session, keyFile: key)
+        XCTAssertEqual(saved.editingHeaders["x-demo"], "replacement")
+        XCTAssertTrue(saved.extraValues.isEmpty)
+    }
+
     func testBasicImportAndUnsupportedInputsFailWithoutWritingNewSession() async throws {
         let root = try directory()
         for invalid in [
             document.replacingOccurrences(of: "3.2.4", with: "3.0.0"),
             document.replacingOccurrences(of: "bearer", with: "digest"),
+            document.replacingOccurrences(of: "bearer", with: "third-party"),
             document.replacingOccurrences(of: "X-Demo", with: "Cookie"),
             document.replacingOccurrences(of: "\"domain\":null", with: "\"domain\":\"other.test\""),
             document.replacingOccurrences(

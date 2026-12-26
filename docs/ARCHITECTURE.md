@@ -42,6 +42,10 @@ HTTP, collection, matrix, load and CLI commands share RillCore preparation and w
 
 `WorkspaceSession` coordinates revision-aware metadata and Keychain operations. `WorkspaceFile` validates portable documents and uses atomic writes; stale revisions must fail without overwriting newer data. Editor checkpoints are separate from saved requests, with an explicit recovery window and Save/Discard/Cancel flow. Imports preview and regenerate identities before applying.
 
+URLSession handles the shared HTTP workflow except for payload-bearing GET and HEAD, which use a bounded HTTP/1.1 connection through Network.framework. Both paths use the same frozen request, trust profiles, cookie scope, contract checks, response limits and atomic download writer. The dedicated path requests identity response coding and rejects ambiguous framing. The [terminal sender](TERMINAL-INTEGRATION.md) remains separate.
+
+[Account sync](ACCOUNT-SYNC.md) and manual folder exchange share a portable selection, conflict plan and revision-aware local repository. Account transfers also check strong server revisions. Network providers cannot supply a local credential destination. Automatic sync requires a reviewed first transfer and explicit opt-in. The local suggestion providers and update checks use isolated sessions and do not reuse request state.
+
 Credentials belong in Keychain, not exported workspaces. Entered URLs, bodies, field/environment values and schema examples can still be sensitive plain text. Reporting/sharing/diagnostic models are allowlisted separately from explicit raw exports. Preserve that distinction when adding fields.
 
 ## Native UI boundaries

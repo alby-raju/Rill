@@ -53,7 +53,7 @@ struct CodeEditor: View {
                 graphQLSchema: graphQLSchema, hint: $hint
             )
             .accessibilityLabel(label)
-            if graphQLSchema != nil, let hint, hint.source == text {
+            if graphQLSchema != nil, let hint, hint.source.utf8.elementsEqual(text.utf8) {
                 ScrollView(.horizontal) {
                     HStack {
                         ForEach(hint.candidates, id: \.self) { item in
@@ -120,7 +120,7 @@ private struct NativeCodeEditor: NSViewRepresentable {
         coordinator.parent = self
         guard let view = coordinator.view else { return }
         (view as? MessageTextView)?.baseURL = baseURL
-        if view.string != text {
+        if !view.string.utf8.elementsEqual(text.utf8) {
             coordinator.applying = true
             let range = NSRange(location: 0, length: (view.string as NSString).length)
             view.insertText(text, replacementRange: range)
@@ -198,7 +198,7 @@ private struct NativeCodeEditor: NSViewRepresentable {
                 try? await Task.sleep(for: .milliseconds(140))
                 guard !Task.isCancelled else { return }
                 let task = Task.detached(priority: .userInitiated) {
-                    schema.completions(before: before, prefix: partial)
+                    schema.completions(before: before, prefix: partial, after: String(text[end...]))
                 }
                 let candidates = await withTaskCancellationHandler {
                     await task.value
@@ -206,12 +206,13 @@ private struct NativeCodeEditor: NSViewRepresentable {
                     task.cancel()
                 }
                 guard !Task.isCancelled, let self, let view,
-                    view.string == text, view.selectedRange() == selection,
+                    view.string.utf8.elementsEqual(text.utf8), view.selectedRange() == selection,
                     !candidates.isEmpty && candidates != [partial]
                 else { return }
                 parent.hint = GraphQLHint(source: text, candidates: candidates) {
                     [weak self, weak view] item in
-                    guard let self, let view, view.string == text, view.selectedRange() == selection
+                    guard let self, let view, view.string.utf8.elementsEqual(text.utf8),
+                        view.selectedRange() == selection
                     else { return }
                     self.parent.hint = nil
                     view.window?.makeFirstResponder(view)
@@ -283,7 +284,8 @@ private struct NativeCodeEditor: NSViewRepresentable {
             if let schema = parent.graphQLSchema, charRange.location <= 128 * 1024 {
                 return schema.completions(
                     before: source.substring(to: charRange.location),
-                    prefix: source.substring(with: charRange))
+                    prefix: source.substring(with: charRange),
+                    after: source.substring(from: NSMaxRange(charRange)))
             }
             let hasOpening =
                 charRange.location >= 2

@@ -13,6 +13,8 @@ struct ResponseBodyPreview: View {
     @ViewState private var preview: String?
     @ViewState private var completeText: String?
     @ViewState private var render = false
+    @ViewState private var simple = false
+    @ViewState private var styled: IsolatedHTML?
     @ViewState private var rendered: RenderedHTML?
     @ViewState private var renderError: String?
     private func menu(_ url: URL) -> NSMenu {
@@ -33,9 +35,13 @@ struct ResponseBodyPreview: View {
                         linkMenu: menu)
                 }
                 if kind == .html {
+                    if render {
+                        Toggle("Reader", isOn: $simple).toggleStyle(.checkbox).controlSize(.small)
+                            .help("Use the native text reader without document styling")
+                    }
                     Toggle("Render", isOn: $render).toggleStyle(.checkbox).controlSize(.small)
                         .help(
-                            "Render text, layout and links without loading scripts, stylesheets or remote resources"
+                            "Toggle source and offline HTML with local styles. Scripts and external resources are blocked."
                         )
                         .disabled(
                             exchange.body.count > 2 * 1024 * 1024
@@ -69,7 +75,10 @@ struct ResponseBodyPreview: View {
                 }
             } else {
                 if render && kind == .html {
-                    if let rendered {
+                    if !simple, let styled {
+                        IsolatedHTMLView(
+                            html: styled, fontSize: fontSize, findTrigger: findTrigger, menu: menu)
+                    } else if simple, let rendered {
                         RenderedMessageView(
                             html: rendered, fontSize: fontSize, linkMenu: menu,
                             findTrigger: findTrigger)
@@ -95,11 +104,15 @@ struct ResponseBodyPreview: View {
                 }
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .task(id: render) {
-                guard render, rendered == nil else { return }
+            .task(id: render ? (simple ? 2 : 1) : 0) {
+                guard render, simple ? rendered == nil : styled == nil else { return }
                 renderError = nil
-                let work = Task.detached(priority: .userInitiated) { [exchange] in
-                    try RenderedHTML(exchange.text, baseURL: exchange.url)
+                let work = Task.detached(priority: .userInitiated) {
+                    [exchange, simple] () throws -> (RenderedHTML?, IsolatedHTML?) in
+                    if simple {
+                        return (try RenderedHTML(exchange.text, baseURL: exchange.url), nil)
+                    }
+                    return (nil, try IsolatedHTML(exchange.text, baseURL: exchange.url))
                 }
                 let result = await withTaskCancellationHandler {
                     await work.result
@@ -108,7 +121,9 @@ struct ResponseBodyPreview: View {
                 }
                 guard !Task.isCancelled else { return }
                 switch result {
-                case .success(let html): rendered = html
+                case .success(let result):
+                    if let html = result.0 { rendered = html }
+                    if let document = result.1 { styled = document }
                 case .failure(let error): renderError = error.localizedDescription
                 }
             }
@@ -124,7 +139,7 @@ struct ResponseBodyPreview: View {
                     default: text = exchange.previewText(pretty: pretty)
                     }
                     let complete =
-                        exchange.previewIsTruncated && exchange.bodyWasTruncated != true
+                        exchange.bodyWasTruncated != true
                             && exchange.body.count <= 8 * 1024 * 1024 && kind != .image
                             && kind != .binary
                         ? String(data: exchange.body, encoding: .utf8) : nil

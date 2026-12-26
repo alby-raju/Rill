@@ -12,7 +12,7 @@ Open **Workspace tools** from the sidebar or **Workspace → Browse Tools…**. 
 | Bulk request actions | Command-click individuals or Shift-click a range. Use the selection menu to duplicate, copy, move, or delete | Select all visible requests is under Collection actions. Moving retains request IDs, pinned tabs, and drafts. Deleting confirms the selected count and affected drafts. |
 | Tab controls | Close one/all/left/right, one bulk Save All/Discard Changes/Cancel prompt | Explicit bulk actions include pinned tabs. Closing never deletes saved requests; Cancel keeps the whole target set open. |
 | Editors | Native undo, find, wrap, zoom, JSON/template styling/completion and lossless JSON formatting | Completion is not a language server. File uploads require local reselection if identity/size/time changes. |
-| HTTP | Standard and custom HTTP methods, repeated query fields, ordered header merging, raw/form/multipart/binary bodies | GET/HEAD payloads are rejected by this transport. Header/body representability is validated before send. Redirects are same-origin only; timeout is 1–300 seconds. |
+| HTTP | Standard and custom HTTP methods, repeated query fields, ordered header merging, raw/form/multipart/binary bodies | Explicit GET/HEAD payloads use a dedicated HTTP/1.1 connection. Header/body representability is validated before send. Redirects are same-origin only; timeout is 1–300 seconds. |
 | Cookies | Automatic capture and replay for matching Workbench HTTP sends. Cookie Manager can filter, reveal, delete, or clear cookies | Private in-memory jar clears on quit. Collection/matrix runners offer run-local cookies, and file runs use `--cookies`. Each run/environment gets an isolated jar, separate from Workbench. Development-source ad-hoc requests can reuse an encrypted cookie session scoped to one origin. |
 | Authentication | Basic, Bearer, header/query API key, reusable profiles, named Keychain secrets, client-credentials OAuth and browser PKCE | Providers may have additional requirements. CLI OAuth is client credentials; PKCE remains desktop/browser-assisted. |
 | TLS | System trust, custom DER/PEM anchors, local Keychain identities and scoped PEM/PKCS#12 file-run identities | No silent insecure fallback. Explicit insecure profiles need per-send confirmation; saved-profile CLI execution also requires `--allow-insecure`; file runs have explicit `--insecure`. OAuth uses its separate system-trust transport. |
@@ -89,9 +89,9 @@ Git init/status/export/commit operate only on an explicitly selected portable ch
 
 Developer ID signing/notarization are deferred. Fresh supported-Mac installs, upgrades/Keychain behavior, VoiceOver/keyboard/contrast/reduced motion, independent real services and full capability sign-off remain separate release gates. See [RELEASE.md](RELEASE.md) and [ROADMAP.md](../ROADMAP.md).
 
-### Collection import and navigation (0.4.4 development)
+### Collection import and navigation
 
-Explicitly empty GET/HEAD raw bodies in Postman and HTTPie Desktop JSON imports become explicit no-body requests, with an import warning. Nonempty or structured GET/HEAD bodies are rejected; payloads are not silently discarded. The desktop and native file runner retain this restriction.
+Imports retain the distinction between omitted, empty and nonempty text bodies, including GET and HEAD. See the [exchange guide](DESKTOP-EXCHANGE.md) and [wire tests](../Tests/RillCoreTests/HTTP/PayloadReadTests.swift).
 
 Sidebar collection headers can be collapsed and expanded. Their state is saved locally; search temporarily expands collections without overwriting the saved state. Selection and the open request editor remain independent of sidebar expansion.
 

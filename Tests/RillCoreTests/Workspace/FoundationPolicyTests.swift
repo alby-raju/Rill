@@ -63,7 +63,8 @@ final class FoundationPolicyTests: XCTestCase {
         XCTAssertThrowsError(try RequestEngine.prepare(draft, environment: nil))
         draft.auth = .none
         draft.headers = [
-            Field(name: "X-Test", value: "first"), Field(name: "x-test", value: "second"),
+            Field(name: "X-Test", value: "first"),
+            Field(name: "x-test", value: "second\r\nInjected: yes"),
         ]
         XCTAssertThrowsError(try RequestEngine.prepare(draft, environment: nil))
     }

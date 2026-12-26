@@ -14,6 +14,7 @@ import UniformTypeIdentifiers
             guard !loading, !installationFixture, workspace.needsSave(comparedTo: oldValue) else {
                 return
             }
+            syncGeneration = UUID()
             let changedContext =
                 (try? resolvedEnvironment(in: oldValue)) != environment
                 || workspace.selectedEnvironmentID != oldValue.selectedEnvironmentID
@@ -133,6 +134,9 @@ import UniformTypeIdentifiers
     @Published var showForeignScripts = false
     @Published var showCommandImport = false
     var commandImportText = ""
+    @Published var defaultRequestScheme = "https" {
+        didSet { preferences.set(defaultRequestScheme, forKey: "defaultRequestScheme") }
+    }
     @Published var showCommandExport = false
     @Published var showRunner = false
     @Published var showAPITools = false
@@ -193,6 +197,8 @@ import UniformTypeIdentifiers
     private let visualPreview: Bool
     private var installationFixture = false
 
+    private(set) var syncGeneration = UUID()
+    lazy var accountSync = AccountController(preferences: preferences, path: directory.path)
     private var folderSyncKey: String { "FolderSync/" + directory.path }
     var linkedFolder: FolderSyncLink? {
         guard allowsLocalSpaces, let data = preferences.data(forKey: folderSyncKey) else {
@@ -205,6 +211,21 @@ import UniformTypeIdentifiers
         guard canEdit, allowsLocalSpaces else { return }
         preferences.removeObject(forKey: folderSyncKey)
     }
+    func publish(_ item: SyncAccount.Review, using account: SyncAccount) async throws
+        -> FolderSyncLink
+    {
+        guard allowsLocalSpaces, canEdit, !running, persistenceAvailable, dirtyCount == 0,
+            !hasUnsavedChanges
+        else { throw EditingError.unsavedChanges }
+        importing = true
+        defer { importing = false }
+        try await persistence.requireCurrentRevision()
+        try Task.checkCancellation()
+        guard !hasUnsavedChanges, dirtyCount == 0 else { throw EditingError.unsavedChanges }
+        let recovery = syncRecovery.appendingPathComponent(UUID().uuidString + ".rillbackup")
+        return try await account.publish(item, current: workspace, recovery: recovery)
+    }
+
     func transfer(_ plan: WorkspaceFolderSync) async throws -> FolderSyncLink {
         guard allowsLocalSpaces, canEdit, !running, persistenceAvailable,
             dirtyCount == 0
@@ -235,7 +256,9 @@ import UniformTypeIdentifiers
             persistenceHealth = .saved
             _ = await checkpoint()
         }
-        preferences.set(try JSONEncoder().encode(link), forKey: folderSyncKey)
+        if plan.folder.isFileURL {
+            preferences.set(try JSONEncoder().encode(link), forKey: folderSyncKey)
+        }
         return link
     }
 
@@ -281,6 +304,9 @@ import UniformTypeIdentifiers
         persistence = WorkspaceSession(url: directory.appendingPathComponent("workspace.json"))
         editorPersistence = EditorSessionPersistence(
             url: directory.appendingPathComponent("editor-session.json"))
+        if preferences.string(forKey: "defaultRequestScheme") == "http" {
+            defaultRequestScheme = "http"
+        }
         #if DEBUG
             if let preview {
                 workspace = Workspace()
@@ -331,6 +357,14 @@ import UniformTypeIdentifiers
         Task {
             defer { loading = false }
             do {
+                if directory.deletingLastPathComponent().lastPathComponent == "Spaces",
+                    let id = UUID(uuidString: directory.lastPathComponent)
+                {
+                    let target = LocalSpaceStorage(
+                        root: directory.deletingLastPathComponent().deletingLastPathComponent(),
+                        id: id)
+                    try await Task.detached { try target.verify() }.value
+                }
                 workspace = try await persistence.open()
                 startupStatus = "Restoring your workspace…"
                 persistenceHealth = .saved
@@ -419,10 +453,6 @@ import UniformTypeIdentifiers
     func update(_ request: RequestDraft) {
         var request = request
         let profile = workspace.collections.first { $0.id == request.collectionID }?.authProfileID
-        if request.inheritsCollectionAuth == true, request.collectionID == nil {
-            request.inheritsCollectionAuth = nil
-            request.authProfileID = nil
-        }
         request.updateInheritedProfile(profile)
         // A field may commit an unchanged value as focus moves to the response.
         guard canEdit, request.id == selection, request != selected else { return }
@@ -726,7 +756,14 @@ import UniformTypeIdentifiers
         saveGeneration = UUID()
         defer { importing = false }
         var updated = workspace
-        for draft in drafts {
+        for var draft in drafts {
+            // Keep unfinished URLs editable. Expand valid shorthand once so
+            // saved runs share the same address as desktop Send.
+            if let address = try? CommandImporter.desktopAddress(
+                draft.url, defaultScheme: defaultRequestScheme)
+            {
+                draft.url = address
+            }
             if let index = updated.requests.firstIndex(where: { $0.id == draft.id }) {
                 updated.requests[index] = draft
             } else {
@@ -774,7 +811,19 @@ import UniformTypeIdentifiers
         return true
     }
     func send() {
-        guard canEdit, !running, let draft = selected else { return }
+        guard canEdit, !running, var draft = selected else { return }
+        do {
+            let address = try CommandImporter.desktopAddress(
+                draft.url, defaultScheme: defaultRequestScheme)
+            if address != draft.url {
+                draft.url = address
+                update(draft)
+                guard selected == draft else { return }
+            }
+        } catch {
+            self.error = error.localizedDescription
+            return
+        }
         let environment: RillCore.Environment?
         do { environment = try resolvedEnvironment(in: workspace) } catch {
             self.error = error.localizedDescription
@@ -1319,11 +1368,13 @@ import UniformTypeIdentifiers
                         return try HTTPieDesktopDocument(data: data ?? Data())
                     }
                     .value
-                    guard let selected = try selectHTTPie(document) else {
+                    guard let (selected, restore) = try selectHTTPie(document) else {
                         return
                     }
                     plan = try await Task.detached {
-                        try ForeignImportPlan(document.imported(selected), current: current)
+                        try ForeignImportPlan(
+                            document.imported(selected, restoreEditingData: restore),
+                            current: current)
                     }.value
                 } else if let file, format != .bruno, file.pathExtension.lowercased() == "zip" {
                     let dump = try await Task.detached {

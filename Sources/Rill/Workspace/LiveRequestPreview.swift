@@ -10,20 +10,24 @@ struct LiveRequestPreview: View {
         var profiles: [AuthenticationProfile]
         var representation: RequestRepresentation?
         var reveal: Bool
+        var revision: Int
     }
     private enum State {
-        case empty, waiting, ready(RequestPreview), rendered(LiveRequestRepresentation, Input),
+        case empty, waiting, ready(RequestPreview, Input), rendered(
+            LiveRequestRepresentation, Input),
             problem(String)
     }
     @ViewState private var state = State.empty
     @ViewState private var representation: RequestRepresentation? = nil
     @ViewState private var reveal = false
+    @ViewState private var revision = 0
+    @ViewState private var complete: CompleteRequestPreview.Input?
 
     var body: some View {
         let input = Input(
             request: store.selected, environment: store.environment,
             profiles: store.workspace.authProfiles ?? [],
-            representation: representation, reveal: reveal)
+            representation: representation, reveal: reveal, revision: revision)
         ScrollView {
             VStack(alignment: .leading, spacing: 14) {
                 HStack {
@@ -46,6 +50,16 @@ struct LiveRequestPreview: View {
                                 "Show query, custom header and body data. They may contain secrets."
                             )
                     }
+                }
+                if let draft = input.request, !draft.url.isEmpty {
+                    Button("Complete request…") {
+                        complete = CompleteRequestPreview.Input(
+                            request: draft, environment: input.environment,
+                            profiles: input.profiles, secrets: store.workspace.namedSecrets ?? [],
+                            cookies: store.cookieJar)
+                    }.help(
+                        "Review before reading uploads, cookies, masked values and Keychain secrets"
+                    )
                 }
                 switch state {
                 case .empty:
@@ -71,6 +85,9 @@ struct LiveRequestPreview: View {
                             MessageToolsButton(
                                 readOnly: content.text, kind: .text,
                                 baseURL: content.snapshot.summary.url, linkMenu: links)
+                            Button("Export…") {
+                                MessageClipboard.export("preview.txt") { Data(content.text.utf8) }
+                            }
                             Button("Copy") {
                                 NSPasteboard.general.clearContents()
                                 NSPasteboard.general.setString(content.text, forType: .string)
@@ -106,7 +123,9 @@ struct LiveRequestPreview: View {
                         }
                         Button("Export with options…") { store.showCommandExport = true }
                     }
-                case .ready(let snapshot):
+                case .ready(_, let captured) where captured != input:
+                    ProgressView().controlSize(.small)
+                case .ready(let snapshot, _):
                     let summary = snapshot.summary
                     HStack {
                         Text(summary.method).font(.system(.callout, design: .monospaced).bold())
@@ -156,11 +175,23 @@ struct LiveRequestPreview: View {
                 }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(18)
         }
+        .sheet(item: $complete) { CompleteRequestPreview(input: $0) }
+        // Swift String equality normalizes canonical Unicode. A byte-changing edit
+        // must still invalidate the exact preview and dismiss a sensitive snapshot.
+        .onReceive(store.$editor.dropFirst()) { _ in
+            revision &+= 1
+            complete = nil
+        }
+        .onReceive(store.$workspace.dropFirst()) { _ in
+            revision &+= 1
+            complete = nil
+        }
         .onChange(of: store.selection) { reveal = false }
         .onChange(of: store.workspace.selectedEnvironmentID) { reveal = false }
         .onDisappear {
             reveal = false
             state = .empty
+            complete = nil
         }
         .task(id: input) {
             guard let draft = input.request,
@@ -198,7 +229,7 @@ struct LiveRequestPreview: View {
                     task.cancel()
                 }
                 try Task.checkCancellation()
-                state = .ready(result)
+                state = .ready(result, input)
             } catch {
                 if !Task.isCancelled { state = .problem(error.localizedDescription) }
             }
