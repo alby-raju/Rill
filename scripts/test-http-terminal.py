@@ -683,9 +683,10 @@ def check(binary, root, origin, tls):
             assert b"HTTP/1.0 200" in result
         session = ["--verify", tls / "ca.pem"]
         echo = secure + "session-echo"
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.minimum_version = ssl.TLSVersion.TLSv1_2
+        context.load_cert_chain(tls / "server.pem", tls / "server.key")
         with ThreadingHTTPServer(("127.0.0.1", 0), EncryptedProxy) as proxy:
-            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-            context.load_cert_chain(tls / "server.pem", tls / "server.key")
             proxy.socket = context.wrap_socket(proxy.socket, server_side=True)
             proxy.connected = False
             threading.Thread(target=proxy.serve_forever, daemon=True).start()
@@ -709,8 +710,6 @@ def check(binary, root, origin, tls):
             finally:
                 proxy.shutdown()
         with ThreadingHTTPServer(("127.0.0.1", 0), Receiver) as authentication:
-            context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-            context.load_cert_chain(tls / "server.pem", tls / "server.key")
             authentication.socket = context.wrap_socket(authentication.socket, server_side=True)
             threading.Thread(target=authentication.serve_forever, daemon=True).start()
             try:
