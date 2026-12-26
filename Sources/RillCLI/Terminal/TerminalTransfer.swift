@@ -449,7 +449,8 @@ final class TerminalTransfer {
                     return 0
                 })
         }
-        let result = curl_easy_perform(easy)
+        var tlsError: UInt32 = 0
+        let result = rill_perform(easy, &tlsError)
         try Task.checkCancellation()
         if let error { throw error }
         if result == CURLE_OPERATION_TIMEDOUT
@@ -463,7 +464,11 @@ final class TerminalTransfer {
                     && received == 0)
         else {
             if options.count("quiet") < 2 && (options.has("debug") || options.has("traceback")) {
-                let detail = String(cString: curl_easy_strerror(result))
+                var detail = String(cString: curl_easy_strerror(result))
+                if result == CURLE_SSL_CONNECT_ERROR {
+                    if tlsError != 0 { detail += String(format: " (TLS error %08X)", tlsError) }
+                    detail += " · " + String(cString: curl_version())
+                }
                 try FileHandle.standardError.write(
                     contentsOf: Data("libcurl \(result.rawValue): \(detail)\n".utf8))
             }

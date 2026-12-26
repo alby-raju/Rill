@@ -51,7 +51,8 @@ def main():
         page += 1
     runs = api(f"repos/{repository}/commits/{sha}/check-runs?per_page=100")["check_runs"]
     required = {
-        "Build and test on macOS",
+        "PR validation",
+        "Release compatibility",
         "Dependency vulnerability scan",
         "CodeQL / swift",
         "CodeQL / python",

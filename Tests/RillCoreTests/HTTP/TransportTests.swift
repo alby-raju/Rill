@@ -65,8 +65,8 @@ import XCTest
             jar.match(session, for: URL(string: "https://example.invalid/echo")!), .differentHost)
         XCTAssertEqual(
             jar.match(session, for: URL(string: try draft("/echo-other").url)!), .differentPath)
-        let secure = try XCTUnwrap(jar.cookies.first { $0.name == "private" })
-        XCTAssertEqual(jar.match(secure, for: url), .requiresHTTPS)
+        // Foundation may discard a Secure cookie issued over HTTP. Either way
+        // the account request must send only the session cookie.
         let exchange = try await WorkflowEngine.execute(next, variables: [:], cookieJar: jar)
             .exchange
         let object = try XCTUnwrap(

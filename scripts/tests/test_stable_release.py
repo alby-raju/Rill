@@ -81,7 +81,8 @@ class StableReleaseTests(unittest.TestCase):
             "check_runs": [
                 {"name": name, "conclusion": "success", "app": {"slug": "github-actions"}}
                 for name in (
-                    "Build and test on macOS",
+                    "PR validation",
+                    "Release compatibility",
                     "Dependency vulnerability scan",
                     "CodeQL / swift",
                     "CodeQL / python",
@@ -103,6 +104,18 @@ class StableReleaseTests(unittest.TestCase):
                 [*valid, [{"ref": "refs/tags/" + TAG}]],
                 [*valid, [], [{"tag_name": "other"}] * 100, [{"tag_name": TAG}]],
                 [*valid, [], [], {"check_runs": checks["check_runs"][:-1]}],
+                [
+                    *valid,
+                    [],
+                    [],
+                    {
+                        "check_runs": [
+                            run
+                            for run in checks["check_runs"]
+                            if run["name"] != "Release compatibility"
+                        ]
+                    },
+                ],
             ):
                 with (
                     patch.object(validator, "api", side_effect=replies),

@@ -22,9 +22,20 @@ def openssl(*args):
     )
 
 
+# The system LibreSSL and Homebrew OpenSSL defaults differ. Make the CA,
+# key usages and chain identifiers explicit for strict X.509 verification.
+(root / "root.cnf").write_text(
+    "[req]\ndistinguished_name=dn\nx509_extensions=ca\n[dn]\n[ca]\n"
+    "basicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign,cRLSign\n"
+    "subjectKeyIdentifier=hash\n"
+)
+identifiers = "subjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always\n"
 openssl(
     "req",
+    "-config",
+    "root.cnf",
     "-x509",
+    "-sha256",
     "-newkey",
     "rsa:2048",
     "-nodes",
@@ -54,7 +65,8 @@ for kind, usage, subject in [
         kind + ".csr",
     )
     extension = (
-        "basicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage="
+        identifiers
+        + "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage="
         + usage
         + "\n"
     )
@@ -155,7 +167,8 @@ openssl(
     "intermediate.csr",
 )
 (root / "intermediate.ext").write_text(
-    "basicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign,cRLSign\n"
+    identifiers
+    + "basicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign,cRLSign\n"
 )
 openssl(
     "x509",
@@ -224,6 +237,18 @@ if sys.argv[2:] == ["--materials-only"]:
 
 
 class Server(ThreadingHTTPServer):
+    def get_request(self):
+        # TCPServer otherwise drops accept-time handshake failures silently.
+        try:
+            return super().get_request()
+        except ssl.SSLError as error:
+            print(
+                f"TLS port {self.server_port}: {error.reason}, "
+                f"verify={getattr(error, 'verify_code', None)}",
+                flush=True,
+            )
+            raise
+
     def server_bind(self):
         TCPServer.server_bind(self)
         self.server_name = "127.0.0.1"
@@ -263,12 +288,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_error(413)
                 return
             body = self.rfile.read(length)
-        elif self.path == "/session-echo":
+        elif self.path in ("/session-echo", "/echo/account"):
             body = json.dumps({"headers": dict(self.headers)}).encode()
         else:
             body = b'{"message":"TLS fixture"}'
         self.send_response(status)
+        if self.path == "/echo/secure-login":
+            self.send_header("Set-Cookie", "private=secret; Path=/echo; Secure; HttpOnly")
         self.send_header("X-Fixture", "RillTLS")
+        self.send_header("X-Fixture-TLS", self.connection.version())
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.end_headers()
@@ -286,9 +314,17 @@ for port, require_client in [(18750, False), (18751, True), (18752, True)]:
     if require_client:
         context.load_verify_locations(root / "ca.pem")
         context.verify_mode = ssl.CERT_REQUIRED
+        # OpenSSL 4.1 offers 33 signature schemes in a TLS 1.3 CertificateRequest.
+        # Apple's LibreSSL 3.3.6 rejects that list before it sends any identity.
+        # Advertise the schemes for our RSA and P-256 keys. Keep TLS negotiation,
+        # server authentication and mandatory client chain verification intact.
+        if hasattr(context, "set_client_sigalgs"):
+            context.set_client_sigalgs(
+                "rsa_pss_rsae_sha256:ecdsa_secp256r1_sha256:rsa_pkcs1_sha256"
+            )
     server = Server(("127.0.0.1", port), Handler)
     server.socket = context.wrap_socket(server.socket, server_side=True)
     servers.append(server)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-print("TLS fixtures ready", flush=True)
+print(f"TLS fixtures ready ({ssl.OPENSSL_VERSION})", flush=True)
 threading.Event().wait()

@@ -11,6 +11,7 @@ static inline long rill_digest(void) { return (long)CURLAUTH_DIGEST; }
 CURLcode rill_number(CURL *easy, CURLoption option, long value);
 CURLcode rill_text(CURL *easy, CURLoption option, const char *value);
 void rill_select_pem_backend(void);
+CURLcode rill_perform(CURL *easy, unsigned int *tls_error);
 CURLcode rill_key_pem(CURL *easy, const void *data, size_t length);
 CURLcode rill_wire_headers(CURL *easy, void *context, curl_debug_callback debug);
 CURLcode rill_callbacks(CURL *easy, void *context, curl_write_callback write,

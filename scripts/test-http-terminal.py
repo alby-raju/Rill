@@ -608,39 +608,58 @@ def check(binary, root, origin, tls):
             status=1,
         )
         run("--ignore-netrc", secure, status=1)
-        run(
-            "--debug",
-            "--verify",
-            tls / "ca.pem",
-            "--cert",
-            tls / "client.pem",
-            "--cert-key",
-            tls / "client-encrypted.pem",
-            "--cert-key-pass",
-            " rill-fixture ",
-            "--check-status",
-            "https://localhost:18751/client-rsa",
-        )
         encrypted_pair = root / "encrypted-combined.pem"
         encrypted_pair.write_bytes(
             (tls / "client.pem").read_bytes() + (tls / "client-encrypted.pem").read_bytes()
         )
-        for cert, key, path in [
-            (encrypted_pair, [], "client-rsa"),
-            (tls / "ec-client.pem", ["--cert-key", tls / "ec-client-encrypted.pem"], "client-ec"),
+        password = ["--cert-key-pass", " rill-fixture "]
+        encrypted = ["--cert-key", tls / "client-encrypted.pem", *password]
+        failures = []
+        for cert, key, path, version in [
+            (tls / "client.pem", encrypted, "client-rsa", []),
+            (tls / "client.pem", ["--cert-key", tls / "client.key"], "client-rsa", []),
+            (tls / "client.pem", encrypted, "client-rsa", ["--ssl", "tls1.2"]),
+            (encrypted_pair, password, "client-rsa", []),
+            (
+                tls / "ec-client.pem",
+                ["--cert-key", tls / "ec-client-encrypted.pem", *password],
+                "client-ec",
+                [],
+            ),
         ]:
-            run(
-                "--debug",
-                "--verify",
-                tls / "ca.pem",
-                "--cert",
-                cert,
-                *key,
-                "--cert-key-pass",
-                " rill-fixture ",
-                "--check-status",
-                "https://localhost:18751/" + path,
-            )
+            try:
+                headers = run(
+                    "--debug",
+                    "--print=h",
+                    "--verify",
+                    tls / "ca.pem",
+                    "--cert",
+                    cert,
+                    *key,
+                    *version,
+                    "--check-status",
+                    "https://localhost:18751/" + path,
+                )
+            except AssertionError as error:
+                # Exercise every identity and protocol before failing the suite.
+                _, code, stderr, _ = error.args[0]
+                failures.append(
+                    (
+                        cert.name,
+                        "encrypted" if "--cert-key-pass" in key else "plain",
+                        version[-1] if version else "auto",
+                        code,
+                        stderr,
+                    )
+                )
+            else:
+                negotiated = "TLSv1.2" if version or not ssl.HAS_TLSv1_3 else "TLSv1.3"
+                assert f"x-fixture-tls: {negotiated}".lower().encode() in headers.lower(), headers
+        assert not failures, failures
+        automatic = "TLSv1.3" if ssl.HAS_TLSv1_3 else "TLSv1.2"
+        print(
+            f"PASS terminal mTLS: RSA, encrypted RSA/EC, combined PEM, TLSv1.2 and auto ({automatic})"
+        )
         run(
             "--verify",
             tls / "ca.pem",
