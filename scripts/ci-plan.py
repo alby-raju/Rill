@@ -6,12 +6,18 @@ import os
 import subprocess
 from pathlib import Path
 
-PRIMARY = {"runner": "macos-15", "xcode": "26.3"}
-FULL = [
-    PRIMARY,
-    {"runner": "macos-15", "xcode": "26.2"},
-    {"runner": "macos-15-intel", "xcode": "26.3"},
-]
+
+def compatibility_matrix(arm_runner):
+    return [
+        {"runner": arm_runner, "xcode": "26.3", "primary": True},
+        {"runner": arm_runner, "xcode": "26.2", "primary": False},
+        {"runner": "macos-15-intel", "xcode": "26.3", "primary": False},
+    ]
+
+
+# Keep release validation on the same images as the development release workflow.
+WEEKLY = compatibility_matrix("macos-26")
+RELEASE = compatibility_matrix("macos-15")
 ROOT_DOCS = {
     "README.md",
     "CONTRIBUTING.md",
@@ -60,7 +66,7 @@ def validation_plan(event, changed, schedule="", dispatch=""):
     else:
         raise ValueError("Unsupported CI event or tier")
     web = event != "pull_request" or not repository_only(changed)
-    matrix = {"fast": [], "nightly": [PRIMARY], "weekly": FULL, "release": FULL}[tier]
+    matrix = {"fast": [], "nightly": WEEKLY[:1], "weekly": WEEKLY, "release": RELEASE}[tier]
     return tier, web, {"include": matrix}
 
 

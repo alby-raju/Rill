@@ -88,11 +88,13 @@ class RepositoryChecks(unittest.TestCase):
 
     def test_validation_tiers_and_matrix(self):
         plan = load("ci-plan")
-        primary = {"runner": "macos-15", "xcode": "26.3"}
-        full = [
-            primary,
-            {"runner": "macos-15", "xcode": "26.2"},
-            {"runner": "macos-15-intel", "xcode": "26.3"},
+        primary = {"runner": "macos-26", "xcode": "26.3", "primary": True}
+        intel = {"runner": "macos-15-intel", "xcode": "26.3", "primary": False}
+        weekly = [primary, {"runner": "macos-26", "xcode": "26.2", "primary": False}, intel]
+        release = [
+            {"runner": "macos-15", "xcode": "26.3", "primary": True},
+            {"runner": "macos-15", "xcode": "26.2", "primary": False},
+            intel,
         ]
         for event, paths, schedule, dispatch, tier, web, jobs in (
             ("pull_request", ["docs/TESTING.md"], "", "", "fast", False, []),
@@ -100,11 +102,11 @@ class RepositoryChecks(unittest.TestCase):
             ("pull_request", [], "", "", "fast", True, []),
             ("push", ["README.md"], "", "", "fast", True, []),
             ("schedule", [], "41 3 * * 1-6", "", "nightly", True, [primary]),
-            ("schedule", [], "41 3 * * 0", "", "weekly", True, full),
+            ("schedule", [], "41 3 * * 0", "", "weekly", True, weekly),
             ("workflow_dispatch", [], "", "nightly", "nightly", True, [primary]),
-            ("workflow_dispatch", [], "", "weekly", "weekly", True, full),
-            ("workflow_dispatch", [], "", "release", "release", True, full),
-            ("workflow_dispatch", [], "", "", "release", True, full),
+            ("workflow_dispatch", [], "", "weekly", "weekly", True, weekly),
+            ("workflow_dispatch", [], "", "release", "release", True, release),
+            ("workflow_dispatch", [], "", "", "release", True, release),
         ):
             with self.subTest(event=event, tier=tier, paths=paths):
                 self.assertEqual(
