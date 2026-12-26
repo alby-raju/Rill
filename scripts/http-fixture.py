@@ -170,13 +170,24 @@ class Handler(BaseHTTPRequestHandler):
     do_OPTIONS = do_echo
 
     def do_HEAD(self):
-        length = int(self.headers.get("Content-Length", "0"))
-        if not 0 <= length <= 1024 * 1024:
+        lengths = self.headers.get_all("Content-Length", [])
+        raw = lengths[0].strip(" \t") if lengths else "0"
+        if len(lengths) > 1 or not raw.isascii() or not raw.isdecimal():
+            self.send_error(400)
+            return
+        # Bound the decimal conversion as well as the body read.
+        limit = 1024 * 1024
+        digits = raw.lstrip("0") or "0"
+        if len(digits) > len(str(limit)) or int(digits) > limit:
             self.send_error(413)
             return
+        length = int(digits)
         data = self.rfile.read(length)
+        if len(data) != length:
+            self.send_error(400)
+            return
         self.send_response(200)
-        self.send_header("X-Received-Length", self.headers.get("Content-Length", "absent"))
+        self.send_header("X-Received-Length", str(len(data)) if lengths else "absent")
         self.send_header("X-Received-Bytes", hashlib.sha256(data).hexdigest())
         self.send_header("Content-Length", "10000")
         self.end_headers()
