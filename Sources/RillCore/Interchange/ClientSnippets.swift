@@ -98,11 +98,13 @@ public enum ClientSnippetGenerator {
         }
         let method = try literal(request.method)
         let url = try literal(request.url)
-        let headers =
-            "{"
-            + (try request.headers.sorted { $0.key.lowercased() < $1.key.lowercased() }.map {
-                try literal($0.key) + ": " + literal($0.value)
-            }).joined(separator: ", ") + "}"
+        let sortedHeaders = request.headers.sorted { $0.key.lowercased() < $1.key.lowercased() }
+        let entries = try sortedHeaders.map { header -> String in
+            let name = try literal(header.key)
+            let value = try literal(header.value)
+            return "\(name): \(value)"
+        }
+        let headers = "{" + entries.joined(separator: ", ") + "}"
         let javascriptHeaders = "JSON.parse(" + (try literal(headers)) + ")"
         let encoded = try literal(request.body?.base64EncodedString() ?? "")
         let seconds = String(request.timeout)
@@ -114,13 +116,18 @@ public enum ClientSnippetGenerator {
         let result: String
         switch target {
         case .requests, .httpx:
-            let pythonHeaders =
-                target == .requests
-                ? headers
-                : "["
-                    + (try SnippetHeaders.ordered(request.headerValues).map {
-                        "(" + (try literal($0.key)) + ", " + (try literal($0.value)) + ")"
-                    }).joined(separator: ", ") + "]"
+            let pythonHeaders: String
+            if target == .requests {
+                pythonHeaders = headers
+            } else {
+                let fields = SnippetHeaders.ordered(request.headerValues)
+                let pairs = try fields.map { field -> String in
+                    let name = try literal(field.key)
+                    let value = try literal(field.value)
+                    return "(\(name), \(value))"
+                }
+                pythonHeaders = "[" + pairs.joined(separator: ", ") + "]"
+            }
             let setup =
                 target == .requests
                 ? "# python -m pip install requests\nimport requests"

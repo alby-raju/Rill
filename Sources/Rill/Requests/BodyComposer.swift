@@ -114,26 +114,27 @@ private struct MultipartComposer: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                ForEach($parts) { $part in
+                ForEach($parts) { binding in
+                    let partID = binding.wrappedValue.id
                     HStack {
-                        Toggle("Enabled", isOn: $part.enabled).labelsHidden()
-                        TextField("Name", text: $part.name)
-                        Text(part.kind.rawValue).foregroundStyle(.secondary)
-                        Button("Edit…") { editing = part }
+                        Toggle("Enabled", isOn: binding.enabled).labelsHidden()
+                        TextField("Name", text: binding.name)
+                        Text(binding.wrappedValue.kind.rawValue).foregroundStyle(.secondary)
+                        Button("Edit…") { editing = binding.wrappedValue }
                         Button {
-                            move(part.id, by: -1)
+                            move(partID, by: -1)
                         } label: {
                             Image(systemName: "arrow.up")
                         }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .icon))
                             .help("Move part earlier").accessibilityLabel("Move part earlier")
                         Button {
-                            move(part.id, by: 1)
+                            move(partID, by: 1)
                         } label: {
                             Image(systemName: "arrow.down")
                         }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .icon))
                             .help("Move part later").accessibilityLabel("Move part later")
                         Button {
-                            parts.removeAll { $0.id == part.id }
+                            parts.removeAll { $0.id == partID }
                         } label: {
                             Image(systemName: "minus.circle")
                         }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .icon))
