@@ -217,6 +217,75 @@ import XCTest
             String(decoding: try Data(contentsOf: url), as: UTF8.self).contains("SEEDED_SECRET"))
         XCTAssertEqual(result.workspace.requests.last?.credential, "SEEDED_SECRET")
     }
+    func testRepeatedHeaderCommandsRoundTripAndSendOrderedLines() throws {
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["RILL_TEST_BASE_URL"])
+        var draft = RequestDraft()
+        draft.url = base + "/echo/repeated"
+        draft.method = .POST
+        draft.bodyMode = .text
+        draft.body = "literal $HOME"
+        draft.timeout = 3
+        draft.headers = [
+            Field(name: "Accept", value: #"text/plain;profile="x,y""#),
+            Field(name: "{{name}}", value: "{{value}}"),
+        ]
+        var env = Environment(name: "example")
+        env.variables = [
+            Field(name: "name", value: "aCcEpT"), Field(name: "value", value: "application/json"),
+        ]
+        let values = [#"text/plain;profile="x,y""#, "application/json"]
+        for target in CommandTarget.allCases {
+            let generated = try CommandGenerator.generate(draft, environment: env, target: target)
+            let arguments = try CommandWords.parse(generated)
+            XCTAssertEqual(
+                arguments.filter { $0.lowercased().hasPrefix("accept: ") }.map {
+                    String($0.dropFirst(8))
+                }, values)
+            let imported = try CommandImporter.parse(generated)
+            let native = try RequestEngine.prepare(imported.request, environment: nil)
+            XCTAssertEqual(
+                native.value(forHTTPHeaderField: "Accept"), values.joined(separator: ", "))
+            let process = Process()
+            let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
+                UUID().uuidString)
+            defer { try? FileManager.default.removeItem(at: directory) }
+            if target == .curl {
+                process.executableURL = URL(fileURLWithPath: "/usr/bin/curl")
+            } else {
+                guard let path = ProcessInfo.processInfo.environment["RILL_TEST_HTTPIE_PATH"] else {
+                    continue
+                }
+                process.executableURL = URL(fileURLWithPath: path)
+                try FileManager.default.createDirectory(
+                    at: directory, withIntermediateDirectories: true)
+            }
+            process.arguments = Array(arguments.dropFirst())
+            process.environment = [
+                "NO_PROXY": "*", "no_proxy": "*", "HTTPIE_CONFIG_DIR": directory.path,
+                "HOME": directory.path, "PATH": "/usr/bin:/bin:/opt/homebrew/bin",
+            ]
+            let output = Pipe()
+            process.standardOutput = output
+            let errors = Pipe()
+            process.standardError = errors
+            try process.run()
+            let bytes = output.fileHandleForReading.readDataToEndOfFile()
+            process.waitUntilExit()
+            XCTAssertEqual(
+                process.terminationStatus, 0,
+                String(decoding: errors.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self))
+            let echo = try XCTUnwrap(JSONSerialization.jsonObject(with: bytes) as? [String: Any])
+            XCTAssertEqual(echo["accept"] as? [String], values)
+            XCTAssertEqual(echo["body"] as? String, Data(draft.body.utf8).base64EncodedString())
+        }
+        for name in ["Cookie", "Authorization", "Content-Length", "Host", "X-Unknown"] {
+            XCTAssertThrowsError(
+                try CommandImporter.parse("curl \(draft.url) -H '\(name): a' -H '\(name): b'"))
+            XCTAssertThrowsError(
+                try CommandImporter.parse("http \(draft.url) '\(name): a' '\(name): b'"))
+        }
+    }
+
     func testGeneratedCurlActuallySendsPreparedBodyAndHeadersToLoopback() throws {
         let base = try XCTUnwrap(ProcessInfo.processInfo.environment["RILL_TEST_BASE_URL"])
         var draft = RequestDraft()

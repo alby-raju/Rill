@@ -377,6 +377,21 @@ import XCTest
         let console = String(decoding: passing.output, as: UTF8.self)
         XCTAssertTrue(console.contains(second))
         XCTAssertFalse(console.contains("private-"))
+        let html = root.appendingPathComponent("private-report.html")
+        let failed = try await cli(
+            arguments + selection + [
+                "--report", html.path, "--report-format", "html", "--iterations", "2",
+            ])
+        XCTAssertEqual(failed.status, 4)
+        let text = try String(contentsOf: html, encoding: .utf8)
+        XCTAssertTrue(
+            text.contains(
+                "rill contract-run \(definition.source.id) --request-id \(first) --request-id \(second)"
+            ))
+        XCTAssertTrue(text.contains("--iterations 2"))
+        XCTAssertFalse(text.contains(workspace.requests[2].id.uuidString))
+        XCTAssertFalse(text.contains("private-"))
+        XCTAssertFalse(text.contains(base.absoluteString))
         XCTAssertEqual(try Data(contentsOf: file), workspaceBytes)
         XCTAssertEqual(try Data(contentsOf: alias), workspaceBytes)
     }

@@ -378,6 +378,46 @@ import XCTest
             mixed.workspace.requests.map(\.collectionID),
             mixed.workspace.collections.map { Optional($0.id) })
     }
+    func testSDKStructuredLiteralURLsWithoutRawAndDisabledPairs() throws {
+        let address: [String: Any] = [
+            "protocol": "https", "host": ["api", "example", "test"], "port": "8080",
+            "path": ["catalog", "lime%20tea"], "variable": [],
+            "query": [
+                ["key": "tag", "value": "a%2Bb"], ["key": "tag", "value": "2"],
+                ["key": "flag", "value": NSNull()],
+            ],
+        ]
+        let draft = try PostmanImporter.parse(collection([item(["url": address])])).workspace
+            .requests[0]
+        XCTAssertEqual(
+            try RequestEngine.prepare(draft, environment: nil).url?.absoluteString,
+            "https://api.example.test:8080/catalog/lime%20tea?tag=a%2Bb&tag=2&flag")
+        var disabled = address
+        disabled["query"] = [
+            ["key": "tag", "value": "a%2Bb"], ["key": "other", "value": "2", "disabled": true],
+        ]
+        let filtered = try PostmanImporter.parse(collection([item(["url": disabled])])).workspace
+            .requests[0]
+        XCTAssertEqual(filtered.parameters.map(\.enabled), [true, false])
+        XCTAssertEqual(
+            try RequestEngine.prepare(filtered, environment: nil).url?.absoluteString,
+            "https://api.example.test:8080/catalog/lime%20tea?tag=a%2Bb")
+    }
+
+    func testUnsupportedSDKComponentsFailBeforeRun() throws {
+        let address: [String: Any] = ["protocol": "https", "host": ["api", "example", "test"]]
+        for variant: [String: Any] in [
+            ["port": "80@elsewhere"], ["protocol": "file"], ["host": ["user@elsewhere"]],
+            ["path": ["a/b"]], ["path": ["%2e%2e"]], ["path": ["x?other=1"]],
+            ["query": [["key": "x", "value": "a&b"]]], ["variable": [["key": "id", "value": "1"]]],
+            ["hash": "ignored"], ["raw": NSNull()], ["user": "secret"], ["host": []],
+        ] {
+            let url = address.merging(variant) { _, new in new }
+            let data = try collection([item(["url": url])])
+            XCTAssertThrowsError(try PostmanImporter.parse(data))
+            XCTAssertFalse(try CollectionPreflight.inspect(collection: data).passed)
+        }
+    }
 
 }
 
@@ -388,5 +428,4 @@ private struct CleanupDeniedCredentials: CredentialStore {
         if value.isEmpty { throw WorkspaceError.unavailable }
         try backing.write(value, id: id)
     }
-
 }

@@ -27,6 +27,19 @@ targets = args.targets.split(",")
 allowed = {"requests", "httpx", "fetch", "axios", "java", "okhttp", "go", "rust", "csharp"}
 if not set(targets) <= allowed:
     raise SystemExit("Unknown target")
+expected_cases = {
+    "raw",
+    "binary",
+    "multipart",
+    "empty",
+    "head",
+    "large",
+    "redirect",
+    "overflow",
+    "repeated",
+}
+if {case.name for case in args.fixtures.iterdir() if case.is_dir()} != expected_cases:
+    raise SystemExit("Missing or unexpected generated client cases")
 received = queue.Queue()
 
 
@@ -42,9 +55,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_error(400)
             return
         body = self.rfile.read(length)
-        received.put(
-            (self.command, self.path, {k.lower(): v for k, v in self.headers.items()}, body)
-        )
+        received.put((self.command, self.path, self.headers, body))
         payload = b"x" * 16777217 if self.path == "/overflow" else b"synthetic response"
         self.send_response(302 if self.path == "/redirect" else 200)
         if self.path == "/redirect":
@@ -181,8 +192,13 @@ try:
                         "URL",
                     )
                     assert body == base64.b64decode(expected["body"]), (target, "body")
-                    for key, value in expected["headers"].items():
-                        assert headers.get(key.lower()) == value, (target, "header", key)
+                    for key, values in expected["headerValues"].items():
+                        # The checked list fields can be combined without changing
+                        # meaning. Never split a quoted comma in the captured value.
+                        if target in {"requests", "fetch", "axios", "csharp"}:
+                            values = [", ".join(values)]
+                        actual = headers.get_all(key)
+                        assert actual == values, (target, "header", key, actual, values)
                     assert result.stdout == (
                         b""
                         if method == "HEAD" or expected.get("overflow", False)

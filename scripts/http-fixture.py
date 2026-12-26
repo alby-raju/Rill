@@ -28,6 +28,15 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(413)
             return
         payload = self.rfile.read(length)
+        if self.path == "/echo/login" and self.command == "POST":
+            self.send_response(200)
+            self.send_header(
+                "Set-Cookie", "JSESSIONID=initial; Path=/echo; HttpOnly; SameSite=Strict"
+            )
+            self.send_header("Set-Cookie", "private=secret; Path=/echo; Secure")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if self.path.startswith("/oauth/"):
             fields = parse_qs(payload.decode(), keep_blank_values=True)
             valid_client = (
@@ -82,6 +91,11 @@ class Handler(BaseHTTPRequestHandler):
                 "method": self.command,
                 "path": self.path,
                 "headers": dict(self.headers),
+                **(
+                    {"accept": self.headers.get_all("Accept", [])}
+                    if self.path == "/echo/repeated"
+                    else {}
+                ),
                 "body": base64.b64encode(payload).decode(),
             }
         ).encode()
@@ -98,6 +112,21 @@ class Handler(BaseHTTPRequestHandler):
     do_OPTIONS = do_echo
 
     def do_GET(self):
+        if self.path == "/echo/rotate":
+            self.send_response(302)
+            self.send_header(
+                "Set-Cookie", "JSESSIONID=rotated; Path=/echo; HttpOnly; SameSite=Strict"
+            )
+            self.send_header("Location", "/echo/account")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if self.path == "/echo/leave":
+            self.send_response(302)
+            self.send_header("Location", "/echo-other")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
         if self.path.startswith("/run-connection/"):
             self.protocol_version = "HTTP/1.1"
             self.close_connection = self.headers.get("Connection", "").lower() == "close"

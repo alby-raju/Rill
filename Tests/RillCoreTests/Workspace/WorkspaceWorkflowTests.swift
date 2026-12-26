@@ -174,4 +174,25 @@ final class WorkspaceWorkflowTests: XCTestCase {
             InputSuggestions.keys(prefix: "cust", headers: false, workspace: workspace),
             ["customerId"])
     }
+    func testHeaderSuggestionsUseOtherDraftNamesAndSafeValues() {
+        var request = RequestDraft()
+        request.headers = [
+            Field(name: "X-Team", value: "private"),
+            Field(name: "content-type", value: "secret"),
+        ]
+        func keys(_ prefix: String) -> [String] {
+            InputSuggestions.keys(
+                prefix: prefix, headers: true, workspace: Workspace(), drafts: [request])
+        }
+        XCTAssertEqual(keys("x-tea"), ["X-Team"])
+        XCTAssertEqual(keys("conTent-t"), ["Content-Type"])
+        XCTAssertTrue(keys("").contains("Cookie"))
+        XCTAssertTrue(
+            InputSuggestions.headerValues(for: "content-TYPE", prefix: "App").contains(
+                "application/json"))
+        XCTAssertTrue(InputSuggestions.headerValues(for: "X-Team", prefix: "").isEmpty)
+        XCTAssertTrue(InputSuggestions.headerValues(for: "Cookie", prefix: "").isEmpty)
+        XCTAssertEqual(
+            InputSuggestions.headerValues(for: "Authorization", prefix: "bea"), ["Bearer "])
+    }
 }

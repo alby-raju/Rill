@@ -138,6 +138,9 @@ public enum RunConsole {
                 "   Iteration \(row.iteration) · Attempt \(row.attempt) · HTTP \(row.status.map(String.init) ?? "—") · \(time(row.duration)) · \(bytes(row.bodyBytes))",
             ]
             if row.state == .failed { lines += ["   " + reason(row.failure)] }
+            if let expected = row.expectedStatus, let actual = row.status, expected != actual {
+                lines += ["   Expected HTTP \(expected), received HTTP \(actual)."]
+            }
             if row.state == .notRun {
                 lines += ["   Not visited (branch, stop, cancellation or execution limit)."]
             }

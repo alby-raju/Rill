@@ -255,34 +255,67 @@ struct RillTabs: View {
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
     let titles: [String]
     @Binding var selection: String
+    var badges: [String: Int] = [:]
     var body: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 4) {
-                ForEach(titles, id: \.self) { title in
-                    Button {
-                        selection = title
-                    } label: {
-                        Text(title).font(
-                            .system(size: 12, weight: selection == title ? .semibold : .medium)
-                        )
-                        .padding(.horizontal, RillControlSize.compact.inset)
-                        .frame(minHeight: RillControlSize.compact.height)
-                        .foregroundStyle(selection == title ? RillPalette.accent : .secondary)
-                        .background {
-                            if selection == title {
-                                RoundedRectangle(cornerRadius: 9).fill(
-                                    RillPalette.accent.opacity(0.14)
-                                )
-                                .matchedGeometryEffect(id: "selection", in: indicator)
-                            }
+        ViewThatFits(in: .horizontal) {
+            strip.fixedSize(horizontal: true, vertical: false)
+            HStack(spacing: 2) {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal, showsIndicators: false) { strip }
+                        .onChange(of: selection, initial: true) { _, value in
+                            proxy.scrollTo(value, anchor: .center)
                         }
-                    }.buttonStyle(.plain).accessibilityAddTraits(
-                        selection == title ? .isSelected : [])
                 }
-            }.padding(5)
-                .animation(RillMotion.transition(reduceMotion), value: selection)
-        }.frame(height: RillControlSize.compact.height + 10)
+                Divider().frame(height: 18)
+                Menu {
+                    Picker("Section", selection: $selection) {
+                        ForEach(titles, id: \.self) { title in Text(title).tag(title) }
+                    }.pickerStyle(.inline)
+                } label: {
+                    Image(systemName: "ellipsis.circle").frame(width: 28, height: 28)
+                }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize().padding(
+                    .trailing, 5
+                )
+                .help("Show all sections").accessibilityLabel("Choose section")
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+            .frame(height: RillControlSize.compact.height + 10)
             .modifier(RillGlassSurface(role: .toolbar, cornerRadius: 11))
+    }
+    private var strip: some View {
+        HStack(spacing: 4) {
+            ForEach(titles, id: \.self) { title in
+                Button {
+                    selection = title
+                } label: {
+                    HStack(spacing: 4) {
+                        Text(title)
+                        if let count = badges[title], count > 0 {
+                            Text("\(count)").font(.caption2.monospacedDigit().weight(.semibold))
+                                .padding(.horizontal, 5).padding(.vertical, 1)
+                                .background(.secondary.opacity(0.12), in: Capsule())
+                        }
+                    }.font(
+                        .system(size: 12, weight: selection == title ? .semibold : .medium)
+                    )
+                    .padding(.horizontal, RillControlSize.compact.inset)
+                    .frame(minHeight: RillControlSize.compact.height)
+                    .foregroundStyle(selection == title ? RillPalette.accent : .secondary)
+                    .background {
+                        if selection == title {
+                            RoundedRectangle(cornerRadius: 9).fill(
+                                RillPalette.accent.opacity(0.14)
+                            )
+                            .matchedGeometryEffect(id: "selection", in: indicator)
+                        }
+                    }
+                }.buttonStyle(.plain).accessibilityAddTraits(
+                    selection == title ? .isSelected : []
+                ).id(title)
+            }
+        }.padding(5)
+            .animation(RillMotion.transition(reduceMotion), value: selection)
     }
 }
 

@@ -17,6 +17,29 @@ import XCTest
         addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
         return directory
     }
+    func testSaveInlineRequestAsPortableStatusTestAndReplay() async throws {
+        guard let base = ProcessInfo.processInfo.environment["RILL_TEST_BASE_URL"] else {
+            throw XCTSkip("HTTP fixture required")
+        }
+        let path = try directory().appendingPathComponent("portable test.json")
+        let command = ["request", base + "/echo", "--save-test", path.path]
+        let query = try await cli([
+            "request", base + "/echo?api%5Fkey=private", "--save-test", path.path,
+        ])
+        XCTAssertEqual(query.status, 2)
+        let refused = try await cli(command + ["--header", "Cookie: secret=private"])
+        XCTAssertEqual(refused.status, 2)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: path.path))
+        let saved = try await cli(command + ["--query-param", "page=1", "--json"])
+        XCTAssertEqual(saved.status, 0)
+        let workspace = try WorkspaceFile.decode(Data(contentsOf: path))
+        XCTAssertEqual(workspace.requests.first?.expectedStatus, "200")
+        XCTAssertEqual(workspace.requests.first?.parameters.first?.value, "1")
+        let replayed = try await cli(["run", path.path, "--format", "native", "--json"])
+        XCTAssertEqual(replayed.status, 0)
+        let existing = try await cli(command)
+        XCTAssertEqual(existing.status, 2)
+    }
     func testOfflinePreviewUsesRequestPreparationAndRedactsByDefault() async throws {
         let arguments = [
             "request", "POST", "http://127.0.0.1:1/{{route}}", "--offline",

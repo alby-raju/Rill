@@ -36,6 +36,9 @@ public enum RunReportExporter {
     static func sanitizedAttempt(_ attempt: RunAttempt) -> RunAttempt {
         var copy = attempt
         copy.retainedBody = nil
+        if let expected = copy.expectedStatus, !(100...599).contains(expected) {
+            copy.expectedStatus = nil
+        }
         copy.responseHeaders = nil
         copy.headersOmitted = true
         copy.bodyOmitted = true
@@ -82,88 +85,118 @@ public enum RunReportExporter {
             })
         else { throw WorkflowError.limit }
     }
-    public static func files(_ report: RunReport, format: RunReportFormat) throws -> [String: Data]
-    {
+
+    /// Share encoders with the desktop's in-memory exports. CLI files publish in a
+    /// single atomic move, keeping just a small buffer and one encoded row at a time.
+    public static func writeReport(
+        _ report: RunReport, format: RunReportFormat, to url: URL, overwrite: Bool = false,
+        reproduction: RunReproduction? = nil
+    ) throws {
         try validate(report)
-        let safe = format == .ndjson ? report : sanitized(report)
-        let encoder = JSONEncoder()
-        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-        encoder.dateEncodingStrategy = .iso8601
-        let files: [String: Data]
+        try Task.checkCancellation()
+        try WorkspaceFile.atomicWrite(to: url, replaceExisting: overwrite) { file in
+            try stream(report, format: format, reproduction: reproduction) {
+                try file.write(contentsOf: $0)
+            }
+            try Task.checkCancellation()
+        }
+    }
+    static func stream(
+        _ report: RunReport, format: RunReportFormat, reproduction: RunReproduction? = nil,
+        write: (Data) throws -> Void
+    )
+        throws
+    {
+        var remaining = ResourceLimits.workspaceBytes
+        var buffer = Data()
+        func append(_ data: Data) throws {
+            try Task.checkCancellation()
+            guard data.count <= remaining else { throw WorkflowError.limit }
+            remaining -= data.count
+            if buffer.count + data.count > 65536 && !buffer.isEmpty {
+                try write(buffer)
+                buffer.removeAll(keepingCapacity: true)
+            }
+            if data.count >= 65536 { try write(data) } else { buffer.append(data) }
+        }
+        func text(_ value: String) throws { try append(Data(value.utf8)) }
         switch format {
+        case .ndjson: try encodeNDJSON(report, write: append)
+        case .html: try writeHTML(sanitized(report), reproduction: reproduction, write: text)
         case .json:
-            files = ["rill-run.json": try encoder.encode(JSONReport(report: safe))]
-        case .ndjson:
-            var data = Data()
-            try encodeNDJSON(report) { data.append($0) }
-            files = ["rill-run.ndjson": data]
-        case .html:
-            files = ["rill-run.html": html(safe)]
+            var metadata = report
+            metadata.outcomes = []
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            encoder.outputFormatting = [.sortedKeys]
+            let encoded = try encoder.encode(JSONReport(report: sanitized(metadata)))
+            guard var fields = try JSONSerialization.jsonObject(with: encoded) as? [String: Any]
+            else { throw WorkflowError.invalidConfiguration }
+            fields.removeValue(forKey: "outcomes")
+            fields["passed"] = report.passed
+            var header = try JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys])
+            guard header.popLast() == 125 else { throw WorkflowError.invalidConfiguration }
+            try append(header)
+            try text(",\"outcomes\":[")
+            for (index, outcome) in report.outcomes.enumerated() {
+                if index > 0 { try text(",") }
+                try append(encoder.encode(sanitizedAttempt(outcome)))
+            }
+            try text("]}")
         case .markdown:
-            let text =
-                "# Rill run\n\nResult: \(safe.passed ? "passed" : "unsuccessful") · Cancelled: \(safe.cancelled) · Budget exhausted: \(safe.exhausted)\n\n| Request ID | Iteration | Attempt | State | Status | Seconds |\n|---|---:|---:|---|---:|---:|\n"
-                + safe.outcomes.map {
-                    "| \($0.requestID) | \($0.iteration) | \($0.attempt) | \($0.state.rawValue) | \($0.status.map(String.init) ?? "—") | \($0.duration) |"
-                }.joined(separator: "\n") + "\n"
-            files = ["rill-run.md": Data(text.utf8)]
+            try text(
+                "# Rill run\n\nResult: \(report.passed ? "passed" : "unsuccessful") · Cancelled: \(report.cancelled) · Budget exhausted: \(report.exhausted)\n\n| Request ID | Iteration | Attempt | State | Status | Seconds |\n|---|---:|---:|---|---:|---:|\n"
+            )
+            for row in report.outcomes {
+                try text(
+                    "| \(row.requestID) | \(row.iteration) | \(row.attempt) | \(row.state.rawValue) | \(row.status.map(String.init) ?? "—") | \(row.duration) |\n"
+                )
+            }
         case .junit:
-            let failures = safe.outcomes.filter { $0.state == .failed }.count
-            let skipped = safe.outcomes.filter {
+            let failures = report.outcomes.filter { $0.state == .failed }.count
+            let skipped = report.outcomes.filter {
                 $0.state == .notRun || $0.state == .cancelled || $0.state == .skipped
-            }
-            .count
-            var cases = safe.outcomes.map { outcome in
+            }.count
+            let extra = !report.passed && failures == 0 ? 1 : 0
+            try text(
+                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><testsuite name=\"Rill\" tests=\"\(report.outcomes.count + extra)\" failures=\"\(failures + extra)\" skipped=\"\(skipped)\" time=\"\(report.duration)\">"
+            )
+            for row in report.outcomes {
                 let tag =
-                    outcome.state == .failed
+                    row.state == .failed
                     ? "<failure message=\"Execution unsuccessful\"/>"
-                    : outcome.state == .passed
-                        ? "" : "<skipped message=\"\(outcome.state.rawValue)\"/>"
-                return
-                    "<testcase classname=\"Rill\" name=\"\(outcome.requestID)-\(outcome.iteration)-\(outcome.attempt)\" time=\"\(outcome.duration)\">\(tag)</testcase>"
+                    : row.state == .passed ? "" : "<skipped message=\"\(row.state.rawValue)\"/>"
+                try text(
+                    "<testcase classname=\"Rill\" name=\"\(row.requestID)-\(row.iteration)-\(row.attempt)\" time=\"\(row.duration)\">\(tag)</testcase>"
+                )
             }
-            let needsSummaryFailure = !safe.passed && failures == 0
-            if needsSummaryFailure {
-                cases.append(
+            if extra == 1 {
+                try text(
                     "<testcase name=\"run-status\"><failure message=\"Empty, cancelled or exhausted runs cannot pass\"/></testcase>"
                 )
             }
-            let text =
-                "<?xml version=\"1.0\" encoding=\"UTF-8\"?><testsuite name=\"Rill\" tests=\"\(cases.count)\" failures=\"\(failures + (needsSummaryFailure ? 1 : 0))\" skipped=\"\(skipped)\" time=\"\(safe.duration)\">"
-                + cases.joined() + "</testsuite>"
-            files = ["rill-run.xml": Data(text.utf8)]
-        case .allure:
+            try text("</testsuite>")
+        case .allure: throw WorkflowError.invalidConfiguration
+        }
+        if !buffer.isEmpty { try write(buffer) }
+    }
+    public static func files(
+        _ report: RunReport, format: RunReportFormat, reproduction: RunReproduction? = nil
+    ) throws -> [String: Data] {
+        try validate(report)
+        let files: [String: Data]
+        if format == .allure {
             var results: [String: Data] = [:]
-            for outcome in safe.outcomes {
-                let status =
-                    outcome.state == .passed
-                    ? "passed" : outcome.state == .failed ? "failed" : "skipped"
-                let start = Int64((outcome.started ?? safe.started).timeIntervalSince1970 * 1000)
-                let object: [String: Any] = [
-                    "uuid": outcome.id.uuidString,
-                    "name": "Request " + outcome.requestID.uuidString,
-                    "fullName": "rill." + outcome.requestID.uuidString,
-                    "status": status, "stage": "finished", "start": start,
-                    "stop": start + Int64(outcome.duration * 1000),
-                    "labels": [["name": "framework", "value": "Rill"]],
-                    "statusDetails": [
-                        "message": status == "passed" ? "" : "Execution unsuccessful or not run"
-                    ],
-                ]
-                results[outcome.id.uuidString + "-result.json"] = try JSONSerialization.data(
-                    withJSONObject: object, options: [.sortedKeys])
-            }
-            if !safe.passed && !safe.outcomes.contains(where: { $0.state == .failed }) {
-                let id = UUID().uuidString
-                results[id + "-result.json"] = try JSONSerialization.data(
-                    withJSONObject: [
-                        "uuid": id, "name": "Unsuccessful Rill run", "status": "failed",
-                        "stage": "finished",
-                        "statusDetails": [
-                            "message": "Empty, cancelled or exhausted runs cannot pass"
-                        ],
-                    ], options: [.sortedKeys])
-            }
+            try forEachAllureResult(report) { name, data in results[name] = data }
             files = results
+        } else {
+            let names: [RunReportFormat: String] = [
+                .json: "json", .ndjson: "ndjson", .html: "html", .junit: "xml", .markdown: "md",
+            ]
+            guard let suffix = names[format] else { throw WorkflowError.invalidConfiguration }
+            var data = Data()
+            try stream(report, format: format, reproduction: reproduction) { data.append($0) }
+            files = ["rill-run." + suffix: data]
         }
         guard files.count <= 20_000, files.values.reduce(0, { $0 + $1.count }) <= 32 * 1024 * 1024
         else { throw WorkflowError.limit }

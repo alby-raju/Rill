@@ -1,49 +1,49 @@
 # Roadmap: CLI-first API testing
 
-Updated 15 November 2026. This roadmap lists pending implementation and acceptance work. See [features and limits](docs/FEATURES.md) and the [CLI guide](docs/CLI.md) for current behavior, and the [capability audit](docs/1.0-CAPABILITY-AUDIT.md) for implementation history.
+Updated 26 December 2026. Checked items describe implemented behavior with evidence for the stated scope. Release sign-off stays separate. For each revision, inspect the [Swift CI matrix](https://github.com/alby-raju/Rill/actions/workflows/swift.yml) and [Security](https://github.com/alby-raju/Rill/actions/workflows/security.yml) results before using hosted evidence. See [features and limits](docs/FEATURES.md) and the [CLI guide](docs/CLI.md) for current behavior, and the [capability audit](docs/1.0-CAPABILITY-AUDIT.md) for implementation history.
 
 ## 1.0 scope and release-critical sequence
 
 Prioritize local API development and CI on macOS. Hosted team collaboration and Linux/Windows desktop apps are outside the 1.0 scope.
 
-| Gate | Remaining acceptance |
+| Gate | Evidence and remaining acceptance |
 | --- | --- |
-| G0 — Daily-workbench reliability | Verify selectors, keyboard and dismissal behavior, layouts in light/dark and compact/wide windows, persisted choices, draft recovery, upgrades and owner accessibility. |
-| G1 — File-based execution | Run the independent installed suite for Postman and native files. Verify selection, precedence, fail-closed preflight, cancellation and reports without mutating inputs, the desktop workspace or Keychain. |
-| G2 — Reproducible headless inputs | Verify the owner-suite workflow from paths with spaces using JSON/CSV data, empty and disabled variables, four temporary overrides, real-service mTLS/custom CA, redaction and simultaneous terminal/JSON reporting. |
-| G3 — Workflow compatibility | Extend the pinned Newman comparison and independently verify script order, variable mutation, request order and exit status. |
-| G4 — Session and investigation | Independently verify realistic login chains, cookie isolation and expiry, hostile-content report escaping, baseline drift diagnosis and reproducible CI runs with scoped inputs and deadlines. |
-| G5 — Acceptance and distribution | Close the original acceptance criteria with behavior evidence or approved deviations. Verify fresh installs, upgrades, recovery, real services, performance baselines, architecture-specific packaging and provenance, and exact-source security gates. |
+| G0 — Daily-workbench reliability | Compact and wide native selector, resize, tab-menu and response checks run alongside [installed upgrade and recovery checks](docs/TESTING.md#installed-application-checks). Still verify owner keyboard flow, focus, VoiceOver, live appearance and a physical upgrade. |
+| G1 — File-based execution | The [installed suite](scripts/installed_workflows.py) tests native and Postman selection, precedence, no-traffic rejection, deadlines, cancellation, input hashes and reports against Apache. Closed-desktop CI also checks workspace metadata. Verify independent owner inputs and Keychain isolation on a clean account. |
+| G2 — Reproducible headless inputs | Two rows of JSON and CSV, empty and disabled variables, four overrides, paths with spaces, real Apache mTLS, a custom CA and simultaneous redacted terminal/JSON reports are exercised locally. The [600-request archive check](scripts/verify-installed-cli-tls.py) adds two client identities. Owner-service results remain external. |
+| G3 — Workflow compatibility | Sixteen [stock Newman comparisons](scripts/script-conformance/README.md) check order, mutation, headers, assertions and exits. Repeat on independently supplied owner workflows before claiming broader compatibility. |
+| G4 — Session and investigation | Apache verifies cookie rotation, expiry and path and process isolation. Seeded JSON and CSV runs must agree before controlled drift. Private HTML escapes hostile content. Check deployment-specific sessions and independent CI baselines. |
+| G5 — Acceptance and distribution | The [122 criteria](docs/CAPABILITIES.csv) retain their individual acceptance states. See [evidence and follow-up by ID](docs/ACCEPTANCE.md). The [independent broker checks](docs/TESTING.md#independent-local-brokers) cover local RabbitMQ, Mosquitto and Kafka. Both macOS runners check mounted DMGs, archives and performance on full CI. Verify the exact revision, release attestations, physical installs, external protocol services and remaining manual criteria before release. |
 
 ## 1. CLI file runner and migration diagnostics
 
-- [ ] **CLI-04 — CLI installation.** Verify standalone installation and shell integration on both macOS architectures and evaluate Homebrew distribution.
+- [ ] **CLI-04 — CLI installation.** The [standalone check](scripts/installed_shells.py) verifies completion behavior and resource discovery across symlink upgrades. The [Homebrew evaluation](docs/adr/0002-distribution-and-clients.md) recommends retaining the ZIP for now. Verify clean Apple Silicon and Intel results for the same candidate before closing.
 
 ## 2. Workflow compatibility and trustworthy reports
 
-- [ ] **COMPAT-01 — Construct-level diagnostics.** Use grammar-aware classification for supported, translated and unsupported script constructs, with source coordinates. Verify the inventory independently.
-- [ ] **COMPAT-04 — Differential conformance.** Expand the pinned Newman corpus and compare independent workflows on matched fixtures, including scripts that must block before traffic.
-- [ ] **REPORT-01 — Failure investigation.** Add safe expected/actual details where redaction permits and copyable reproduction commands for supported failures.
-- [ ] **REPORT-02 — Shareable local HTML report.** Add explicit, bounded and safely escaped response diffs to the offline report.
+- [x] **COMPAT-01 — Construct diagnostics.** Independent parser coordinates for 74 statements across 16 collections match recognition and translation. Eleven negative cases check rejected calls and syntax with CRLF and multibyte prefixes. See [diagnostics](docs/COMPATIBILITY.md).
+- [x] **COMPAT-04 — Differential conformance.** Sixteen recorded Newman 6.2.3 cases cover order, headers, assertions, exports and exit status. Two additional Rill cases block unknown or remote source before traffic. See the [reference corpus](scripts/script-conformance/README.md).
+- [x] **REPORT-01 — Failure investigation.** HTML reports preserve structural or saved selections, execution options and required input placeholders for file, saved, desktop and contract runs. Bash and Zsh checks exercise the [reproduction commands](docs/RUN-INVESTIGATION.md#reproduce-a-run-from-offline-html) and missing-input refusal.
+- [x] **REPORT-02 — Offline comparisons.** Explicit private HTML from raw snapshots includes bounded escaped JSON paths and abbreviated values. Ordinary reports omit response contents.
 
 ## 3. First-class mock workbench
 
-- [ ] **MOCK-04 — Sanitized recording replay.** Validate and replay recorded fixtures with provenance and credential redaction.
-- [ ] **Independent mock acceptance.** Verify installed-app discovery, editor-independent lifecycle, port conflicts, oversized requests, scenario reset, and equivalent replay from an exported project in the CLI.
+- [x] **MOCK-04 — Sanitized replay.** Import complete HAR 1.2 entries as synthetic mock routes with batch and entry provenance. The tests verify redaction, validation, project export and loopback replay.
+- [x] **Independent mock acceptance.** The relocated app opens Local Mocks through the shared tool registry, closes the sheet, checks listener lifetime, port conflicts, reset and shutdown. An [independent client](scripts/installed_mock.py) checks oversized input and replays the exported project on the CLI. Manual discovery remains part of G0.
 
 ## 4. Performance and features that earn repeat use
 
-- [ ] **PERF-01 — Remaining baselines.** Measure native interaction, many-tab and script-heavy workloads, and compare matched workloads against independent reference measurements.
-- [ ] **PERF-02 — Responsive desktop.** Profile and address main-thread bottlenecks in collection indexing, editor/response construction and history updates. Cover Close All Tabs and installed-resource launch in regression checks.
-- [ ] **PERF-03 — Efficient runner.** Extend connection reuse and stream the remaining buffered report formats. Evaluate bounded concurrency with isolation and deterministic reporting.
-- [ ] **FLOW-01 — API change workflow.** Connect reviewed OpenAPI changes and impacted requests to generated examples and mocks, then verify the linked contract-run and report workflow.
-- [ ] **FLOW-02 — Migration and reproducibility.** Extend text-oriented project files, semantic diffs, read-only discovery and exact file/line diagnostics.
+- [ ] **PERF-01 — Baselines.** The [measurements](docs/PERFORMANCE.md) cover 600 scripts, 600/5,000/10,000 requests, system curl and repeated installed interactions. Compare both CPU architectures on the full matrix and retain independent workload results.
+- [x] **PERF-02 — Responsive desktop.** Installed cold and warm runs measure editor, search and 100-tab interactions. Lazy tab rendering retains the active tab and menu behavior. See [native results](docs/PERFORMANCE.md) for p95 CPU and memory, including slower opening samples.
+- [x] **PERF-03 — Efficient runner.** Measured serial and four-process isolated workloads separately from stateful runs. The CLI now streams Allure files individually. [Published measurements](docs/PERFORMANCE.md) include throughput and peak memory at each size. Script, cookie and variable chains remain serial.
+- [x] **FLOW-01 — API change workflow.** Generate impacted examples and mocks from a review. [The workflow check](scripts/verify-review-workflow.py) replays two candidates, verifies linked contract reports and finds a changed JSON value.
+- [x] **FLOW-02 — Migration and reproducibility.** Extended [read-only diagnostics](docs/PROJECT-REVIEW.md) to HTTPie, Insomnia v4, HAR and Postman variable files. Seven migration scenarios include SDK-generated Postman data checked against Newman traffic, nine replays and rejection of unsupported HTTPie settings.
 
-Calibrate the initial performance targets against the remaining baselines. Measure p95 warm metadata listing at 600 requests against 200 ms, p95 search and Close All Tabs interaction against 100 ms of main-thread work, and stable benchmark regressions against 20%. Publish workload, throughput, latency and memory together.
+Use 200 ms for p95 warm listing at 600 requests and 100 ms of main-thread CPU for search and Close All. Investigate stable regressions above 20% using matched workloads, throughput, latency and memory. Keep machine-specific results separate.
 
 ## 5–6. Linux and Windows: CLI first, desktop separately
 
-- [ ] **PORT-01 — Portability spike.** Identify framework and dependency blockers and prove HTTP, TLS verification, local mocks and filesystem operations on Ubuntu and Windows. Choose initial OS and CPU targets.
+- [ ] **PORT-01 — Portability spike.** [The architecture notes](docs/ARCHITECTURE.md) identify Apple dependencies. A shared read-only project target builds separately on macOS. Prove native build, filesystem, HTTP, TLS and loopback behavior on Ubuntu and Windows x86_64.
 - [ ] **PORT-02 — Portable HTTP/runner foundation.** Separate portable models, importers, runner, reporting and CLI from Apple adapters and optional protocols. Choose portable networking, crypto, credential, filesystem and signal adapters.
 - [ ] **PORT-03 — Linux CLI preview.** Deliver Ubuntu x86_64 HTTP collection runs, supported scripts, reports, mTLS and local mocks, then arm64 and an OCI image. Add conformance tests, provenance and install guidance.
 - [ ] **PORT-04 — Native Windows CLI preview.** Deliver Windows x86_64 builds with PowerShell quoting, UTF-8 and path handling, cancellation, proxy/CA/mTLS support and CI verification.
@@ -53,12 +53,12 @@ Calibrate the initial performance targets against the remaining baselines. Measu
 
 Use HTTPie Terminal 3.2.4 and documented desktop workflows as the references. [HTTPie Terminal](https://httpie.io/docs/cli/usage) · [HTTPie Web and Desktop](https://httpie.io/docs/desktop)
 
-| Order | Pending work | Evidence |
+| Area | Implemented in development source | Remaining comparison |
 | --- | --- | --- |
-| 1. Terminal requests | Decide whether to expose opt-in cross-origin redirects with fresh credential-free requests. Extend terminal verification to external system-trusted proxies and installed long-lived workflows. | Compare request bytes, output, exit status and saved state against the same loopback fixtures. Verify transport and credential isolation independently. |
-| 2. Desktop workflows | Add live request preview, selective HTTPie import/export and broader workspace round-trips. Improve variable navigation, keyboard flow, accessibility and large-response inspection. | Compare task completion and errors in installed apps, with exact OS, CPU and build versions. |
-| 3. Repeatable API testing | Promote an ad-hoc request to a test and verify a continuous workflow from reviewed OpenAPI requests to generated mocks, contract runs and baseline comparison. | Reproduce a request or response change in CI and locate it from the failure report. |
-| 4. Distribution and ecosystem | Prove Linux and Windows CLI install and upgrade workflows. Evaluate FreeBSD, cross-platform desktop, browser access, optional sync and extensions separately. | Run the same workflow suite on each supported platform. |
+| 1. Terminal requests | Eight offline cases, four live workflows, seven body comparisons and an eight-request Apache mTLS cookie chain compare HTTPie 3.2.4. Keep cross-origin redirects blocked after the custom-header test demonstrated credential forwarding. | Verify an external system-trusted proxy and deployment-specific workflows. |
+| 2. Desktop workflows | Masked live preview, selective import and export, GraphQL variables, environment navigation, tab shortcuts, responsive controls and searchable formatted responses. | [Eight schema validations and rejection cases](docs/PROJECT-REVIEW.md) cover file exchange. Repeat the tasks in both installed apps and check VoiceOver. |
+| 3. Repeatable API testing | Create a status test from a response or inline CLI request. Run the review, mock and baseline workflow against isolated fixtures. | Full CI adds Apache login and drift diagnostics. Repeat on independent owner API suites. |
+| 4. Distribution and ecosystem | Separate dependency-free project tools and [client, browser, sync and extension evaluation](docs/adr/0002-distribution-and-clients.md). | Linux and Windows builds and upgrades remain in the separate portability track. |
 
 ## Delivery and acceptance policy
 

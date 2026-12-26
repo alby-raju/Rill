@@ -1,7 +1,7 @@
 import Foundation
 
-/// A redacted inventory, not a JavaScript parser, translator or execution plan.
-/// Every nonempty foreign block remains unsupported, independently of its lexical hints.
+/// Analyse the finite translation grammar separately from lexical hints.
+/// Recognition alone never enables a foreign block.
 public struct ScriptCompatibilityInventory: Encodable, Sendable {
     public enum Scope: String, Encodable, Sendable { case collection, folder, request }
     public enum Phase: String, Encodable, Sendable { case prerequest, test, other }
@@ -14,6 +14,15 @@ public struct ScriptCompatibilityInventory: Encodable, Sendable {
         public let line: Int
         public let byteColumn: Int
     }
+    public struct Construct: Encodable, Sendable {
+        public enum Classification: String, Encodable, Sendable {
+            case recognized, translated, unsupported
+        }
+        public let code: String
+        public let line: Int
+        public let byteColumn: Int
+        public internal(set) var classification: Classification
+    }
     public struct Source: Encodable, Sendable {
         public let location: String
         public let scope: Scope
@@ -23,10 +32,11 @@ public struct ScriptCompatibilityInventory: Encodable, Sendable {
         public var affectedRequests: Int
         public let coverage: Coverage
         public let features: [Feature]
+        public internal(set) var constructs: [Construct] = []
     }
     public let schemaVersion = 1
     public private(set) var strategy = "foreign-source-blocked"
-    public let analysis = "lexical-hints-only"
+    public let analysis = "bounded-grammar-and-lexical-hints"
     public let supportedForeignConstructs = 0
     public private(set) var translatedForeignConstructs = 0
     public private(set) var sourceCount = 0
@@ -63,6 +73,10 @@ public struct ScriptCompatibilityInventory: Encodable, Sendable {
         let translated = Set(plan.sourceLocations)
         for index in sources.indices where translated.contains(sources[index].location) {
             sources[index].disposition = .translated
+            for statement in sources[index].constructs.indices
+            where sources[index].constructs[statement].classification == .recognized {
+                sources[index].constructs[statement].classification = .translated
+            }
         }
     }
 
@@ -76,6 +90,7 @@ public struct ScriptCompatibilityInventory: Encodable, Sendable {
         else { throw PostmanImportError.invalid }
         var result = Self()
         var budget = ScriptFeatureScanner.Budget()
+        var remainingConstructs = 4000
         var remainingNodes = 100_000
         func source(_ event: Any, location: String, scope: Scope) throws -> Source {
             guard let event = event as? [String: Any],
@@ -89,6 +104,7 @@ public struct ScriptCompatibilityInventory: Encodable, Sendable {
             let phase = (event["listen"] as? String).flatMap(Phase.init(rawValue:)) ?? .other
             let disabled = event["disabled"] as? Bool == true || script["disabled"] as? Bool == true
             var features: [Feature] = []
+            var constructs: [Construct] = []
             let remote = script["src"] != nil
             if remote { features.append(.init(code: "source.external", line: 1, byteColumn: 1)) }
             let otherLanguage =
@@ -115,10 +131,30 @@ public struct ScriptCompatibilityInventory: Encodable, Sendable {
                     features.append(.init(code: "analysis.limit", line: 1, byteColumn: 1))
                 } else {
                     budget.bytes -= bytes
-                    let scanned = try ScriptFeatureScanner.scan(
-                        lines.joined(separator: "\n"), budget: &budget)
+                    let text = lines.joined(separator: "\n")
+                    let scanned = try ScriptFeatureScanner.scan(text, budget: &budget)
                     coverage = scanned.coverage
                     features += scanned.features
+                    if !remote && !otherLanguage && remainingConstructs > 0 {
+                        do {
+                            var parser = try ScriptParser(text, phase: phase)
+                            defer { constructs += parser.constructs }
+                            _ = try parser.parse()
+                        } catch let failure as ScriptSyntaxFailure {
+                            constructs.append(
+                                .init(
+                                    code: failure.code, line: failure.line,
+                                    byteColumn: failure.byteColumn, classification: .unsupported))
+                        }
+                        constructs.sort { ($0.line, $0.byteColumn) < ($1.line, $1.byteColumn) }
+                        if constructs.count > remainingConstructs {
+                            constructs = Array(constructs.prefix(remainingConstructs))
+                            coverage = .limited
+                        }
+                        remainingConstructs -= constructs.count
+                    } else if remainingConstructs == 0 {
+                        coverage = .limited
+                    }
                 }
             } else {
                 disposition = remote ? .unsupported : .invalid
@@ -130,7 +166,7 @@ public struct ScriptCompatibilityInventory: Encodable, Sendable {
             return Source(
                 location: location, scope: scope, phase: phase, declaredDisabled: disabled,
                 disposition: disposition, affectedRequests: 0, coverage: coverage,
-                features: features)
+                features: features, constructs: constructs)
         }
         @discardableResult
         func walk(_ row: [String: Any], location: String, depth: Int) throws -> Int {

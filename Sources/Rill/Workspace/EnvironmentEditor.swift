@@ -86,9 +86,13 @@ struct EnvironmentEditor: View {
             }
             .onAppear {
                 selected =
-                    store.workspace.selectedEnvironmentID ?? store.workspace.environments.first?.id
+                    store.variableTarget?.environment ?? store.workspace.selectedEnvironmentID
+                    ?? store.workspace.environments.first?.id
             }
-            .onDisappear { store.persist() }
+            .onDisappear {
+                store.variableTarget = nil
+                store.persist()
+            }
     }
     private func create() {
         var suffix = 1
@@ -132,9 +136,12 @@ struct EnvironmentEditor: View {
                     ) { Text($0.name).tag(Optional($0.id)) }
                 }
             }
-            FieldEditor(fields: environment.variables, noun: "variable")
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .rillToolPanel()
+            FieldEditor(
+                fields: environment.variables, noun: "variable",
+                highlight: store.variableTarget?.field
+            )
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .rillToolPanel()
             RillNotice(
                 text:
                     "Use {{name}} in URLs, headers, bodies or auth. Use named secrets for credentials.",

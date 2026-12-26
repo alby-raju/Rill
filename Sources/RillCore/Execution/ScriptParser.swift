@@ -51,6 +51,13 @@ struct ScriptParser {
     private var token: ScriptLexer.Token
     private let phase: ScriptCompatibilityInventory.Phase
     private var count = 0
+    private(set) var constructs: [ScriptCompatibilityInventory.Construct] = []
+    private mutating func record(_ code: String, at start: ScriptLexer.Token) {
+        constructs.append(
+            .init(
+                code: code, line: start.line, byteColumn: start.column, classification: .recognized)
+        )
+    }
     private var responseAlias: String?
     private var writes: Set<String> = []
     private var branches: [String] = []
@@ -153,12 +160,12 @@ struct ScriptParser {
         guard allowRoot || !selector.isEmpty else { throw fail("script.jsonScalarRequired") }
         return .json(selector)
     }
-    private mutating func terminator() throws {
-        if token.kind == .symbol(59) {
-            try advance()
-        } else if token.kind != .end && token.kind != .symbol(125) {
-            throw fail("script.statementSeparator")
-        }
+    private mutating func terminator(recording call: (String, ScriptLexer.Token)? = nil) throws {
+        guard token.kind == .symbol(59) || token.kind == .end || token.kind == .symbol(125)
+        else { throw fail("script.statementSeparator") }
+        // Record only admitted calls, before looking ahead to a possibly malformed next token.
+        if let (code, start) = call { record(code, at: start) }
+        if token.kind == .symbol(59) { try advance() }
     }
     private mutating func assertionLiteral() throws -> ScriptLiteral {
         switch token.kind {
@@ -309,6 +316,7 @@ struct ScriptParser {
             try Task.checkCancellation()
             count += 1
             guard count <= 1024 else { throw fail("script.limit") }
+            let start = token
             if token.kind == .identifier("if") {
                 try advance()
                 try take(.symbol(40))
@@ -331,6 +339,7 @@ struct ScriptParser {
                     no = try block(depth: depth + 1)
                 }
                 operations.append(.condition(value, expected, negative, yes, no))
+                record("if", at: start)
                 continue
             }
             let path = try chain()
@@ -375,10 +384,12 @@ struct ScriptParser {
                 guard phase == .prerequest else { throw fail("script.skipAfterResponse") }
                 operation = .skip
             } else {
-                throw fail()
+                // Point at the unrecognized call itself, never at its first argument.
+                throw ScriptSyntaxFailure(
+                    code: "script.unsupportedSyntax", line: start.line, byteColumn: start.column)
             }
             try take(.symbol(41))
-            try terminator()
+            try terminator(recording: (path.joined(separator: "."), start))
             operations.append(operation)
         }
         return operations
@@ -387,8 +398,10 @@ struct ScriptParser {
         guard phase != .other else { throw fail("script.unsupportedPhase") }
         var operations: [ScriptOperation] = []
         if token.kind == .identifier("const") {
+            let start = token
             guard phase == .test else { throw fail("script.responseBeforeRequest") }
             responseAlias = try jsonAliasDeclaration()
+            record("response.json.alias", at: start)
             operations.append(.parseJSON)
             count += 1
         }

@@ -9,6 +9,8 @@ import tempfile
 import uuid
 from pathlib import Path
 
+from installed_mock import check_export
+
 app = Path(sys.argv[1]).resolve()
 build_products = Path(sys.argv[2]).resolve()
 repository_build = Path(__file__).resolve().parent.parent / ".build"
@@ -58,7 +60,7 @@ with tempfile.TemporaryDirectory(prefix="rill-installed-smoke-") as temporary:
                 env=environment,
                 capture_output=True,
                 text=True,
-                timeout=25,
+                timeout=60,
             )
             return subprocess.CompletedProcess(
                 result.args,
@@ -75,10 +77,18 @@ with tempfile.TemporaryDirectory(prefix="rill-installed-smoke-") as temporary:
             + info["CFBundleVersion"]
         )
         if result.returncode != 0 or expected not in result.stdout:
+            for line in result.stderr.splitlines():
+                if line.startswith(
+                    ("Rill installation verification failed:", "Benchmark state mismatch")
+                ):
+                    print(line[:256], file=sys.stderr)
             raise SystemExit(
-                "Relocated app launch/resource check failed; exit=" + str(result.returncode)
+                "Relocated app installation check failed; exit=" + str(result.returncode)
             )
-        print(result.stdout.strip())
+        if "RILL_BENCHMARK_OK " not in result.stdout:
+            raise SystemExit("Installed workbench measurements are missing.")
+        print(next(line for line in result.stdout.splitlines() if expected in line))
+        check_export(relocated / "Contents/Helpers/rill", Path(temporary), result.stdout)
         help_files = list((relocated / "Contents/Resources").rglob("Help.json"))
         if not help_files:
             raise SystemExit("Packaged help input is missing")
@@ -89,7 +99,7 @@ with tempfile.TemporaryDirectory(prefix="rill-installed-smoke-") as temporary:
         )
         missing = launch()
         if (
-            "Rill installation verification failed:" not in missing.stderr
+            "Rill installation verification failed: bundled resources." not in missing.stderr
             or "RILL_INSTALLATION_OK" in missing.stdout
         ):
             raise SystemExit("Missing packaged help was incorrectly accepted")

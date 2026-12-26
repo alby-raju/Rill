@@ -114,6 +114,68 @@ import XCTest
         XCTAssertEqual(invalid.status, 2)
     }
 
+    func testHTMLPreservesNativeAndSavedSelectionsByIDAndDesktopRunSettings() async throws {
+        guard let base = ProcessInfo.processInfo.environment["RILL_TEST_BASE_URL"] else {
+            throw XCTSkip("Fixture required")
+        }
+        let root = try directory()
+        let source = root.appendingPathComponent("private-source.json")
+        let selected = RequestCollection(name: "private-collection")
+        let environment = Environment(name: "private-env")
+        var first = request(base + "/echo", collection: selected.id)
+        first.name = "private-label"
+        let second = request(base + "/echo")
+        var workspace = Workspace()
+        workspace.collections = [selected]
+        workspace.environments = [environment]
+        workspace.selectedEnvironmentID = environment.id
+        workspace.requests = [first, second]
+        try WorkspaceFile.encode(workspace).write(to: source)
+        let saved = ["--workspace", source.path]
+        let cases: [([String], String, Bool)] = [
+            (
+                ["run", source.path, "--format", "native", "--collection", selected.name],
+                "--format native --collection \(selected.id)", false
+            ),
+            (["run-request", first.name] + saved, "rill run-request \(first.id)", false),
+            (["run-folder", selected.name] + saved, "rill run-folder \(selected.id)", false),
+            (
+                ["run-collection", selected.name] + saved, "rill run-collection \(selected.id)",
+                false
+            ),
+            (
+                ["run-collection", "--all-saved", "--execution-limit", "2"] + saved,
+                "rill run-collection --all-saved", true
+            ),
+        ]
+        for (arguments, command, all) in cases {
+            let html = root.appendingPathComponent(UUID().uuidString + ".html")
+            let run = try await cli(
+                arguments + ["--report", html.path, "--report-format", "html", "--cookies"])
+            XCTAssertEqual(run.status, 0, String(decoding: run.diagnostics, as: UTF8.self))
+            let text = try String(contentsOf: html, encoding: .utf8)
+            XCTAssertTrue(text.contains(command), command)
+            XCTAssertTrue(text.contains("--environment \(environment.id)"))
+            XCTAssertTrue(text.contains("--cookies"))
+            XCTAssertTrue(text.contains("/requests/0"))
+            XCTAssertEqual(text.contains("/requests/1"), all)
+            XCTAssertEqual(text.contains(second.id.uuidString), all)
+            XCTAssertEqual(text.contains("--execution-limit 2"), all)
+            XCTAssertFalse(text.contains("private-"))
+            XCTAssertFalse(text.contains(base))
+        }
+        for invalid in [
+            ["run-collection", "--all-saved"],
+            ["run-collection", selected.name, "--all-saved"] + saved,
+            ["run-request", first.name, "--all-saved"] + saved,
+            ["run-collection", "--all-saved", "--execution-limit", "0"] + saved,
+            ["run", source.path, "--format", "native", "--folder-pointer", "/item/1"],
+        ] {
+            let result = try await cli(invalid)
+            XCTAssertEqual(result.status, 2)
+        }
+    }
+
     func testNativeFailureExitCodesAndMissingSecrets() async throws {
         guard let base = ProcessInfo.processInfo.environment["RILL_TEST_BASE_URL"] else {
             throw XCTSkip("Fixture required")

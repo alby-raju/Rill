@@ -162,6 +162,49 @@ public struct APIImportPlan: Sendable {
         encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
         return try encoder.encode(request)
     }
+    /// Build from the candidate definition, never from an edited local draft.
+    /// Existing operation IDs remain comparable across before/after contract runs.
+    public func impactedExamples() throws -> Workspace {
+        guard let source = updated.apiDefinitions?.first(where: { $0.id == sourceID }) else {
+            throw SchemaError.invalid
+        }
+        let candidate = try APIDefinitionLoader.parse(
+            source.snapshot, location: "Reviewed definition", sourceID: sourceID)
+        let operations = Dictionary(uniqueKeysWithValues: candidate.operations.map { ($0.key, $0) })
+        var examples = Workspace()
+        examples.apiDefinitions = [candidate.source]
+        let group = RequestCollection(name: "Reviewed changes")
+        examples.collections = [group]
+        for change in review
+        where change.definitionState == .changed || change.definitionState == .added
+            || change.workspaceState == .locallyEdited
+        {
+            try Task.checkCancellation()
+            guard var draft = operations[change.key]?.request else { continue }
+            draft.id = change.linkedRequestID ?? RunSources.id("review/\(sourceID)/\(change.key)")
+            draft.collectionID = group.id
+            draft.apiLink = APIRequestLink(
+                sourceID: sourceID, operationKey: change.key, baseline: try Self.encode(draft))
+            examples.requests.append(draft)
+        }
+        guard !examples.requests.isEmpty else { throw SchemaError.invalid }
+        try WorkspaceFile.validate(examples)
+        return examples
+    }
+    public func impactedMocks() throws -> MockProject {
+        let examples = try impactedExamples()
+        guard let source = examples.apiDefinitions?.first else { throw SchemaError.invalid }
+        let definition = try APIDefinitionLoader.parse(
+            source.snapshot, location: source.location, sourceID: sourceID)
+        let keys = Set(examples.requests.compactMap { $0.apiLink?.operationKey })
+        let scoped = APIDefinition(
+            source: definition.source,
+            operations: definition.operations.filter { keys.contains($0.key) }, warnings: [])
+        let routes = try DefinitionMocks.routes(scoped, seed: 0)
+        guard routes.count == keys.count else { throw SchemaError.invalid }
+        try MockServer.validate(routes)
+        return MockProject(name: "Reviewed changes", routes: routes)
+    }
     public func applying(to current: Workspace) throws -> Workspace {
         guard !current.needsSave(comparedTo: baseline) else { throw WorkspaceError.conflict }
         var copy = updated

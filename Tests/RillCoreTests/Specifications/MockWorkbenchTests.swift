@@ -3,6 +3,47 @@ import XCTest
 @testable import RillCore
 
 @MainActor final class MockWorkbenchTests: XCTestCase {
+    func testHARRecordingRemovesSensitiveKeysAndReplaysOnlyAfterValidation() async throws {
+        let body = Data(#"{"SECRET_KEY":"SECRET_VALUE","amount":452,"valid":true}"#.utf8)
+        let data = try JSONSerialization.data(withJSONObject: [
+            "log": [
+                "version": "1.2",
+                "entries": [
+                    [
+                        "request": [
+                            "method": "GET", "url": "https://example.test/SECRET_PATH",
+                            "headers": [["name": "Cookie", "value": "SECRET_TOKEN"]],
+                        ],
+                        "response": [
+                            "status": 201,
+                            "content": ["text": body.base64EncodedString(), "encoding": "base64"],
+                        ],
+                    ]
+                ],
+            ]
+        ])
+        let truncated = Data(
+            #"{"log":{"version":"1.2","entries":[{"request":{"method":"GET","url":"https://example.test"},"response":{"status":200,"content":{"size":10,"text":"a"}}}]}}"#
+                .utf8)
+        XCTAssertThrowsError(try MockResponseFixture.recording(truncated))
+        let project = try MockResponseFixture.recording(data)
+        let encoded = try MockProjectFile.encode(project)
+        XCTAssertFalse(String(decoding: encoded, as: UTF8.self).contains("SECRET"))
+        let decoded = try MockProjectFile.decode(encoded)
+        XCTAssertEqual(decoded.routes.first?.origin?.kind, .recording)
+        XCTAssertEqual(decoded.routes.first?.origin?.operation, "/log/entries/0")
+        XCTAssertEqual(
+            decoded.routes.first?.origin?.sourceID, project.routes.first?.origin?.sourceID)
+        let server = MockServer()
+        let base = try await server.start(routes: decoded.routes)
+        let replay = try await call(base, path: "/recordings/1")
+        await server.stop()
+        XCTAssertEqual(replay.status, 201)
+        XCTAssertEqual(replay.text, #"{"field1":"[REDACTED]","field2":0,"field3":false}"#)
+        XCTAssertThrowsError(
+            try MockResponseFixture.recording(
+                Data(#"{"log":{"version":"1.2","entries":[{}]}}"#.utf8)))
+    }
     func call(
         _ base: URL, path: String = "/", method: HTTPMethod = .GET, headers: [Field] = [],
         body: String = ""

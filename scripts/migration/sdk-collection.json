@@ -1,0 +1,148 @@
+{
+  "item": [
+    {
+      "id": "4c445481-63fa-4f66-a0ae-a84852787bb3",
+      "name": "PRIVATE_GROUP",
+      "item": [
+        {
+          "id": "784ccec9-97c8-4eda-854e-374f0a21dbcc",
+          "name": "PRIVATE_Case",
+          "request": {
+            "url": {
+              "protocol": "http",
+              "port": "1",
+              "path": [
+                "catalog",
+                "lime%20tea"
+              ],
+              "host": [
+                "127",
+                "0",
+                "0",
+                "1"
+              ],
+              "query": [
+                {
+                  "key": "tag",
+                  "value": "a%2Bb"
+                },
+                {
+                  "key": "tag",
+                  "value": "2"
+                },
+                {
+                  "key": "flag",
+                  "value": null
+                }
+              ],
+              "variable": []
+            },
+            "header": [
+              {
+                "key": "X-Demo",
+                "value": "first"
+              }
+            ],
+            "method": "GET"
+          },
+          "response": [],
+          "event": []
+        },
+        {
+          "id": "df6ed684-877e-4d70-a4f7-4e1aaa613312",
+          "name": "PRIVATE_Case",
+          "request": {
+            "url": {
+              "protocol": "http",
+              "port": "1",
+              "path": [
+                "catalog"
+              ],
+              "host": [
+                "127",
+                "0",
+                "0",
+                "1"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Demo",
+                "value": "second"
+              }
+            ],
+            "method": "POST",
+            "body": {
+              "mode": "raw",
+              "raw": "{\"test\":\"PRIVATE_☕\"}"
+            }
+          },
+          "response": [],
+          "event": []
+        },
+        {
+          "id": "df4c16ac-495b-478e-976f-be0542324cb5",
+          "name": "PRIVATE_Form",
+          "request": {
+            "url": {
+              "protocol": "http",
+              "port": "1",
+              "path": [
+                "form"
+              ],
+              "host": [
+                "127",
+                "0",
+                "0",
+                "1"
+              ],
+              "query": [],
+              "variable": []
+            },
+            "header": [
+              {
+                "key": "X-Demo",
+                "value": "third"
+              }
+            ],
+            "method": "POST",
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "tag",
+                  "value": "1"
+                },
+                {
+                  "key": "tag",
+                  "value": "2"
+                },
+                {
+                  "disabled": true,
+                  "key": "off",
+                  "value": "PRIVATE_IGNORE"
+                }
+              ]
+            }
+          },
+          "response": [],
+          "event": []
+        }
+      ],
+      "event": []
+    }
+  ],
+  "event": [],
+  "variable": [],
+  "info": {
+    "_postman_id": "a6cf7c82-0327-425a-ab7e-83ae63a34383",
+    "name": "PRIVATE_CATALOG",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  }
+}

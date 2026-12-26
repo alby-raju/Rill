@@ -12,7 +12,9 @@ public enum NativeFileRunError: Error {
 /// Read-only native file execution. No WorkspaceSession, personal credentials or TLS identities.
 public struct NativeFileRun: Sendable {
     public let requests: [RequestDraft]
-    public let hasSelectedEnvironment: Bool
+    public let selectedCollectionID: UUID?
+    public let selectedEnvironmentID: UUID?
+    public var hasSelectedEnvironment: Bool { selectedEnvironmentID != nil }
     public let deferredRequestPositions: Set<Int>
     private let planningOnly: Bool
     public let sourceLocations: [String: String]
@@ -156,7 +158,8 @@ public struct NativeFileRun: Sendable {
             catalog: catalog, credentials: TransientCredentials(values: values),
             processEnvironment: processEnvironment.filter { $0.key.hasPrefix("RILL_SECRET_") })
         return Self(
-            requests: requests, hasSelectedEnvironment: environmentID != nil,
+            requests: requests, selectedCollectionID: collectionID,
+            selectedEnvironmentID: environmentID,
             deferredRequestPositions: deferredRequestPositions,
             planningOnly: planningTLS != nil,
             sourceLocations: Dictionary(

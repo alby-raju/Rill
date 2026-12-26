@@ -45,6 +45,22 @@ bash scripts/test.sh --filter CLITests
 
 Keep existing failure/cancellation/resource cases. Write tests for observable behavior, not private implementation details. Use temporary workspaces and synthetic values; never point test helpers at personal workspaces or production endpoints.
 
+## Review and replay checks
+
+```sh
+swift build --product RillCLI
+cli="$(swift build --show-bin-path)/RillCLI"
+python3 scripts/verify-project-tools.py --cli "$cli"
+python3 scripts/verify-review-workflow.py --cli "$cli"
+python3 scripts/verify-migrations.py --cli "$cli"
+python3 scripts/installed_workflows.py --cli "$cli"
+python3 scripts/script-conformance/run.py --cli "$cli"
+```
+
+The first check needs only Python and the read-only project tools. It exercises Unicode and spaces in paths, source coordinates, redaction and exit codes. The second needs the full macOS CLI. It creates a disposable workspace, generates mocks and test files from two reviews, runs linked contracts against ephemeral loopback servers, checks HTML and raw drift, and replays a sanitized recording. The [migration verifier](PROJECT-REVIEW.md) exercises seven file migrations and negative imports. The Apache service check runs the cases below without requiring a ZIP. Add `--httpie /path/to/http` to either script to compare with HTTPie Terminal 3.2.4. The final command compares sixteen recorded Newman cases, 74 statement positions, eleven invalid constructs and two pre-traffic rejections.
+
+After packaging, run `python3 scripts/verify-tab-resizing.py` at the default size and again with `--width 1050 --height 700`. Each size covers 252 combinations per orientation with the Preview tab, selectable formatted JSON and response restoration. The CLI benchmark also times inventory and translation of 600 separate status scripts. Compare only like workloads.
+
 ## Repository checks
 
 ```sh
@@ -80,9 +96,17 @@ python3 scripts/verify-installed-cli-tls.py "dist/RillCLI-0.4.6-$(uname -m)-deve
 
 The verifier extracts the signed CLI into a temporary path with spaces. It generates a 600-request Postman collection, environment file and disposable certificates. Two loopback HTTPS servers require different client identities and check request order, four variable overrides and the client certificate on every request. The verifier checks terminal and JSON reports for success and credential redaction, compares input hashes, and checks the default workspace metadata before and after. It prints a JSON evidence record with the source commit, archive hash, OS, architecture and TLS provider.
 
+The verifier also runs the packaged Bash and Zsh completions and tests a staged versioned install with a replaceable symlink. Supply `--fish /path/to/fish` for actual Fish completion candidates. Full Swift CI includes a checksum-pinned universal Fish 4.10.0 in runner temporary storage. No shell profile changes are needed.
+
+The second service is the system Apache executable running without privileges, on an ephemeral IPv4 loopback port with a private document root, configuration, trust anchors and access log. No system daemon configuration changes. An ordinary response must fail without a client identity or the custom CA. The access log independently checks the verified peer, variable precedence, request order, Secure cookie rotation, path exclusions, expiry and isolation. Two iteration rows intentionally share one jar. Fresh invocations start empty. Identical seeded JSON and CSV inputs must compare equal before the fixture changes one body. Tests locate that drift, distinguish ordinary and explicit private output, check hostile HTML, enforce deadlines and interrupt native and Postman runs. Process credentials and inputs are synthetic. This exercises a real local web server. It cannot verify an owner's service, Keychain behavior on upgrade or an external proxy.
+
 The scheduled and manually dispatched Swift CI matrix verifies the newly built CLI ZIP and retains a JSON evidence artifact for each runner and Xcode combination. The development release matrix runs the same check on each candidate ZIP before attestation and staging. Both require the ZIP provenance to match the exact workflow revision via `--source-commit`.
 
 On November 8, 2026, the ad-hoc development archive built from `978b3ba6ca866ff8ef760be89943800660aa0293` passed all 600 requests on arm64 macOS 27.2 with LibreSSL 2.8.3 serving the two endpoints. The ZIP SHA-256 was `dad94759eedc274658193c04931fee54189a93e7f82381a6c56162d9c218775d`. This is synthetic installed-artifact evidence for the tested Mac. Record Intel, other supported macOS versions and independent service or owner-suite results separately.
+
+## Installed application checks
+
+The existing `--verify-installation` path opens only a disposable workspace. It verifies the real window and packaged help, reopens a synthetic 0.4.5 workspace through fresh session actors, exercises draft recovery, conflicts, failed checksums and retained backups, and uses in-memory credential stores for recovery. It locates Local Mocks through the tool registry, presents the sheet and starts the workbench listener. Closing the sheet leaves the listener available. The check verifies a port conflict, response sequence and reset, then flushes pending changes and checks shutdown. The external Python driver replays the exported project through the CLI, including an oversized request. The final in-memory benchmark runs on production views. No owner workspace is opened. This is automated installed behavior. Keyboard, visual appearance, VoiceOver and an actual machine upgrade remain separate.
 
 ## Visual and performance diagnostics
 
@@ -90,13 +114,31 @@ On November 8, 2026, the ad-hoc development archive built from `978b3ba6ca866ff8
 bash scripts/render-ui-previews.sh
 ```
 
-A local WindowServer is required. The actual app renders isolated synthetic light/dark, compact/wide, welcome/loading/body/auth/workflow/response states into ignored `dist/ui-review`. The 100-tab diagnostics check bulk-close stability and one native menu build while 30 store updates occur during active menu tracking. Debug arguments are excluded from release builds. The expanded/collapsed collection captures also check the sidebar disclosure presentation. Layout/environment selector captures use compact and wide windows at minimum requested height, assert the panel stays inside the window with bounded height, and verify native Escape dismissal before reopening for capture. Additional DEBUG-only opaque/reduced-motion selector states exercise the accessibility fallback without changing system preferences; animated dismissal waits are bounded until the panel is removed. View-only bitmap captures cannot reproduce WindowServer glass/material compositing and may contain transparent regions or omit composited content. Use the opaque accessibility states for raster contrast/layout inspection and the live native states for interaction/containment checks; inspect glass appearance in the running app. These captures are not a substitute for VoiceOver, input/focus or owner acceptance. Run `bash scripts/render-ui-previews.sh --screenshots` to refresh the two tracked README screenshots from the current app build.
+A local WindowServer is required. The actual app renders isolated synthetic light/dark, compact/wide, welcome/loading/body/auth/workflow/response states into ignored `dist/ui-review`. The 100-tab diagnostics check bulk-close stability and one native menu build while 30 store updates occur during active menu tracking. Debug arguments are excluded from release builds. The expanded/collapsed collection captures also check the sidebar disclosure presentation. Layout/environment selector captures use compact and wide windows at minimum requested height, assert the panel stays inside the window with bounded height, and verify native Escape and click-away dismissal. The layout test selects each persisted value. The environment test checks initial search focus, ambiguous Return and unique-match Return. Additional DEBUG-only opaque/reduced-motion selector states exercise the accessibility fallback without changing system preferences; animated dismissal waits are bounded until the panel is removed. View-only bitmap captures cannot reproduce WindowServer glass/material compositing and may contain transparent regions or omit composited content. Use the opaque accessibility states for raster contrast/layout inspection and the live native states for interaction/containment checks; inspect glass appearance in the running app. These captures are not a substitute for VoiceOver, input/focus or owner acceptance. Run `bash scripts/render-ui-previews.sh --screenshots` to refresh the two tracked README screenshots from the current app build.
 
 The Close All interaction fix was retested successfully by the owner in installed 0.3.3. Its live sample traced the stall to repeated active context-menu rebuilding, not the ~1–2 ms tab-state operation. Raw process samples remain private and are not release assets. Detailed historical evidence is linked from the performance PR and capability checklist.
 
+### Independent local brokers
+
+Use disposable distributions and a full Xcode installation. All ports bind to loopback. These optional checks never install a daemon or configure system trust. Do not point them at an existing data directory. Run them one at a time from the source checkout.
+
+```sh
+# Put the matching Erlang runtime (including epmd) on PATH.
+python3 verification/verify_brokers.py --mosquitto /path/to/mosquitto \
+  --passwd /path/to/mosquitto_passwd --rabbit /path/to/rabbitmq/sbin
+python3 verification/verify_kafka.py --archive /path/to/kafka_2.13-4.4.0.tgz \
+  --java-home /path/to/jdk
+```
+
+The 26 December local checks used Mosquitto 2.1.4, RabbitMQ 4.4.2 with Erlang 29.2.1 ([runtime compatibility](https://www.rabbitmq.com/docs/which-erlang)), and Apache Kafka 4.4.0 with OpenJDK 27. The MQTT client checks both protocol versions, denied and accepted credentials, wildcard delivery, three QoS levels and retained replay after reconnect. The AMQP client checks a 200,000-byte message, an empty message, rejected credentials and missing queues. RabbitMQ reports one empty queue with no consumers at the start and end.
+
+The Kafka harness checks the [upstream archive digest](https://downloads.apache.org/kafka/4.4.0/kafka_2.13-4.4.0.tgz.sha512), creates a single-node cluster and seeds the topic before Rill starts. The Apache CLI verifies every write independently. A separate control group stores offsets so an empty result cannot masquerade as proof of no Rill commits. Publishing may start before assignment. Only the ordered live tail must be delivered to Rill. No JVM ships with the app.
+
+These tests exercise the native libraries on plaintext loopback. Broker TLS and SASL, multi-node recovery and installed desktop interactions still need separate evidence. The [gRPC verifier](../verification/verify_grpc.py) additionally exercises an installed CLI with the [Python server](../verification/README.md#optional-grpc--real-http2-server).
+
 ## CI and distribution
 
-The required aggregate **Build and test on macOS** always runs. Routine source PRs and main pushes run Apple Silicon/Xcode 26.3, the full fixture-backed suite, packaging/signature/notices checks, the manual kit and all 72 generated-client cases. Weekly scheduled and manually dispatched Swift CI runs additionally cover Apple Silicon/Xcode 26.2 and Intel/Xcode 26.3. Release candidates independently test/package both CPU architectures before staging a draft.
+The required aggregate **Build and test on macOS** always runs. Routine source PRs and main pushes run Apple Silicon/Xcode 26.3, the full fixture-backed suite, packaging/signature/notices checks, the manual kit and all 81 generated-client cases. Weekly scheduled and manually dispatched Swift CI runs additionally cover Apple Silicon/Xcode 26.2 and Intel/Xcode 26.3. Release candidates independently test/package both CPU architectures before staging a draft.
 
 Only PRs containing exclusively the explicit root-documentation allowlist, `docs/` Markdown/CSV/PNG, direct Discussion/Issue YAML forms, or the CI planner/docs validator and their dedicated regression tests skip native builds. Planner-only changes still receive regression tests, workflow linting and Python CodeQL; this exception cannot be mixed with product, dependency or other workflow/script changes. The planner checks both sides of renamed/deleted paths; unknown, empty, workflow, dependency, license, other script and product-source changes require compilation. Documentation checks and planner regression tests still run, and the aggregate rejects failed planning or unexpected skips. Security dependency/Python checks always run. Deep Swift CodeQL runs nightly/on demand rather than on routine PR/main pushes; releases require a successful deep scan of the exact source revision. It is not treated as passing when skipped or missing.
 
@@ -104,12 +146,14 @@ Swift `.build` caches are isolated by OS/CPU, exact Xcode/Swift/SDK fingerprint 
 
 Generated-client validation uses the stable Ubuntu 24.04 image and selects an installed stable .NET 10 SDK, recording the version and pinning it per temporary C# fixture. Missing SDKs fail clearly; no rolling installer or blob-origin download is used. Python automation formatting runs in the fast planner job even when native work is unnecessary.
 
+On the full matrix, `scripts/release-artifacts.sh` also builds the development DMG. The image verifier checks hashes, architecture and clean provenance, mounts it read-only, verifies the signature, compares three executables against the packaged tree and detaches it. CI retains verification JSON and [performance measurements](PERFORMANCE.md). A normal Swift CI run publishes no installer and makes no release attestation.
+
 The old cold Intel job took about 32 minutes (15-minute release build, 5-minute compiler/package stage, 12-minute debug/test build), versus 14–16 minutes on Apple Silicon, with client validation waiting behind the matrix. The routine path removes Intel from the per-PR critical path; full compatibility runs remain available on demand. Timing depends on queue load, cache availability and toolchain/dependency changes.
 
 Packaging and fresh-machine acceptance are described in [RELEASE.md](RELEASE.md). Record exact commit/artifact hash, OS/CPU and service versions for manual outcomes. MVP does not automatically mark partial capabilities verified.
 
 ### Split-pane regression
 
-After `zsh scripts/package.sh`, run `python3 scripts/verify-tab-resizing.py`. It builds an isolated debug app using synthetic data and preferences, exercises all 35 request/response tab combinations at two divider positions in each orientation and with empty, failed and passed checks, and rejects layout jumps or constrained resize positions. It does not use the personal workspace. Debug controls are ignored by release builds.
+After `zsh scripts/package.sh`, run `python3 scripts/verify-tab-resizing.py`. It builds an isolated debug app using synthetic data and preferences, exercises all 42 request/response tab combinations at two divider positions in each orientation and with empty, failed and passed checks, and rejects layout jumps or constrained resize positions. It does not use the personal workspace. Debug controls are ignored by release builds.
 
-Use `python3 scripts/verify-tab-resizing.py --width 1050 --height 740` to exercise a compact viewport similar to hosted CI. Divider targets are derived from the actual pane size, since WindowServer can clamp the requested window to its display. All tab-switch stability checks remain enabled. Request/response panes use native hosting views with automatic content sizing disabled; their explicit pane minima remain enforced by AppKit.
+Use `python3 scripts/verify-tab-resizing.py --width 1050 --height 700` to exercise a compact viewport similar to hosted CI. Divider targets are derived from the actual pane size, since WindowServer can clamp the requested window to its display. All tab-switch stability checks remain enabled. Request/response panes use native hosting views with automatic content sizing disabled; their explicit pane minima remain enforced by AppKit.

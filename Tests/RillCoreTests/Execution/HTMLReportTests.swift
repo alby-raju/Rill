@@ -48,4 +48,34 @@ import XCTest
         invalid.duration = .infinity
         XCTAssertThrowsError(try RunReportExporter.files(invalid, format: .html))
     }
+
+    func testReplayTemplateRequiresPrivateInputsAndNeverRestoresInsecureConsent() throws {
+        var config = RunConfiguration()
+        config.seed = UInt64.max
+        var replay = RunReproduction(target: .postman(folder: [0]), configuration: config)
+        replay.inputs = [
+            .certificate, .clientOrigin, .key, .passphraseFile, .ca, .globals, .attachments,
+        ]
+        replay.includeSystemRoots = true
+        replay.reviewTLS = true
+        let template = try replay.template()
+        for option in replay.inputs {
+            XCTAssertTrue(template.command.contains("--" + option.rawValue + " \"${RILL_"))
+        }
+        XCTAssertTrue(template.command.contains("--include-system-roots"))
+        XCTAssertTrue(template.command.contains("--seed 18446744073709551615"))
+        XCTAssertFalse(template.command.contains("--insecure"))
+        XCTAssertFalse(template.command.contains("--allow-insecure"))
+        XCTAssertTrue(template.notes.contains { $0.contains("insecure TLS") })
+        replay.explicitOverrides = 250
+        replay.configuredOverrides = 1
+        let expanded = try replay.template()
+        XCTAssertTrue(expanded.command.contains("--config"))
+        XCTAssertFalse(expanded.command.contains("--env-var"))
+        XCTAssertTrue(expanded.notes.contains { $0.contains("251 env-var") })
+        replay.explicitOverrides = .max
+        XCTAssertThrowsError(try replay.template())
+        let invalid = RunReproduction(target: .postman(folder: [0, -1]), configuration: config)
+        XCTAssertThrowsError(try invalid.template())
+    }
 }

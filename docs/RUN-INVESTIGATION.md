@@ -44,9 +44,27 @@ JSON exports now identify `kind: "rill.run-report"`, `schemaVersion: 1`. Existin
 
 `--report events.ndjson --report-format ndjson` writes version 1 `rill.run-event` records: `started`, ordered `attempt` records (including retries/unvisited steps), then `finished`. Sequence numbers, final flags, request IDs and structural source pointers support machine processing. This is an **atomic end-of-run export**, not a live stream. The CLI encodes redacted events in bounded chunks and publishes the report after the final event. Existing reports require `--overwrite`. An interrupted run can still export its complete unsuccessful report. The JSON allowlist and 32 MiB export budget also apply to NDJSON. JSON/JUnit/Markdown/Allure/HTML remain supported.
 
-Offline HTML adds source-group navigation, failure kinds, state/request filters, per-attempt timings and a reproduction-command template. It remains self-contained with a hash-pinned script and no remote assets. Structural JSON pointers replace private folder labels/file paths. The displayed command uses placeholder paths; retain the actual original inputs/config and credential sources to reproduce a run. The report does not embed credentials or an exact secret-bearing command line.
+Offline HTML adds source-group navigation, failure kinds, state/request filters, per-attempt timings and a reproduction command. It remains self-contained with a hash-pinned script and no remote assets. Structural JSON pointers replace private folder labels and file paths.
 
 `--github-annotations` emits at most 100 safe final-failure annotations on stderr. Recovered retry attempts do not produce error annotations. An unsuccessful empty/cancelled/exhausted run still has a summary annotation. Identifiers, fixed failure kinds, status and iteration/attempt counts are allowed; response content, labels and raw errors are not. `--quiet` suppresses annotations.
+
+## Reproduce a run from offline HTML
+
+On the development branch, choose **Copy command** in an HTML report, or copy the visible text when clipboard access is unavailable. The report keeps the original selection and effective execution settings, including retries, pacing, deadlines, deterministic seeds, translation and cookie use. It omits output and overwrite options. Rill builds the command from typed fields captured at execution time. A report exported without those fields says that replay instructions are unavailable.
+
+For example, a report from a nested Postman folder might show the following command.
+
+```sh
+rill run "${RILL_COLLECTION:?}" --format postman --folder-pointer /item/1/item/0 --environment-file "${RILL_ENVIRONMENT_FILE:?}" --cookies --iteration-data "${RILL_ITERATION_DATA:?}" --iteration-data-format csv --seed 42 --deadline 60.0
+```
+
+Use Bash or Zsh. Review the command and set the required shell variables locally. The quoted expansions preserve spaces and stop if any required input is empty or missing. Supply the same files, credentials and Rill version. Append `--dry-run` to file runs to check the plan before sending real requests. Service state, unseeded dynamic templates and clock-dependent checks can still change the outcome.
+
+- **Postman** uses original, zero-based folder indices. `--folder-pointer /item/1/item/0` selects the first child folder of the second top-level item. The option accepts 1–32 levels of canonical unsigned decimal indices and requires a folder at every step. Both `preflight` and `run` preserve ancestor settings and scripts. Choose either `--folder` or `--folder-pointer`. A command-line selection supersedes the config selection. Moving or reordering items can change which requests run.
+- **Native files and saved workspaces** use UUIDs for selected collections, requests, environments and profile overrides. Contract batches preserve every explicitly selected request in workspace order, including requests skipped after a failure. A complete source selection omits `--request-id`. File runs use the original process secrets. Saved commands can use Keychain.
+- **Desktop exports** preserve the settings at run start, with a separate command per matrix environment. `run-collection --all-saved --workspace FILE` includes unfiled requests in workspace order and requires an explicit workspace. Saved `run-request`, `run-collection`, `run-folder` and `contract-check` support `--cookies` and `--execution-limit N` (1–10,000 attempts). Each replay uses its own empty cookie jar when enabled. Matrix commands reproduce each environment independently.
+- **Temporary overrides** use numbered `RILL_OVERRIDE_1`, `RILL_OVERRIDE_2` and subsequent variables. Each holds one complete `KEY=value` argument in order, including `KEY=` for an empty value. CLI arguments may be visible to other processes. For config-supplied overrides, set `RILL_OVERRIDES_CONFIG` to a new version 1 file containing only the original `options.env-var` array. This keeps those values out of process arguments and avoids repeating previous file writes. If expansion would exceed 512 arguments, the report requests the combined override list in config order followed by CLI order.
+- **TLS and attachments** use placeholders for files, manifests and client origins. Use the exact original HTTPS origin for `RILL_SSL_CLIENT_ORIGIN`. The command omits permission to disable TLS verification. A warning identifies runs that allowed insecure TLS. Review trust settings again before proceeding.
 
 ## Baseline versus current
 

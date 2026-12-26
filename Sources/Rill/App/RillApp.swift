@@ -49,6 +49,7 @@ typealias ViewState<Value> = SwiftUI.State<Value>
                     Button("Postman JSON…") { store.importForeign(.postman) }
                 }
                 Menu("Export Requests and Collections") {
+                    Button("HTTPie Desktop JSON…") { store.exportHTTPie() }
                     Button("Bruno Bundle…") { store.exportInterchange("Bruno bundle") }
                     Button("HAR Request…") { store.exportInterchange("HAR request") }.disabled(
                         store.selected == nil)
@@ -81,6 +82,12 @@ typealias ViewState<Value> = SwiftUI.State<Value>
                 Divider()
                 Menu("Tabs") {
                     Button("New Request Tab") { store.newRequest() }.keyboardShortcut("t")
+                    Button("Previous Request Tab") { store.cycleTab(-1) }
+                        .keyboardShortcut("[", modifiers: [.command, .shift]).disabled(
+                            store.editor.openTabs.count < 2)
+                    Button("Next Request Tab") { store.cycleTab(1) }
+                        .keyboardShortcut("]", modifiers: [.command, .shift]).disabled(
+                            store.editor.openTabs.count < 2)
                     Button("Reopen Closed Tab") { store.reopenTab() }.keyboardShortcut(
                         "t", modifiers: [.command, .shift])
                     Divider()

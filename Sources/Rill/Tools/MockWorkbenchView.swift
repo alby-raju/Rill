@@ -52,6 +52,8 @@ struct MockWorkbenchContent: View {
                     projects.count >= 16)
                 Button("From response…") { responseFixture() }.disabled(
                     store.response == nil || projects.count >= 16)
+                Button("From HAR…") { importProject(recording: true) }.disabled(
+                    projects.count >= 16)
                 Button("Import project…", systemImage: "square.and.arrow.down") { importProject() }
                     .disabled(projects.count >= 16)
             }.padding(14).frame(width: 195).frame(maxHeight: .infinity).rillToolPanel()
@@ -468,18 +470,32 @@ struct MockWorkbenchContent: View {
             } catch { self.error = "Response must be complete and within the 1 MiB fixture limit." }
         }
     }
-    private func importProject() {
+    private func importProject(recording: Bool = false) {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json]
+        panel.allowedContentTypes =
+            recording ? [.json, UTType(filenameExtension: "har") ?? .data] : [.json]
         guard panel.runModal() == .OK, let url = panel.url else { return }
         busy = true
         Task {
             defer { busy = false }
             do {
                 let project = try await Task.detached {
-                    try MockProjectFile.decode(
+                    if recording {
+                        return try MockResponseFixture.recording(
+                            BoundedFileInput.read(url, limit: 8 * 1024 * 1024))
+                    }
+                    return try MockProjectFile.decode(
                         BoundedFileInput.read(url, limit: MockProjectFile.maximumBytes))
                 }.value
+                if recording {
+                    let alert = NSAlert()
+                    alert.messageText = "Add \(project.routes.count) sanitized routes?"
+                    alert.informativeText =
+                        "Replay at /recordings/1, /recordings/2 and so on. Only HTTP methods, status codes and anonymized JSON shapes are kept. Review the routes before starting the server."
+                    alert.addButton(withTitle: "Cancel")
+                    alert.addButton(withTitle: "Add Project")
+                    guard alert.runModal() == .alertSecondButtonReturn else { return }
+                }
                 add(project)
             } catch { self.error = "Invalid mock project file. Existing projects were preserved." }
         }

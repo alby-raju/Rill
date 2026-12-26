@@ -5,12 +5,12 @@ extension RillCLI {
     static func reportDiff(_ args: Arguments) throws {
         guard args.operands.count == 2,
             Set(args.values.keys).isSubset(of: [
-                "ignore-json", "ignore-header", "latency-percent", "latency-floor",
+                "ignore-json", "ignore-header", "latency-percent", "latency-floor", "raw-html-diff",
             ]),
             args.flags.isSubset(of: ["json", "quiet", "metadata-only", "strict-headers"])
         else {
             throw CLIError.usage(
-                "Use report-diff BEFORE AFTER [--metadata-only] [--ignore-json POINTER] [--ignore-header NAME] [--strict-headers] [--latency-percent N] [--latency-floor MS] [--json|--quiet]."
+                "Use report-diff BEFORE AFTER [--metadata-only] [--ignore-json POINTER] [--ignore-header NAME] [--strict-headers] [--latency-percent N] [--latency-floor MS] [--raw-html-diff FILE] [--json|--quiet]."
             )
         }
         var options = RunComparisonOptions()
@@ -37,10 +37,16 @@ extension RillCLI {
             let after = try RunSnapshotFile.decode(
                 BoundedFileInput.read(
                     URL(fileURLWithPath: args.operands[1]), limit: ResourceLimits.workspaceBytes))
-            comparison = try RunComparator.compare(before, after, options: options)
+            if let destination = args.value("raw-html-diff") {
+                let (result, data) = try RunComparator.rawHTML(before, after, options: options)
+                comparison = result
+                try args.write(data, to: destination)
+            } else {
+                comparison = try RunComparator.compare(before, after, options: options)
+            }
         } catch is CancellationError { throw CancellationError() } catch {
             throw CLIError.usage(
-                "Invalid, oversized or incompatible versioned reports/snapshots or comparison rules. Runtime content and paths omitted."
+                "Invalid, oversized or incompatible versioned reports/snapshots or comparison rules, or the new HTML file could not be written. Runtime content and paths omitted."
             )
         }
         if args.flags.contains("json") {

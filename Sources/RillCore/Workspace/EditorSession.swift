@@ -74,6 +74,14 @@ public struct EditorSessionState: Codable, Equatable, Sendable {
         if !discardChanges && targets.contains(where: { isDirty($0, in: workspace) }) {
             throw EditingError.unsavedChanges
         }
+        if targets.count == openTabs.count && !targets.isEmpty {
+            if discardChanges { drafts.removeAll { targets.contains($0.id) } }
+            closedTabs = Array((closedTabs.filter { !targets.contains($0) } + openTabs).suffix(20))
+            pinnedTabs.subtract(targets)
+            openTabs.removeAll()
+            activeID = nil
+            return
+        }
         var updated = self
         for id in openTabs where targets.contains(id) {
             if discardChanges { updated.discard(id) }

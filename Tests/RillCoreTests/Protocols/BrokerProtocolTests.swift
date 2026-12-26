@@ -58,6 +58,9 @@ actor AMQPEvents {
         XCTAssertThrowsError(try properties.properties())
     }
     func testMQTTBothVersionsQoSRetainAndAcknowledgedEcho() async throws {
+        if let value = ProcessInfo.processInfo.environment["RILL_LOCAL_MQTT_PORT"] {
+            return try await exerciseMosquitto(port: XCTUnwrap(UInt16(value)))
+        }
         let endpoint = try endpoint()
         for version in MQTTVersion.allCases {
             let client = MQTTClient()
@@ -127,14 +130,38 @@ actor AMQPEvents {
         await client.stop()
     }
     func testAMQPExistingQueueConfirmedPublishAndAcknowledgedDelivery() async throws {
+        var configuration = AMQPConfiguration()
+        if let value = ProcessInfo.processInfo.environment["RILL_LOCAL_AMQP_PORT"] {
+            configuration.endpoint = "amqp://127.0.0.1:\(try XCTUnwrap(UInt16(value)))"
+            configuration.password = "guest"
+            configuration.timeout = 6
+            try await exerciseExistingQueue(configuration)
+
+            let client = AMQPClient()
+            try await client.connect(configuration, onEvent: { _ in })
+            do {
+                try await client.consume(queue: "missing")
+                XCTFail("Consuming a missing queue must fail")
+            } catch { XCTAssertTrue(error is BrokerError) }
+            await client.stop()
+            configuration.password = "invalid"
+            do {
+                try await client.connect(configuration, onEvent: { _ in })
+                XCTFail("Invalid credentials accepted")
+            } catch { XCTAssertTrue(error is BrokerError) }
+            await client.stop()
+            return
+        }
         guard let endpoint = ProcessInfo.processInfo.environment["RILL_TEST_AMQP_URL"] else {
             throw XCTSkip("AMQP fixture required")
         }
-        let client = AMQPClient()
-        let events = AMQPEvents()
-        var configuration = AMQPConfiguration()
         configuration.endpoint = endpoint
         configuration.timeout = 2
+        try await exerciseExistingQueue(configuration)
+    }
+    private func exerciseExistingQueue(_ configuration: AMQPConfiguration) async throws {
+        let client = AMQPClient()
+        let events = AMQPEvents()
         try await client.connect(configuration, onEvent: { await events.add($0) })
         try await client.consume(queue: "existing")
         let body = Data(repeating: 42, count: 200000)

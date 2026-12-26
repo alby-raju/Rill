@@ -51,7 +51,7 @@ jobs:
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     # Cold Intel native runtime + protoc + debug test compilation can exceed 30m.
-    timeout-minutes: 45
+    timeout-minutes: 70
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     steps:
@@ -105,27 +105,68 @@ jobs:
       - name: Verify pinned dependency notices
         run: python3 scripts/collect-dependency-notices.py --check
       - name: Package and verify app bundle
+        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
         run: zsh scripts/package.sh
-      - name: Verify installed CLI TLS on full matrix
+      - name: Package the full matrix and verify the mounted development image
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: |
-          python3 scripts/package-cli.py
+          bash scripts/release-artifacts.sh
+          python3 scripts/verify-development-image.py --source-commit "$GITHUB_SHA" \
+            dist/Rill-*-"$(uname -m)"-development.dmg > "$RUNNER_TEMP/installed-image.json"
+      - name: Verify packaged CLI project discovery, contract replay and script behavior
+        run: |
+          cli=dist/Rill.app/Contents/Helpers/rill
+          python3 scripts/verify-project-tools.py --cli "$cli"
+          python3 scripts/verify-migrations.py --cli "$cli"
+          python3 scripts/verify-review-workflow.py --cli "$cli"
+          python3 scripts/script-conformance/run.py --cli "$cli"
+      - name: Verify standalone shells, TLS and session workflows on full matrix
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: |
+          # Universal shell only in runner temp. No installation or startup file changes.
+          curl --fail --silent --show-error --location --retry 3 --retry-all-errors --max-time 90 \
+            https://github.com/fish-shell/fish-shell/releases/download/4.10.0/fish-4.10.0.app.zip \
+            -o "$RUNNER_TEMP/fish.zip"
+          echo "4d57140838d1f05701c67bce1282c8dde1fc7d1f6ba5693e9dfe8ac14229ceb1  $RUNNER_TEMP/fish.zip" | shasum -a 256 -c -
+          ditto -x -k "$RUNNER_TEMP/fish.zip" "$RUNNER_TEMP/fish"
           python3 scripts/verify-installed-cli-tls.py --source-commit "$GITHUB_SHA" \
+            --fish "$RUNNER_TEMP/fish/fish-4.10.0.app/Contents/Resources/base/usr/local/bin/fish" \
             dist/RillCLI-*-"$(uname -m)"-development.zip > "$RUNNER_TEMP/installed-cli-tls.json"
       - name: Upload installed CLI TLS evidence
         if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installed-cli-tls-${{ matrix.runner }}-xcode-${{ matrix.xcode }}
-          path: ${{ runner.temp }}/installed-cli-tls.json
+          path: |
+            ${{ runner.temp }}/installed-cli-tls.json
+            ${{ runner.temp }}/installed-image.json
           if-no-files-found: error
           retention-days: 14
       - name: Run unit and loopback integration tests
         env:
           RILL_SNIPPET_FIXTURES: ${{ runner.temp }}/rill-client-fixtures
         run: bash scripts/test.sh
+      - name: Measure installed desktop, CLI, isolated workers and Allure on the full matrix
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        timeout-minutes: 20
+        run: |
+          python3 scripts/benchmark-desktop.py --app dist/Rill.app --repetitions 5 \
+            --output "$RUNNER_TEMP/performance-desktop.json"
+          python3 scripts/benchmark-cli.py --cli dist/Rill.app/Contents/Helpers/rill \
+            --include-runs --include-allure --include-isolation --repetitions 5 \
+            --output "$RUNNER_TEMP/performance-cli.json"
+      - name: Retain performance samples by CPU and toolchain
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: performance-${{ matrix.runner }}-xcode-${{ matrix.xcode }}
+          path: ${{ runner.temp }}/performance-*.json
+          if-no-files-found: error
+          retention-days: 14
       - name: Verify tab resizing with synthetic UI
-        run: python3 scripts/verify-tab-resizing.py
+        run: |
+          python3 scripts/verify-tab-resizing.py
+          python3 scripts/verify-tab-resizing.py --width 1050 --height 700
       - name: Verify window-contained workbench selectors
         run: bash scripts/render-ui-previews.sh --selectors
       - name: Verify manual acceptance kit

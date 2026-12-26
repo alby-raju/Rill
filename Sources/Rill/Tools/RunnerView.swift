@@ -12,6 +12,7 @@ struct RunnerView: View {
     @ViewState<LoadConfiguration> private var loadConfiguration = LoadConfiguration()
     @ViewState<Int> private var matrixConcurrency = 1
     @ViewState<RunReport?> private var report: RunReport?
+    @ViewState<RunReproduction?> private var reproduction: RunReproduction?
     @ViewState<MatrixReport?> private var matrix: MatrixReport?
     @ViewState<LoadReport?> private var load: LoadReport?
     @ViewState<Bool> private var running = false
@@ -209,9 +210,10 @@ struct RunnerView: View {
             error = "Choose one saved request."
             return
         }
-        if (snapshot.tlsProfiles ?? []).contains(where: { profile in
+        let insecure = (snapshot.tlsProfiles ?? []).contains(where: { profile in
             profile.mode == .insecure && selectedRequests.contains { $0.tlsProfileID == profile.id }
-        }) {
+        })
+        if insecure {
             let alert = NSAlert()
             alert.messageText = "Run with insecure TLS?"
             alert.informativeText =
@@ -223,6 +225,10 @@ struct RunnerView: View {
         task?.cancel()
         generation = UUID()
         let id = generation
+        reproduction = RunReproduction(
+            target: .collection(collectionID), configuration: config,
+            environmentID: snapshot.selectedEnvironmentID, savedRequests: snapshot.requests)
+        reproduction?.reviewTLS = insecure
         report = nil
         matrix = nil
         load = nil
@@ -280,7 +286,11 @@ struct RunnerView: View {
             let reports = report.map { [$0] } ?? matrix?.runs.map(\.report) ?? []
             var files: [String: Data] = [:]
             for (index, report) in reports.enumerated() {
-                for (name, data) in try RunReportExporter.files(report, format: format) {
+                var instructions = reproduction
+                if let matrix { instructions?.environmentID = matrix.runs[index].environmentID }
+                for (name, data) in try RunReportExporter.files(
+                    report, format: format, reproduction: instructions)
+                {
                     files[reports.count == 1 ? name : "environment-\(index + 1)-" + name] = data
                 }
             }

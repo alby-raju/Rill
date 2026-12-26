@@ -32,11 +32,13 @@ public struct CollectionPreflight: Encodable, Sendable {
 
     public static func inspect(
         collection: Data, environment: Data? = nil, overrides: [String: String] = [:],
-        folder: String? = nil, globals: Data? = nil, includeScriptInventory: Bool = false,
+        folder: String? = nil, folderPointer: String? = nil, globals: Data? = nil,
+        includeScriptInventory: Bool = false,
         translateScripts: Bool = false
     ) throws -> Self {
         try inspect(
-            PostmanFolderSelection.prepare(collection, folder: folder),
+            PostmanFolderSelection.prepare(
+                collection, folder: folder, folderPointer: folderPointer),
             environment: environment, overrides: overrides, globals: globals,
             includeScriptInventory: includeScriptInventory, translateScripts: translateScripts)
     }

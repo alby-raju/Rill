@@ -7,6 +7,7 @@ struct Arguments: Sendable {
     var command = "help", operands: [String] = [], values: [String: [String]] = [:],
         flags: Set<String> = []
     var referencedRunInputs: [URL] = []
+    var configuredOverrideCount = 0
     static let booleanOptions: Set<String> = Set([
         "quiet", "detail", "json", "apply", "continue-on-failure", "allow-insecure",
         "allow-lan", "overwrite", "show-messages", "help", "version", "insecure",
@@ -14,7 +15,7 @@ struct Arguments: Sendable {
         "include-system-roots", "cookies", "script-inventory", "translate-scripts", "dry-run",
         "multipart", "offline", "raw-preview", "stdin", "no-follow", "body-stdout", "pretty-json",
         "pretty-xml",
-        "headers-stdout",
+        "headers-stdout", "from-har", "all-saved",
     ]).union(RequestTransportOptions.flags)
     static let valueOptions: Set<String> = Set([
         "color", "workspace", "environment", "tls", "iterations", "delay", "retries",
@@ -23,16 +24,18 @@ struct Arguments: Sendable {
         "proto", "descriptor", "method", "data", "data-file", "count", "concurrency", "ramp",
         "config", "seed", "seed-time", "deadline", "comparison-output", "ignore-json",
         "ignore-header", "query-param", "json-field", "header-file", "default-scheme",
-        "response-header",
-        "latency-percent", "latency-floor", "port", "routes", "project", "repo", "message",
+        "response-header", "save-test",
+        "latency-percent", "latency-floor", "raw-html-diff", "port", "routes", "project", "repo",
+        "message",
         "token-file", "destination", "client-id",
         "client-secret-name", "scope", "save-secret", "plugins-dir", "trust-file", "plugin",
         "service", "wait", "send", "auth-profile", "proto-include", "collection",
         "environment-file", "env-var", "ssl-client-cert", "ssl-client-key", "folder",
-        "iteration-data", "iteration-data-format", "globals", "export-environment",
+        "folder-pointer",
+        "iteration-data", "iteration-data-format", "globals", "export-environment", "export-scope",
         "ca-cert", "ssl-client-p12", "ssl-passphrase-file", "ssl-client-origin", "ssl-client-map",
         "binary-file", "form", "download", "attachments", "session", "session-key-file",
-        "request-id",
+        "request-id", "execution-limit",
     ]).union(RequestTransportOptions.values)
     init(_ input: [String]) throws {
         guard input.count <= 512, input.reduce(0, { $0 + $1.utf8.count }) <= 2 * 1024 * 1024 else {
@@ -79,32 +82,43 @@ struct Arguments: Sendable {
             index += 1
         }
         try applyRunConfig()
+        if command != "request" && value("save-test") != nil {
+            throw CLIError.usage("--save-test requires request.")
+        }
         if command != "run",
-            !Set(["config", "seed-time", "deadline", "comparison-output"]).isDisjoint(
+            !Set(["config", "seed-time", "deadline"]).isDisjoint(
                 with: values.keys)
+                || (command != "contract-run" && value("comparison-output") != nil)
                 || !Set(["github-annotations", "fail-fast"]).isDisjoint(with: flags)
         {
             throw CLIError.usage(
                 "Run configuration, seed time, deadline, snapshot and annotation options require a file run."
             )
         }
+        if command != "mock-generate" && flags.contains("from-har") {
+            throw CLIError.usage("--from-har requires mock-generate.")
+        }
         if !["run", "mock-generate"].contains(command), value("seed") != nil {
             throw CLIError.usage("--seed requires a file run or mock-generate.")
         }
         if command != "report-diff",
-            !Set(["ignore-json", "ignore-header", "latency-percent", "latency-floor"]).isDisjoint(
+            !Set([
+                "ignore-json", "ignore-header", "latency-percent", "latency-floor", "raw-html-diff",
+            ]).isDisjoint(
                 with: values.keys)
                 || !Set(["metadata-only", "strict-headers"]).isDisjoint(with: flags)
         {
             throw CLIError.usage("Comparison rules require report-diff.")
         }
         let preflightOnly: Set<String> = [
-            "environment-file", "env-var", "ssl-client-cert", "ssl-client-key", "folder", "globals",
+            "environment-file", "env-var", "ssl-client-cert", "ssl-client-key", "folder",
+            "folder-pointer", "globals",
         ]
         let allowedInputs: Set<String> =
             command == "run"
             ? [
-                "env-var", "environment-file", "folder", "ssl-client-cert", "ssl-client-key",
+                "env-var", "environment-file", "folder", "folder-pointer", "ssl-client-cert",
+                "ssl-client-key",
                 "globals",
             ]
             : command == "request" ? ["env-var", "ssl-client-cert", "ssl-client-key"] : []
@@ -186,10 +200,23 @@ struct Arguments: Sendable {
         if command != "run", flags.contains("dry-run") {
             throw CLIError.usage("--dry-run is supported only by file runs.")
         }
-        if command != "run", flags.contains("cookies") {
-            throw CLIError.usage("--cookies is supported only by file runs.")
+        let savedRun = ["run-request", "run-collection", "run-folder", "contract-check"].contains(
+            command)
+        if !savedRun, command != "run", flags.contains("cookies") {
+            throw CLIError.usage("--cookies requires a file or saved request/collection run.")
         }
-        if command != "run", value("export-environment") != nil {
+        if !savedRun, value("execution-limit") != nil {
+            throw CLIError.usage("--execution-limit requires a saved request/collection run.")
+        }
+        if flags.contains("all-saved") {
+            guard command == "run-collection", operands.isEmpty,
+                value("workspace")?.isEmpty == false
+            else {
+                throw CLIError.usage(
+                    "Use run-collection --all-saved --workspace FILE without a collection operand.")
+            }
+        }
+        if command != "run", value("export-environment") != nil || value("export-scope") != nil {
             throw CLIError.usage("--export-environment is supported only by file runs.")
         }
         if let color = value("color"), !["auto", "always", "never"].contains(color) {
@@ -209,6 +236,7 @@ struct Arguments: Sendable {
         }
         if flags.contains("version") { command = "version" }
     }
+    var folderSelected: Bool { value("folder") != nil || value("folder-pointer") != nil }
     func value(_ name: String) -> String? { values[name]?.first }
     func required(_ name: String) throws -> String {
         guard let value = value(name), !value.isEmpty else {
@@ -234,6 +262,12 @@ struct Arguments: Sendable {
         configuration.delayMilliseconds = try integer("delay", default: 0)
         configuration.retryDelayMilliseconds = try integer("retry-delay", default: 0)
         configuration.stopOnFailure = !flags.contains("continue-on-failure")
+        configuration.cookieSession = flags.contains("cookies")
+        configuration.executionLimit = try integer(
+            "execution-limit", default: configuration.executionLimit)
+        guard (1...10_000).contains(configuration.executionLimit) else {
+            throw CLIError.usage("--execution-limit requires 1 to 10000 attempts.")
+        }
         return configuration
     }
     func seconds(_ name: String = "timeout", default fallback: Double = 30) throws -> Double {
@@ -389,6 +423,7 @@ let usage = """
 
       preflight FILE               Offline Postman v2 collection inspection; sends no requests
           --folder /Parent/Child   Exact folder names; escape ~ as ~0 and / as ~1
+          --folder-pointer /item/1/item/0   Alternative zero-based folder indices
           --translate-scripts      Validate the finite native script subset; never evaluate JavaScript
           --script-inventory       Redacted source locations, inheritance counts and lexical API hints
           --globals FILE           Postman globals JSON; lower precedence than collection variables
@@ -397,6 +432,7 @@ let usage = """
           --json                   Structured diagnostics; exit 2 for blocked inputs
       run COLLECTION.json          Run Postman v2 (default) or native inputs without desktop setup
           --folder /Parent/Child   Selected subtree; inherited scripts/settings still checked
+          --folder-pointer /item/1/item/0   Alternative zero-based folder indices from HTML reports
           --format native          Read a native Rill workspace file without opening Keychain
           --collection NAME_OR_ID --environment NAME_OR_ID   Native selection
           --allow-insecure         Native insecure profiles require explicit opt-in
@@ -423,11 +459,15 @@ let usage = """
           --translate-scripts      Opt-in finite script translation (Postman only)
           --cookies                Private in-memory cookie jar for this run only
           --export-environment FILE  Explicit raw final variables (Postman environment JSON)
+          --export-scope environment  Only the environment layer of a translated Postman run
           --output FILE --timeout SECONDS   Explicit last-response export and request timeout
           --json | --detail        Unsupported scripts/inputs block before traffic
+      project-inspect FILE         Read JSON request pointers with line and byte locations
+      project-diff BEFORE AFTER    Compare like JSON formats without showing values
       report-diff BEFORE AFTER     Compare versioned reports/raw snapshots; --metadata-only
           --ignore-json POINTER --ignore-header NAME (repeatable) --strict-headers
           --latency-percent N --latency-floor MS --json; unknown data cannot prove equality
+          --raw-html-diff FILE includes potentially sensitive JSON paths and values
       request [METHOD] URL         Ad-hoc HTTP request; defaults to GET or POST with a body
           :[PORT][/PATH]            Shortcut for http://localhost
           --default-scheme http|https  Supply the scheme for a bare host or localhost shortcut
@@ -437,6 +477,7 @@ let usage = """
           --no-follow               Return the first response without following redirects
           --body-stdout             Write only the raw response body to stdout
           --pretty-json              Write only the formatted JSON response body to stdout
+          --save-test FILE           Save a new native test from a live inline request (plaintext inputs)
           --pretty-xml               Write only the formatted XML response body to stdout
           --stream                  Stream raw response bytes to stdout
           --proxy URL               Use an HTTP CONNECT, HTTPS CONNECT or SOCKS5 proxy
@@ -465,6 +506,8 @@ let usage = """
       list | search TEXT           List saved IDs/names; search metadata
       run-request NAME_OR_ID       Run one saved request through shared workflow engine
       run-collection NAME_OR_ID    Run a collection; run-folder is an alias
+      run-collection --all-saved --workspace FILE   Everything in the saved workspace
+          --cookies --execution-limit N   Saved runs use a private jar and 1–10000 attempt budget when selected
       backup --output FILE        Credential-omitting native backup
       restore FILE --apply         Restore with a retained pre-restore backup
       diagnostics --output FILE   Allowlisted support data
@@ -474,15 +517,17 @@ let usage = """
       openapi-import FILE_OR_URL    Preview; --apply commits linked requests
       openapi-refresh SOURCE_ID     Refresh saved location; --source overrides it; --apply
       openapi-review SOURCE_ID      Review a local candidate with --source FILE [--json]
+          --format examples|mock --output NEW_FILE   Generate impacted requests or routes
       contract-check REQUEST       Send a contract-linked request through shared checks
       contract-run SOURCE_ID       Run a saved definition's contracts [--request-id UUID ...]
+          --comparison-output FILE  Save private response data for report-diff
       graphql --endpoint URL       --query TEXT or --query-file FILE; --variables JSON
       grpc --endpoint URL          --proto FILE or --descriptor FILE; --method service/method
           --data JSON              Sends one message and half-closes every call mode
       sse --endpoint URL           Bounded SSE session
       ws --endpoint URL            --send TEXT --wait SECONDS; bounded WebSocket session
       perf REQUEST                 --count N --concurrency N --ramp MILLISECONDS
-      mock-generate FILE           Write a local mock project with --output FILE [--seed UINT64]
+      mock-generate FILE           Write a local mock project with --output FILE [--seed UINT64 | --from-har]
       mock-serve --project FILE     Or --routes FILE; --port N --json --control-stdin
       history-diff ID ID            Compare two saved history entries
       git-init | git-status         --repo DIRECTORY (separate from runtime data)

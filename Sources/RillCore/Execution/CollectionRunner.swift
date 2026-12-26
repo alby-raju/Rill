@@ -37,6 +37,7 @@ public struct RunAttempt: Codable, Identifiable, Sendable {
     public var attempt: Int
     public var state: RunState
     public var status: Int?
+    public var expectedStatus: Int? = nil
     public var duration: Double
     public var checks: [CheckResult]
     public var checkCount: Int? = nil
@@ -62,6 +63,7 @@ public struct RunReport: Codable, Identifiable, Sendable {
     public var stopped = false
     public var timedOut: Bool?
     public var sourceFormat: String?
+    public var contractSourceID: UUID?
     public var sources: [String: String]?
     public var requestedSteps: Int
     /// A failed attempt recovered by an explicit retry does not fail the whole run.
@@ -249,6 +251,11 @@ public enum CollectionRunner {
                                     }.joined(), bodyBytes: result.exchange.body.count,
                                 bodyOmitted: result.skipped
                                     || result.exchange.bodyWasTruncated == true)
+                            if !result.skipped, let expected = Int(request.expectedStatus),
+                                (100...599).contains(expected)
+                            {
+                                outcome.expectedStatus = expected
+                            }
                             if configuration.retainComparisonHeaders == true && !result.skipped {
                                 let headers = result.exchange.headers
                                 let bytes = headers.reduce(0) {

@@ -3,7 +3,9 @@ import Foundation
 
 extension RunReportExporter {
     /// Called only after the shared report allowlist and resource validation.
-    static func html(_ report: RunReport) -> Data {
+    static func writeHTML(
+        _ report: RunReport, reproduction: RunReproduction?, write: (String) throws -> Void
+    ) throws {
         let script = """
             const state = document.getElementById('state');
             const search = document.getElementById('search');
@@ -24,11 +26,30 @@ extension RunReportExporter {
             search.addEventListener('input', filter);
             group.addEventListener('change', filter);
             filter();
+            const copy = document.getElementById('copy');
+            if (copy) {
+              copy.hidden = false;
+              copy.addEventListener('click', async () => {
+                const command = document.getElementById('command');
+                const result = document.getElementById('copied');
+                try {
+                  await navigator.clipboard.writeText(command.textContent);
+                  result.textContent = 'Command copied';
+                } catch {
+                  window.getSelection().selectAllChildren(command);
+                  result.textContent = 'Command selected. Use Copy to copy the selection.';
+                }
+              });
+            }
             """
         let digest = Data(SHA256.hash(data: Data(script.utf8))).base64EncodedString()
         let peak = max(report.outcomes.map(\.duration).max() ?? 0, 0.000001)
         func source(_ outcome: RunAttempt) -> String {
-            report.sources?[outcome.requestID.uuidString] ?? "Saved requests"
+            if let pointer = report.sources?[outcome.requestID.uuidString] { return pointer }
+            if let index = reproduction?.savedPositions[outcome.requestID] {
+                return "/requests/\(index)"
+            }
+            return "Saved requests"
         }
         func folder(_ source: String) -> String {
             let tokens = source.split(separator: "/")
@@ -37,7 +58,7 @@ extension RunReportExporter {
         let groups = Set(report.outcomes.map { folder(source($0)) }).sorted().map {
             "<option value=\"\(xml($0))\">\(xml($0))</option>"
         }.joined()
-        let rows = report.outcomes.map { outcome in
+        func row(_ outcome: RunAttempt) -> String {
             let width = Int(min(100, max(0, outcome.duration / peak * 100)))
             let checks = outcome.checkCount ?? outcome.checks.count
             let failed = outcome.failedCheckCount ?? outcome.checks.filter { !$0.passed }.count
@@ -46,13 +67,13 @@ extension RunReportExporter {
                 <th scope="row"><code>\(outcome.requestID)</code></th>
                 <td><code>\(xml(source(outcome)))</code></td><td>\(xml(outcome.failureKind?.rawValue ?? "—"))</td>
                 <td>\(outcome.iteration)</td><td>\(outcome.attempt)</td>
-                <td>\(xml(outcome.state.rawValue))</td><td>\(outcome.status.map(String.init) ?? "—")</td>
+                <td>\(xml(outcome.state.rawValue))</td><td>\(outcome.status.map(String.init) ?? "—")\(outcome.expectedStatus.map { " (expected \($0))" } ?? "")</td>
                 <td>\(failed) / \(checks)</td>
                 <td><span class="bar" style="width:\(width)%"></span>\(outcome.duration.formatted(.number.precision(.fractionLength(3)))) s</td>
                 </tr>
                 """
-        }.joined(separator: "\n")
-        let document = """
+        }
+        let header = """
             <!doctype html>
             <html lang="en"><head><meta charset="utf-8">
             <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -69,6 +90,7 @@ extension RunReportExporter {
             th, td { text-align: left; padding: .75rem; border-bottom: 1px solid #8885; white-space: nowrap; }
             th { font-weight: 500; } thead th { font-weight: 700; }
             code { font-size: .8rem; } td:last-child { min-width: 10rem; }
+            pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 1rem; background: #8882; }
             .bar { display: block; height: .3rem; background: #169b84; margin-bottom: .3rem; }
             tr[data-state="failed"] td:nth-child(6) { font-weight: 700; }
             [hidden] { display: none; }
@@ -87,11 +109,29 @@ extension RunReportExporter {
             <noscript><p>All attempts are shown. Enable JavaScript for local filters.</p></noscript>
             <div class="table"><table><caption>All attempts, including retries and unvisited steps. Timing bars are relative to the slowest attempt.</caption>
             <thead><tr><th scope="col">Request ID</th><th scope="col">Source pointer</th><th scope="col">Failure kind</th><th scope="col">Iteration</th><th scope="col">Attempt</th><th scope="col">State</th><th scope="col">HTTP status</th><th scope="col">Failed / total checks</th><th scope="col">Duration</th></tr></thead>
-            <tbody>\(rows)</tbody></table></div>
-            <p>Source pointers use original structural indices; folder labels and file paths are omitted. To reproduce, retain the original collection, run config, data and credential inputs. Example paths below are placeholders; this report does not embed credentials or the full invocation.</p>
-            <pre><code>rill run './collection.json' --config './run-config.json'</code></pre>
-            <script>\(script)</script></body></html>
+            <tbody>
             """
-        return Data(document.utf8)
+        try write(header)
+        for outcome in report.outcomes { try write(row(outcome)) }
+        try write("</tbody></table></div>")
+        if let reproduction {
+            let template = try reproduction.template()
+            try write(
+                """
+                <h2>Reproduce this run</h2>
+                <p>Use the same inputs, credentials and Rill version. Set each RILL_ shell variable to the original input in Bash or Zsh. Paths, labels, variable values and output destinations are omitted. Check the target before running this command. It sends real requests.</p>
+                """)
+            for note in template.notes { try write("<p>\(xml(note))</p>") }
+            try write(
+                """
+                <pre><code id="command">\(xml(template.command))</code></pre>
+                <div class="controls"><button type="button" id="copy" hidden>Copy command</button><span role="status" id="copied"></span></div>
+                """)
+        } else {
+            try write(
+                "<p>The original selection and execution options are unavailable. Refer to the original run instructions before sending requests.</p>"
+            )
+        }
+        try write("<script>\(script)</script></body></html>")
     }
 }

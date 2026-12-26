@@ -53,7 +53,7 @@ enum HTTPClientConfiguration {
 final class FileRunHTTPConnections: @unchecked Sendable {
     @TaskLocal static var current: FileRunHTTPConnections?
     private let lock = NSLock()
-    private var active: (host: String, port: Int, session: URLSession)?
+    private var recent: [(host: String, port: Int, session: URLSession)] = []
 
     static func withSession<T: Sendable>(_ operation: @Sendable () async throws -> T) async rethrows
         -> T
@@ -64,21 +64,25 @@ final class FileRunHTTPConnections: @unchecked Sendable {
     }
 
     func session(for url: URL) -> URLSession? {
-        guard let host = url.host?.lowercased() else { return nil }
+        guard url.scheme == "http", let host = url.host?.lowercased() else { return nil }
         let port = url.port ?? 80
         return lock.withLock {
-            if let active, active.host == host, active.port == port { return active.session }
-            active?.session.invalidateAndCancel()
+            if let index = recent.firstIndex(where: { $0.host == host && $0.port == port }) {
+                let match = recent.remove(at: index)
+                recent.append(match)
+                return match.session
+            }
+            if recent.count == 4 { recent.removeFirst().session.finishTasksAndInvalidate() }
             let session = URLSession(configuration: HTTPClientConfiguration.make())
-            active = (host, port, session)
+            recent.append((host, port, session))
             return session
         }
     }
 
     private func close() {
         lock.withLock {
-            active?.session.invalidateAndCancel()
-            active = nil
+            for origin in recent { origin.session.invalidateAndCancel() }
+            recent.removeAll()
         }
     }
 }
@@ -104,6 +108,34 @@ public enum RequestEngine {
             guard let secrets else { throw AuthenticationError.missingSecret }
             return try secrets.resolve(name)
         }
+    }
+
+    /// A read-only snapshot. The live editor must never read upload files or Keychain.
+    public static func preview(
+        _ input: RequestDraft, environment: Environment?,
+        profiles: [AuthenticationProfile] = []
+    ) throws -> RequestPreview {
+        let outcome = try WorkflowEngine.prepare(
+            input, variables: WorkflowEngine.variables(in: environment))
+        var draft = outcome.request
+        let upload = draft.bodyMode == .binary || draft.bodyMode == .multipart
+        if upload { draft.bodyMode = RequestBodyMode.none }
+        var deferred = false
+        let prepared = try prepare(
+            draft, environment: WorkflowEngine.environment(outcome.variables), profiles: profiles
+        ) { name in
+            try NamedSecretResolver.validateName(name)
+            deferred = true
+            return "rill-redacted.invalid"
+        }
+        var summary = PreparedRequestSummary(prepared)
+        // A custom API key may itself be named like an ordinarily visible header.
+        if let auth = try? AuthenticationProfiles.applying(to: draft, profiles: profiles),
+            auth.auth == .apiKey
+        {
+            for i in summary.headers.indices { summary.headers[i].value = "[redacted]" }
+        }
+        return RequestPreview(summary: summary, deferredSecrets: deferred, deferredUpload: upload)
     }
 
     // Validate concrete inputs without asking any credential provider for a value.
@@ -427,13 +459,15 @@ public enum RequestEngine {
                 throw ContractError.requestRejected
             }
         }
+        let automaticCookies = request.value(forHTTPHeaderField: "Cookie") == nil ? cookieJar : nil
         try cookieJar?.prepare(&request, insecure: tlsProfile?.mode == .insecure)
         if scopedSession { addImplicitHeaders(to: &request) }
         let delegate = HTTPTransportDelegate(
             prepared: frozen, profile: tlsProfile, identity: identity,
             certificates: fileCredential?.1,
             identityPersistence: fileTLS == nil ? .forSession : .none,
-            followRedirects: followRedirects, transport: transport)
+            followRedirects: followRedirects, transport: transport,
+            automaticCookies: automaticCookies)
         // Keep challenge state and body replay isolated on the original path. For plain,
         // bodyless HTTP reads, the task delegate still enforces the same redirect policy.
         let pooled: URLSession?
@@ -599,6 +633,7 @@ final class HTTPTransportDelegate: NSObject, URLSessionDataDelegate, @unchecked 
     let certificates: [SecCertificate]?
     let identityPersistence: URLCredential.Persistence
     let followRedirects: Bool
+    private let automaticCookies: CookieJar?
     let transport: AdHocHTTPTransport
     let stream: HTTPResponseStream?
     private let redirectLock = NSLock()
@@ -607,7 +642,8 @@ final class HTTPTransportDelegate: NSObject, URLSessionDataDelegate, @unchecked 
         prepared: PreparedHTTPRequest, profile: TLSProfile?, identity: SecIdentity?,
         certificates: [SecCertificate]? = nil,
         identityPersistence: URLCredential.Persistence = .forSession,
-        followRedirects: Bool = true, transport: AdHocHTTPTransport = .init()
+        followRedirects: Bool = true, transport: AdHocHTTPTransport = .init(),
+        automaticCookies: CookieJar? = nil
     ) {
         self.prepared = prepared
         self.profile = profile
@@ -615,6 +651,7 @@ final class HTTPTransportDelegate: NSObject, URLSessionDataDelegate, @unchecked 
         self.certificates = certificates
         self.identityPersistence = identityPersistence
         self.followRedirects = followRedirects
+        self.automaticCookies = automaticCookies
         self.transport = transport
         stream = transport.stream.map(HTTPResponseStream.init)
     }
@@ -711,6 +748,9 @@ final class HTTPTransportDelegate: NSObject, URLSessionDataDelegate, @unchecked 
         }
         transport.traceRedirect?(
             HTTPRedirectHop(status: response.statusCode, number: number, decision: decision))
-        completionHandler(decision == .followed ? request : nil)
+        guard decision == .followed else { return completionHandler(nil) }
+        var next = request
+        automaticCookies?.applyCookies(to: &next)
+        completionHandler(next)
     }
 }

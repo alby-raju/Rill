@@ -12,7 +12,7 @@ public struct MockScenario: Codable, Equatable, Sendable {
 }
 public enum MockFault: String, Codable, CaseIterable, Sendable { case disconnect }
 public struct MockFixtureOrigin: Codable, Equatable, Sendable {
-    public enum Kind: String, Codable, Sendable { case definition, response }
+    public enum Kind: String, Codable, Sendable { case definition, response, recording }
     public let kind: Kind
     public let sourceID: UUID
     public let operation: String

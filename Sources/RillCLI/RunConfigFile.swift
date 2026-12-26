@@ -5,8 +5,10 @@ enum FileRunOptions {
     static let values: Set<String> = Set([
         "environment-file", "env-var", "iterations", "delay", "retries", "retry-delay",
         "report", "report-format", "allure", "output", "timeout", "color", "folder",
+        "folder-pointer",
         "format", "collection", "environment", "seed", "seed-time", "deadline", "comparison-output",
-        "iteration-data", "iteration-data-format", "globals", "export-environment", "attachments",
+        "iteration-data", "iteration-data-format", "globals", "export-environment", "export-scope",
+        "attachments",
     ]).union(FileTLSOptions.values)
     static let flags: Set<String> = [
         "json", "quiet", "detail", "continue-on-failure", "fail-fast", "overwrite",
@@ -70,6 +72,7 @@ extension Arguments {
             if explicitFlags.contains("fail-fast") { defaults.remove("continue-on-failure") }
             if explicitFlags.contains("continue-on-failure") { defaults.remove("fail-fast") }
             flags.formUnion(defaults)
+            let explicitFolder = folderSelected
             for (key, option) in config.options ?? [:] {
                 let rows = option.strings
                 guard !rows.isEmpty, rows.count <= 512, key == "env-var" || rows.count == 1 else {
@@ -80,7 +83,9 @@ extension Arguments {
                         ? url.deletingLastPathComponent().appendingPathComponent(value)
                             .standardizedFileURL.path : value
                 }
+                if explicitFolder && (key == "folder" || key == "folder-pointer") { continue }
                 if key == "env-var" {
+                    configuredOverrideCount = resolved.count
                     values[key] = resolved + (values[key] ?? [])
                 } else if values[key] == nil {
                     values[key] = resolved

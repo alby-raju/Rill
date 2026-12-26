@@ -1,5 +1,34 @@
 {
   "cases": {
+    "bracket-header-and-alias": {
+      "checks": 2,
+      "environment": {
+        "seen": "field"
+      },
+      "exit": 0,
+      "failed": 0,
+      "inputSHA256": "9cb619261f71b454eb40f95148ee4b5050d17679f5e95afcf1c1a7b1172ba6fc",
+      "statements": [
+        "/item/0/event/0 1:1 response.json.alias",
+        "/item/0/event/0 1:35 pm.environment.set",
+        "/item/0/event/0 1:94 pm.test",
+        "/item/1/event/0 1:1 pm.test"
+      ],
+      "wire": [
+        {
+          "headers": {
+            "x-case-value": "field"
+          },
+          "path": "/read-header"
+        },
+        {
+          "headers": {
+            "x-case-echo": "field"
+          },
+          "path": "/write-header"
+        }
+      ]
+    },
     "conditional-skip": {
       "checks": 1,
       "environment": {
@@ -8,6 +37,13 @@
       "exit": 0,
       "failed": 0,
       "inputSHA256": "6fea8167838a59df612161571ee45caedbaf711880455b0c5127c7b6208ad9f1",
+      "statements": [
+        "/item/0/event/0 1:1 if",
+        "/item/0/event/0 1:44 pm.environment.set",
+        "/item/0/event/0 1:90 pm.execution.skipRequest",
+        "/item/0/event/1 1:1 pm.test",
+        "/item/1/event/0 1:1 pm.test"
+      ],
       "wire": [
         {
           "headers": {
@@ -26,6 +62,13 @@
       "exit": 0,
       "failed": 0,
       "inputSHA256": "8ead52f3b17f2835094d86c351fc4a3ae920b1f420639780f331ccc3899d4891",
+      "statements": [
+        "/item/0/event/0 1:1 if",
+        "/item/0/event/0 1:44 pm.environment.set",
+        "/item/0/event/0 1:90 pm.execution.skipRequest",
+        "/item/0/event/1 1:1 pm.test",
+        "/item/1/event/0 1:1 pm.test"
+      ],
       "wire": [
         {
           "headers": {},
@@ -46,10 +89,33 @@
       "exit": 0,
       "failed": 0,
       "inputSHA256": "4ba9761ba72d4cf2745bdee7b854fb587c3ef7806d1b22ffa5035397e1086037",
+      "statements": [
+        "/item/0/event/0 1:1 pm.test"
+      ],
       "wire": [
         {
           "headers": {},
           "path": "/expected404"
+        }
+      ]
+    },
+    "failed-callback-continues": {
+      "checks": 2,
+      "environment": {
+        "continued": "true"
+      },
+      "exit": 1,
+      "failed": 1,
+      "inputSHA256": "46908e3362fdb02715b8546f5ed17643d4ae935802c118615b1060d4acb20fb9",
+      "statements": [
+        "/item/0/event/0 1:1 pm.test",
+        "/item/0/event/0 1:123 pm.test",
+        "/item/0/event/0 1:196 pm.environment.set"
+      ],
+      "wire": [
+        {
+          "headers": {},
+          "path": "/multi"
         }
       ]
     },
@@ -61,6 +127,11 @@
       "exit": 1,
       "failed": 1,
       "inputSHA256": "b92639942a176bae39972ecb3c61b5adbe69e2fca53f251e3d5e14f7a090f94e",
+      "statements": [
+        "/item/0/event/0 1:1 pm.test",
+        "/item/0/event/0 1:74 pm.environment.set",
+        "/item/1/event/0 1:1 pm.test"
+      ],
       "wire": [
         {
           "headers": {},
@@ -71,6 +142,59 @@
             "x-case-after": "retained"
           },
           "path": "/after-failed-check"
+        }
+      ]
+    },
+    "final-branch-wins": {
+      "checks": 2,
+      "environment": {},
+      "exit": 0,
+      "failed": 0,
+      "inputSHA256": "6c2e89dae0f9eaf08f582c65b55c47782b6e8578c924986c2bc3337d04de6689",
+      "statements": [
+        "/item/0/event/0 1:1 pm.test",
+        "/item/0/event/0 1:74 pm.execution.setNextRequest",
+        "/item/0/event/0 1:109 pm.execution.setNextRequest",
+        "/item/1/event/0 1:1 pm.test",
+        "/item/2/event/0 1:1 pm.test"
+      ],
+      "wire": [
+        {
+          "headers": {},
+          "path": "/dispatch"
+        },
+        {
+          "headers": {},
+          "path": "/finish"
+        }
+      ]
+    },
+    "header-mutations": {
+      "checks": 2,
+      "environment": {
+        "suffix": "second"
+      },
+      "exit": 0,
+      "failed": 0,
+      "inputSHA256": "8e8404aec96d2cddaa8cc11be32464f8691ed02998f9364d3700eaf86c391273",
+      "statements": [
+        "/item/0/event/0 1:1 pm.request.headers.remove",
+        "/item/0/event/0 1:43 pm.request.headers.upsert",
+        "/item/0/event/0 1:138 pm.request.headers.add",
+        "/item/0/event/1 1:1 pm.test",
+        "/item/1/event/0 1:1 pm.test"
+      ],
+      "wire": [
+        {
+          "headers": {
+            "x-case-add": "new",
+            "x-case-keep": "prefix-second"
+          },
+          "path": "/headers"
+        },
+        {
+          "headers": {},
+          "path": "/unchanged"
         }
       ]
     },
@@ -85,6 +209,18 @@
       "exit": 0,
       "failed": 0,
       "inputSHA256": "d4ef10809bf4a6b435a0cf361fd3de04971636bfec8a86c7aabdb3a87f824114",
+      "statements": [
+        "/event/0 1:1 pm.environment.set",
+        "/event/1 1:1 pm.environment.set",
+        "/item/0/event/0 1:1 pm.environment.set",
+        "/item/0/event/1 1:1 pm.environment.set",
+        "/item/0/item/0/event/0 1:1 pm.environment.set",
+        "/item/0/item/0/event/1 1:1 pm.environment.set",
+        "/item/0/item/0/event/1 1:40 pm.environment.set",
+        "/item/0/item/0/event/1 1:95 pm.environment.set",
+        "/item/0/item/0/event/1 1:161 pm.test",
+        "/item/0/item/1/event/0 1:1 pm.test"
+      ],
       "wire": [
         {
           "headers": {
@@ -103,6 +239,105 @@
         }
       ]
     },
+    "nested-inherited-header": {
+      "checks": 1,
+      "environment": {
+        "part": "outer"
+      },
+      "exit": 0,
+      "failed": 0,
+      "inputSHA256": "fecb2e7fa87863c336f2e312296568b6039b14b306f8b519399c38d7eeb8743a",
+      "statements": [
+        "/event/0 1:1 pm.environment.set",
+        "/item/0/event/0 1:1 pm.environment.set",
+        "/item/0/item/0/event/0 1:1 pm.request.headers.upsert",
+        "/item/0/item/0/item/0/event/0 1:1 pm.test"
+      ],
+      "wire": [
+        {
+          "headers": {
+            "x-case-scope": "outer-inner"
+          },
+          "path": "/nested"
+        }
+      ]
+    },
+    "nested-truthy": {
+      "checks": 1,
+      "environment": {
+        "branch": "inner"
+      },
+      "exit": 0,
+      "failed": 0,
+      "inputSHA256": "53015f5bea8f4b079c139e00e70d9c23af535985158cf5e7ca10ab63e941548d",
+      "statements": [
+        "/item/0/event/0 1:1 if",
+        "/item/0/event/0 1:39 if",
+        "/item/0/event/0 1:79 pm.environment.set",
+        "/item/0/event/0 1:127 pm.environment.set",
+        "/item/0/event/1 1:1 pm.test"
+      ],
+      "wire": [
+        {
+          "headers": {
+            "x-case-branch": "inner"
+          },
+          "path": "/truth"
+        }
+      ]
+    },
+    "phase-unset": {
+      "checks": 2,
+      "environment": {},
+      "exit": 0,
+      "failed": 0,
+      "inputSHA256": "d5c0e21a75e301c560d99e6ea6af285b50ea43b8f42a86d979963795bf8666bc",
+      "statements": [
+        "/item/0/event/0 1:1 pm.environment.set",
+        "/item/0/event/0 1:45 pm.test",
+        "/item/1/event/0 1:1 pm.environment.unset",
+        "/item/1/event/1 1:1 pm.test"
+      ],
+      "wire": [
+        {
+          "headers": {},
+          "path": "/seed"
+        },
+        {
+          "headers": {
+            "x-case-value": "collection-fallback"
+          },
+          "path": "/restore"
+        }
+      ]
+    },
+    "response-alias": {
+      "checks": 2,
+      "environment": {
+        "saved": "synthetic-token"
+      },
+      "exit": 0,
+      "failed": 0,
+      "inputSHA256": "04e9eb818e8e0b468923dce8072df45130e1b7ee703a0006ca6b7f7daafa8a25",
+      "statements": [
+        "/item/0/event/0 1:1 response.json.alias",
+        "/item/0/event/0 1:34 pm.environment.set",
+        "/item/0/event/0 1:75 pm.test",
+        "/item/1/event/0 1:1 pm.test"
+      ],
+      "wire": [
+        {
+          "headers": {},
+          "path": "/read"
+        },
+        {
+          "headers": {
+            "x-case-token": "synthetic-token"
+          },
+          "path": "/use"
+        }
+      ]
+    },
     "scoped-mutation": {
       "checks": 1,
       "environment": {
@@ -112,6 +347,14 @@
       "exit": 0,
       "failed": 0,
       "inputSHA256": "68cc68976221b7844f8368e6ae71a2046510d00682271f19b969f17d76d5423a",
+      "statements": [
+        "/item/0/event/0 1:1 pm.globals.set",
+        "/item/0/event/0 1:32 pm.collectionVariables.set",
+        "/item/0/event/0 1:79 pm.environment.set",
+        "/item/0/event/0 1:128 pm.variables.set",
+        "/item/0/event/0 1:164 pm.environment.unset",
+        "/item/0/event/1 1:1 pm.test"
+      ],
       "wire": [
         {
           "headers": {
@@ -124,12 +367,45 @@
         }
       ]
     },
+    "scoped-read-empty": {
+      "checks": 1,
+      "environment": {
+        "copy": "collection-fallback",
+        "fallback": ""
+      },
+      "exit": 0,
+      "failed": 0,
+      "inputSHA256": "b7169226317d2d756460deebf4a3104f6ff07cbae514e0a008209cc05e13ba4f",
+      "statements": [
+        "/item/0/event/0 1:1 pm.environment.set",
+        "/item/0/event/0 1:37 pm.environment.set",
+        "/item/0/event/1 1:1 pm.test"
+      ],
+      "wire": [
+        {
+          "headers": {
+            "x-case-copy": "collection-fallback",
+            "x-case-value": "xy"
+          },
+          "path": "/empty"
+        }
+      ]
+    },
     "skip-branch-stop": {
       "checks": 2,
       "environment": {},
       "exit": 0,
       "failed": 0,
       "inputSHA256": "414ddff2cbb75a3f6cf9633dced84ab70df75e51434e8d58f7fa0ab9fb5028d7",
+      "statements": [
+        "/item/0/item/0/event/0 1:1 pm.execution.skipRequest",
+        "/item/0/item/1/event/0 1:1 pm.test",
+        "/item/0/item/1/event/0 1:74 pm.execution.setNextRequest",
+        "/item/1/event/0 1:1 pm.test",
+        "/item/2/item/0/event/0 1:1 pm.test",
+        "/item/2/item/0/event/0 1:74 pm.execution.setNextRequest",
+        "/item/3/event/0 1:1 pm.test"
+      ],
       "wire": [
         {
           "headers": {},

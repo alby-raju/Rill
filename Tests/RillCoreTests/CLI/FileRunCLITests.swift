@@ -429,6 +429,97 @@ import XCTest
         let whole = try await cli(["preflight", source.path, "--json"])
         XCTAssertEqual(whole.status, 2)
     }
+
+    func testHTMLReplaysExactFolderAndEffectiveOptionsWithoutLeakingInputs() async throws {
+        guard let base = ProcessInfo.processInfo.environment["RILL_TEST_BASE_URL"] else {
+            throw XCTSkip("Fixture required")
+        }
+        let root = try directory()
+        let source = root.appendingPathComponent("private collection.json")
+        let config = root.appendingPathComponent("private config.json")
+        let rows = root.appendingPathComponent("private cases.txt")
+        let environment = root.appendingPathComponent("private environment.json")
+        let output = root.appendingPathComponent("private report.html")
+        let outside = request("outside", "{{missing}}")
+        let leaf = request("private request", "{{base}}/echo?key={{key}}&row={{row}}")
+        try collection([
+            outside,
+            [
+                "name": "private parent",
+                "item": [
+                    outside,
+                    [
+                        "name": "private child",
+                        "item": [
+                            ["name": "nested", "item": [leaf]]
+                        ],
+                    ],
+                ],
+            ],
+        ]).write(to: source)
+        try Data("row\none\ntwo\n".utf8).write(to: rows)
+        try JSONSerialization.data(withJSONObject: [
+            "_postman_variable_scope": "environment", "values": [["key": "base", "value": base]],
+        ]).write(to: environment)
+        let values = ["key=private-default"]
+        func writeConfig(_ options: [String: Any]) throws {
+            try JSONSerialization.data(withJSONObject: [
+                "kind": "rill.run-config", "schemaVersion": 1, "options": options,
+            ]).write(to: config)
+        }
+        try writeConfig([
+            "folder": "/private parent/private child", "env-var": values,
+            "iteration-data": rows.lastPathComponent, "iteration-data-format": "csv",
+            "environment-file": environment.lastPathComponent, "seed": "42", "seed-time": "77",
+            "timeout": "8", "delay": "1", "retries": "2", "retry-delay": "3",
+        ])
+        let result = try await cli([
+            "run", source.path, "--config", config.path, "--cookies", "--continue-on-failure",
+            "--deadline", "15", "--timeout", "4", "--translate-scripts",
+            "--env-var", "key=private-value", "--env-var", "private-empty=",
+            "--report", output.path, "--report-format", "html", "--overwrite",
+        ])
+        XCTAssertEqual(result.status, 0, String(decoding: result.diagnostics, as: UTF8.self))
+        let html = try String(contentsOf: output, encoding: .utf8)
+        for omitted in ["private", base, source.path, "--overwrite", "--report", "--iterations"] {
+            XCTAssertFalse(html.contains(omitted), omitted)
+        }
+        for expected in [
+            "--folder-pointer /item/1/item/1 ", "/item/1/item/1/item/0/item/0",
+            "--iteration-data-format csv", "--cookies", "--translate-scripts",
+            "--continue-on-failure", "--seed 42", "--seed-time 77", "--deadline 15",
+            "--timeout 4", "--retries 2", "--delay 1", "--retry-delay 3",
+        ] {
+            XCTAssertTrue(html.contains(expected), expected)
+        }
+        let start = try XCTUnwrap(html.range(of: "<code id=\"command\">")).upperBound
+        let end = try XCTUnwrap(html.range(of: "</code>", range: start..<html.endIndex)).lowerBound
+        let tokens = html[start..<end].replacingOccurrences(of: "&quot;", with: "\"").components(
+            separatedBy: " ")
+        XCTAssertEqual(tokens.first, "rill")
+        // Resolve only the expected placeholders as argument values. Never evaluate report text.
+        try writeConfig(["env-var": values])
+        let replacements = [
+            "\"${RILL_COLLECTION:?}\"": source.path,
+            "\"${RILL_ENVIRONMENT_FILE:?}\"": environment.path,
+            "\"${RILL_ITERATION_DATA:?}\"": rows.path,
+            "\"${RILL_OVERRIDES_CONFIG:?}\"": config.path,
+            "\"${RILL_OVERRIDE_1:?}\"": "key=private-value",
+            "\"${RILL_OVERRIDE_2:?}\"": "private-empty=",
+        ]
+        XCTAssertTrue(Set(replacements.keys).isSubset(of: tokens))
+        let replay = try await cli(tokens.dropFirst().map { replacements[$0] ?? $0 } + ["--json"])
+        XCTAssertEqual(replay.status, 0, String(decoding: replay.diagnostics, as: UTF8.self))
+        let summary = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: replay.output) as? [String: Any])
+        XCTAssertEqual(summary["attempts"] as? Int, 2)
+        XCTAssertEqual(summary["folderSelected"] as? Bool, true)
+        let preflight = try await cli([
+            "preflight", source.path, "--folder-pointer", "/item/1/item/1",
+            "--environment-file", environment.path, "--env-var", "key=x", "--env-var", "row=y",
+        ])
+        XCTAssertEqual(preflight.status, 0)
+    }
     func testFolderErrorsAreRedactedAndNeverProduceRunArtifacts() async throws {
         let root = try directory()
         let source = root.appendingPathComponent("collection.json")
@@ -439,6 +530,18 @@ import XCTest
         ])
         try input.write(to: source)
         for command in ["run", "preflight"] {
+            for options in [
+                ["--folder-pointer", "/item/-1"], ["--folder-pointer", "/item/01"],
+                ["--folder-pointer", "/item/3"], ["--folder-pointer", "/item/20"],
+                ["--folder-pointer", "/private-missing"],
+                ["--folder-pointer", "/item/0", "--folder", "/empty"],
+            ] {
+                let blocked = try await cli([command, source.path] + options)
+                XCTAssertEqual(blocked.status, 2)
+                XCTAssertFalse(
+                    String(decoding: blocked.output + blocked.diagnostics, as: UTF8.self).contains(
+                        "private-"))
+            }
             for folder in [
                 "private-relative", "/private-missing", "/duplicate", "/request", "/empty",
                 "/bad~2",

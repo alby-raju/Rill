@@ -6,14 +6,14 @@ extension RillCLI {
         guard args.operands.count == 1,
             Set(args.values.keys).isSubset(of: [
                 "environment-file", "env-var", "ssl-client-cert", "ssl-client-key", "color",
-                "folder", "globals",
+                "folder", "folder-pointer", "globals",
             ]),
             args.flags.isSubset(of: [
                 "json", "quiet", "detail", "script-inventory", "translate-scripts",
             ])
         else {
             throw CLIError.usage(
-                "Use preflight FILE with --folder, --globals, --environment-file, --env-var, a PEM certificate/key pair, --script-inventory, --json or --quiet."
+                "Use preflight FILE with --folder or --folder-pointer, --globals, --environment-file, --env-var, a PEM certificate/key pair, --script-inventory, --json or --quiet."
             )
         }
         var report: CollectionPreflight
@@ -33,7 +33,7 @@ extension RillCLI {
             }
             report = try CollectionPreflight.inspect(
                 collection: data, environment: environment, overrides: overrides,
-                folder: args.value("folder"),
+                folder: args.value("folder"), folderPointer: args.value("folder-pointer"),
                 globals: try args.value("globals").map {
                     try BoundedFileInput.read(
                         URL(fileURLWithPath: $0), limit: ResourceLimits.workspaceBytes)

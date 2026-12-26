@@ -65,4 +65,30 @@ import XCTest
             XCTFail("Escaping import must fail")
         } catch {}
     }
+    func testBundledProtocResolvesDirectoryAliasesAndRejectsEscapingSources() async throws {
+        guard let compiler = ProcessInfo.processInfo.environment["RILL_TEST_PROTOC_PATH"]
+        else { throw XCTSkip("Selected Protobuf compiler required") }
+        let files = FileManager.default
+        let root = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let directory = root.appendingPathComponent("schema")
+        let alias = root.appendingPathComponent("linked directory")
+        try files.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? files.removeItem(at: root) }
+        try files.createSymbolicLink(at: alias, withDestinationURL: directory)
+        let source = alias.appendingPathComponent("echo.proto")
+        try
+            #"syntax = "proto3"; message Payload {} service Echo { rpc One(Payload) returns(Payload); }"#
+            .write(to: source, atomically: false, encoding: .utf8)
+        let executable = URL(fileURLWithPath: compiler)
+        let schema = try await ProtobufCompiler.compile(source, compiler: executable)
+        XCTAssertEqual(schema.methods.map(\.id), ["Echo/One"])
+
+        let outside = root.appendingPathComponent("outside.proto")
+        try files.moveItem(at: source, to: outside)
+        try files.createSymbolicLink(at: source, withDestinationURL: outside)
+        do {
+            _ = try await ProtobufCompiler.compile(source, compiler: executable)
+            XCTFail("A source outside its import root must fail preflight")
+        } catch ProtobufError.malformed {}
+    }
 }

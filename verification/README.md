@@ -128,12 +128,19 @@ The default kit needs only Python's standard library. gRPC is optional and needs
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r grpc-requirements.txt
-.venv/bin/python grpc_server.py
 ```
 
 This follows the [official Python installation guide](https://grpc.io/docs/languages/python/quickstart/) and [generic handler API](https://grpc.github.io/grpc/python/grpc.html). Install the exact [grpcio version](grpc-requirements.txt) supplied with this kit. No generated Python protobuf files are needed: handlers echo the serialized EchoMessage bytes. No reflection or TLS endpoint is provided here.
 
-In Rill load `materials/echo.proto`, connect to **grpc://127.0.0.1:18994**, choose `rill.kit.Echo` and paste `grpc-message.json`:
+To check the installed CLI from this kit folder, run
+
+```sh
+.venv/bin/python -B verify_grpc.py --cli /Applications/Rill.app/Contents/Helpers/rill
+```
+
+The verifier starts its own plaintext HTTP/2 service on an ephemeral loopback port. It uses synthetic data, a disposable home and an explicit empty workspace. Each of the four methods runs with both a source file and a descriptor set. The checks cover exact request bytes, response counts and content, stream half-close, local and bundled imports, metadata including binary values, redaction, a denied RPC, rejected inputs, and disabled reflection in both v1 and v1alpha. Each mode also runs against a stalled handler for a one-second deadline and a separate interrupt. The JSON result identifies the tested executable by SHA-256. The CLI sends one request per call. Use the app to exercise multiple sends.
+
+For manual testing, start `.venv/bin/python grpc_server.py`. In Rill load `materials/echo.proto`, connect to **grpc://127.0.0.1:18994**, choose `rill.kit.Echo` and paste `grpc-message.json`:
 
 - Unary: one identical response.
 - ServerStream: three identical responses then completion.

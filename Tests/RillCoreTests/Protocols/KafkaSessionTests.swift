@@ -45,6 +45,11 @@ import XCTest
             try await session.publish(Data())
             XCTFail("Closed publisher must fail")
         } catch {}
+        if let text = ProcessInfo.processInfo.environment["RILL_LOCAL_KAFKA_PORT"],
+            let port = UInt16(text)
+        {
+            try await exerciseLocalKafka(port: port)
+        }
     }
     func testKafkaConfigurationCannotCommitOrDisableTLSVerification() throws {
         var configuration = KafkaConfiguration()

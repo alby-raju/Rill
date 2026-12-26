@@ -11,7 +11,7 @@ Keep the full app installation if using its bundled CLI. For a permanent persona
 exec /Applications/Rill.app/Contents/Helpers/rill "$@"
 ```
 
-Download a standalone macOS CLI archive from the [0.4.6 preview](https://github.com/alby-raju/Rill/releases/tag/v0.4.6-dev.1). Source builds produce the same CLI-only `RillCLI-VERSION-ARCH-development.zip` through `bash scripts/release-artifacts.sh` (or `python3 scripts/package-cli.py` after packaging the app). This is a macOS archive, not Linux/Windows support. Extract it to a permanent directory and add its `bin` directory to `PATH`. Keep `Resources` and `Frameworks` beside `bin`; copying only the executable loses optional compiler/runtime resources. Packaging checks the signature, relocates the tree to a path with spaces, compiles a well-known protobuf import and performs a loopback HTTP request. Homebrew remains a later distribution decision.
+Download a standalone macOS CLI archive from the [0.4.6 preview](https://github.com/alby-raju/Rill/releases/tag/v0.4.6-dev.1). Source builds produce the same CLI-only `RillCLI-VERSION-ARCH-development.zip` through `bash scripts/release-artifacts.sh` (or `python3 scripts/package-cli.py` after packaging the app). This is a macOS archive, not Linux/Windows support. Extract it to a permanent directory and add its `bin` directory to `PATH`. Keep `Resources` and `Frameworks` beside `bin`; copying only the executable loses optional compiler/runtime resources. Packaging checks the signature, relocates the tree to a path with spaces, compiles a well-known protobuf import and performs a loopback HTTP request. The [Homebrew evaluation](adr/0002-distribution-and-clients.md) covers a versioned CLI layout and shell checks. No formula has been published.
 
 ```sh
 rill doctor --json
@@ -53,6 +53,15 @@ Extensions are versioned JSON manifests, not executable code. Discovery lists st
 
 The CLI is intentionally explicit: it does not install itself, push Git changes, refresh tokens automatically or execute foreign scripts. gRPC sends one supplied message then half-closes; desktop supports interactive streaming. MQTT/AMQP/Kafka remain desktop workbenches. See [features and limits](FEATURES.md) and [release acceptance](RELEASE.md).
 
+## Read-only project review
+
+```sh
+rill project-inspect './API tests.json' --json
+rill project-diff ./before.json ./after.json
+```
+
+Inspect native v1, Postman collections and variables, HTTPie Desktop 1.0.0, Insomnia v4 and HAR 1.2 JSON up to 8 MiB per file. See the [migration guide](PROJECT-REVIEW.md) for matching rules and conversion limits. Locations include structural JSON pointers, one-based lines and UTF-8 byte columns. Compare like formats. Native requests match by ID and report moves. Postman items match by position, so reordering can change several entries. Whitespace, object order and equivalent decimal spellings are ignored. Output contains change categories without input values. Exit 4 signals drift and exit 2 signals invalid input. This structural check opens no session and sends no requests. Use preflight for executable compatibility.
+
 ## Direct Postman v2 file runs (since 0.4.5)
 
 ```sh
@@ -63,17 +72,17 @@ rill run ./collection.json --environment-file ./environment.json \
 
 The file runner executes the supported Postman v2/v2.1 JSON subset through RillCore, in depth-first source order, without creating a desktop workspace or importing credentials into Keychain. Enabled globals provide fallback values; collection variables override them, followed by enabled environment-file values, iteration-data rows and repeatable `--env-var` options (last occurrence wins; empty values are valid). Secret-typed input values stay in a transient in-memory credential provider. Ambient process-secret fallback and personal Keychain credentials are not read by this file-run path.
 
-Before any request, the entire selected collection/folder and supplied environment are checked for static blockers and every supported request is prepared to validate expanded URLs, headers, credentials and resource limits. By default, nonempty foreign scripts, missing or cyclic variables, unsupported transport/import representations and unbound file attachments block the run. Rill ignores file paths stored in the export. Supported native dynamic templates may be generated during preparation and again at execution; no deterministic-seed promise is made.
+Before any request, the entire selected collection/folder and supplied environment are checked for static blockers and every supported request is prepared to validate expanded URLs, headers, credentials and resource limits. By default, nonempty foreign scripts, missing or cyclic variables, unsupported transport/import representations and unbound file attachments block the run. Rill ignores file paths stored in the export. Use [deterministic seeds](RUN-INVESTIGATION.md#deterministic-templates-and-execution-deadlines) for reproducible dynamic values during execution.
 
-**Success policy: HTTP 2xx checks, not Postman assertions.** Every executed request receives an explicit 2xx status check. Scripts in the selected subtree or its ancestors reject the run rather than executing without their tests. A passed run does not establish Newman or full Postman compatibility. Status-check failures exit **4**, transport/runtime failures **3**, invalid/blocked inputs **2**, and cancellation **130**; successful runs exit **0**.
+**Default success policy.** Each executed request receives an HTTP 2xx check and nonempty scripts block the run. With [bounded translation](SCRIPT-SUBSET.md), explicit translated tests take precedence on responses that have them. A passed run does not establish Newman or full Postman compatibility. Status-check failures exit **4**, transport/runtime failures **3**, invalid/blocked inputs **2**, and cancellation **130**; successful runs exit **0**.
 
-Options reuse `--iterations`, `--delay`/`--retry-delay` (milliseconds), `--retries`, `--continue-on-failure`, `--timeout` (1–300 seconds), `--report`/`--report-format json|markdown|junit|html`, `--allure`, `--detail`, `--quiet` and `--json`. Limits remain 10,000 planned/executed steps with bounded retries, variables and response retention. JSON summaries have `schemaVersion: 1`, `passed`, `cancelled`, `exhausted`, executed `attempts`, `folderSelected`, `collectionSelected`, `inputFormat` and optional `iterationDataRows`; static blockers return versioned redacted preflight checks with `sendsRequests: false`. Argument, file and preparation errors use stderr and exit 2. Ctrl+C flushes an explicitly requested unsuccessful report before exit when possible.
+Options reuse `--iterations`, `--delay`/`--retry-delay` (milliseconds), `--retries`, `--continue-on-failure`, `--timeout` (1–300 seconds), `--report`/`--report-format json|ndjson|markdown|junit|html`, `--allure`, `--detail`, `--quiet` and `--json`. Limits remain 10,000 planned/executed steps with bounded retries, variables and response retention. JSON summaries have `schemaVersion: 1`, `passed`, `cancelled`, `exhausted`, executed `attempts`, `folderSelected`, `collectionSelected`, `inputFormat` and optional `iterationDataRows`; static blockers return versioned redacted preflight checks with `sendsRequests: false`. Argument, file and preparation errors use stderr and exit 2. Ctrl+C flushes an explicitly requested unsuccessful report before exit when possible.
 
-Ordinary reports omit payloads/credentials. `--output FILE` explicitly exports the last received response if retained; unavailable retention is an error, not a silently omitted artifact. Outputs are exclusive unless `--overwrite` is supplied and cannot replace collection/environment/globals/iteration-data/TLS inputs or the desktop workspace. Inputs remain unchanged. Multipart/file bodies remain unsupported; their options are not silently ignored. Saved-workspace commands remain available separately.
+Ordinary reports omit payloads/credentials. `--output FILE` explicitly exports the last received response if retained; unavailable retention is an error, not a silently omitted artifact. Outputs are exclusive unless `--overwrite` is supplied and cannot replace collection/environment/globals/iteration-data/TLS inputs or the desktop workspace. Inputs remain unchanged. Postman multipart and file bodies require [explicit bindings](#bind-postman-file-attachments). Saved-workspace commands remain available separately.
 
 ### Offline HTML reports
 
-`--report ./run.html --report-format html` writes a self-contained report with state/request-ID filters, per-attempt checks, retries, HTTP status and relative timing bars. The desktop runner offers **Offline HTML** in its existing export menu. Open the file locally; it requires no server, CDN, network assets or telemetry. A content security policy permits only the report's fixed, hash-pinned local filter script. Without JavaScript, all rows remain visible and printable. Payloads, URLs, request labels and runtime messages remain omitted under the same allowlist as JSON/JUnit reports. This first version navigates by request ID; folder/source navigation and baseline response diffs remain roadmap work.
+`--report ./run.html --report-format html` writes a self-contained report with state/request-ID filters, per-attempt checks, retries, HTTP status and relative timing bars. The desktop runner offers **Offline HTML** in its existing export menu. Open the file locally; it requires no server, CDN, network assets or telemetry. A content security policy permits only the report's fixed, hash-pinned local filter script. Without JavaScript, all rows remain visible and printable. Payloads, URLs, request labels and runtime messages remain omitted under the same allowlist as JSON/JUnit reports. Use the source pointer and expected HTTP status when available to locate failures. Use **Copy command** for the selected run, including source selection and safe execution options. Set the required file and override variables locally. See [HTML replay](RUN-INVESTIGATION.md#reproduce-a-run-from-offline-html) for input placeholders and TLS review.
 
 ### Cookie login chains
 
@@ -85,6 +94,8 @@ rill run ./workspace.json --format native --cookies
 `--cookies` opts a file run into a private in-memory cookie jar. Responses capture `Set-Cookie`; later matching requests and redirects send cookies using native domain, path, Secure and expiry rules. The jar starts empty for every invocation, is shared across requests/retries/iterations in that run, and is discarded at the end. Cookies are transport session state: failed assertions do not roll back server cookie changes. Runs without the flag retain cookie-free behavior. The jar is separate from Workbench, system/browser storage, environment exports and ordinary reports. No cookie files are read or written. Explicit raw response exports may reveal echoed cookies. Individual `request` commands use the separate [encrypted cookie session](#persist-cookies-across-requests) option. Offline preflight rejects `--cookies`. The desktop Collection and Environment matrix tabs offer the same opt-in as **Use run-local cookies**, with a separate empty jar per environment. Load tests retain isolated cookie-free requests.
 
 ### Final environment export
+
+With `--translate-scripts` and `--export-environment FILE`, add `--export-scope environment` to export only the Postman environment layer. The default export combines effective variables. Both files may contain secrets.
 
 ```sh
 rill run ./collection.json --export-environment ./final-environment.json
@@ -110,6 +121,8 @@ Precedence is globals < collection < environment < iteration row < explicit CLI 
 Globals participate in exact folder selection and whole-run preparation, including every iteration-data row. Missing/cyclic references and invalid merged inputs block before requests. JSON run summaries and preflight checks include `globalsSupplied`; names and values are omitted from normal diagnostics. Raw response export can contain resolved values returned by the server. Globals files are read-only and protected from report/raw/Allure overwrite, including destination symlink aliases. No personal workspace or Keychain is read or changed. Offline preflight still does not accept iteration data or establish full runtime compatibility.
 
 ### Run one Postman folder
+
+For an unchanged file, use `--folder-pointer /item/1/item/0` with `preflight` or `run` to select the first child folder of the second top-level item. The zero-based path accepts 1–32 levels. Choose one of `--folder-pointer` and `--folder`. Check the plan with `--dry-run` after edits, since moving or inserting items can change the selected subtree.
 
 ```sh
 rill preflight ./collection.json --folder '/Payments/Refunds' --json
@@ -259,6 +272,13 @@ Use sanitized fixtures and explicitly supplied protected environment files for C
 
 ## Ad-hoc HTTP requests (development source)
 
+```sh
+rill request :8080/health --save-test ./health.json
+rill run ./health.json --format native
+```
+
+The first command sends a request and creates a new plaintext native file with the received status as the expectation. Check that status before keeping it. Use self-contained inline requests. File bodies, sessions, authentication options, environment dependencies and credential-like field names are rejected. Raw bodies and ordinary fields may still contain private data.
+
 These workflows are available in the 0.4.6 preview. See the [release guide](RELEASE.md) for install and verification details.
 
 ```sh
@@ -342,6 +362,8 @@ The session is authenticated with AES-GCM and limited to 128 cookies and 256 KiB
 
 ## Terminal run experience
 
+Use `run-collection --all-saved --workspace ./workspace.json` to include unfiled requests in workspace order. This form requires an explicit workspace and no collection operand. Saved `run-request`, `run-collection`, `run-folder` and `contract-check` accept `--cookies` for an isolated jar and `--execution-limit N` for 1–10,000 attempts.
+
 `run-request`, `run-collection` / `run-folder`, and `contract-check` now default to a human summary. This replaces the previous three-boolean stdout object; automation consuming it must add **`--json`**. Other metadata commands retain JSON. `perf` also defaults to a readable summary; add `--json` for its complete structured samples.
 
 ```sh
@@ -371,7 +393,7 @@ rill contract-run SOURCE_ID --workspace ./workspace.json \
 
 The command sends requests to their configured endpoints in saved workspace order. Omit `--request-id` to select every saved request linked to the source. The entire selection requires current operation links and enabled contract checks before traffic. Linear hooks and extractions use the shared workflow engine. Hooks containing `next` or `stop` reject before traffic. The default stops after the first failed visit. `--continue-on-failure` runs the remaining visits.
 
-Use `--report-format json|markdown|junit|html|ndjson` with `--report FILE`. The report uses request IDs and redacted outcomes. Existing report files require `--overwrite`. The batch reads saved workspace data and resolves credentials for selected requests as needed. It uses the same assertion, configuration, runtime and cancellation exit codes as other run commands.
+Use `--report-format json|ndjson|markdown|junit|html|ndjson` with `--report FILE`. The report uses request IDs and redacted outcomes. Existing report files require `--overwrite`. The batch reads saved workspace data and resolves credentials for selected requests as needed. It uses the same assertion, configuration, runtime and cancellation exit codes as other run commands.
 
 ## Offline collection preflight (since 0.4.4)
 
@@ -408,14 +430,30 @@ rill openapi-review SOURCE_ID --workspace ./workspace.json --source ./candidate.
 
 The command reads a local JSON/YAML definition and uses the same plan as refresh. It reports the definition change separately from the planned workspace change, so a changed operation can show `locallyEdited` for its saved request. A removed operation with a locally edited request would keep the request and unlink it. A removed operation without a linked request has no workspace action. Rows identify the HTTP method, linked request ID where present, and one-based operation positions in the baseline and candidate. An empty list means the planner found no operations to review.
 
-The review is offline and read-only. Use `--show-messages` to include operation paths in the version 1 JSON report. A successful review exits 0 even if there are changes. `configurationOnly` means the definition snapshot changed while the existing operation fingerprint stayed the same. The classifications describe refresh behavior and can include shared or descriptive changes.
+Review leaves the original workspace unchanged. With an explicit new output path, generate only added, changed or locally edited operations from the candidate. Removed and configuration-only operations have no generated request. Review endpoints before sending. Start a mock explicitly and point the candidate server URL at its loopback address before generating examples for local replay.
+
+```sh
+rill openapi-review SOURCE_ID --workspace ./workspace.json --source ./candidate.yaml --format mock --output ./routes.json
+rill mock-serve --project ./routes.json --port 0 --json
+# In another shell, after updating the candidate server URL
+rill openapi-review SOURCE_ID --workspace ./workspace.json --source ./candidate.yaml --format examples --output ./examples.json
+rill contract-run SOURCE_ID --workspace ./examples.json --report ./run.html --report-format html --comparison-output ./baseline.json
+```
+
+The examples file contains the candidate definition snapshot and generated requests. It can contain sensitive sample data. Protect the comparison snapshot because it includes raw response data.
+
+Review is offline. Use `--show-messages` to include operation paths in the version 1 JSON report. A successful review exits 0 even if there are changes. `configurationOnly` means the definition snapshot changed while the existing operation fingerprint stayed the same. The classifications describe refresh behavior and can include shared or descriptive changes.
 
 ## Saved mock projects (development source)
+
+`rill mock-generate ./session.har --from-har --output ./routes.json` converts a bounded HAR 1.2 recording with complete text or base64 responses into a mock project. Use **From HAR** in Local Mocks for the same conversion. Review generated paths such as `/recordings/1` before starting a server. Each entry keeps the method, status, batch ID and source index. Headers and addresses are dropped, JSON keys and values are replaced and other content becomes a placeholder. Review structure and status codes before sharing. Keep the original HAR private.
 
 `mock-generate FILE --output PROJECT [--seed UINT64]` creates a portable mock project from a local OpenAPI or Swagger JSON/YAML file. A seed makes supported schema-derived responses reproducible while retaining explicit examples, defaults and constants. The command does not open a workspace, fetch definitions or start a listener. Existing projects require `--overwrite`. Review generated payloads before sharing them.
 
 `mock-serve --project FILE [--port N] --json` reads the desktop's version 1 project format without opening a personal workspace. `--routes FILE` retains legacy route-array support; choose exactly one input. Readiness is compact one-line JSON, including the ephemeral loopback port. `--control-stdin` accepts bounded newline-terminated `status`, `reset` and `stop`; EOF stops normally. Ctrl+C/SIGTERM stops and exits 130. See [Local mocks](wiki/Local-Mocks.md) for matching, scenario, file and resource limits. No listener starts implicitly and no LAN bind is available.
 
 ## Reproducible runs and comparison (development source)
+
+`rill report-diff ./baseline.json ./current.json --raw-html-diff ./private.html` writes a separate offline comparison from raw snapshots. It can expose sensitive paths and abbreviated values. The display is limited to 1,000 changed entries and 1,000 JSON differences. Use a fresh file and keep it private. The flag cannot be combined with `--metadata-only`. A change still exits 4.
 
 Versioned `run --config FILE` defaults, scoped `--seed`/`--seed-time`, `--deadline`, redacted GitHub annotations, NDJSON events and explicit raw `--comparison-output` snapshots are documented in [Run investigation](RUN-INVESTIGATION.md). `report-diff BEFORE AFTER` compares normalized JSON/header/shape, status/check/retry and latency drift; ordinary redacted reports require `--metadata-only`. Unknown data cannot prove equality. Raw snapshots can contain credentials; they are separate from safe ordinary JSON/HTML exports.

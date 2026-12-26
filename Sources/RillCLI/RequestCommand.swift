@@ -10,7 +10,7 @@ extension RillCLI {
             "timeout",
             "color", "workspace", "environment", "auth-profile", "tls", "session",
             "session-key-file", "query-param", "json-field", "header-file", "default-scheme",
-            "response-header",
+            "response-header", "save-test",
         ]
         let requestFlags: Set<String> = [
             "json", "quiet", "overwrite", "allow-insecure", "multipart", "offline", "raw-preview",
@@ -143,6 +143,23 @@ extension RillCLI {
             )
         }
         let destination = rawOutput ?? download
+        if let path = args.value("save-test") {
+            let allowed: Set<String> = [
+                "header", "query-param", "data", "json-field", "form", "timeout", "color",
+                "default-scheme", "save-test",
+            ]
+            guard !path.isEmpty, Set(args.values.keys).isSubset(of: allowed),
+                args.flags.isSubset(of: [
+                    "json", "quiet", "body-stdout", "pretty-json", "pretty-xml",
+                ]),
+                !formInputsContainFiles(args)
+            else {
+                throw CLIError.usage(
+                    "Use --save-test with a live inline request. File, session, environment and transport inputs cannot be embedded."
+                )
+            }
+            _ = try args.outputDestination(path)
+        }
         guard !args.flags.contains("overwrite") || destination != nil else {
             throw CLIError.usage("--overwrite requires --output or --download.")
         }
@@ -238,6 +255,23 @@ extension RillCLI {
             Field(name: $0, value: overrides[$0] ?? "")
         }
         draft = try args.transport(draft, workspace: workspace)
+        if args.value("save-test") != nil {
+            let fields = draft.headers + draft.parameters + (draft.formFields ?? [])
+            guard let components = URLComponents(string: draft.url), components.user == nil,
+                components.password == nil,
+                !(components.queryItems ?? []).contains(where: {
+                    HTTPEncoding.isSensitiveField($0.name)
+                }),
+                fields.allSatisfy({
+                    !HTTPEncoding.isSensitiveField($0.name) && !$0.value.contains("{{secret:")
+                }),
+                !draft.url.contains("{{secret:"), !draft.body.contains("{{secret:"),
+                draft.bodyMode != .binary, draft.bodyMode != .multipart
+            else {
+                throw CLIError.usage(
+                    "Remove credential fields and file bodies before saving a portable test.")
+            }
+        }
         if offline {
             try previewRequest(
                 draft, environment: environment, profiles: workspace.authProfiles ?? [],
@@ -280,6 +314,11 @@ extension RillCLI {
                     fileTLS: fileTLS, cookieJar: session?.jar, headersOnly: headersOnly,
                     transport: transportOptions.transport)
                 if let output = rawOutput { try args.write(exchange.body, to: output) }
+                if let path = args.value("save-test") {
+                    var example = Workspace()
+                    example.requests = [try draft.testCopy(from: exchange)]
+                    try args.write(try WorkspaceFile.encode(example), to: path)
+                }
                 if bodyStdout && !streamBody { stdoutBody = exchange.body }
                 if headersOnly { stdoutHeaders = exchange.headers }
                 summary = RequestSummary(
@@ -371,6 +410,9 @@ extension RillCLI {
         if !(200...299).contains(summary.status) { throw CLIError.runtime }
     }
 
+    private static func formInputsContainFiles(_ args: Arguments) -> Bool {
+        (args.values["form"] ?? []).contains { $0.first(where: { $0 == "=" || $0 == "@" }) == "@" }
+    }
     private static func expandRequestURL(_ input: String, defaultScheme: String?) throws -> String {
         if let defaultScheme, !["http", "https"].contains(defaultScheme) {
             throw CLIError.usage("--default-scheme expects http or https.")
