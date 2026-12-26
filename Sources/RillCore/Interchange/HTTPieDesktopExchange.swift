@@ -25,6 +25,16 @@ public struct HTTPieDesktopDocument: Sendable {
     }
     public let rows: [Row]
     public private(set) var hasEditingData = false
+    public private(set) var workspaceName: String?
+    public private(set) var workspaceIcon: WorkspaceIcon?
+    public var availableMetadata: WorkspaceMetadataSelection {
+        var selection: WorkspaceMetadataSelection = []
+        if workspaceName != nil { selection.insert(.name) }
+        if workspaceIcon != nil { selection.formUnion([.icon, .color]) }
+        return selection
+    }
+    private var draftIDs: Set<UUID> = []
+    private var editedIDs: Set<UUID> = []
     private let source: Data?
     private let native: Workspace?
     private typealias Object = [String: Any]
@@ -35,27 +45,35 @@ public struct HTTPieDesktopDocument: Sendable {
         let overrides = Dictionary(
             drafts.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
         let saved = Set(workspace.requests.map(\.id))
+        // Unsaved, new tabs have no persistent collection membership. Preserve
+        // them as HTTPie workspace drafts even when only one is selected.
+        editedIDs = Set(overrides.keys)
+        draftIDs = editedIDs.subtracting(saved)
+        let newDrafts = draftIDs
         workspace.requests =
             workspace.requests.map { overrides[$0.id] ?? $0 }
             + drafts.filter { !saved.contains($0.id) }
         let groups = Dictionary(
             workspace.collections.map { ($0.id, $0.name) }, uniquingKeysWith: { first, _ in first })
         let nonempty = Set(workspace.requests.compactMap(\.collectionID))
-        rows =
-            workspace.requests.map {
+        var entries: [Row] = workspace.requests.map { request in
+            let collection = request.collectionID.flatMap { groups[$0] } ?? "Unfiled"
+            return Row(
+                request.id.uuidString, newDrafts.contains(request.id) ? "Drafts" : collection,
+                request.name, requestID: request.id,
+                isPrivate: request.collectionID == nil || overrides[request.id] != nil)
+        }
+        for environment in workspace.environments {
+            entries.append(
                 Row(
-                    $0.id.uuidString, $0.collectionID.flatMap { groups[$0] } ?? "Unfiled",
-                    $0.name, requestID: $0.id,
-                    isPrivate: $0.collectionID == nil || overrides[$0.id] != nil)
-            }
-            + workspace.environments.map {
-                Row(
-                    "environment/" + $0.id.uuidString, "Environments", $0.name, environment: true,
-                    isPrivate: $0.isLocalOnly ?? true)
-            }
-            + workspace.collections.filter { !nonempty.contains($0.id) }.map {
-                Row("empty/" + $0.id.uuidString, "Empty collections", $0.name)
-            }
+                    "environment/" + environment.id.uuidString, "Environments", environment.name,
+                    environment: true, isPrivate: environment.isLocalOnly ?? true))
+        }
+        for collection in workspace.collections where !nonempty.contains(collection.id) {
+            entries.append(
+                Row("empty/" + collection.id.uuidString, "Empty collections", collection.name))
+        }
+        rows = entries
         source = nil
         native = workspace
     }
@@ -69,8 +87,18 @@ public struct HTTPieDesktopDocument: Sendable {
         var items: [Row] = []
         _ = try Self.filtered(data, selected: nil) { items.append($0) }
         rows = items
-        hasEditingData =
-            (try JSONSerialization.jsonObject(with: data) as? Object)?["rillEditing"] != nil
+        let root = try JSONSerialization.jsonObject(with: data) as? Object
+        hasEditingData = root?["rillEditing"] != nil
+        if (root?["meta"] as? Object)?["contentType"] as? String == "workspace",
+            let entry = root?["entry"] as? Object
+        {
+            workspaceName = entry["name"] as? String
+            if let icon = entry["icon"] as? Object, let name = icon["name"] as? String,
+                let color = icon["color"] as? String
+            {
+                workspaceIcon = WorkspaceIcon(name: name, color: color)
+            }
+        }
     }
 
     private static func filtered(_ data: Data, selected: Set<String>?, collect: (Row) -> Void)
@@ -149,7 +177,7 @@ public struct HTTPieDesktopDocument: Sendable {
     public func imported(_ ids: Set<String>, restoreEditingData: Bool = false) throws
         -> ForeignWorkspaceImport
     {
-        try check(ids)
+        if !ids.isEmpty || availableMetadata.isEmpty { try check(ids) }
         guard let source else { throw HTTPieDesktopImportError.invalid }
         return try HTTPieDesktopImporter.parse(
             Self.filtered(source, selected: ids) { _ in }, restoreEditingData: restoreEditingData)
@@ -170,14 +198,17 @@ public struct HTTPieDesktopDocument: Sendable {
         _ ids: Set<String>, shape: Shape = .automatic, embedding variables: Environment? = nil,
         includeEditingData: Bool = false
     ) throws -> Data {
-        try check(ids)
+        if shape != .workspace || !ids.isEmpty { try check(ids) }
         guard let native else { throw ForeignExportError.unsupported }
         let requests = native.requests.filter { ids.contains($0.id.uuidString) }
         let selected = native.environments.filter {
             ids.contains("environment/" + $0.id.uuidString)
         }
-        let groups = Dictionary(grouping: requests, by: \.collectionID)
+        let groups = Dictionary(grouping: requests) { request in
+            draftIDs.contains(request.id) && !includeEditingData ? nil : request.collectionID
+        }
         var protected = Set((native.authProfiles ?? []).compactMap(\.credentialVariable))
+        protected.formUnion(SharedVariables.maskedNames(in: native.environments))
         for request in native.requests where request.auth != .none {
             let value = request.credential
             if value.hasPrefix("{{"), value.hasSuffix("}}") {
@@ -187,7 +218,7 @@ public struct HTTPieDesktopDocument: Sendable {
         }
         let extras = includeEditingData ? HTTPieEditingData(environments: selected) : nil
         let context = Encoder(
-            workspace: native,
+            workspace: native, editedIDs: editedIDs,
             variables: variables.map { environment in
                 var visible = environment
                 visible.variables.removeAll {
@@ -200,7 +231,9 @@ public struct HTTPieDesktopDocument: Sendable {
         let entry: Object
         let kind: String
         let hasEmpty = ids.contains { $0.hasPrefix("empty/") }
-        if shape == .automatic && requests.count == 1 && selected.isEmpty && !hasEmpty {
+        if shape == .automatic && requests.count == 1 && selected.isEmpty && !hasEmpty
+            && !draftIDs.contains(requests[0].id)
+        {
             kind = "request"
             entry = try context.request(requests[0])
         } else if shape == .automatic && selected.count == 1 && requests.isEmpty && !hasEmpty {
@@ -267,6 +300,7 @@ public struct HTTPieDesktopDocument: Sendable {
 
     private struct Encoder {
         let workspace: Workspace
+        let editedIDs: Set<UUID>
         let variables: [String: String]?
         let selected: Set<UUID>
         let extras: HTTPieEditingData?
@@ -403,6 +437,7 @@ public struct HTTPieDesktopDocument: Sendable {
                 throw ForeignExportError.unsupported
             }
             let multipart = mode == .multipart || (mode != .form && r.multipartParts != nil)
+            let marked = Set((r.formFields ?? []).filter { $0.isMasked == true }.map(\.id))
             func formObject(_ multipart: Bool) throws -> Object {
                 if multipart {
                     let parts: [Object] = try (r.multipartParts ?? []).map { part in
@@ -424,6 +459,7 @@ public struct HTTPieDesktopDocument: Sendable {
                         else { throw ForeignExportError.unsupported }
                         var item = Field(name: part.name, value: part.value)
                         item.enabled = part.enabled
+                        if marked.contains(part.id) { item.isMasked = true }
                         item.fileTextName = part.fileTextName
                         return try field(item, form: true)
                     }
@@ -459,6 +495,11 @@ public struct HTTPieDesktopDocument: Sendable {
             ]
             if let extras {
                 var metadata: Object = ["timeout": r.timeout, "mode": mode.rawValue]
+                if editedIDs.contains(draft.id) {
+                    metadata["state"] = "draft"
+                } else if draft.collectionID == nil {
+                    metadata["state"] = "unfiled"
+                }
                 if r.formFields != nil && r.multipartParts != nil {
                     metadata["otherForm"] = try formObject(!multipart)
                 }

@@ -4,6 +4,7 @@ public enum TabCloseScope: Sendable { case all, left, right }
 
 public enum RequestBatchAction: Sendable {
     case duplicate
+    case duplicateDraft
     case copy(to: UUID?)
     case move(to: UUID?)
     case delete
@@ -17,6 +18,9 @@ public struct EditorSessionState: Codable, Equatable, Sendable {
     public var pinnedTabs: Set<UUID> = []
     public var activeID: UUID?
     public var closedTabs: [UUID] = []
+    public private(set) var spaceTabID: UUID?
+    // Legacy documents only require IDs to be unique within each object type.
+    private var collectionAliases: [UUID: UUID]?
     public var drafts: [RequestDraft] = []
     public init() {}
     public func request(_ id: UUID?, in workspace: Workspace) -> RequestDraft? {
@@ -27,10 +31,48 @@ public struct EditorSessionState: Codable, Equatable, Sendable {
         guard let draft = drafts.first(where: { $0.id == id }) else { return false }
         return draft != workspace.requests.first { $0.id == id }
     }
+    @discardableResult public mutating func openSpace() throws -> UUID {
+        let id = spaceTabID ?? UUID()
+        try open(id)
+        spaceTabID = id
+        return id
+    }
+
+    @discardableResult public mutating func openCollection(_ id: UUID, in workspace: Workspace)
+        throws -> UUID
+    {
+        guard workspace.collections.contains(where: { $0.id == id }) else {
+            throw EditingError.missingItem
+        }
+        if collectionAliases?[id] != nil || id == spaceTabID || request(id, in: workspace) != nil {
+            let alias = collectionAliases?[id] ?? UUID()
+            try open(alias)
+            if collectionAliases == nil { collectionAliases = [:] }
+            collectionAliases?[id] = alias
+            return alias
+        }
+        try open(id)
+        return id
+    }
+
+    public func collectionTab(_ id: UUID?, in workspace: Workspace) -> RequestCollection? {
+        guard let id, id != spaceTabID else { return nil }
+        return workspace.collections.first { (collectionAliases?[$0.id] ?? $0.id) == id }
+    }
+
+    public mutating func removeCollectionTab(_ id: UUID, in workspace: Workspace) {
+        if let alias = collectionAliases?.removeValue(forKey: id) {
+            remove([alias])
+        } else if request(id, in: workspace) == nil && spaceTabID != id {
+            remove([id])
+        }
+    }
+
     public mutating func open(_ id: UUID) throws {
         if !openTabs.contains(id) {
             guard openTabs.count < 100 else { throw EditingError.invalidSession }
             openTabs.append(id)
+            closedTabs.removeAll { $0 == id }
         }
         activeID = id
     }
@@ -90,12 +132,16 @@ public struct EditorSessionState: Codable, Equatable, Sendable {
         self = updated
     }
     public mutating func reopen(in workspace: Workspace) throws {
-        while let id = closedTabs.popLast() {
-            if request(id, in: workspace) != nil {
-                try open(id)
-                return
+        var updated = self
+        while let id = updated.closedTabs.popLast() {
+            if request(id, in: workspace) != nil || id == spaceTabID
+                || collectionTab(id, in: workspace) != nil
+            {
+                try updated.open(id)
+                break
             }
         }
+        self = updated
     }
     public mutating func remove(_ ids: Set<UUID>) {
         openTabs.removeAll { ids.contains($0) }
@@ -130,6 +176,15 @@ public struct EditorSessionState: Codable, Equatable, Sendable {
                     try WorkspaceOperations.copy(
                         request, to: request.collectionID, in: &document
                     ).id)
+            }
+        case .duplicateDraft:
+            for request in requests {
+                var draft = request
+                draft.id = UUID()
+                draft.name += " copy"
+                draft.detachAsDraft()
+                try updated.update(draft, savedIn: document)
+                copies.append(draft.id)
             }
         case .copy(let destination):
             for request in requests {
@@ -172,7 +227,15 @@ public struct EditorSessionState: Codable, Equatable, Sendable {
             let group = drafts[index].collectionID.flatMap { parents[$0] }
             drafts[index].updateInheritedProfile(group?.authProfileID)
         }
-        let known = Set(workspace.requests.map(\.id) + drafts.map(\.id))
+        var known = Set(workspace.requests.map(\.id) + drafts.map(\.id))
+        if let id = spaceTabID {
+            guard !known.contains(id) else { throw EditingError.invalidSession }
+            known.insert(id)
+        }
+        collectionAliases = collectionAliases?.filter { collections.contains($0.key) }
+        for id in collections {
+            known.insert(collectionAliases?[id] ?? id)
+        }
         openTabs.removeAll { !known.contains($0) }
         closedTabs.removeAll { !known.contains($0) }
         pinnedTabs.formIntersection(openTabs)
@@ -282,4 +345,17 @@ public actor EditorSessionPersistence {
         return restored
     }
 
+    func importTarget(current editor: EditorSessionState) throws -> DraftImportTarget {
+        guard let revision else { throw WorkspaceError.unavailable }
+        guard editor.drafts.allSatisfy({ (credentialCache[$0.id] ?? "") == $0.credential })
+        else { throw WorkspaceError.conflict }
+        return DraftImportTarget(
+            url: url, credentials: credentials, expected: revision, prior: editor.drafts)
+    }
+
+    func acceptDraftImport(_ receipt: DraftImportReceipt) {
+        guard revision == receipt.previous else { return }
+        revision = receipt.revision
+        for draft in receipt.editor.drafts { credentialCache[draft.id] = draft.credential }
+    }
 }

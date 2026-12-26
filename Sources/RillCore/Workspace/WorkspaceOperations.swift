@@ -140,10 +140,13 @@ public enum EnvironmentResolver {
             chain.append(environment)
             next = environment.parentID
         }
+        let protected = SharedVariables.maskedNames(in: environments)
         var fields: [String: Field] = [:]
         for environment in chain.reversed() {
             for field in environment.variables where field.enabled && !field.name.isEmpty {
-                fields[field.name] = field
+                var value = field
+                if protected.contains(field.name) { value.isMasked = true }
+                fields[field.name] = value
             }
         }
         var effective = selected

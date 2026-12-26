@@ -19,6 +19,18 @@ public struct WorkspaceIcon: Codable, Equatable, Sendable {
 }
 
 extension RequestDraft {
+    mutating func detachAsDraft() {
+        collectionID = nil
+        apiLink = nil
+        // An inherited profile becomes an explicit selection. Do not revive
+        // dormant credentials if the original collection had no profile.
+        if inheritsCollectionAuth == true {
+            auth = .none
+            username = ""
+            credential = ""
+        }
+        inheritsCollectionAuth = false
+    }
     public var usesCollectionAuth: Bool {
         inheritsCollectionAuth ?? (auth == .none && authProfileID == nil)
     }
@@ -41,9 +53,13 @@ extension RequestDraft {
 
 extension WorkspaceOperations {
     public static func excludeMaskedValues(from workspace: inout Workspace) {
+        let masked = SharedVariables.maskedNames(in: workspace.environments)
         for i in workspace.environments.indices {
             for j in workspace.environments[i].variables.indices
-            where workspace.environments[i].variables[j].isMasked == true {
+            where workspace.environments[i].variables[j].isMasked == true
+                || masked.contains(workspace.environments[i].variables[j].name)
+            {
+                workspace.environments[i].variables[j].isMasked = true
                 workspace.environments[i].variables[j].value = ""
                 workspace.environments[i].variables[j].enabled = false
             }

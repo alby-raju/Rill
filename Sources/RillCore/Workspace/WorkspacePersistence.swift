@@ -22,7 +22,7 @@ public enum WorkspaceError: LocalizedError, Equatable {
         case .conflict:
             "The workspace changed in another process. Saving has paused to protect both versions. Export your current edits before reopening the app."
         case .companionRollback:
-            "The workspace was preserved, but a new unreferenced credential may remain in Keychain because cleanup failed."
+            "The workspace was preserved, but companion cleanup failed. Check the draft checkpoint and Keychain for unreferenced import data."
         case .unavailable:
             "The workspace could not be accessed. Check its permissions and available storage, then retry."
         }
@@ -300,19 +300,20 @@ public struct WorkspaceRepository: Sendable {
         onCommit: (WorkspaceRevision) throws -> Void = { _ in }
     ) throws -> WorkspaceRevision {
         try commitPrepared(
-            workspace, expecting: revision, beforeWrite: {}, onWriteFailure: {}, onCommit: onCommit)
+            workspace, expecting: revision, beforeWrite: { _ in }, onWriteFailure: {},
+            onCommit: onCommit)
     }
     public func commitWithCompanion(
         _ workspace: Workspace, expecting revision: WorkspaceRevision,
         beforeWrite: () throws -> Void, onWriteFailure: () throws -> Void
     ) throws -> WorkspaceRevision {
         try commitPrepared(
-            workspace, expecting: revision, beforeWrite: beforeWrite,
+            workspace, expecting: revision, beforeWrite: { _ in try beforeWrite() },
             onWriteFailure: onWriteFailure, onCommit: { _ in })
     }
-    private func commitPrepared(
+    func commitPrepared(
         _ workspace: Workspace, expecting revision: WorkspaceRevision,
-        beforeWrite: () throws -> Void, onWriteFailure: () throws -> Void,
+        beforeWrite: (WorkspaceRevision) throws -> Void, onWriteFailure: () throws -> Void,
         onCommit: (WorkspaceRevision) throws -> Void
     ) throws -> WorkspaceRevision {
         var persisted = workspace
@@ -330,13 +331,13 @@ public struct WorkspaceRepository: Sendable {
             guard actual == revision else { throw WorkspaceError.conflict }
             if let existing { _ = try WorkspaceFile.decode(existing) }
             try Task.checkCancellation()
-            try beforeWrite()
+            let next = WorkspaceRevision(data: data)
+            try beforeWrite(next)
             do { try WorkspaceFile.atomicWrite(data, to: url) } catch {
                 let original = error
                 do { try onWriteFailure() } catch { throw WorkspaceError.companionRollback }
                 throw original
             }
-            let next = WorkspaceRevision(data: data)
             try onCommit(next)
             return next
         }

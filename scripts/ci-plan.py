@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Skip native CI only for explicit docs/forms/planner-only changes; fail closed."""
+"""Route quick PR checks, nightly native tests and extended compatibility runs."""
 
 import json
 import os
@@ -32,7 +32,7 @@ def docs_only(paths):
 
 def repository_only(paths):
     # These Python files have dedicated tests, workflow lint and Python CodeQL.
-    # Changes to other scripts, workflows, dependencies or product code still build.
+    # Unknown files, workflows and product changes still get the full fast checks.
     planning = {
         "scripts/ci-plan.py",
         "scripts/check-docs.py",
@@ -50,9 +50,23 @@ def repository_only(paths):
     )
 
 
+def validation_plan(event, changed, schedule="", dispatch=""):
+    if event in ("pull_request", "push"):
+        tier = "fast"
+    elif event == "schedule":
+        tier = "weekly" if schedule == "41 3 * * 0" else "nightly"
+    elif event == "workflow_dispatch" and dispatch in ("", "nightly", "weekly", "release"):
+        tier = dispatch or "release"
+    else:
+        raise ValueError("Unsupported CI event or tier")
+    web = event != "pull_request" or not repository_only(changed)
+    matrix = {"fast": [], "nightly": [PRIMARY], "weekly": FULL, "release": FULL}[tier]
+    return tier, web, {"include": matrix}
+
+
 def main():
     event = os.environ["GITHUB_EVENT_NAME"]
-    native = True
+    changed = []
     if event == "pull_request":
         # Include both sides of renames/deletions, so moving source into docs cannot skip CI.
         changed = (
@@ -71,12 +85,16 @@ def main():
             .rstrip("\0")
             .split("\0")
         )
-        native = not repository_only(changed)
-    matrix = {"include": FULL if event in {"schedule", "workflow_dispatch"} else [PRIMARY]}
+    tier, web, matrix = validation_plan(
+        event, changed, os.environ.get("SCHEDULE", ""), os.environ.get("DISPATCH_TIER", "")
+    )
+    native = bool(matrix["include"])
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+        output.write("tier=" + tier + "\n")
+        output.write("web=" + str(web).lower() + "\n")
         output.write("native=" + str(native).lower() + "\n")
         output.write("matrix=" + json.dumps(matrix) + "\n")
-    print("Native checks required:", native, "matrix:", json.dumps(matrix))
+    print("Tier:", tier, "native checks required:", native, "matrix:", json.dumps(matrix))
 
 
 if __name__ == "__main__":

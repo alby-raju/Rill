@@ -12,6 +12,7 @@ import SwiftUI
     private let key: String
     private let vault = KeychainCredentialStore(service: "app.rill.account-sync")
     @Published private var settings: Settings?
+    @Published private(set) var requiresUpdate = false
     @Published private(set) var status = ""
     @Published private(set) var busy = false
     @Published private(set) var review: SyncAccount.Review?
@@ -56,7 +57,12 @@ import SwiftUI
         guard !busy else { return }
         busy = true
         defer { busy = false }
-        do { try await action() } catch {
+        do {
+            try await action()
+            requiresUpdate = false
+        } catch {
+            lastCurrent = nil
+            if case AccountSyncError.updateRequired = error { requiresUpdate = true }
             invalidate()
             if !Task.isCancelled { status = error.localizedDescription }
         }
@@ -171,7 +177,8 @@ import SwiftUI
 
     func monitor(_ store: WorkbenchStore) async {
         while !Task.isCancelled {
-            if automatic, !reviewing, let selection = link?.selection, store.canEdit,
+            if automatic, !reviewing, !requiresUpdate, let selection = link?.selection,
+                store.canEdit,
                 !store.running, store.persistenceAvailable, !store.hasUnsavedChanges,
                 store.dirtyCount == 0
             {
@@ -183,7 +190,37 @@ import SwiftUI
                     await check(store, selection: selection, background: true)
                 }
             }
-            do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            if automatic, !reviewing, !requiresUpdate, !busy,
+                let (generation, revision) = lastCurrent,
+                generation == store.syncGeneration, store.dirtyCount == 0, !store.hasUnsavedChanges,
+                !store.running, store.canEdit, let id = settings?.id
+            {
+                let vault = vault
+                let listener = Task.detached {
+                    try await SyncAccount.restore(id, from: vault).waitForChange(after: revision)
+                }
+                let watcher = Task { @MainActor in
+                    while !Task.isCancelled, automatic, !reviewing, !busy,
+                        generation == store.syncGeneration, settings?.id == id
+                    {
+                        do { try await Task.sleep(for: .milliseconds(200)) } catch { return }
+                    }
+                    listener.cancel()
+                }
+                defer { watcher.cancel() }
+                do {
+                    try await withTaskCancellationHandler {
+                        try await listener.value
+                    } onCancel: {
+                        listener.cancel()
+                    }
+                    continue
+                } catch {
+                    if Task.isCancelled { return }
+                    if case AccountSyncError.updateRequired = error { requiresUpdate = true }
+                }
+            }
+            do { try await Task.sleep(for: .seconds(1)) } catch { return }
         }
     }
 }

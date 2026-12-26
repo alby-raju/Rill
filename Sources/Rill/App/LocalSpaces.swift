@@ -44,12 +44,43 @@ import SwiftUI
         activeID = Self.last
     }
     private func observe() {
+        store.localSpaces = self
         observation = store.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     }
     var title: String {
         activeID.flatMap { id in entries.first { $0.id == id }?.name } ?? store.workspace.name
             ?? "Default workspace"
     }
+    func refreshImportedName(_ name: String?) {
+        guard let name, let index = entries.firstIndex(where: { $0.id == activeID }),
+            entries[index].name != name
+        else { return }
+        entries[index].name = name
+        saveCatalog()
+    }
+
+    func applyImportInNewSpace(_ plan: ForeignImportPlan, name: String) async throws {
+        guard store.allowsLocalSpaces, store.importing, !store.running else {
+            throw WorkspaceError.unavailable
+        }
+        let id = UUID()
+        let target = LocalSpaceStorage(root: Self.base, id: id)
+        try await Task.detached { try target.create(name: name) }.value
+        let workspace = WorkspaceSession(url: target.workspace)
+        let recovery = EditorSessionPersistence(url: target.checkpoint)
+        let fresh = try await workspace.open()
+        let editor = try await recovery.open(in: fresh)
+        let result = try await workspace.applyForeignImport(
+            plan, current: fresh, editor: editor, checkpoint: recovery)
+        entries.append(Entry(id: id, name: name))
+        saveCatalog()
+        activeID = id
+        UserDefaults.standard.set(id.uuidString, forKey: Self.activeKey)
+        store = WorkbenchStore(
+            storageDirectory: target.directory, importedCheckpoint: result.editor.checkpointID)
+        observe()
+    }
+
     func editName(create: Bool) {
         guard store.canEdit, store.allowsLocalSpaces else { return }
         let alert = NSAlert()
@@ -117,6 +148,7 @@ struct LocalSpacesMenu: View {
     @EnvironmentObject private var store: WorkbenchStore
     var body: some View {
         Menu {
+            Button("Open workspace tab") { store.openSpaceTab() }
             Button("New workspace…") { spaces.editName(create: true) }
             Button("Rename workspace…") { spaces.editName(create: false) }
             IconMenus(icon: store.workspace.icon) { store.workspace.icon = $0 }

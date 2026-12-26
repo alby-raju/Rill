@@ -15,7 +15,6 @@ struct EnvironmentEditor: View {
                     icon: "square.stack.3d.up")
                 Spacer()
                 Button("All variables…") { showTable = true }
-                    .disabled(store.workspace.environments.isEmpty)
                     .sheet(isPresented: $showTable) { EnvironmentTable().environmentObject(store) }
                 Button("Done") {
                     store.persist()
@@ -107,12 +106,10 @@ struct EnvironmentEditor: View {
             suffix += 1
             name = "New environment \(suffix)"
         }
-        var environment = RillCore.Environment(name: name)
-        environment.isLocalOnly = true
-        environment.parentID = store.workspace.environments.first { $0.isDefault == true }?.id
-        store.workspace.environments.append(environment)
-        selected = environment.id
-        store.persist()
+        store.attempt {
+            selected = try SharedVariables.createEnvironment(named: name, in: &store.workspace)
+            store.persist()
+        }
     }
     private func delete(_ id: UUID) {
         selected = store.workspace.environments.first { $0.id != id }?.id
@@ -176,7 +173,16 @@ struct EnvironmentEditor: View {
                 }.disabled(original.isDefault == true)
             }
             FieldEditor(
-                fields: environment.variables, noun: "variable",
+                fields: Binding(
+                    get: { environment.wrappedValue.variables },
+                    set: { rows in
+                        let masked = SharedVariables.maskedNames(in: store.workspace.environments)
+                        environment.wrappedValue.variables = rows.map { row in
+                            var value = row
+                            if masked.contains(value.name) { value.isMasked = true }
+                            return value
+                        }
+                    }), noun: "variable",
                 highlight: store.variableTarget?.field
             )
             .frame(maxWidth: .infinity, maxHeight: .infinity)

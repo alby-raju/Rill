@@ -43,6 +43,46 @@ private struct FixtureTLSIdentity: TLSIdentityProvider, @unchecked Sendable {
             XCTFail("Custom trust changed system defaults")
         } catch {}
     }
+    func testSecureCookieReplaysOnlyOverHTTPSOnTheSameHost() async throws {
+        let jar = CookieJar()
+        let trust = try profile()
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["RILL_TEST_TLS_URL"])
+        var login = RequestDraft()
+        login.url = base + "/echo/secure-login"
+        login.tlsProfileID = trust.id
+        _ = try await WorkflowEngine.execute(
+            login, variables: [:], tlsProfiles: [trust], cookieJar: jar)
+        let secure = try XCTUnwrap(jar.cookies.first { $0.name == "private" })
+        XCTAssertTrue(secure.isSecure)
+        XCTAssertTrue(secure.isHTTPOnly)
+
+        var account = RequestDraft()
+        account.url = base + "/echo/account"
+        account.tlsProfileID = trust.id
+        let https = try XCTUnwrap(URL(string: account.url))
+        XCTAssertEqual(jar.match(secure, for: https), .eligible)
+        let encrypted = try await WorkflowEngine.execute(
+            account, variables: [:], tlsProfiles: [trust], cookieJar: jar)
+        let received = try JSONDecoder().decode(
+            [String: [String: String]].self, from: encrypted.exchange.body)
+        XCTAssertEqual(
+            received["headers"]?.first { $0.key.lowercased() == "cookie" }?.value,
+            "private=secret")
+
+        let plainBase = try XCTUnwrap(ProcessInfo.processInfo.environment["RILL_TEST_BASE_URL"])
+        var target = try XCTUnwrap(URLComponents(string: plainBase + "/echo/account"))
+        target.host = https.host
+        let http = try XCTUnwrap(target.url)
+        XCTAssertEqual(jar.match(secure, for: http), .requiresHTTPS)
+        var plain = RequestDraft()
+        plain.url = http.absoluteString
+        let cleartext = try await WorkflowEngine.execute(plain, variables: [:], cookieJar: jar)
+        let echo = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: cleartext.exchange.body) as? [String: Any])
+        let headers = try XCTUnwrap(echo["headers"] as? [String: String])
+        XCTAssertNil(headers.first { $0.key.lowercased() == "cookie" })
+    }
+
     func testCustomTrustStillRejectsHostnameMismatchAndInsecureIsExplicit() async throws {
         var request = try draft()
         request.url = request.url.replacingOccurrences(of: "localhost", with: "127.0.0.1")

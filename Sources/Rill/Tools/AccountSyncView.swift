@@ -25,6 +25,11 @@ struct AccountSyncView: View {
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
                     .disabled(controller.busy || !controller.newKey.isEmpty)
             }
+            if controller.requiresUpdate {
+                Link(
+                    "Sync requires a newer Rill build. View releases",
+                    destination: RillUpdates.releases)
+            }
             if !controller.status.isEmpty { Text(controller.status).bold().textSelection(.enabled) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
@@ -161,7 +166,10 @@ struct AccountSyncView: View {
             Text("Last transfer \(link.date.formatted())")
             Toggle(
                 "Sync saved changes automatically while this workspace is open",
-                isOn: Binding(get: { controller.automatic }, set: controller.setAutomatic)
+                // Avoid Swift 6.2 IR generation for a converted isolated method reference.
+                isOn: Binding(
+                    get: { controller.automatic },
+                    set: { enabled in controller.setAutomatic(enabled) })
             )
             .disabled(selection != link.selection || controller.destination.isEmpty)
             if selection != link.selection {
@@ -170,10 +178,21 @@ struct AccountSyncView: View {
                 )
             }
             Text(
-                "Checks every 15 seconds. Changes to the linked selection, including future requests and plain text, transfer both ways. Conflicts, private local data and unsaved drafts pause automatic replacement."
+                "Listens for server changes and checks after local saves. Changes to the linked selection, including future requests and plain text, transfer both ways. Conflicts, private local data and unsaved drafts pause automatic replacement."
             ).font(.caption)
         }
         SyncSelection(selection: $selection)
+        ForEach(store.workspace.requests.filter { $0.collectionID == nil }) { request in
+            Toggle(
+                "Unfiled · " + request.name,
+                isOn: Binding(
+                    get: { selection.unfiledIDs?.contains(request.id) == true },
+                    set: { enabled in
+                        var ids = selection.unfiledIDs ?? []
+                        if enabled { ids.insert(request.id) } else { ids.remove(request.id) }
+                        selection.unfiledIDs = ids.isEmpty ? nil : ids
+                    }))
+        }
         HStack {
             Button("Check for changes") {
                 Task { await controller.check(store, selection: selection) }

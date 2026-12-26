@@ -179,8 +179,7 @@ public enum PostmanImporter {
                             (48...57).contains($0) || (65...90).contains($0)
                                 || (97...122).contains($0) || $0 == 45
                         }
-                }), host.joined(separator: ".").utf8.count <= 253,
-                address["variable"] == nil || (address["variable"] as? [Any])?.isEmpty == true
+                }), host.joined(separator: ".").utf8.count <= 253
             else { throw PostmanImportError.unsupported }
             var url = scheme + "://" + host.joined(separator: ".")
             if let port = address["port"] {
@@ -243,6 +242,50 @@ public enum PostmanImporter {
             else { throw PostmanImportError.unsupported }
             result.url = url
         }
+        // Keep URL variables separate from collection variables. Values are expanded
+        // and encoded by RequestPathParameters at send time, never interpolated into
+        // an authority or a query while importing.
+        func pathFields(_ raw: Any?, into request: inout RequestDraft) throws {
+            guard let raw else { return }
+            guard let rows = raw as? [[String: Any]], rows.count <= 10_000 else {
+                throw PostmanImportError.unsupported
+            }
+            guard !rows.isEmpty else { return }
+            func flag(_ value: Any?, fallback: Bool) throws -> Bool {
+                guard let value else { return fallback }
+                guard let boolean = value as? NSNumber,
+                    CFGetTypeID(boolean) == CFBooleanGetTypeID()
+                else { throw PostmanImportError.unsupported }
+                return boolean.boolValue
+            }
+            var seen = Set<String>()
+            let names = Set(RequestPathParameters.names(in: request.url))
+            request.pathParameters = try rows.map { row in
+                try Task.checkCancellation()
+                guard let key = (row["key"] ?? row["id"]) as? String,
+                    RequestPathParameters.valid(key), seen.insert(key).inserted
+                else { throw PostmanImportError.unsupported }
+                var field = Field(name: key, value: try text(row["value"]))
+                let enabled = try flag(row["enabled"], fallback: true)
+                let disabled = try flag(row["disabled"], fallback: false)
+                field.enabled = enabled && !disabled
+                guard !field.enabled || names.contains(key) else {
+                    throw PostmanImportError.unsupported
+                }
+                if row["type"] as? String == "secret" {
+                    let secret = NamedSecret(name: "postman-" + UUID().uuidString)
+                    if workspace.namedSecrets == nil { workspace.namedSecrets = [] }
+                    workspace.namedSecrets?.append(secret)
+                    secrets[secret.id] = field.value
+                    field.value = "{{secret:" + secret.name + "}}"
+                    field.isMasked = true
+                }
+                return field
+            }
+            warnings.insert(
+                "Path variables remain editable single segments. Review blank values and variable references before sending."
+            )
+        }
         func request(_ value: Any?, inherited: [String: Any]?) throws -> RequestDraft {
             let object: [String: Any]
             if let value = value as? String {
@@ -269,11 +312,10 @@ public enum PostmanImporter {
                     query.contains(where: { $0["disabled"] as? Bool == true })
                 {
                     // Raw may still include disabled pairs. Rebuild only this explicit case.
-                    guard var components = URLComponents(string: raw) else {
-                        throw PostmanImportError.unsupported
+                    let fragment = raw.firstIndex(of: "#") ?? raw.endIndex
+                    if let queryStart = raw[..<fragment].firstIndex(of: "?") {
+                        result.url = String(raw[..<queryStart]) + String(raw[fragment...])
                     }
-                    components.percentEncodedQuery = nil
-                    result.url = components.string ?? raw
                     result.parameters = try query.map { row in
                         guard let key = row["key"] as? String else {
                             throw PostmanImportError.invalid
@@ -289,11 +331,10 @@ public enum PostmanImporter {
                     warnings.insert(
                         "Raw URL spelling is authoritative; query metadata is not appended twice.")
                 }
-                if address["variable"] != nil && (address["variable"] as? [Any])?.isEmpty != true {
-                    throw PostmanImportError.unsupported
-                }
+                try pathFields(address["variable"], into: &result)
             } else if let address = object["url"] as? [String: Any], address["raw"] == nil {
                 try sdkAddress(address, into: &result)
+                try pathFields(address["variable"], into: &result)
             } else {
                 throw PostmanImportError.unsupported
             }

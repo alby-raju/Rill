@@ -4,6 +4,39 @@ public struct MessageLink: Sendable, Equatable {
     public let range: NSRange
     public let url: URL
 
+    /// Resolve editor links from the same template and path syntax as Send. Never
+    /// use auth, cookies, files, masked values or the original query as a base.
+    public static func editorBase(
+        for request: RequestDraft, environment: Environment?, defaultScheme: String = "https"
+    ) -> String? {
+        guard request.url.utf8.count <= 8192,
+            !(request.pathParameters ?? []).contains(where: { $0.enabled && $0.isMasked == true })
+        else { return nil }
+        var input = request
+        input.url = String(request.url.prefix { $0 != "?" && $0 != "#" })
+        guard
+            let address = try? CommandImporter.desktopAddress(
+                input.url, defaultScheme: defaultScheme)
+        else { return nil }
+        input.url = address
+        let values = WorkflowEngine.variables(in: environment)
+        let protected = Set(
+            (environment?.variables ?? []).compactMap {
+                $0.isMasked == true || HTTPEncoding.isSensitiveField($0.name) ? $0.name : nil
+            })
+        guard
+            let expanded = try? RequestPathParameters.resolve(
+                input,
+                expand: {
+                    try VariableExpansion.resolve($0, values: values, protected: protected)
+                }), let url = resolve(expanded, against: nil),
+            var components = URLComponents(url: url, resolvingAgainstBaseURL: true)
+        else { return nil }
+        components.query = nil
+        components.fragment = nil
+        return components.url?.absoluteString
+    }
+
     /// Text can come from an untrusted response. Detect only HTTP(S) and
     /// explicit path references. HTML hrefs may additionally use bare paths.
     public static func resolve(_ text: String, against base: String?, relative: Bool = false)
@@ -104,9 +137,7 @@ public enum ResponseLinkAction: Sendable {
             request.pathParameters = nil
             request.apiLink = nil
             if self == .duplicateDraft {
-                request.collectionID = nil
-                // A previously inherited profile becomes an explicit selection.
-                request.inheritsCollectionAuth = false
+                request.detachAsDraft()
             }
         }
         request.url = destination.absoluteString

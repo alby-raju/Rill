@@ -101,7 +101,8 @@ enum TerminalSessionEditor {
                     try insert(key, value, into: &headers)
                 } else {
                     cookies = [
-                        try cookie(key, value, host: host, path: path, secure: true, expiry: nil)
+                        try TerminalSession.cookie(
+                            key, value, host: host, path: path, secure: true, expiry: nil)
                     ]
                 }
             }
@@ -110,7 +111,8 @@ enum TerminalSessionEditor {
         let parsed = try TerminalOptions("https", tokens)
         let request = try await TerminalRequest(parsed)
         guard request.url == url else { throw invalid }
-        let session = try TerminalSession(parsed, request: request, editing: action != "inspect")
+        let session = try TerminalSession(
+            parsed, request: request, operation: action == "inspect" ? .inspect : .edit)
         guard let encrypted = session.encrypted, !existing || encrypted.hasStoredSession,
             action != "import" || !encrypted.hasStoredSession
         else { throw invalid }
@@ -192,29 +194,6 @@ enum TerminalSessionEditor {
         headers[key] = value
     }
 
-    private static func cookie(
-        _ name: String, _ value: String, host: String, path: String, secure: Bool, expiry: Date?
-    ) throws -> HTTPCookie {
-        guard HTTPEncoding.isHeaderName(name), !name.hasPrefix("$"),
-            name.utf8.count + value.utf8.count + host.utf8.count + path.utf8.count <= 8192,
-            value.utf8.allSatisfy({ (33...126).contains($0) && ![34, 44, 59, 92].contains($0) }),
-            path.hasPrefix("/"), !path.contains(";"),
-            !path.utf8.contains(where: { $0 < 32 || $0 == 127 }),
-            !name.hasPrefix("__Secure-") || secure,
-            !name.hasPrefix("__Host-") || (secure && path == "/")
-        else { throw invalid }
-        var properties: [HTTPCookiePropertyKey: Any] = [
-            .domain: host, .path: path, .name: name, .value: value,
-        ]
-        if secure { properties[.secure] = "TRUE" }
-        if let expiry { properties[.expires] = expiry }
-        guard let result = HTTPCookie(properties: properties),
-            result.name == name, result.value == value, result.path == path,
-            result.domain == host, result.isSecure == secure, result.expiresDate == expiry
-        else { throw invalid }
-        return result
-    }
-
     private static func decode(_ data: Data, host: String, extras: inout [String: [String]]) throws
         -> (
             [String: String], [HTTPCookie], String?
@@ -285,7 +264,7 @@ enum TerminalSessionEditor {
                 expiry = Date(timeIntervalSince1970: number.doubleValue)
             }
             cookies.append(
-                try cookie(
+                try TerminalSession.cookie(
                     name, value, host: host, path: path, secure: secure.boolValue, expiry: expiry))
         }
         return (headers, cookies, digest)

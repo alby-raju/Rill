@@ -1,8 +1,52 @@
 import Foundation
 
-/// A definition is shared by name. Each root defines its default, while
-/// children inherit the parent until the user enters a local override.
+/// Defaults only contain values explicitly entered there. Creating an environment
+/// must never promote an existing environment's private values into defaults.
 public enum SharedVariables {
+    public static func maskedNames(in scopes: [Environment]) -> Set<String> {
+        var names = Set<String>()
+        for scope in scopes {
+            for field in scope.variables where field.isMasked == true && !field.name.isEmpty {
+                names.insert(field.name)
+            }
+        }
+        return names
+    }
+
+    @discardableResult private static func ensureDefaults(in workspace: inout Workspace) -> UUID {
+        if let root = workspace.environments.first(where: { $0.isDefault == true }) {
+            return root.id
+        }
+        var base = Environment(name: "Defaults")
+        base.isLocalOnly = true
+        base.isDefault = true
+        let existingNames = Set(workspace.environments.map(\.name))
+        var suffix = 1
+        while existingNames.contains(base.name) {
+            suffix += 1
+            base.name = "Defaults \(suffix)"
+        }
+        for index in workspace.environments.indices
+        where workspace.environments[index].parentID == nil {
+            workspace.environments[index].parentID = base.id
+        }
+        workspace.environments.insert(base, at: 0)
+        return base.id
+    }
+
+    @discardableResult public static func createEnvironment(
+        named name: String, in workspace: inout Workspace
+    ) throws -> UUID {
+        var result = workspace
+        var item = Environment(name: name)
+        item.isLocalOnly = true
+        item.parentID = ensureDefaults(in: &result)
+        result.environments.append(item)
+        try EnvironmentResolver.validateHierarchy(result.environments)
+        workspace = result
+        return item.id
+    }
+
     public static func add(_ name: String, masked: Bool, in workspace: inout Workspace) throws {
         guard ResponseRules.validVariable(name), !name.hasPrefix("request."),
             !name.hasPrefix("response.")
@@ -10,12 +54,7 @@ public enum SharedVariables {
         guard !workspace.environments.contains(where: { $0.variables.contains { $0.name == name } })
         else { throw VariableEditError.conflict }
         var result = workspace
-        if result.environments.isEmpty {
-            var base = Environment(name: "Default")
-            base.isLocalOnly = true
-            base.isDefault = true
-            result.environments.append(base)
-        }
+        ensureDefaults(in: &result)
         for i in result.environments.indices where result.environments[i].parentID == nil {
             var field = Field(name: name)
             if masked { field.isMasked = true }
@@ -38,18 +77,19 @@ public enum SharedVariables {
         guard let index = workspace.environments.firstIndex(where: { $0.id == id }) else {
             throw EditingError.missingItem
         }
+        let masked = maskedNames(in: workspace.environments).contains(name)
         if let i = workspace.environments[index].variables.lastIndex(where: { $0.name == name }) {
             if let value {
                 workspace.environments[index].variables[i].value = value
+                if masked { workspace.environments[index].variables[i].isMasked = true }
+            } else if workspace.environments[index].isDefault == true {
+                workspace.environments[index].variables[i].value = ""
             } else {
                 workspace.environments[index].variables.remove(at: i)
             }
         } else if let value {
-            let inherited = try EnvironmentResolver.resolve(id, in: workspace.environments)
             var field = Field(name: name, value: value)
-            if inherited.variables.contains(where: { $0.name == name && $0.isMasked == true }) {
-                field.isMasked = true
-            }
+            if masked { field.isMasked = true }
             workspace.environments[index].variables.append(field)
         }
     }

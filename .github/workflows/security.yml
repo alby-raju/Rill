@@ -5,12 +5,12 @@ on:
   pull_request:
     branches: [main]
   schedule:
-    - cron: '23 2 * * *'
+    - cron: '23 2 * * 0'
   workflow_dispatch:
 permissions:
   contents: read
 concurrency:
-  # Routine pushes must not cancel a nightly or explicitly requested deep Swift scan.
+  # Routine pushes must not cancel a weekly or explicitly requested deep Swift scan.
   group: security-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
@@ -59,7 +59,7 @@ jobs:
     needs: plan
     strategy:
       fail-fast: false
-      # Deep Swift extraction runs nightly/on demand, not on the PR critical path.
+      # Deep Swift extraction runs weekly/on demand, not on the PR critical path.
       matrix: ${{ fromJSON((github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && '{"include":[{"language":"swift","runner":"macos-15"},{"language":"python","runner":"ubuntu-latest"}]}' || '{"include":[{"language":"python","runner":"ubuntu-latest"}]}') }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 75

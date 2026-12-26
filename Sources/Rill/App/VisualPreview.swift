@@ -603,9 +603,12 @@ import SwiftUI
                         preconditionFailure("Menu dismissed before diagnostic action")
                     }
                     precondition(
-                        menu.numberOfItems == 6 && menuView.diagnosticBuildCount == 1,
+                        menu.numberOfItems == 9 && menuView.diagnosticBuildCount == 1
+                            && menu.item(withTag: RequestTabMenu.Action.duplicateDraft.rawValue)
+                                != nil,
                         "Live state updates must not rebuild the active menu")
-                    menu.performActionForItem(at: 5)
+                    menu.performActionForItem(
+                        at: menu.indexOfItem(withTag: RequestTabMenu.Action.all.rawValue))
                     menu.cancelTracking()
                 }
             }

@@ -3,9 +3,14 @@ import Foundation
 /// Values exist only in memory until an explicitly reviewed Apply.
 public struct ForeignWorkspaceImport: Sendable {
     public var workspace: Workspace
+    public var drafts: [RequestDraft]
     public var warnings: [String]
     public var secretValues: [UUID: String]
-    public init(workspace: Workspace, warnings: [String], secretValues: [UUID: String] = [:]) {
+    public init(
+        workspace: Workspace, warnings: [String], secretValues: [UUID: String] = [:],
+        drafts: [RequestDraft] = []
+    ) {
+        self.drafts = drafts
         self.workspace = workspace
         self.warnings = warnings
         self.secretValues = secretValues
@@ -15,10 +20,17 @@ public struct ForeignImportPlan: Sendable {
     private let native: WorkspaceImportPlan
     private let merged: Workspace
     public let preview: WorkspaceImportPreview
+    public let drafts: [RequestDraft]
     let requestIDs: Set<UUID>
     let secretValues: [UUID: String]
-    public init(_ incoming: ForeignWorkspaceImport, current: Workspace) throws {
-        let source = incoming.workspace
+    public init(
+        _ incoming: ForeignWorkspaceImport, current: Workspace,
+        metadata: WorkspaceMetadataSelection? = nil
+    ) throws {
+        // Apply the same identity, hook, credential and secret-reference rules to
+        // both sets. Split the drafts off again before writing any workspace bytes.
+        var source = incoming.workspace
+        source.requests.append(contentsOf: incoming.drafts)
         guard source.requests.count <= 10_000, incoming.warnings.count <= 100,
             Set(incoming.secretValues.keys).isSubset(
                 of: Set((source.namedSecrets ?? []).map(\.id))),
@@ -32,7 +44,7 @@ public struct ForeignImportPlan: Sendable {
         else { throw WorkspaceError.invalidStructure }
         var sanitized = source
         for i in sanitized.requests.indices { sanitized.requests[i].credential = "" }
-        native = try WorkspaceImportPlan(incoming: sanitized, current: current)
+        native = try WorkspaceImportPlan(incoming: sanitized, current: current, metadata: metadata)
         var result = try native.applying(to: current)
         var values: [UUID: String] = [:]
         var names: [String: String] = [:]
@@ -58,17 +70,26 @@ public struct ForeignImportPlan: Sendable {
             result.requests[current.requests.count + i].credential = credential
         }
         secretValues = values
+        drafts = Array(result.requests.suffix(incoming.drafts.count))
+        result.requests.removeLast(incoming.drafts.count)
         merged = result
-        requestIDs = native.addedRequestIDs
+        requestIDs = native.addedRequestIDs.subtracting(drafts.map(\.id))
         let p = native.preview
         preview = WorkspaceImportPreview(
-            collections: p.collections, requests: p.requests, environments: p.environments,
+            collections: p.collections, requests: incoming.workspace.requests.count,
+            environments: p.environments,
             profiles: p.profiles, tlsProfiles: p.tlsProfiles,
             secretDescriptors: p.secretDescriptors, requestNames: p.requestNames,
             warnings: incoming.warnings + [
                 "Fresh identities are created. Recognized auth and marked secret values are staged in Keychain only on Apply; no traffic or referenced file reads occur.",
                 "URLs, bodies, headers and unmarked variables remain plain text. Review before sharing.",
             ])
+    }
+    public func stagingDrafts(in editor: EditorSessionState) throws -> EditorSessionState {
+        var state = editor
+        for draft in drafts { try state.update(draft, savedIn: merged) }
+        try state.validate(in: merged)
+        return state
     }
     public func applying(to current: Workspace) throws -> Workspace {
         _ = try native.applying(to: current)

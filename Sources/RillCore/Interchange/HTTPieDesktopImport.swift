@@ -56,6 +56,7 @@ public enum HTTPieDesktopImporter {
     private typealias Object = [String: Any]
     private final class Adapter {
         var workspace = Workspace()
+        var draftIDs = Set<UUID>()
         var extras: HTTPieEditingData?
         var secrets: [UUID: String] = [:]
         var warnings: Set<String> = []
@@ -240,7 +241,9 @@ public enum HTTPieDesktopImporter {
             default: throw HTTPieDesktopImportError.unsupported
             }
         }
-        func request(_ source: Object, collection: RequestCollection? = nil) throws {
+        func request(
+            _ source: Object, collection: RequestCollection? = nil, isDraft: Bool = false
+        ) throws {
             try Task.checkCancellation()
             try checkSettings(
                 source,
@@ -282,9 +285,17 @@ public enum HTTPieDesktopImporter {
                 }
             }
             try body(payload, into: &item)
+            var unsaved = isDraft
             if let extras {
                 if let metadata = try extras.record(source) {
                     try extras.restoreRequest(metadata, into: &item, decode: body)
+                    if let state = metadata["state"] {
+                        switch state as? String {
+                        case "draft": unsaved = true
+                        case "unfiled" where collection == nil: unsaved = false
+                        default: throw HTTPieDesktopImportError.unsupportedSettings
+                        }
+                    }
                 } else {
                     warnings.insert("Changed or missing entries use the HTTPie data alone.")
                 }
@@ -307,6 +318,7 @@ public enum HTTPieDesktopImporter {
             }
             item.name = source["name"] as? String ?? "Imported request"
             guard item.name.utf8.count <= 4096 else { throw HTTPieDesktopImportError.invalid }
+            if unsaved { draftIDs.insert(item.id) }
             workspace.requests.append(item)
             warnings.formUnion(parsed.warnings.filter { !$0.hasPrefix("Unspecified defaults") })
         }
@@ -371,7 +383,13 @@ public enum HTTPieDesktopImporter {
             case "workspace":
                 try checkSettings(
                     entry, allowed: ["id", "name", "icon", "collections", "drafts", "environments"])
-                workspace.name = entry["name"] as? String
+                if let raw = entry["name"] {
+                    guard let name = raw as? String,
+                        !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                        !name.contains("\0"), name.utf8.count <= 256
+                    else { throw HTTPieDesktopImportError.invalid }
+                    workspace.name = name
+                }
                 workspace.icon = try icon(entry["icon"])
                 let groups = try rows(entry["collections"])
                 let environments = try rows(entry["environments"])
@@ -379,7 +397,7 @@ public enum HTTPieDesktopImporter {
                     throw HTTPieDesktopImportError.invalid
                 }
                 for item in groups { try collection(item) }
-                for item in try rows(entry["drafts"]) { try request(item) }
+                for item in try rows(entry["drafts"]) { try request(item, isDraft: true) }
                 for item in environments { try environment(item) }
                 let defaults = workspace.environments.filter { $0.isDefault == true }
                 guard defaults.count <= 1 else { throw HTTPieDesktopImportError.invalid }
@@ -397,11 +415,14 @@ public enum HTTPieDesktopImporter {
             }
             try extras?.restoreHierarchy(&workspace)
             try WorkspaceFile.validate(workspace)
+            let drafts = workspace.requests.filter { draftIDs.contains($0.id) }
+            workspace.requests.removeAll { draftIDs.contains($0.id) }
             warnings.insert(
-                "HTTPie drafts become unfiled requests. Collection authentication stays linked. Select the intended environment before Send. Local-only flags govern HTTPie export selection."
+                "Collection authentication stays linked. Select the intended environment before Send. Local-only flags govern HTTPie export selection."
             )
             return ForeignWorkspaceImport(
-                workspace: workspace, warnings: warnings.sorted(), secretValues: secrets)
+                workspace: workspace, warnings: warnings.sorted(), secretValues: secrets,
+                drafts: drafts)
         }
     }
 }

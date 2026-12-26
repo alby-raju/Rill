@@ -1,18 +1,39 @@
 import Foundation
 
+/// Explicitly choose which incoming fields may replace local space metadata.
+/// With no policy, importing into a populated space keeps its existing identity.
+public struct WorkspaceMetadataSelection: OptionSet, Sendable {
+    public let rawValue: UInt8
+    public init(rawValue: UInt8) { self.rawValue = rawValue }
+    public static let name = Self(rawValue: 1)
+    public static let icon = Self(rawValue: 2)
+    public static let color = Self(rawValue: 4)
+    public static let all: Self = [.name, .icon, .color]
+}
+
 public enum WorkspaceImport {
     /// Build an entirely validated value before publishing any imported edits.
     /// Imported auth credentials are never trusted as local Keychain material.
-    public static func merging(_ incoming: Workspace, into existing: Workspace) throws -> Workspace
-    {
+    public static func merging(
+        _ incoming: Workspace, into existing: Workspace,
+        metadata: WorkspaceMetadataSelection? = nil
+    ) throws -> Workspace {
         try WorkspaceFile.validate(incoming)
         try WorkspaceFile.validate(existing)
         var result = existing
-        if existing.collections.isEmpty && existing.requests.isEmpty
+        let empty =
+            existing.collections.isEmpty && existing.requests.isEmpty
             && existing.environments.isEmpty
-        {
-            result.name = incoming.name ?? existing.name
-            result.icon = incoming.icon ?? existing.icon
+        let selected = metadata ?? (empty ? .all : [])
+        if selected.contains(.name), let name = incoming.name {
+            result.name = name
+        }
+        if !selected.isDisjoint(with: [.icon, .color]), let incomingIcon = incoming.icon {
+            var icon = existing.icon ?? WorkspaceIcon()
+            if selected.contains(.icon) { icon.name = incomingIcon.name }
+            if selected.contains(.color) { icon.color = incomingIcon.color }
+            guard icon.valid else { throw WorkspaceError.invalidStructure }
+            result.icon = icon
         }
         var sourceIDs: [UUID: UUID] = [:]
         for var source in incoming.apiDefinitions ?? [] {

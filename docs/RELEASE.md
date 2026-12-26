@@ -20,11 +20,34 @@ The packaging pipeline stages a clean `dist/Rill.app` with the app/CLI, official
 
 Use only a clean expected revision for a reviewable artifact. Verify its version, signature, checksum, resources and bundled CLI. Build separately on Intel and Apple Silicon; do not label a single-architecture artifact universal. Keep generated output out of Git.
 
-## Future signed distribution
+## Stable distribution for the updater
 
-When enabled by the owner, configure a Developer ID Application identity in the signing Mac's Keychain and an existing notarytool Keychain profile. Never commit passwords, private keys or signing material. Set `RILL_SIGN_IDENTITY` and `RILL_NOTARY_PROFILE`, then run `bash scripts/sign-and-notarize.sh` against the prepared app.
+[Stable preparation](../scripts/stable-release.py) runs only on an owner's explicit request. The plan is offline and reads the source version. Its [synthetic tests](../scripts/tests/test_stable_release.py) exercise release gates, signed metadata requirements and draft asset checks without credentials, signing, mounts or publication.
 
-The signing script applies hardened-runtime signatures, submits/notarizes/staples/assesses the app and distribution DMG. That path needs real credentials and actual Gatekeeper acceptance before a signed-release claim. Do not run the development artifact script after distribution signing; it rebuilds an ad-hoc app. Keep the signing identity stable across upgrades and verify Keychain access on an actual upgrade.
+```sh
+python3 scripts/stable-release.py plan v0.4.6
+python3 -m unittest discover -s scripts/tests -p test_stable_release.py -v
+```
+
+Once the owner authorizes paid distribution, use separate fresh, clean `main` checkouts on Apple Silicon and Intel. Use the same reviewed 40-character commit and 10-character Apple team ID on both. Configure the signing Macs with the same Developer ID Application identity and an existing notarytool Keychain profile. Export their names as `RILL_SIGN_IDENTITY` and `RILL_NOTARY_PROFILE`. Keep passwords, private keys and profiles out of Git. Authenticate GitHub CLI to `github.com` with access to checks, drafts and the repository's [immutable releases setting](https://docs.github.com/en/rest/repos/repos#check-if-immutable-releases-are-enabled-for-a-repository). Draft creation also needs release write access.
+
+Set `COMMIT` and `TEAM` from the reviewed values. Use the exact stable source tag for each command. Both stages check for a new tag, no conflicting release or draft, enabled release immutability, a clean checkout at GitHub's current main commit and successful build, dependency scan and both CodeQL checks on that commit. Run **Swift CI** with the **release** tier and **Security** manually on that revision first. Wait for **Release compatibility**, **PR validation**, the dependency scan and both CodeQL results. The following build command requests actual signing and submits artifacts to Apple on each Mac.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+python3 scripts/stable-release.py build v0.4.6 --commit "$COMMIT" --team "$TEAM" --sign-and-notarize
+```
+
+The build runs the documentation, dependency, test and notice checks, packages the app with its stable tag, embeds the source revision and invokes [signing and notarization](../scripts/sign-and-notarize.sh). It checks the stapled tickets, signatures, Gatekeeper assessments, mounted app metadata and binary architectures. Each host produces its `Rill-0.4.6-arm64.dmg` or `Rill-0.4.6-x86_64.dmg`, relative checksum and provenance file in `dist/stable/v0.4.6/`. Preserve all three files per architecture. Move them over a trusted channel into that directory on one draft host. Keep the reviewed notes outside the checkout or under `dist/`.
+
+```sh
+python3 scripts/stable-release.py draft v0.4.6 --commit "$COMMIT" --team "$TEAM" \
+  --assets dist/stable/v0.4.6 --notes-file dist/stable-notes.md --create-draft
+```
+
+This command rechecks both images, embedded revisions, team, architecture, notices, checksums and provenance before creating an **unpublished stable draft** at the exact commit. It includes the license, notices, dependency pins and combined `SHA256SUMS`, then verifies GitHub's uploaded digests. A failed upload can leave an incomplete draft. Inspect it before retrying. The script never publishes or replaces a tag.
+
+Owner review, real Gatekeeper and Keychain upgrade tests, acceptance records and publication are separate steps. Verify the tag target, notes and every asset before publishing. Confirm the resulting release is immutable and verify discovery, installation and rollback on both architectures. The updater requires the stable filenames and GitHub SHA-256 asset digests. Keep the signing team stable across updates. Preserve the signing and notarization logs with the release evidence. The GitHub build attestations below apply to the development workflow.
 
 ## Before a public release claim
 
@@ -41,7 +64,7 @@ Use the [manual kit](../verification/README.md) and [testing guide](TESTING.md),
 
 ## GitHub development prereleases
 
-Run **Development release** manually on `main`, supplying a new tag matching the source version, such as `v0.4.6-dev.2` for a later 0.4.6 preview. Run the **Security** workflow manually on the intended main revision and wait for deep Swift analysis before starting release preparation (the nightly run also qualifies if it analyzed that exact revision). The release workflow rejects other branches, mismatched/reused tags and revisions without successful build, dependency scan and both CodeQL checks. Routine PR security checks do not substitute for deep Swift analysis. It tests and packages on separate Apple Silicon and Intel runners, audits dependencies, verifies notices, and attests each DMG and CLI-only ZIP using GitHub OIDC (no stored signing key).
+Run **Development release** manually on `main`, supplying a new tag matching the source version, such as `v0.4.6-dev.2` for a later 0.4.6 preview. First dispatch **Swift CI** with the **release** tier and **Security** on the intended main revision. Wait for **Release compatibility**, **PR validation**, the dependency scan and both CodeQL results on that exact commit. Weekly compatibility checks alone cannot authorize a release. The release workflow rejects other branches, mismatched/reused tags and revisions without successful build, dependency scan and both CodeQL checks. Routine PR security checks do not substitute for deep Swift analysis. It tests and packages on separate Apple Silicon and Intel runners, audits dependencies, verifies notices, and attests each DMG and CLI-only ZIP using GitHub OIDC (no stored signing key).
 
 Before attestation, each runner verifies its exact CLI ZIP with the [600-request installed mTLS check](TESTING.md#installed-cli-tls-acceptance). The workflow retains the evidence JSON alongside the build artifacts for review. Fresh-machine and independent service acceptance remain separate release evidence.
 

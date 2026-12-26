@@ -9,6 +9,13 @@ enum RequestTerminalColor {
         pattern:
             #"<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<(?:[^>"']++|"[^"]*+"|'[^']*+')*+>"#
     )
+    private static let scriptTokens = try! NSRegularExpression(
+        pattern:
+            #"("(?:[^"\\]++|\\.)*+"|'(?:[^'\\]++|\\.)*+'|`(?:[^`\\]++|\\.)*+`)|([A-Za-z_$-][A-Za-z0-9_$-]*+)|#[A-Fa-f0-9]++|\d++(?:\.\d++)?%?"#
+    )
+    private static let formTokens = try! NSRegularExpression(
+        pattern: #"([^=&]++)(?==)|[^=&]++"#
+    )
 
     static func status(_ status: Int, enabled: Bool) -> String {
         let code =
@@ -26,8 +33,20 @@ enum RequestTerminalColor {
     }
 
     static func body(_ text: String, json: Bool) -> String {
+        body(text, language: json ? .json : .markup)
+    }
+
+    enum Language { case json, markup, script, form }
+
+    static func body(_ text: String, language: Language) -> String {
         guard text.utf8.count <= 1024 * 1024 else { return escape(text, multiline: true) }
-        let tokens = json ? jsonTokens : xmlTokens
+        let tokens =
+            switch language {
+            case .json: jsonTokens
+            case .markup: xmlTokens
+            case .script: scriptTokens
+            case .form: formTokens
+            }
         var rendered = ""
         var previous = text.startIndex
         tokens.enumerateMatches(in: text, range: NSRange(text.startIndex..., in: text)) {
@@ -36,11 +55,19 @@ enum RequestTerminalColor {
             rendered += escape(text[previous..<range.lowerBound], multiline: true)
             let token = text[range]
             let code: Int
-            if json {
+            switch language {
+            case .json:
                 code =
                     match.range(at: 1).location != NSNotFound ? 36 : token.first == "\"" ? 32 : 33
-            } else {
+            case .markup:
                 code = token.hasPrefix("<!") || token.hasPrefix("<?") ? 33 : 36
+            case .script:
+                code =
+                    match.range(at: 1).location != NSNotFound
+                    ? 32
+                    : match.range(at: 2).location != NSNotFound ? 36 : 33
+            case .form:
+                code = match.range(at: 1).location != NSNotFound ? 36 : 32
             }
             rendered += paint(escape(token, multiline: true), code: code)
             previous = range.upperBound

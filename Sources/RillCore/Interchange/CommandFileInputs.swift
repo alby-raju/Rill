@@ -60,11 +60,49 @@ struct CommandFileInputs {
 }
 
 extension CommandImporter {
+    package static func hasURLScheme(_ word: String) -> Bool {
+        word.range(of: #"^[A-Za-z][A-Za-z0-9+.-]*://"#, options: .regularExpression) != nil
+    }
+
+    /// Recognize extension verbs in either case, without consuming a bare
+    /// local hostname followed by a request item as a method and destination.
+    package static func httpieMethod(_ word: String, before next: String) -> HTTPMethod? {
+        guard !word.contains("."), word.contains(where: \.isLetter),
+            HTTPMethod(rawValue: word) != nil
+        else { return nil }
+        let verb = word.uppercased()
+        if !HTTPMethod.allCases.contains(where: { $0.rawValue == verb }),
+            !hasURLScheme(next), !next.hasPrefix(":"), !next.hasPrefix("-")
+        {
+            let host = next.prefix { !"/?#".contains($0) }
+            if host.contains("=") { return verb == "LOCALHOST" ? nil : HTTPMethod(rawValue: verb) }
+            if host.contains("@") || host.hasSuffix(";") { return nil }
+            // localhost X-Count:1 is a local request with a header. Otherwise
+            // a malformed port must reach URL validation, never become a
+            // header on a request sent to the verb as a host.
+            if verb == "LOCALHOST", host.contains(":") { return nil }
+        }
+        return HTTPMethod(rawValue: verb)
+    }
+
+    package static func httpieFileValue(_ text: String, separator: String) -> String {
+        switch separator {
+        case ":@": return text.trimmingCharacters(in: .whitespacesAndNewlines)
+        case "==@":
+            var bytes = text.utf8[...]
+            while bytes.last == 10 { bytes.removeLast() }
+            return String(decoding: bytes, as: UTF8.self)
+        default: return text
+        }
+    }
+
     /// Resolve direct URL-bar shorthand before persisting or sending a draft.
     /// Preserve an explicit scheme and a leading template that can supply it.
     public static func desktopAddress(_ input: String, defaultScheme: String) throws -> String {
         let source = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !source.isEmpty, !source.hasPrefix("{{"), !source.contains("://") else {
+        guard !source.isEmpty, !source.hasPrefix("{{"),
+            source.hasPrefix("://") || !source.contains("://")
+        else {
             return source
         }
         guard !source.hasPrefix("/"), !source.hasPrefix("?"), !source.hasPrefix("#"),
@@ -76,9 +114,19 @@ extension CommandImporter {
         else { throw CommandError.invalidRequest }
         return result
     }
-    static func address(_ source: String, scheme: String) throws -> String {
+    package static func address(_ source: String, scheme: String) throws -> String {
         guard !source.isEmpty, ["http", "https"].contains(scheme) else {
             throw CommandError.invalidRequest
+        }
+        if source.hasPrefix("://") {
+            let target = source.dropFirst(3)
+            guard !target.isEmpty, !target.hasPrefix("://") else {
+                throw CommandError.invalidRequest
+            }
+            if target.hasPrefix(":") {
+                return try address(String(target), scheme: scheme)
+            }
+            return scheme + source
         }
         if source.hasPrefix(":") {
             let suffix = source.dropFirst()
@@ -94,8 +142,14 @@ extension CommandImporter {
             let authority = port.isEmpty ? "localhost" : "localhost:\(port)"
             return "\(scheme)://\(authority)\(path.hasPrefix("/") ? "" : "/")\(path)"
         }
-        if source.range(of: #"^[A-Za-z][A-Za-z0-9+.-]*://"#, options: .regularExpression) != nil {
-            return source
+        if hasURLScheme(source) { return source }
+        // A bare token followed by a field can be an omitted URL after
+        // an extension method. Do not route that request to either token.
+        guard !source.prefix(while: { !"/?#".contains($0) }).contains("=") else {
+            throw CommandError.invalidRequest
+        }
+        if source.range(of: #"(?i)^https?:"#, options: .regularExpression) != nil {
+            throw CommandError.invalidRequest
         }
         return "\(scheme)://\(source)"
     }

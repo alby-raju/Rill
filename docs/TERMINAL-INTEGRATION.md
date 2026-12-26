@@ -65,7 +65,7 @@ rill httpie cli sessions remove-header --origin "$origin" --session demo --name 
 rill https --offline --session-read-only demo api.example.test/v1
 ```
 
-A preview may print saved cookies, headers and Basic or Bearer credentials. Use `inspect` for masked output. Neither preview mode creates a key, session or lock file. A missing `--session` starts with an empty preview, while `--session-read-only` requires the file to exist. A copied session without a lock sidecar uses a read lock on the encrypted file itself.
+A preview may print saved cookies, headers and Basic or Bearer credentials. Use `inspect` for masked output. Neither preview mode creates a key, session or lock file. Either flag starts with an empty preview when the file is missing. A live `--session-read-only` request creates a missing session once and leaves existing sessions unchanged. A copied session without a lock sidecar uses a read lock on the encrypted file itself.
 
 ## Checking for a Rill release
 

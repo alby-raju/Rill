@@ -95,8 +95,8 @@ public enum WorkspaceGit {
     public static func export(_ workspace: Workspace, to directory: URL) throws {
         let directory = try root(directory)
         var portable = workspace
-        WorkspaceOperations.excludeLocalEnvironments(from: &portable)
         WorkspaceOperations.excludeMaskedValues(from: &portable)
+        WorkspaceOperations.excludeLocalEnvironments(from: &portable)
         portable.history = []
         portable.storageRevision = nil
         for index in portable.requests.indices { portable.requests[index].credential = "" }

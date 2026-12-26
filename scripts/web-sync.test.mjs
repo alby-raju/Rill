@@ -1,0 +1,114 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import { space, field, request, uuid } from "../web/model.js";
+import { Sync, portable, envelope } from "../web/sync.js";
+
+const key = "K".repeat(43),
+    name = "example",
+    tag = '"' + "b".repeat(32) + '"';
+function fixture() {
+    const local = space("Local");
+    const r = {
+        ...request(),
+        url: "https://example.invalid/items",
+        auth: "Basic",
+        username: "local-user",
+        apiKeyName: "client-info",
+        headers: [
+            field("Client-Info", "private"),
+            field("Authorization", "private"),
+            field("Content-Type", "text/plain"),
+        ],
+        multipartParts: [
+            {
+                ...field("attachment", "private"),
+                kind: "File",
+                file: { fileID: uuid() },
+                filename: "private",
+            },
+            { ...field("extra", "private"), isMasked: true, kind: "Text" },
+        ],
+    };
+    local.document.requests.push(r);
+    local.document.environments.push(
+        {
+            id: uuid(),
+            name: "local",
+            isLocalOnly: true,
+            variables: [{ ...field("shared", "private"), isMasked: true }],
+        },
+        {
+            id: uuid(),
+            name: "public",
+            isLocalOnly: false,
+            variables: [field("shared", "private")],
+        },
+    );
+    local.drafts.push({ ...request(), name: "private" });
+    const messages = [];
+    const client = new Sync(local, key, name, (m) => messages.push(m));
+    return { local, client, messages };
+}
+
+test("portable selection keeps unfiled structure without local values, file names or drafts", async () => {
+    const { local } = fixture();
+    const doc = portable(local);
+    assert.equal(doc.requests.length, 1);
+    assert.equal(doc.requests[0].multipartParts[0].kind, "File");
+    assert.equal(doc.requests[0].headers[2].value, "text/plain");
+    assert(!JSON.stringify(doc).includes("private"));
+    assert.equal(doc.environments.length, 1);
+    assert.equal(doc.environments[0].variables[0].isMasked, true);
+    const bytes = await (await envelope(key, name, doc, true)).arrayBuffer();
+    assert.deepEqual(await envelope(key, name, bytes, false), doc);
+    await assert.rejects(envelope(key, "other", bytes, false));
+    await assert.rejects(envelope("X".repeat(43), name, bytes, false));
+    local.document.requests[0].url = "https://example.invalid/?api_key=private";
+    assert.throws(() => portable(local), /credentials/);
+});
+
+test("conflicting edits pause live transfer until another review", async () => {
+    const { local, client, messages } = fixture();
+    const doc = portable(local);
+    await client.remember(tag, doc);
+    local.document.requests[0].name = "newer";
+    client.read = async () => ({ tag: "changed", doc });
+    client.live = true;
+    await client.refresh();
+    assert.equal(client.live, false);
+    assert.match(messages.at(-1), /Conflict/);
+    assert.equal(local.document.requests[0].name, "newer");
+    assert.equal(local.sync.tag, tag);
+});
+
+test("reviewed updates drop authorization, keep drafts and preserve a recovery copy", async () => {
+    const { local, client } = fixture();
+    const doc = portable(local);
+    doc.requests[0].url = "https://different.example.invalid";
+    client.isPrivate = () => true;
+    await assert.rejects(
+        client.receive({ tag, doc }, true),
+        /private settings/,
+    );
+    await client.receive({ tag, doc });
+    assert.equal(local.document.requests[0].auth, "None");
+    assert.equal(local.document.requests[0].headers[1].enabled, false);
+    assert.equal(local.recovery.document.requests[0].auth, "Basic");
+    assert.equal(local.document.environments.length, 2);
+    assert.equal(local.drafts.length, 1);
+});
+
+test("turning off automatic sync cancels an in-flight read before replacement", async () => {
+    const { local, client } = fixture();
+    const doc = portable(local);
+    await client.remember(tag, doc);
+    doc.requests[0].name = "newer";
+    client.read = async () => {
+        client.live = false;
+        return { tag: "changed", doc };
+    };
+    client.live = true;
+    await client.refresh();
+    assert.notEqual(local.document.requests[0].name, "newer");
+    assert.equal(local.sync.tag, tag);
+});

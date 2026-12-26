@@ -12,6 +12,13 @@ struct TerminalRequest {
     var credentials: String?
     var authType: String
 
+    static func authority(_ url: URL) -> String {
+        var host = url.host() ?? ""
+        if !host.contains(":") { host = host.lowercased() }
+        if host.contains(":"), !host.hasPrefix("[") { host = "[\(host)]" }
+        return host + (url.port.map { ":\($0)" } ?? "")
+    }
+
     func header(_ name: String) -> String? {
         fields.first { $0.name.lowercased() == name.lowercased() }?.value
     }
@@ -111,13 +118,8 @@ struct TerminalRequest {
             throw CLIError.usage("Expected [METHOD] URL [ITEM ...].")
         }
         var explicit: String?
-        if !words.isEmpty
-            && (HTTPMethod.allCases.contains { $0.rawValue == target.uppercased() }
-                || (target == target.uppercased() && !target.contains(".")
-                    && target.contains(where: \.isLetter))),
-            HTTPMethod(rawValue: target) != nil
-        {
-            explicit = target.uppercased()
+        if let next = words.first, let verb = CommandImporter.httpieMethod(target, before: next) {
+            explicit = verb.rawValue
             target = words.removeFirst()
         }
         let address = try RillCLI.expandRequestURL(
@@ -127,9 +129,14 @@ struct TerminalRequest {
         guard var components = URLComponents(string: address),
             let scheme = components.scheme?.lowercased(),
             ["http", "https"].contains(scheme), components.host?.isEmpty == false,
-            components.user == nil, components.password == nil, let initial = components.url
+            components.user == nil, components.password == nil,
+            components.port.map({ (1...65535).contains($0) }) ?? true,
+            let initial = components.url
         else { throw CLIError.usage("Expected an HTTP(S) URL without user information.") }
         components.scheme = scheme
+        guard scheme == "https" || !options.has("cert") else {
+            throw CLIError.usage("Client certificates require HTTPS.")
+        }
         components.fragment = nil
         if !options.has("path-as-is") {
             components.percentEncodedPath = Self.normalizedPath(components.percentEncodedPath)
@@ -139,7 +146,8 @@ struct TerminalRequest {
         authType = options.value("auth-type") ?? "basic"
         var form: [TerminalBody.Part] = []
         var json: [String] = []
-        var query = components.percentEncodedQuery
+        var queryNames = [String]()
+        var queryValues = [String: [String]]()
         let isForm = options.has("form") || options.has("multipart")
         let rawType =
             isForm ? "application/x-www-form-urlencoded; charset=utf-8" : "application/json"
@@ -150,6 +158,10 @@ struct TerminalRequest {
         }
         for item in words {
             try Task.checkCancellation()
+            // Never treat the intended destination as a header after a malformed verb.
+            guard !CommandImporter.hasURLScheme(item) else {
+                throw CLIError.usage("Expected one destination URL. Check the method and URL.")
+            }
             let (rawKey, separator, rawValue) = try Self.split(item)
             let key = Self.unescape(rawKey)
             var value = separator == "@" ? rawValue : Self.unescape(rawValue)
@@ -158,12 +170,13 @@ struct TerminalRequest {
                 else {
                     throw CLIError.usage("A field file must contain UTF-8 text.")
                 }
-                value = separator == ":@" ? text.trimmingCharacters(in: .newlines) : text
+                value = CommandImporter.httpieFileValue(text, separator: separator)
             }
             bytes += key.utf8.count + value.utf8.count
             guard bytes <= 32 * 1024 * 1024 else { throw UploadError.tooLarge }
             switch separator {
             case ":", ":@", ";":
+                value = value.trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
                 let lower = key.lowercased()
                 guard HTTPEncoding.isHeaderName(key),
                     !["content-length", "transfer-encoding", "proxy-authorization"].contains(lower)
@@ -175,8 +188,9 @@ struct TerminalRequest {
                     try put(key, value)
                 }
             case "==", "==@":
-                let pair = HTTPEncoding.component(key) + "=" + HTTPEncoding.component(value)
-                query = query.map { $0 + "&" + pair } ?? pair
+                let name = HTTPEncoding.formComponent(key)
+                if queryValues[name] == nil { queryNames.append(name) }
+                queryValues[name, default: []].append(HTTPEncoding.formComponent(value))
             case "@":
                 let part = try TerminalBody.part(key, value)
                 bytes += part.value.count
@@ -201,7 +215,14 @@ struct TerminalRequest {
                 }
             }
         }
-        components.percentEncodedQuery = query
+        if !queryNames.isEmpty {
+            let fields = queryNames.flatMap { name in
+                (queryValues[name] ?? []).map { name + "=" + $0 }
+            }
+            let original = components.percentEncodedQuery.flatMap { $0.isEmpty ? nil : $0 }
+            components.percentEncodedQuery = ((original.map { [$0] } ?? []) + fields).joined(
+                separator: "&")
+        }
         guard let composed = components.url else { throw CLIError.usage("Invalid URL.") }
         url = composed
         if !options.has("ignore-stdin") && isatty(STDIN_FILENO) == 0 {
@@ -257,8 +278,11 @@ struct TerminalRequest {
             try put("Accept-Encoding", "gzip, deflate", defaultOnly: true)
             try put("Connection", "keep-alive", defaultOnly: true)
         }
-        try put("Host", (url.host() ?? "") + (url.port.map { ":\($0)" } ?? ""), defaultOnly: true)
+        try put("Host", Self.authority(url), defaultOnly: true)
         if let auth = options.value("auth") {
+            guard !auth.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+                throw TerminalFailure.invalidOption("Supply credentials with --auth.")
+            }
             guard header("Authorization") == nil else {
                 throw CLIError.usage("Choose one source for Authorization.")
             }

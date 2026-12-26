@@ -44,17 +44,22 @@ struct TerminalOptions {
         return parsed
     }
     var timeout: Double { Double(value("timeout") ?? "30") ?? -1 }
+    var deadline: ContinuousClock.Instant? {
+        timeout == 0 ? nil : ContinuousClock.now.advanced(by: .seconds(timeout))
+    }
     var quiet: Bool { has("quiet") }
     var terminal: Bool { isatty(STDOUT_FILENO) == 1 }
     var selection: String {
         if let custom = value("print") { return custom }
         if has("verbose") { return count("verbose") > 1 ? "HBhbm" : "HBhb" }
-        let shortcuts =
-            (has("headers") ? "h" : "") + (has("body") ? "b" : "") + (has("meta") ? "m" : "")
-        if !shortcuts.isEmpty { return shortcuts }
         if has("offline") { return "HB" }
         return terminal ? "hb" : "b"
     }
+    var historySelection: String {
+        guard has("all") || has("verbose") else { return "" }
+        return value("history-print") ?? selection
+    }
+    private static let selectors = ["body": "b", "headers": "h", "meta": "m"]
 
     init(_ command: String, _ arguments: [String]) throws {
         secureDefault = command == "https"
@@ -76,7 +81,7 @@ struct TerminalOptions {
             }
         }
         try parse(arguments)
-        guard timeout.isFinite, timeout > 0, timeout <= 300,
+        guard timeout.isFinite, timeout >= 0, timeout <= 300,
             [selection, value("history-print") ?? ""].allSatisfy({ $0.allSatisfy("HBhbm".contains) }
             ),
             !has("session") || !has("session-read-only"),
@@ -97,6 +102,7 @@ struct TerminalOptions {
         }
         var iterator = arguments.makeIterator()
         var end = false
+        var outputResets = Set<String>()
         while let token = iterator.next() {
             if end || !token.hasPrefix("-") || token == "-" {
                 words.append(token)
@@ -117,6 +123,13 @@ struct TerminalOptions {
                             || reset == "config"
                     else { throw CLIError.usage("Unknown option reset.") }
                     settings[reset] = nil
+                    if Self.selectors[reset] != nil {
+                        outputResets.insert("print")
+                    } else if [
+                        "print", "history-print", "verbose", "style", "pretty", "format-options",
+                    ].contains(reset) {
+                        outputResets.insert(reset)
+                    }
                     formatting.removeAll { $0.0 == reset }
                     if reset == "sorted" || reset == "unsorted" {
                         flag(reset == "sorted" ? "unsorted" : "sorted")
@@ -153,8 +166,20 @@ struct TerminalOptions {
                 }
             }
         }
+        // HTTPie's output resets clear the shared destination after parsing
+        // this set of options, including aliases that occur after the reset.
+        for key in outputResets {
+            settings[key] = nil
+            formatting.removeAll { $0.0 == key }
+        }
     }
     private mutating func flag(_ name: String) {
+        // The -h/-b/-m shortcuts are aliases for explicit --print values.
+        // The last selector wins, even when --verbose occurs later.
+        if let section = Self.selectors[name] {
+            settings["print", default: []].append(section)
+            return
+        }
         if name == "sorted" || name == "unsorted" {
             let value = name == "sorted" ? "true" : "false"
             formatting.append((name, "json.sort_keys:\(value),headers.sort:\(value)"))

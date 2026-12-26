@@ -15,9 +15,12 @@ public struct WorkspaceImportPlan: Sendable {
     private let merged: Workspace
     public let preview: WorkspaceImportPreview
     let addedRequestIDs: Set<UUID>
-    public init(incoming: Workspace, current: Workspace) throws {
+    public init(
+        incoming: Workspace, current: Workspace,
+        metadata: WorkspaceMetadataSelection? = nil
+    ) throws {
         baseline = current
-        merged = try WorkspaceImport.merging(incoming, into: current)
+        merged = try WorkspaceImport.merging(incoming, into: current, metadata: metadata)
         addedRequestIDs = Set(merged.requests.map(\.id)).subtracting(current.requests.map(\.id))
         var disk = merged
         disk.history = []

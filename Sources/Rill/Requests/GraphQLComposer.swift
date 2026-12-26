@@ -20,10 +20,16 @@ struct GraphQLComposer: View {
         var endpoint: Data
         var environment: RillCore.Environment?
     }
-    private var names: [String] { schema?.names ?? [] }
+    @ViewState private var loadedFor: GraphQLSchemaContext?
+    @ViewState private var mismatch = false
+    private var context: GraphQLSchemaContext {
+        GraphQLSchemaContext(
+            request, environment: store.environment, profiles: store.workspace.authProfiles ?? [],
+            tls: store.workspace.tlsProfiles ?? [], secretRevision: store.secretRevision)
+    }
+    private var names: [String] { activeSchema?.names ?? [] }
     private var activeSchema: GraphQLSchema? {
-        if let endpoint = configuration.schemaEndpoint, endpoint != request.url { return nil }
-        return schema
+        loadedFor == context ? schema : nil
     }
     @ViewState<Int> private var typeCount = 0
     @ViewState<String> private var status = "No schema loaded"
@@ -77,14 +83,16 @@ struct GraphQLComposer: View {
                         Text("Query")
                         CodeEditor(
                             text: binding(\.query), contentType: "application/graphql",
-                            completions: [], baseURL: request.url, label: "GraphQL query editor",
+                            completions: [], baseURL: store.editorLinkBase,
+                            label: "GraphQL query editor",
                             graphQLSchema: activeSchema)
                     }
                     VStack(alignment: .leading) {
                         Text("Variables (JSON object)")
                         CodeEditor(
                             text: binding(\.variables), contentType: "application/json",
-                            completions: [], baseURL: request.url, label: "GraphQL variables editor"
+                            completions: [], baseURL: store.editorLinkBase,
+                            label: "GraphQL variables editor"
                         )
                     }
                 }
@@ -99,7 +107,7 @@ struct GraphQLComposer: View {
                         isOn: binding(\.introspectOnEndpointChange))
                 }.font(.caption)
                 Text(
-                    "Opt-in automatic introspection may send the selected auth to each edited endpoint. It runs only while this editor is visible; imports disable it. Failed/disabled introspection never retries automatically. Suggestions use the cursor’s schema type (⌃Space). Local checks cover operations, fields, inputs and variables. Use Checks for details, custom scalar rules and older servers."
+                    "Automatic introspection can send credentials when the URL, environment, headers or auth change while this editor is visible. Imports disable this option. Use ⌃Space for suggestions and Checks for details."
                 ).font(.caption).foregroundStyle(.secondary)
                 HStack {
                     Text(status).font(.caption)
@@ -115,34 +123,44 @@ struct GraphQLComposer: View {
                         }.prefix(100).joined(separator: " · ")
                     ).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
                 }.frame(height: 35)
-                if configuration.schemaEndpoint != nil
-                    && configuration.schemaEndpoint != request.url
-                {
-                    Text(
-                        "The saved schema is from another endpoint; reload explicitly or enable endpoint-change introspection."
-                    ).font(.caption).foregroundStyle(.orange)
+                if mismatch && configuration.schemaSnapshot != nil {
+                    Button("Use saved schema with current settings") {
+                        cancel()
+                        readSaved(rebind: true)
+                    }
+                    .disabled(loading)
                 }
             }
         }.padding(18)
-            .onAppear { readSaved() }
+            .onAppear { readSaved(refreshMismatch: true) }
             .onDisappear {
                 cancel()
                 formatting?.cancel()
                 schemaTask?.cancel()
                 schemaTask = nil
             }
-            .onChange(of: request.url) { _, _ in
-                guard configuration.introspectOnEndpointChange else { return }
+            .onChange(of: context) { _, _ in
                 cancel()
-                let id = generation
-                task = Task {
-                    do {
-                        try await Task.sleep(for: .milliseconds(600))
-                        if generation == id { introspect(automatic: true) }
-                    } catch {}
-                }
+                readSaved()
+                if configuration.introspectOnEndpointChange { scheduleRefresh() }
+            }
+            .onChange(of: configuration.introspectOnEndpointChange) { _, enabled in
+                cancel()
+                if enabled { scheduleRefresh() }
             }
             .onChange(of: request.graphql?.schemaSnapshot) { _, _ in readSaved() }
+            .onChange(of: request.graphql?.schemaEndpoint) { _, _ in readSaved() }
+    }
+    private func scheduleRefresh() {
+        let id = generation
+        task = Task {
+            do {
+                try await Task.sleep(for: .milliseconds(600))
+                if generation == id && configuration.introspectOnEndpointChange {
+                    introspect(automatic: true)
+                }
+            } catch {}
+        }
     }
     private var checks: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -266,25 +284,47 @@ struct GraphQLComposer: View {
             }
         }
     }
-    private func readSaved() {
+    private func readSaved(rebind: Bool = false, refreshMismatch: Bool = false) {
         schemaTask?.cancel()
         schema = nil
+        loadedFor = nil
+        mismatch = false
+        typeCount = 0
         revision = UUID()
         guard let snapshot = configuration.schemaSnapshot else {
             status = "No schema loaded"
-            typeCount = 0
+            if refreshMismatch && configuration.introspectOnEndpointChange {
+                scheduleRefresh()
+            }
             return
         }
-        let worker = Task.detached { try GraphQLSchema(snapshot) }
+        let identity = context
+        let previous = configuration.schemaEndpoint
+        let worker = Task.detached { () throws -> (String, GraphQLSchema?) in
+            let tag = try identity.tag()
+            guard rebind || previous == tag else { return (tag, nil) }
+            return (tag, try GraphQLSchema(snapshot))
+        }
         schemaTask = Task {
             do {
-                let schema = try await withTaskCancellationHandler {
+                let (tag, loaded) = try await withTaskCancellationHandler {
                     try await worker.value
                 } onCancel: {
                     worker.cancel()
                 }
                 try Task.checkCancellation()
-                if request.graphql?.schemaSnapshot == snapshot {
+                if request.graphql?.schemaSnapshot == snapshot && context == identity {
+                    guard let schema = loaded else {
+                        mismatch = true
+                        status =
+                            "Saved schema needs confirmation for the current endpoint and credentials."
+                        if refreshMismatch && configuration.introspectOnEndpointChange {
+                            scheduleRefresh()
+                        }
+                        return
+                    }
+                    if rebind { request.graphql?.schemaEndpoint = tag }
+                    loadedFor = identity
                     self.schema = schema
                     revision = UUID()
                     typeCount = schema.typeCount
@@ -298,6 +338,7 @@ struct GraphQLComposer: View {
     private func introspect(automatic: Bool) {
         guard request.graphql != nil else { return }
         let snapshot = request
+        let identity = context
         let environment = store.environment
         let profiles = store.workspace.authProfiles ?? []
         let tls = store.workspace.tlsProfiles ?? []
@@ -326,13 +367,17 @@ struct GraphQLComposer: View {
                     snapshot, environment: environment, profiles: profiles, secrets: secrets,
                     tlsProfiles: tls, legacy: legacy)
                 try Task.checkCancellation()
-                guard generation == id, request == snapshot, store.environment == environment,
+                let key = try await Task.detached { try identity.tag() }.value
+                guard generation == id, identity == context, request.id == snapshot.id,
+                    request.graphql != nil, store.environment == environment,
                     (store.workspace.authProfiles ?? []) == profiles,
                     (store.workspace.tlsProfiles ?? []) == tls,
                     (store.workspace.namedSecrets ?? []) == secrets.catalog
                 else { return }
-                request.graphql?.schemaEndpoint = snapshot.url
-                request.graphql?.schemaSnapshot = data
+                var result = configuration
+                result.schemaEndpoint = key
+                result.schemaSnapshot = data
+                request.graphql = result
                 status = "Schema loaded; save this request to retain it offline"
             } catch {
                 if generation == id && !Task.isCancelled { status = error.localizedDescription }
@@ -345,6 +390,7 @@ struct GraphQLComposer: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         cancel()
         let id = generation
+        let identity = context
         loading = true
         task = Task {
             defer {
@@ -365,9 +411,12 @@ struct GraphQLComposer: View {
                     worker.cancel()
                 }
                 try Task.checkCancellation()
-                if generation == id && request.graphql != nil {
-                    request.graphql?.schemaSnapshot = data
-                    request.graphql?.schemaEndpoint = request.url
+                let key = try await Task.detached { try identity.tag() }.value
+                if generation == id && request.graphql != nil && identity == context {
+                    var result = configuration
+                    result.schemaSnapshot = data
+                    result.schemaEndpoint = key
+                    request.graphql = result
                 }
             } catch {
                 if generation == id && !Task.isCancelled { status = error.localizedDescription }

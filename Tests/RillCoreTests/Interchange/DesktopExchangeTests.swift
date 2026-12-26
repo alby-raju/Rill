@@ -117,9 +117,10 @@ final class DesktopExchangeTests: XCTestCase {
         XCTAssertNil(workspace.requests.last?.authProfileID)
         let writer = HTTPieDesktopDocument(workspace: workspace)
         let reopened = try HTTPieDesktopImporter.parse(writer.encoded(Set(writer.rows.map(\.id))))
-            .workspace
-        XCTAssertEqual(reopened.collections.count, 2)
-        XCTAssertNil(reopened.requests.last?.collectionID)
+        XCTAssertEqual(reopened.workspace.collections.count, 2)
+        XCTAssertEqual(reopened.workspace.requests.count, 3)
+        XCTAssertEqual(reopened.drafts.count, 1)
+        XCTAssertNil(reopened.drafts.first?.collectionID)
     }
     func testWorkspaceFlagsAndEnvironmentInheritanceWithOverrides() throws {
         var workspace = Workspace()

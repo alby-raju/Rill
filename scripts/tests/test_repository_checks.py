@@ -6,6 +6,8 @@ import json
 import os
 import re
 import shutil
+import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -45,7 +47,7 @@ class RepositoryChecks(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Broken link in README.md"):
                     checker.check()
 
-    def test_only_explicit_documentation_changes_skip_native_builds(self):
+    def test_only_explicit_documentation_changes_match_docs_allowlist(self):
         plan = load("ci-plan")
         self.assertTrue(
             plan.docs_only(["README.md", "docs/FEATURES.md", "docs/images/welcome.png"])
@@ -62,7 +64,7 @@ class RepositoryChecks(unittest.TestCase):
         ]:
             self.assertFalse(plan.docs_only(paths))
 
-    def test_forms_and_tested_planner_changes_do_not_rebuild_the_app(self):
+    def test_forms_and_tested_planner_changes_skip_browser_checks(self):
         plan = load("ci-plan")
         self.assertTrue(
             plan.repository_only(
@@ -84,6 +86,64 @@ class RepositoryChecks(unittest.TestCase):
         ]:
             self.assertFalse(plan.repository_only(paths))
 
+    def test_validation_tiers_and_matrix(self):
+        plan = load("ci-plan")
+        primary = {"runner": "macos-15", "xcode": "26.3"}
+        full = [
+            primary,
+            {"runner": "macos-15", "xcode": "26.2"},
+            {"runner": "macos-15-intel", "xcode": "26.3"},
+        ]
+        for event, paths, schedule, dispatch, tier, web, jobs in (
+            ("pull_request", ["docs/TESTING.md"], "", "", "fast", False, []),
+            ("pull_request", ["Sources/Rill/main.swift"], "", "", "fast", True, []),
+            ("pull_request", [], "", "", "fast", True, []),
+            ("push", ["README.md"], "", "", "fast", True, []),
+            ("schedule", [], "41 3 * * 1-6", "", "nightly", True, [primary]),
+            ("schedule", [], "41 3 * * 0", "", "weekly", True, full),
+            ("workflow_dispatch", [], "", "nightly", "nightly", True, [primary]),
+            ("workflow_dispatch", [], "", "weekly", "weekly", True, full),
+            ("workflow_dispatch", [], "", "release", "release", True, full),
+            ("workflow_dispatch", [], "", "", "release", True, full),
+        ):
+            with self.subTest(event=event, tier=tier, paths=paths):
+                self.assertEqual(
+                    plan.validation_plan(event, paths, schedule, dispatch),
+                    (tier, web, {"include": jobs}),
+                )
+        with self.assertRaises(ValueError):
+            plan.validation_plan("unrecognized", ["README.md"])
+        with self.assertRaises(ValueError):
+            plan.validation_plan("workflow_dispatch", [], dispatch="fast")
+
+    def test_tls_fixture_is_valid_under_strict_chain_verification(self):
+        with tempfile.TemporaryDirectory() as directory:
+            subprocess.run(
+                [sys.executable, SCRIPTS / "tls-fixture.py", directory, "--materials-only"],
+                check=True,
+            )
+            for role, certificates in (
+                ("sslserver", ["server.pem"]),
+                ("sslclient", ["client.pem", "ec-client.pem", "chained-client.pem"]),
+            ):
+                subprocess.run(
+                    [
+                        "openssl",
+                        "verify",
+                        "-x509_strict",
+                        "-purpose",
+                        role,
+                        "-CAfile",
+                        "ca.pem",
+                        "-untrusted",
+                        "intermediate.pem",
+                        *certificates,
+                    ],
+                    cwd=directory,
+                    check=True,
+                    stdout=subprocess.PIPE,
+                )
+
     def test_vulnerability_scan_rejects_matches_and_incomplete_service_results(self):
         audit = load("security-audit")
         swift_count = len(json.loads((audit.ROOT / "Package.resolved").read_text())["pins"])
@@ -91,7 +151,10 @@ class RepositoryChecks(unittest.TestCase):
             (audit.ROOT / name).read_text().strip()
             for name in ("requirements-dev.txt", "verification/grpc-requirements.txt")
         ]
-        count = swift_count + len(python_pins)
+        browser = json.loads((audit.ROOT / "web/package-lock.json").read_text())["packages"]
+        browser_pins = {k.split("node_modules/")[-1]: v["version"] for k, v in browser.items() if k}
+        self.assertIn("playwright", browser_pins)
+        count = swift_count + len(python_pins) + len(browser_pins)
         for results, expected in [([{}] * count, 0), ([{"vulns": [{"id": "TEST-1"}]}] * count, 1)]:
             response = io.BytesIO(json.dumps({"results": results}).encode())
             with (
@@ -100,6 +163,11 @@ class RepositoryChecks(unittest.TestCase):
             ):
                 self.assertEqual(audit.main(), expected)
                 queries = json.loads(request.call_args.args[0].data)["queries"]
+                for name, version in browser_pins.items():
+                    self.assertIn(
+                        {"package": {"name": name, "ecosystem": "npm"}, "version": version},
+                        queries,
+                    )
                 for pin in python_pins:
                     name, version = pin.split("==")
                     self.assertIn(
@@ -122,7 +190,8 @@ class RepositoryChecks(unittest.TestCase):
         ).group(1)
         tag = "v" + version + "-dev.1"
         names = [
-            "Build and test on macOS",
+            "PR validation",
+            "Release compatibility",
             "Dependency vulnerability scan",
             "CodeQL / swift",
             "CodeQL / python",
@@ -144,6 +213,19 @@ class RepositoryChecks(unittest.TestCase):
                 patch("sys.stdout", new=io.StringIO()),
             ):
                 release.main()
+            # A passing routine build and both security analyses are insufficient.
+            for result in [None, "failure", "cancelled", "skipped"]:
+                incomplete = [
+                    run if run["name"] != "Release compatibility" else {**run, "conclusion": result}
+                    for run in checks["check_runs"]
+                    if result or run["name"] != "Release compatibility"
+                ]
+                with (
+                    self.subTest(result=result),
+                    patch.object(release, "api", side_effect=[[], [], {"check_runs": incomplete}]),
+                    self.assertRaisesRegex(ValueError, "Release compatibility"),
+                ):
+                    release.main()
             for replies in [
                 [[{"ref": "refs/tags/" + tag}]],
                 [[], [{"tag_name": tag}]],

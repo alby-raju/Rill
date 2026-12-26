@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Add [Rill Web](docs/WEB.md) with an offline workspace, browser requests, an optional allowlisted sender and shared Mac conversion tools. Encrypt account snapshots and notify listening clients after writes.
+- Correct HTTPie request targeting, session and proxy behavior, output selection, formatting, option validation and process exit codes.
+- Preserve alternate forms, GraphQL connection state, shared masks, collection and space tabs, draft imports and path parameters. Review interactive pages separately from offline response snapshots.
+- Update a request from a description, signal required sync upgrades and add an owner-operated signed release preparation path.
+
 - Select a unique environment search result with Return. Preserve the compact editor height while scrolling many open tabs.
 - Preserve supported repeated list headers in generated clients, fix generated HTTPie option order and resolve absolute temporary paths when compiling protobuf sources.
 - Add optional independent tests for the installed gRPC CLI and native MQTT, AMQP and Kafka clients.

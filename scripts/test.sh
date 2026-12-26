@@ -201,4 +201,7 @@ if [[ -n "${RILL_TEST_HTTPIE_PATH:-}" ]]; then
   python3 scripts/compare-httpie-terminal.py "$RILL_TEST_CLI_PATH" "$RILL_TEST_HTTPIE_PATH" \
     "$RILL_TEST_BASE_URL" "$RILL_TEST_TLS_URL" "$RILL_TEST_TLS_DIR/ca.pem"
 fi
+if command -v node >/dev/null && node -e 'process.exit(Number(process.versions.node.split(".")[0]) >= 20 ? 0 : 1)'; then
+  export RILL_TEST_NODE_PATH="$(command -v node)"
+fi
 swift test "$@"

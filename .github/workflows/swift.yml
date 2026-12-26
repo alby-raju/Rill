@@ -6,23 +6,32 @@ on:
   pull_request:
     branches: [main]
   schedule:
+    # Sunday runs the complete weekly matrix instead of a second nightly job.
+    - cron: '41 3 * * 1-6'
     - cron: '41 3 * * 0'
   workflow_dispatch:
+    inputs:
+      tier:
+        description: Validation coverage
+        type: choice
+        default: release
+        options: [nightly, weekly, release]
 
 permissions:
   contents: read
 
 concurrency:
-  group: swift-${{ github.workflow }}-${{ github.ref }}
+  group: swift-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}-${{ inputs.tier }}
   cancel-in-progress: true
 
 jobs:
   plan:
     name: Plan validation
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     outputs:
-      native: ${{ steps.plan.outputs.native }}
+      web: ${{ steps.plan.outputs.web }}
+      tier: ${{ steps.plan.outputs.tier }}
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -33,7 +42,16 @@ jobs:
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          SCHEDULE: ${{ github.event.schedule }}
+          DISPATCH_TIER: ${{ inputs.tier }}
         run: python3 scripts/ci-plan.py
+      - name: Parse Swift sources without resolving or compiling packages
+        if: steps.plan.outputs.web == 'true'
+        run: |
+          swiftc --version
+          git ls-files -z -- 'Sources/*.swift' 'Tests/*.swift' | xargs -0 swiftc -frontend -parse
+          swiftc -frontend -parse Package.swift
+          swiftc -frontend -parse scripts/make-icon.swift
       - run: python3 scripts/check-docs.py
       - run: python3 -m unittest discover -s scripts/tests -v
       - name: Check Python automation formatting
@@ -42,10 +60,26 @@ jobs:
           "$RUNNER_TEMP/python-quality/bin/pip" install -r requirements-dev.txt
           "$RUNNER_TEMP/python-quality/bin/ruff" format --check scripts verification
           "$RUNNER_TEMP/python-quality/bin/ruff" check scripts verification
+  browser:
+    name: Firefox web workbench
+    needs: plan
+    if: needs.plan.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: |
+          npm ci --prefix web --ignore-scripts --no-audit --no-fund
+          web/node_modules/.bin/prettier --check web/*.js web/*.html web/*.css web/manifest.webmanifest web/package.json scripts/verify-web.mjs scripts/web*.mjs
+          node --test scripts/web-*.test.mjs
+          web/node_modules/.bin/playwright install --with-deps firefox
+          RILL_BROWSER=firefox node scripts/verify-web.mjs
   verify:
     name: Swift / ${{ matrix.runner }} / Xcode ${{ matrix.xcode }}
     needs: plan
-    if: needs.plan.outputs.native == 'true'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
@@ -64,16 +98,25 @@ jobs:
         run: |
           RILL_TOOLCHAIN_HASH="$( { xcodebuild -version; swift --version; xcrun --show-sdk-version; } | shasum -a 256 | cut -d ' ' -f 1)"
           echo "fingerprint=$RILL_TOOLCHAIN_HASH" >> "$GITHUB_OUTPUT"
-      - name: Restore Swift build cache
+      - name: Restore trusted Debug build cache
+        if: needs.plan.outputs.tier != 'release'
         id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build
-          key: swift-v1-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
+          key: swift-debug-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.toolchain.outputs.fingerprint }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
+      - name: Restore pinned SwiftPM repositories on a cold build
+        if: steps.cache.outputs.cache-hit != 'true'
+        id: sources
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/repositories
+          key: swift-sources-v1-${{ hashFiles('Package.swift', 'Package.resolved') }}
       - name: Show toolchain
         run: |
           xcodebuild -version
           swift --version
+          /usr/bin/curl --version
           python3 --version
       - name: Validate documentation and capability records
         run: python3 scripts/check-docs.py
@@ -100,28 +143,65 @@ jobs:
           echo "$RILL_FORMAT_SHA  $RUNNER_TEMP/shfmt" | shasum -a 256 -c -
           chmod +x "$RUNNER_TEMP/shfmt"
           RILL_RUFF="$RUNNER_TEMP/format-tools/bin/ruff" RILL_SHFMT="$RUNNER_TEMP/shfmt" bash scripts/format.sh --check
-      - name: Build release executable
-        run: swift build --configuration release
+      # HTTPie 3.2.4 derives its --ssl choices from legacy Python ssl constants.
+      # Keep the system Python / OpenSSL for the actual Rill test servers.
+      - name: Select a compatible Python for the HTTPie reference only
+        if: matrix.runner == 'macos-15' && matrix.xcode == '26.3'
+        id: reference
+        uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13'
+          update-environment: false
+      - name: Install isolated HTTPie reference client for terminal comparisons
+        if: matrix.runner == 'macos-15' && matrix.xcode == '26.3'
+        env:
+          REFERENCE_PYTHON: ${{ steps.reference.outputs.python-path }}
+        run: |
+          "$REFERENCE_PYTHON" -m venv "$RUNNER_TEMP/reference-httpie"
+          "$RUNNER_TEMP/reference-httpie/bin/pip" install --disable-pip-version-check httpie==3.2.4
+          export HTTPIE_CONFIG_DIR="$RUNNER_TEMP/reference-preflight"
+          "$RUNNER_TEMP/reference-httpie/bin/http" -I --ignore-netrc --pretty=none \
+            --offline --ssl=tls1.2 https://example.invalid/a
+          echo "RILL_TEST_HTTPIE_PATH=$RUNNER_TEMP/reference-httpie/bin/http" >> "$GITHUB_ENV"
+      - name: Run unit and loopback integration tests
+        env:
+          RILL_SNIPPET_FIXTURES: ${{ runner.temp }}/rill-client-fixtures
+        run: bash scripts/test.sh
+      - name: Build the Debug desktop executable
+        run: swift build --configuration debug --product Rill
       - name: Verify pinned dependency notices
         run: python3 scripts/collect-dependency-notices.py --check
-      - name: Package and verify app bundle
-        if: github.event_name != 'schedule' && github.event_name != 'workflow_dispatch'
+      - name: Verify manual acceptance kit
+        run: python3 verification/verify.py --cli "$(swift build --show-bin-path)/RillCLI"
+      - name: Package and verify app bundle for weekly UI and performance tests
+        if: needs.plan.outputs.tier == 'weekly'
         run: zsh scripts/package.sh
       - name: Package the full matrix and verify the mounted development image
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: needs.plan.outputs.tier == 'release'
         run: |
           bash scripts/release-artifacts.sh
           python3 scripts/verify-development-image.py --source-commit "$GITHUB_SHA" \
             dist/Rill-*-"$(uname -m)"-development.dmg > "$RUNNER_TEMP/installed-image.json"
-      - name: Verify packaged CLI project discovery, contract replay and script behavior
+      - name: Verify web workbench and native interoperability
+        if: matrix.runner == 'macos-15' && matrix.xcode == '26.3'
+        run: |
+          npm ci --prefix web --ignore-scripts --no-audit --no-fund
+          node --test scripts/web-*.test.mjs
+          web/node_modules/.bin/playwright install chromium --only-shell
+          configuration=${{ needs.plan.outputs.tier == 'nightly' && 'debug' || 'release' }}
+          node scripts/verify-web.mjs "$(swift build -c "$configuration" --show-bin-path)/RillCLI"
+      - name: Verify CLI project discovery, contract replay and script behavior
         run: |
           cli=dist/Rill.app/Contents/Helpers/rill
+          if [[ "${{ needs.plan.outputs.tier }}" == nightly ]]; then
+            cli="$(swift build --show-bin-path)/RillCLI"
+          fi
           python3 scripts/verify-project-tools.py --cli "$cli"
           python3 scripts/verify-migrations.py --cli "$cli"
           python3 scripts/verify-review-workflow.py --cli "$cli"
           python3 scripts/script-conformance/run.py --cli "$cli"
       - name: Verify standalone shells, TLS and session workflows on full matrix
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: needs.plan.outputs.tier == 'release'
         run: |
           # Universal shell only in runner temp. No installation or startup file changes.
           curl --fail --silent --show-error --location --retry 3 --retry-all-errors --max-time 90 \
@@ -133,7 +213,7 @@ jobs:
             --fish "$RUNNER_TEMP/fish/fish-4.10.0.app/Contents/Resources/base/usr/local/bin/fish" \
             dist/RillCLI-*-"$(uname -m)"-development.zip > "$RUNNER_TEMP/installed-cli-tls.json"
       - name: Upload installed CLI TLS evidence
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: needs.plan.outputs.tier == 'release'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: installed-cli-tls-${{ matrix.runner }}-xcode-${{ matrix.xcode }}
@@ -142,12 +222,8 @@ jobs:
             ${{ runner.temp }}/installed-image.json
           if-no-files-found: error
           retention-days: 14
-      - name: Run unit and loopback integration tests
-        env:
-          RILL_SNIPPET_FIXTURES: ${{ runner.temp }}/rill-client-fixtures
-        run: bash scripts/test.sh
       - name: Measure installed desktop, CLI, isolated workers and Allure on the full matrix
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: (needs.plan.outputs.tier == 'weekly' || needs.plan.outputs.tier == 'release')
         timeout-minutes: 20
         run: |
           python3 scripts/benchmark-desktop.py --app dist/Rill.app --repetitions 5 \
@@ -156,7 +232,7 @@ jobs:
             --include-runs --include-allure --include-isolation --repetitions 5 \
             --output "$RUNNER_TEMP/performance-cli.json"
       - name: Retain performance samples by CPU and toolchain
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        if: (needs.plan.outputs.tier == 'weekly' || needs.plan.outputs.tier == 'release')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: performance-${{ matrix.runner }}-xcode-${{ matrix.xcode }}
@@ -164,32 +240,39 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Verify tab resizing with synthetic UI
+        if: (needs.plan.outputs.tier == 'weekly' || needs.plan.outputs.tier == 'release')
         run: |
           python3 scripts/verify-tab-resizing.py
           python3 scripts/verify-tab-resizing.py --width 1050 --height 700
       - name: Verify window-contained workbench selectors
+        if: (needs.plan.outputs.tier == 'weekly' || needs.plan.outputs.tier == 'release')
         run: bash scripts/render-ui-previews.sh --selectors
-      - name: Verify manual acceptance kit
-        run: python3 verification/verify.py --cli "$(swift build --show-bin-path)/RillCLI"
       - name: Upload synthetic generated programs
-        if: matrix.runner == 'macos-15' && matrix.xcode == '26.3'
+        if: (needs.plan.outputs.tier == 'weekly' || needs.plan.outputs.tier == 'release') && matrix.runner == 'macos-15' && matrix.xcode == '26.3'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: generated-client-fixtures
           path: ${{ runner.temp }}/rill-client-fixtures
+          if-no-files-found: error
           retention-days: 2
-
-      - name: Save trusted Swift build cache
-        if: github.event_name != 'pull_request' && steps.cache.outputs.cache-hit != 'true'
+      - name: Save trusted Debug build cache
+        if: github.event_name == 'schedule' && needs.plan.outputs.tier == 'nightly' && steps.cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .build
           key: ${{ steps.cache.outputs.cache-primary-key }}
 
+      - name: Save pinned SwiftPM repositories separately
+        if: github.event_name == 'schedule' && needs.plan.outputs.tier == 'nightly' && steps.sources.outcome == 'success' && steps.sources.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: .build/repositories
+          key: ${{ steps.sources.outputs.cache-primary-key }}
+
   clients:
     name: Compile and execute generated clients
     needs: [plan, verify]
-    if: needs.plan.outputs.native == 'true'
+    if: (needs.plan.outputs.tier == 'weekly' || needs.plan.outputs.tier == 'release')
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
@@ -237,23 +320,44 @@ jobs:
           python3 scripts/validate-clients.py fixtures --targets requests,httpx,fetch,axios,java,okhttp,go,rust,csharp
 
   build-and-test:
-    name: Build and test on macOS
+    # The release validator must distinguish a full preflight from a routine check.
+    name: ${{ (github.event_name == 'pull_request' || github.event_name == 'push') && 'PR validation' || needs.plan.outputs.tier == 'release' && 'Release compatibility' || 'Build and test on macOS' }}
     if: always()
-    needs: [plan, verify, clients]
+    needs: [plan, verify, clients, browser]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - name: Require every macOS configuration to pass
+      - name: Require the expected checks for this event
         env:
+          TIER: ${{ needs.plan.outputs.tier }}
           PLAN_RESULT: ${{ needs.plan.result }}
-          NATIVE_REQUIRED: ${{ needs.plan.outputs.native }}
+          WEB_REQUIRED: ${{ needs.plan.outputs.web }}
           MATRIX_RESULT: ${{ needs.verify.result }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
           CLIENT_RESULT: ${{ needs.clients.result }}
         run: |
           test "$PLAN_RESULT" = success
-          if [ "$NATIVE_REQUIRED" = true ]; then
-            test "$MATRIX_RESULT" = success && test "$CLIENT_RESULT" = success
-          else
-            test "$NATIVE_REQUIRED" = false
-            test "$MATRIX_RESULT" = skipped && test "$CLIENT_RESULT" = skipped
-          fi
+          case "$GITHUB_EVENT_NAME/$TIER/$WEB_REQUIRED" in
+            pull_request/fast/false)
+              test "$BROWSER_RESULT" = skipped
+              test "$MATRIX_RESULT" = skipped
+              test "$CLIENT_RESULT" = skipped
+              ;;
+            pull_request/fast/true|push/fast/true)
+              test "$BROWSER_RESULT" = success
+              test "$MATRIX_RESULT" = skipped
+              test "$CLIENT_RESULT" = skipped
+              ;;
+            schedule/nightly/true|workflow_dispatch/nightly/true)
+              test "$BROWSER_RESULT" = success
+              test "$MATRIX_RESULT" = success
+              test "$CLIENT_RESULT" = skipped
+              ;;
+            schedule/weekly/true|workflow_dispatch/weekly/true|workflow_dispatch/release/true)
+              test "$BROWSER_RESULT" = success
+              test "$MATRIX_RESULT" = success
+              test "$CLIENT_RESULT" = success
+              ;;
+            *) exit 1 ;;
+          esac
+          echo "Passed validation tier: $TIER" >> "$GITHUB_STEP_SUMMARY"

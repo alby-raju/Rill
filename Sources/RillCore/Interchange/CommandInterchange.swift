@@ -532,7 +532,7 @@ extension CommandImporter {
         var multipart = false
         var defaultScheme = secure ? "https" : "http"
         var binary: UploadFileReference?
-        var authType = "basic"
+        var authType: String?
         var auth: String?
         var index = 0
         while index < words.count {
@@ -566,10 +566,11 @@ extension CommandImporter {
                     }
                     auth = try argument()
                 case "-A", "--auth-type":
-                    authType = try argument().lowercased()
-                    guard ["basic", "bearer"].contains(authType) else {
+                    let type = try argument().lowercased()
+                    guard ["basic", "bearer"].contains(type) else {
                         throw CommandError.unsupported("auth type")
                     }
+                    authType = type
                 case "--timeout":
                     guard let value = Double(try argument()), value.isFinite,
                         (1...300).contains(value)
@@ -586,10 +587,7 @@ extension CommandImporter {
                 }
             } else if address == nil {
                 if method == nil, index + 1 < words.count,
-                    (HTTPMethod.allCases.contains { $0.rawValue == word.uppercased() }
-                        || (!word.contains(".") && word == word.uppercased()
-                            && word.contains(where: \.isLetter))),
-                    let parsed = HTTPMethod(rawValue: word.uppercased())
+                    let parsed = httpieMethod(word, before: words[index + 1])
                 {
                     method = parsed
                 } else {
@@ -598,12 +596,14 @@ extension CommandImporter {
             } else if word.hasSuffix(";"), HTTPEncoding.isHeaderName(String(word.dropLast())) {
                 try header(String(word.dropLast()) + ":", into: &request, allowListFields: true)
             } else {
+                guard !hasURLScheme(word)
+                else { throw CommandError.invalidRequest }
                 let (key, op, source, rawKey) = try requestItem(word)
                 var value = source
                 if op.hasSuffix("@") && op != "@" {
                     let contents = try inputs.text(
                         source, at: index, for: "HTTPie " + op + " value")
-                    let literal = op == ":@" ? contents.trimmingCharacters(in: .newlines) : contents
+                    let literal = httpieFileValue(contents, separator: op)
                     value =
                         (op == ":@" || op == "==@" || form)
                         ? CommandFileInputs.literal(literal) : literal
@@ -639,6 +639,12 @@ extension CommandImporter {
         }
         guard let address else { throw CommandError.invalidRequest }
         request.url = try Self.address(address, scheme: defaultScheme)
+        guard
+            authType == nil
+                || auth?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false
+        else {
+            throw CommandError.unsupported("auth type without credentials")
+        }
         if let auth {
             if authType == "bearer" {
                 request.auth = .bearer

@@ -36,6 +36,10 @@ public enum InsomniaExporter {
                     ["name": $0.name, "value": $0.value, "disabled": !$0.enabled] as [String: Any]
                 },
             ]
+            if let paths = draft.pathParameters, !paths.isEmpty {
+                result["pathParameters"] = try draft.portablePaths(
+                    key: "name", includeCredentials: includeCredentials)
+            }
             let value = includeCredentials ? draft.credential : "[REDACTED]"
             switch draft.auth {
             case .none: result["authentication"] = ["type": "none"]

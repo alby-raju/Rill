@@ -1,3 +1,4 @@
+import Combine
 import RillCore
 import SwiftUI
 
@@ -89,12 +90,14 @@ private struct HTTPiePicker: View {
 
 extension WorkbenchStore {
     func selectHTTPie(_ document: HTTPieDesktopDocument) throws -> (Set<String>, Bool)? {
-        guard !document.rows.isEmpty else { throw HTTPieDesktopImportError.invalid }
+        guard !document.rows.isEmpty || !document.availableMetadata.isEmpty else {
+            throw HTTPieDesktopImportError.invalid
+        }
         return chooseImport(
             document.rows, title: "Choose HTTPie items",
             description:
-                "Review the selected requests, collections and environments before applying them to the current workspace.",
-            canRestore: document.hasEditingData
+                "Choose requests, drafts, collections and environments. Choose the destination and space metadata next.",
+            canRestore: document.hasEditingData, hasMetadata: !document.availableMetadata.isEmpty
         )
     }
     func selectDump(_ archive: ForeignDump) -> Set<String>? {
@@ -107,7 +110,7 @@ extension WorkbenchStore {
     }
     private func chooseImport(
         _ rows: [HTTPieDesktopDocument.Row], title: String, description: String,
-        canRestore: Bool = false
+        canRestore: Bool = false, hasMetadata: Bool = false
     ) -> (Set<String>, Bool)? {
         let selection = HTTPieSelection(Set(rows.map(\.id)))
         let alert = NSAlert()
@@ -118,9 +121,10 @@ extension WorkbenchStore {
                 width: 480, height: 320))
         alert.addButton(withTitle: "Cancel")
         let proceed = alert.addButton(withTitle: "Review…")
-        let observer = selection.$ids.sink { proceed.isEnabled = !$0.isEmpty }
+        let observer = selection.$ids.sink { proceed.isEnabled = hasMetadata || !$0.isEmpty }
         defer { observer.cancel() }
-        guard alert.runModal() == .alertSecondButtonReturn, !selection.ids.isEmpty else {
+        guard alert.runModal() == .alertSecondButtonReturn, hasMetadata || !selection.ids.isEmpty
+        else {
             return nil
         }
         return (selection.ids, selection.editingData)
@@ -147,9 +151,10 @@ extension WorkbenchStore {
         alert.addButton(withTitle: "Cancel")
         let save = alert.addButton(withTitle: "Save As…")
         let copy = alert.addButton(withTitle: "Copy as JSON")
-        let observer = selection.$ids.sink { ids in
-            save.isEnabled = !ids.isEmpty
-            copy.isEnabled = !ids.isEmpty
+        let observer = selection.$ids.combineLatest(selection.$shape).sink { ids, shape in
+            let enabled = shape == .workspace || !ids.isEmpty
+            save.isEnabled = enabled
+            copy.isEnabled = enabled
         }
         defer { observer.cancel() }
         let choice = alert.runModal()

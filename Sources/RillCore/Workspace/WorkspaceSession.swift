@@ -111,6 +111,37 @@ public actor WorkspaceSession {
     public func applyForeignImport(_ plan: ForeignImportPlan, current: Workspace) throws
         -> Workspace
     {
+        // Never silently turn drafts into saved requests or discard them.
+        guard plan.drafts.isEmpty else { throw EditingError.invalidSession }
+        return try commitForeignImport(plan, current: current).workspace
+    }
+
+    public func applyForeignImport(
+        _ plan: ForeignImportPlan, current: Workspace, editor: EditorSessionState,
+        checkpoint: EditorSessionPersistence
+    ) async throws -> (workspace: Workspace, editor: EditorSessionState) {
+        guard !plan.drafts.isEmpty else {
+            return (try applyForeignImport(plan, current: current), editor)
+        }
+        let next = try plan.stagingDrafts(in: editor)
+        let target = try await checkpoint.importTarget(current: editor)
+        guard
+            target.url.standardizedFileURL.resolvingSymlinksInPath()
+                != repository.url.standardizedFileURL.resolvingSymlinksInPath()
+        else { throw WorkspaceError.invalidStructure }
+        let result = try target.locked { previous in
+            try commitForeignImport(
+                plan, current: current, checkpoint: (target, next, previous))
+        }
+        guard let receipt = result.receipt else { throw WorkspaceError.invalidStructure }
+        await checkpoint.acceptDraftImport(receipt)
+        return (result.workspace, receipt.editor)
+    }
+
+    private func commitForeignImport(
+        _ plan: ForeignImportPlan, current: Workspace,
+        checkpoint: (target: DraftImportTarget, editor: EditorSessionState, previous: Data?)? = nil
+    ) throws -> (workspace: Workspace, receipt: DraftImportReceipt?) {
         try Task.checkCancellation()
         guard let revision else { throw WorkspaceError.unavailable }
         for request in current.requests {
@@ -123,9 +154,10 @@ public actor WorkspaceSession {
         disk.history = []
         for i in disk.requests.indices { disk.requests[i].credential = "" }
         let staging = ImportCredentialStaging()
-        self.revision = try repository.commitWithCompanion(
+        var receipt: DraftImportReceipt?
+        self.revision = try repository.commitPrepared(
             disk, expecting: revision,
-            beforeWrite: {
+            beforeWrite: { nextRevision in
                 do {
                     for request in updated.requests
                     where plan.requestIDs.contains(request.id) && !request.credential.isEmpty {
@@ -139,17 +171,34 @@ public actor WorkspaceSession {
                         try Task.checkCancellation()
                         try staging.write(value, id: id, store: namedCredentialStore)
                     }
+                    if let checkpoint {
+                        for draft in plan.drafts where !draft.credential.isEmpty {
+                            try Task.checkCancellation()
+                            try staging.write(
+                                draft.credential, id: draft.id, store: checkpoint.target.credentials
+                            )
+                        }
+                    }
                     try Task.checkCancellation()
+                    if let checkpoint {
+                        receipt = try checkpoint.target.write(
+                            checkpoint.editor, workspaceRevision: nextRevision)
+                    }
                 } catch {
                     let original = error
                     try staging.rollback()
                     throw original
                 }
-            }, onWriteFailure: { try staging.rollback() })
+            },
+            onWriteFailure: {
+                let restored = Result { try checkpoint?.target.restore(checkpoint?.previous) }
+                try staging.rollback()
+                _ = try restored.get()
+            }, onCommit: { _ in })
         for request in updated.requests where plan.requestIDs.contains(request.id) {
             credentials[request.id] = request.credential
         }
-        return updated
+        return (updated, receipt)
     }
     public func applyAPIPlan(_ plan: APIImportPlan, current: Workspace) throws -> Workspace {
         try Task.checkCancellation()
