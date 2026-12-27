@@ -168,6 +168,29 @@ import XCTest
         await blocked(input(), origin: origin)
     }
 
+    func testNativeAttachmentPreservesInheritedMasksForTransportAndReview() async throws {
+        var workspace = Workspace()
+        var shared = Environment(name: "Defaults")
+        var hidden = Field(name: "value", value: "PRIVATE")
+        hidden.isMasked = true
+        shared.variables = [hidden]
+        var selected = Environment(name: "Test")
+        selected.parentID = shared.id
+        selected.variables = [Field(name: "value", value: "PRIVATE_OVERRIDE")]
+        workspace.environments = [shared, selected]
+        workspace.selectedEnvironmentID = selected.id
+        var request = RequestDraft()
+        request.url = "{{baseUrl}}/resource"
+        request.headers = [Field(name: "X-Note", value: "{{value}}")]
+        workspace.requests = [request]
+        let source = AgentSource.json(try WorkspaceFile.encode(workspace), environment: nil)
+        let plan = try await AgentRun.prepare(
+            source: source, origin: "https://service.test", intent: .init(kind: .run))
+        XCTAssertTrue(plan.usesCredentials)
+        XCTAssertFalse(plan.steps.joined().contains("PRIVATE"))
+        await blocked(source, origin: "http://service.test")
+    }
+
     func testReviewHidesCredentialsAndRejectsForeignScripts() async throws {
         let server = "https://service.test"
         var draft = RequestDraft()

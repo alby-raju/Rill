@@ -1,8 +1,8 @@
 # Ask Rill about an API
 
-Open **Ask Rill** in the toolbar or press **⇧⌘J**. You can also find it on the home page, in the Library or under **Workspace tools → Sessions and testing**.
+Choose **Ask Rill** on the home screen or request toolbar, or press **⇧⌘J**. You can also find it in the Library or under **Workspace tools → Sessions and testing**.
 
-The chat floats over Workbench. Use **Expand** for more room and **Collapse** to return to the compact panel. **Close** hides the chat. **New chat** clears the conversation and attachments.
+The chat floats over Workbench. Use **Expand** for more room and **Collapse** to return to the compact panel. **Close** hides the chat. **New chat** clears the active conversation and attachments. Saved conversations remain in [Chat history](#find-a-previous-answer).
 
 [Apple Intelligence](#use-apple-intelligence) is the default. It runs on a compatible Mac with macOS 26 or later. If it’s unavailable, Rill explains what to check. Only you can [connect IBM Bob](#connect-ibm-bob).
 
@@ -11,6 +11,17 @@ Ask about HTTP APIs, testing or using Rill. Press **Return** or **⌘Return** to
 Start with “What can you do?” You can ask a question before opening a request or choosing a server. The assistant can ask for clarification, explain an API concept or suggest a next step. Rill asks you to review each draft change and each API run separately.
 
 ![Ask Rill with a welcome wave and a message box for questions and JSON attachments](images/agent-chat.png)
+
+## Find a previous answer
+
+Choose the clock in **Ask Rill** to open **Chat history**. Search questions and replies, then select a conversation. Expand the panel to keep your results beside the transcript. The back arrow returns to the current chat with your draft intact. Browsing an old conversation is read-only and sends nothing to an AI provider or API.
+
+**Save chats** starts on for each local workspace. Rill keeps up to 50 conversations and 200 completed question and reply pairs in total, removing older entries as needed. It saves the displayed question, answer or short action summary, provider name and time. Rill omits unsent drafts, errors, attachments, file names, raw run destinations and editable proposals. Text that you paste or that the model repeats can still contain sensitive data.
+
+Rill encrypts the archive on this Mac with a key in macOS Keychain. Workspace exports, account sync and folder sync exclude the archive. If the key becomes unavailable, Rill cannot read that history. The disposable preview keeps chats in memory until quit.
+
+- Turn off **Save chats** before sending a message to pause recording. Existing history stays available. Turning it back on starts a new saved conversation. Paused turns are never added retroactively.
+- Use the trash button in a transcript to delete one saved chat, or **Clear history** to remove all saved chats for the current workspace. To also clear the active model context, return to Ask Rill and choose **New chat**.
 
 ## Understand and edit a request
 
@@ -64,7 +75,7 @@ Turn on Apple Intelligence in **System Settings → Apple Intelligence & Siri** 
 
 ![Apple Intelligence readiness and model context in AI agents](images/ai-agents.png)
 
-Chat uses [Apple’s on-device model](https://www.apple.com/newsroom/2025/09/apples-foundation-models-framework-unlocks-new-intelligent-app-experiences/) without an API key or inference fees. You can chat offline. A test still needs a connection to its target.
+Rill explicitly uses Apple’s [on-device SystemLanguageModel](https://developer.apple.com/documentation/foundationmodels/systemlanguagemodel). Once the model is available, you can chat offline. Rill does not route this inference to Private Cloud Compute or fall back to IBM Bob. An approved test still sends request data to its target.
 
 Apple describes [unlimited foreground requests](https://developer.apple.com/videos/play/wwdc2026/8011/?time=806) for this on-device model. Background activity may slow down when the Mac is busy. Chat with Apple Intelligence uses no IBM credits. An API you test can have its own fees and limits.
 
@@ -109,10 +120,10 @@ Only load test servers you have permission to use. Review the destination and to
 
 - **Chat context.** The selected model receives your message with the explicit HTTP address removed and a short history of recent messages, AI replies and action summaries. Rill can include the open request’s method, authentication type, body format, counts of headers, parameters and assertions, expected and observed status codes, check totals and latency. When a collection is attached, Rill indicates its presence.
 - **Private data.** Rill leaves raw request URLs, field values, names, credentials, environment data, files and response bodies out of the context it builds. Anything you type can still disclose private information. Use synthetic examples. Verify AI explanations against the actual request and results in Rill.
-- **Bob Shell.** Each turn runs in a temporary directory with [tool groups](https://bob.ibm.com/docs/shell/core-concepts/tools), MCP and subagents disabled. Rill checks for global [lifecycle hooks](https://bob.ibm.com/docs/shell/configuration/lifecycle-hooks). Bob Shell can keep [task history and logs](https://bob.ibm.com/docs/shell/configuration/configuring) independently. **New chat** clears the conversation in Rill only.
-- **Execution.** Rill validates proposed actions locally. A provider cannot select a file, set the destination or approve a run. Use one HTTP or HTTPS destination per plan. Review the source before approving because the target can receive literal credentials and data in the request or collection.
+- **Bob Shell.** Each turn runs in a temporary directory with [tool groups](https://bob.ibm.com/docs/shell/core-concepts/tools), MCP and subagents disabled. Rill checks for global [lifecycle hooks](https://bob.ibm.com/docs/shell/configuration/lifecycle-hooks). Bob Shell can keep [task history and logs](https://bob.ibm.com/docs/shell/configuration/configuring) independently. Deleting local chat history has no effect on Bob’s records.
+- **Execution.** Rill validates proposed actions locally. A provider cannot select a file, set the destination or approve a run. Use one HTTP or HTTPS destination per plan. Review the source before approving. The target can receive a credential already loaded for the current request, as well as literal values in the request or collection. This also applies when you change servers. Ask Rill does not look up additional Keychain or shell secrets to run a test.
 - Load tests accept GET and HEAD only. The maximum is 500 total requests, 10 at once and 30 seconds per request. JSON files are limited to 8 MiB and optional environment files to 4 MiB. Redirects are off. Requests run independently.
-- Use [Terminal](CLI.md#use-your-own-server) or [Workbench](WORKBENCH-TOOLS.md) for Keychain credentials, OAuth flows, client certificates, uploads, scripts, chained variables, or larger and more complex test plans. Keep server verification enabled.
+- Use [Terminal](CLI.md#use-your-own-server) or [Workbench](WORKBENCH-TOOLS.md) for named Keychain secrets, OAuth flows, client certificates, uploads, scripts, chained variables, or larger and more complex test plans. Keep server verification enabled.
 
 ## Troubleshooting
 

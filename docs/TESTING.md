@@ -144,6 +144,8 @@ The manually dispatched Swift CI release matrix verifies the newly built CLI ZIP
 
 ### Verify the standalone release
 
+If both CPU types are unavailable locally, run [Verify signed standalone CLI](../.github/workflows/verify-stable.yml) on the exact reviewed `main` commit. Supply the Apple team ID and, for each architecture, the SHA-256 of the locally signed ZIP and three space-separated GitHub asset IDs from the matching draft. List the ZIP first, its checksum second and its provenance JSON third. The workflow checks the digest before unpacking and runs the signed tools on native runners with the download token confined to the fetch step. Compare the reported revision and both archive digests with the signing records. A failed download or skipped job leaves that architecture unverified.
+
 Test the [stable draft](RELEASE.md#prepare-the-draft) on each matching architecture. Quit Rill and place the trusted ZIP, `.zip.sha256` and `.provenance.json` files in `dist/stable/v1.0.0/`. From the release checkout, use the reviewed commit and Apple team ID to repeat the 600-request mTLS check on the final archive.
 
 ```sh
@@ -249,7 +251,7 @@ Packaging and fresh-machine acceptance are described in [RELEASE.md](RELEASE.md)
 
 ### Split-pane regression
 
-After `zsh scripts/package.sh`, run `python3 scripts/verify-tab-resizing.py`. It builds an isolated debug app using synthetic data and preferences, exercises all 42 request/response tab combinations at two divider positions in each orientation and with empty, failed and passed checks, and rejects layout jumps or constrained resize positions. It does not use the personal workspace. Debug controls are ignored by release builds.
+After `zsh scripts/package.sh`, run `python3 scripts/verify-tab-resizing.py`. It builds an isolated debug app using synthetic data and preferences, exercises all 42 request/response tab combinations at two divider positions in each orientation and with empty, failed and passed checks, and rejects layout jumps or constrained resize positions. Look for `RILL_RESPONSE_RESET_OK` in each orientation. The check selects Headers, replaces a response, switches requests and returns. It expects Body and pretty formatting again. The interaction check verifies retained selection on pin changes and invalidation after a credential change. It uses a disposable workspace. Release builds ignore debug controls.
 
 Use `python3 scripts/verify-tab-resizing.py --width 1050 --height 700` to exercise a compact viewport similar to hosted CI. Divider targets are derived from the actual pane size, since WindowServer can clamp the requested window to its display. All tab-switch stability checks remain enabled. Request/response panes use native hosting views with automatic content sizing disabled; their explicit pane minima remain enforced by AppKit.
 
@@ -261,12 +263,14 @@ Run the debug app on a Mac with an active display. These states use a synthetic 
 swift build --product Rill
 app="$(swift build --show-bin-path)/Rill"
 out="$(mktemp -d)"
-for state in agent-navigation agent-chat agent-expanded agent-review agent-edit agent-results settings-agents settings-bob; do
+for state in agent-navigation agent-chat agent-expanded agent-review agent-edit agent-results agent-history agent-history-expanded agent-history-check settings-agents settings-bob; do
     "$app" --ui-state "$state" --ui-snapshot "$out/$state.png" --ui-window-preview yes || exit 1
 done
 ```
 
 Check for `RILL_AGENT_NAVIGATION_OK` after Return, expansion, collapse, opening AI settings over a pending review, checking the Bob path controls, reopening General with ⌘, and returning to the same chat. `RILL_AGENT_EDIT_OK` confirms that the model proposal left the draft unchanged until review and that an intervening edit invalidated approval. `RILL_AGENT_OK` covers single-use approval, controlled traffic and receipts. The fixture-backed Swift tests exercise Bob Shell with a temporary executable and synthetic credentials.
+
+Look for `RILL_CHAT_HISTORY_OK` after cancelling a question, opening a saved conversation, deleting it, returning to an unsent draft, pausing recording and clearing the archive. The preview uses memory only. `ChatHistoryArchiveTests` exercises encrypted files in temporary directories with a test credential store.
 
 For an optional live integration check, use the same debug executable on a Mac with Apple Intelligence enabled. This sends synthetic questions to the on-device model and stops at the POST review. The sample API receives no traffic.
 

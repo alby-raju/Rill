@@ -118,17 +118,8 @@ struct LiveStreamsView: View {
             }.defaultScrollAnchor(records.isEmpty ? .center : .topLeading, for: .alignment)
                 .rillToolPanel()
         }.padding(RillSpacing.sheet).rillSheetFrame(width: 1050, height: 720).rillToolControls()
-            .onAppear {
-                if let request = store.selected {
-                    endpoint = request.url
-                    if request.graphql != nil {
-                        mode = "Subscription"
-                        endpoint = websocketURL(endpoint)
-                    }
-                }
-            }
             .onChange(of: mode) { _, value in
-                stop()
+                resetSession()
                 if value != "SSE" {
                     endpoint = websocketURL(endpoint)
                 } else {
@@ -136,8 +127,24 @@ struct LiveStreamsView: View {
                         .replacingOccurrences(of: "ws://", with: "http://")
                 }
             }
-            .onChange(of: store.selection) { _, _ in stop() }
+            .onChange(of: store.selection, initial: true) { previous, next in
+                // Never combine a previous endpoint or connection_init with new request auth.
+                let newMode = store.selected?.graphql == nil ? "WebSocket" : "Subscription"
+                if previous != next && mode == newMode { resetSession() }
+                mode = newMode
+                let url = store.selected?.url ?? ""
+                endpoint = newMode == "Subscription" ? websocketURL(url) : url
+                initPayload = "{}"
+                outgoing = ""
+                encoding = "Text"
+            }
             .onDisappear { stop() }
+    }
+    private func resetSession() {
+        stop()
+        records = []
+        retainedBytes = 0
+        error = nil
     }
     private func websocketURL(_ value: String) -> String {
         value.replacingOccurrences(of: "https://", with: "wss://").replacingOccurrences(

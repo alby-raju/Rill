@@ -14,6 +14,10 @@ These notes describe Rill 1.0.0 for macOS 15 and later. Check [GitHub Releases](
 
 ### Workbench and web
 
+- Start from a full-height home screen with shortcuts to the Library, history and environments. Distinguish URL components while editing and identify the request and response by the same shades in both layouts.
+- Open each new or revisited response on **Body**. Keep history comparisons, runner reports and protocol sessions tied to their original context. Review suggested assertions and captures in **Workflow**.
+- Search, pause or delete encrypted [local chat history](docs/ASK-RILL.md#find-a-previous-answer). Saving starts enabled per workspace. Completed conversations stay out of workspace exports and sync.
+- Require HTTP 2xx for unchecked load samples, protect request credentials when saving fails, retain masked-variable warnings in native file plans, and scope TLS exceptions to the intended HTTPS origin. Limit incoming web sync data during download and hide sensitive URL paths in new response snapshots.
 - Save Mac request edits automatically in the local workspace. Closing tabs and quitting finish pending saves without prompting. A failed save keeps the edits available for recovery and retry.
 - Open [Ask Rill](docs/ASK-RILL.md) over Workbench with **⇧⌘J** or **Test with AI**. Expand the chat for more room and collapse it back to a floating panel. Ask about an API, review a proposed change or discuss test results. Apple Intelligence is the default on-device provider. Open AI settings to see the current or most recent Apple model call on supported versions. IBM Bob stays inactive until you choose **Use IBM Bob** with a configured key and executable.
 - Review and approve tests of a URL, the current request or a JSON collection. Load tests support GET and HEAD with up to 500 requests in total and 10 running at once.

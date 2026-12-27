@@ -15,6 +15,7 @@ struct EnvironmentEditor: View {
                     icon: "square.stack.3d.up")
                 Spacer()
                 Button("All variables…", systemImage: "tablecells") { showTable = true }
+                    .buttonStyle(RillButtonStyle(emphasis: .quiet))
                     .sheet(isPresented: $showTable) { EnvironmentTable().environmentObject(store) }
                 Button("Done") {
                     store.persist()
@@ -72,15 +73,21 @@ struct EnvironmentEditor: View {
 
     private func sidebar(editing: UUID) -> some View {
         VStack(alignment: .leading, spacing: RillSpacing.controls) {
-            Text("VARIABLE SETS · \(store.workspace.environments.count)")
-                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                .accessibilityAddTraits(.isHeader)
+            HStack {
+                Text("Variable sets").font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Text(store.workspace.environments.count, format: .number)
+                    .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+            }.padding(.horizontal, 6)
+            Divider()
             RillScrollView {
                 LazyVStack(spacing: 4) {
                     ForEach(store.workspace.environments) { environment in
                         SelectionRow(
                             title: environment.name, detail: detail(environment),
-                            icon: "square.stack.3d.up", selected: editing == environment.id
+                            icon: environment.parentID == nil
+                                ? "square.stack.3d.up" : "arrow.turn.down.right",
+                            selected: editing == environment.id
                         ) { selected = environment.id }
                     }
                 }
@@ -125,14 +132,56 @@ struct EnvironmentEditor: View {
 
     private func editor(_ original: RillCore.Environment) -> some View {
         let environment = $store.workspace.environments.element(original)
-        return VStack(alignment: .leading, spacing: 14) {
-            RillSection(
-                title: "Variable set", subtitle: "Child values override variables from the parent.",
-                icon: "square.stack.3d.up"
-            ) {
-                TextField("Environment name", text: environment.name)
-                    .accessibilityLabel("Environment name")
+        return VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: "square.stack.3d.up")
+                        .foregroundStyle(RillPalette.info).accessibilityHidden(true)
+                    Text("Variable set").font(.headline).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Button("Duplicate", systemImage: "plus.square.on.square") {
+                        store.attempt {
+                            selected = try WorkspaceOperations.duplicateEnvironment(
+                                original.id, in: &store.workspace
+                            ).id
+                        }
+                    }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
+                }
                 HStack(spacing: RillSpacing.controls) {
+                    TextField("Environment name", text: environment.name)
+                        .accessibilityLabel("Environment name")
+                    RillChoiceButton(
+                        title: "Color", selection: environment.color,
+                        options: WorkspaceIcon.colors.map { (Optional($0), $0.capitalized) }
+                    ) {
+                        HStack(spacing: 7) {
+                            EnvironmentSwatch(color: original.color)
+                            Text(original.color?.capitalized ?? "Color").lineLimit(1)
+                            Spacer(minLength: 0)
+                            RillChevron().font(.caption.bold()).foregroundStyle(.secondary)
+                        }
+                    }
+                    .buttonStyle(RillButtonStyle(emphasis: .quiet))
+                    .modifier(RillFieldSurface(focused: false, radius: 11))
+                    .accessibilityValue(original.color?.capitalized ?? "Unset")
+                    .frame(width: 119)
+                }
+                HStack(spacing: 10) {
+                    Label("Inherits from", systemImage: "arrow.turn.down.right")
+                        .font(.callout).foregroundStyle(.secondary)
+                    RequestChoice(
+                        title: "Inherits from",
+                        value: store.workspace.environments.first {
+                            $0.id == original.parentID
+                        }?.name ?? "No parent environment",
+                        selection: environment.parentID,
+                        options: [(nil, "No parent environment")]
+                            + EnvironmentResolver.validParents(
+                                for: original.id, in: store.workspace.environments
+                            ).map { (Optional($0.id), $0.name) }
+                    ).disabled(original.isDefault == true)
+                }.help("Child values override variables from the parent.")
+                HStack(spacing: RillSpacing.section) {
                     Toggle(
                         "Default",
                         isOn: Binding(
@@ -152,30 +201,11 @@ struct EnvironmentEditor: View {
                     )
                     .help("Exclude from HTTPie space exports unless explicitly selected.")
                     Spacer(minLength: 0)
-                    RillSelect(
-                        title: "Color", value: original.color?.capitalized ?? "Color",
-                        selection: environment.color, size: .compact,
-                        options: WorkspaceIcon.colors.map { (Optional($0), $0.capitalized) }
-                    ).frame(width: 94)
-                    Button("Duplicate") {
-                        store.attempt {
-                            selected = try WorkspaceOperations.duplicateEnvironment(
-                                original.id, in: &store.workspace
-                            ).id
-                        }
+                    if store.workspace.selectedEnvironmentID == original.id {
+                        Label("Active in Workbench", systemImage: "checkmark.circle")
+                            .font(.callout.weight(.medium)).foregroundStyle(RillPalette.accent)
                     }
-                }.rillControls(size: .compact)
-                RillSelect(
-                    title: "Inherits from",
-                    value: store.workspace.environments.first {
-                        $0.id == original.parentID
-                    }?.name ?? "No parent environment",
-                    selection: environment.parentID,
-                    options: [(nil, "No parent environment")]
-                        + EnvironmentResolver.validParents(
-                            for: original.id, in: store.workspace.environments
-                        ).map { (Optional($0.id), $0.name) }
-                ).disabled(original.isDefault == true)
+                }.toggleStyle(.switch).controlSize(.small)
             }
             FieldEditor(
                 fields: Binding(
@@ -197,5 +227,17 @@ struct EnvironmentEditor: View {
                     "Use {{name}} in URLs, headers, bodies or auth. Masking hides the display only. Use named secrets for credentials.",
                 icon: "curlybraces")
         }.padding(.leading, RillSpacing.section).padding(.vertical, 2)
+    }
+}
+
+struct EnvironmentSwatch: View {
+    let color: String?
+
+    var body: some View {
+        Circle().fill(
+            color.map { WorkspaceIcon(name: "default", color: $0).tint } ?? RillPalette.info
+        )
+        .overlay { RillOutline(shape: Circle()) }
+        .frame(width: 9, height: 9).accessibilityHidden(true)
     }
 }

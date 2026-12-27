@@ -386,6 +386,30 @@ actor ConcurrencyProbe {
         config.iterations = 10_001
         XCTAssertThrowsError(try config.validate())
     }
+
+    func testLoadSamplesRequireSuccessUnlessExplicitChecksSayOtherwise() async throws {
+        var route = MockRoute()
+        route.path = "/health"
+        route.status = 503
+        let server = MockServer()
+        let url = try await server.start(routes: [route])
+        addTeardownBlock { await server.stop() }
+        var request = RequestDraft()
+        request.url = url.appendingPathComponent("health").absoluteString
+        var settings = LoadConfiguration()
+        settings.count = 2
+        let failed = try await LoadRunner.run(
+            request: request, environment: nil, configuration: settings)
+        XCTAssertFalse(failed.passed)
+        XCTAssertEqual(failed.failures, 2)
+        XCTAssertEqual(failed.samples.map(\.status), [503, 503])
+        request.expectedStatus = "503"
+        let expected = try await LoadRunner.run(
+            request: request, environment: nil, configuration: settings)
+        XCTAssertTrue(expected.passed)
+        XCTAssertEqual(expected.successes, 2)
+    }
+
     func testNativeImportDisablesExecutableHooksAndPersistencePreservesSources() throws {
         var workspace = Workspace.starter
         var hook = RequestHook()

@@ -79,18 +79,19 @@ struct EnvironmentTable: View {
                     subtitle: "Manage shared values and environment overrides.",
                     icon: "tablecells")
                 Spacer()
-                TextField("Filter variables", text: $query).frame(width: RillControlWidth.search)
+                WorkspaceFilterField(title: "Filter variables", text: $query)
+                    .frame(width: RillControlWidth.search)
                 if !embedded {
                     Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
                 }
             }
-            Text(
-                "Blank cells without an override inherit the parent value. Remove an override with the minus button. Secret values stay in Keychain."
-            )
-            .font(.caption).foregroundStyle(.secondary)
-            HStack(spacing: RillSpacing.controls) {
+            HStack(spacing: 12) {
                 TextField("New shared variable", text: $newName)
                 Toggle("Masked", isOn: $masked)
+                    .toggleStyle(.switch).controlSize(.small)
+                    .help(
+                        "Mask values in the editor. Use named secrets to store credentials in Keychain."
+                    )
                 Button("Add variable", systemImage: "plus") {
                     change {
                         try SharedVariables.add(newName, masked: masked, in: &store.workspace)
@@ -100,52 +101,101 @@ struct EnvironmentTable: View {
                     }
                 }.buttonStyle(RillButtonStyle(emphasis: .primary)).disabled(newName.isEmpty)
             }
-            if !problem.isEmpty { Text(problem).foregroundStyle(.orange) }
-            ScrollView([.horizontal, .vertical]) {
-                LazyVStack(alignment: .leading, pinnedViews: [.sectionHeaders]) {
-                    Section {
-                        ForEach(names, id: \.self) { name in
-                            HStack(spacing: 12) {
-                                HStack(spacing: RillSpacing.controls) {
-                                    Text(name).lineLimit(1).textSelection(.enabled)
-                                    Spacer()
-                                    RillMenu {
-                                        Button("Rename everywhere…") { rename(name) }
-                                        Button(
-                                            protected.contains(name)
-                                                ? "Reveal all values" : "Mask all values"
-                                        ) {
-                                            SharedVariables.mask(
-                                                name, enabled: !protected.contains(name),
-                                                in: &store.workspace)
-                                        }
-                                    } label: {
-                                        Image(systemName: "ellipsis.circle")
-                                    }
-                                    .rillMenu(size: .compactIcon)
-                                    .disabled(!store.canEdit)
-                                    .accessibilityLabel("Actions for " + name)
-                                }.frame(width: 155, alignment: .leading)
-                                ForEach(sets) { set in
-                                    cell(
-                                        name, environment: set, masked: protected.contains(name),
-                                        effective: index.effective(name, in: set.id)
-                                    ).frame(width: 210)
-                                }
-                            }
-                        }
-                    } header: {
-                        HStack(spacing: 12) {
-                            Text("Variable").frame(width: 155, alignment: .leading)
-                            ForEach(sets) { set in
-                                Text(set.name).lineLimit(1).frame(width: 210, alignment: .leading)
-                            }
-                        }.font(.headline).padding(.vertical, 8).background(RillPalette.surface)
-                    }
-                }
-            }.rillControls(size: .compact)
+            if !problem.isEmpty {
+                Label(problem, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(RillPalette.destructive)
+            }
+            if names.isEmpty {
+                RillToolEmpty(
+                    title: query.isEmpty ? "No variables yet" : "No matching variables",
+                    detail: query.isEmpty
+                        ? "Add a shared variable above to use it across environments."
+                        : "Try a different variable name or clear the filter.",
+                    icon: query.isEmpty ? "curlybraces" : "magnifyingglass"
+                ).rillToolPanel()
+            } else {
+                table(names, sets: sets, index: index, protected: protected)
+            }
+            Label(
+                "Use the minus button to remove an override and inherit its parent value. Masking hides the display only. Use named secrets for credentials.",
+                systemImage: "info.circle"
+            ).font(.callout).foregroundStyle(.secondary).fixedSize(
+                horizontal: false, vertical: true)
         }.frame(minWidth: embedded ? 0 : 700, minHeight: embedded ? 0 : 400)
             .padding(embedded ? RillSpacing.section : RillSpacing.sheet).rillToolControls()
+    }
+
+    private func table(
+        _ names: [String], sets: [RillCore.Environment], index: VariableIndex,
+        protected: Set<String>
+    ) -> some View {
+        let nameWidth: CGFloat = 155
+        let gap: CGFloat = 12
+        let count = CGFloat(max(sets.count, 1))
+        // Fill the viewport for small sets, and let wider tables scroll horizontally.
+        let columnWidth: @Sendable (CGFloat, Axis) -> CGFloat = { width, _ in
+            max(210, floor((width - nameWidth) / count - gap))
+        }
+        return ScrollView([.horizontal, .vertical]) {
+            LazyVStack(alignment: .leading, pinnedViews: [.sectionHeaders]) {
+                Section {
+                    ForEach(names, id: \.self) { name in
+                        HStack(spacing: gap) {
+                            HStack(spacing: RillSpacing.controls) {
+                                Text(name).font(.system(.callout, design: .monospaced))
+                                    .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                                    .help(name)
+                                Spacer()
+                                RillMenu {
+                                    Button("Rename everywhere…") { rename(name) }
+                                    Button(
+                                        protected.contains(name)
+                                            ? "Reveal all values" : "Mask all values"
+                                    ) {
+                                        SharedVariables.mask(
+                                            name, enabled: !protected.contains(name),
+                                            in: &store.workspace)
+                                    }
+                                } label: {
+                                    Image(systemName: "ellipsis.circle")
+                                }
+                                .rillMenu(size: .compactIcon)
+                                .disabled(!store.canEdit)
+                                .accessibilityLabel("Actions for " + name)
+                            }.frame(width: nameWidth, alignment: .leading)
+                            ForEach(sets) { set in
+                                cell(
+                                    name, environment: set, masked: protected.contains(name),
+                                    effective: index.effective(name, in: set.id)
+                                ).containerRelativeFrame(
+                                    .horizontal, alignment: .leading, columnWidth)
+                            }
+                        }
+                    }
+                } header: {
+                    HStack(spacing: gap) {
+                        Label("Variable", systemImage: "curlybraces")
+                            .foregroundStyle(RillPalette.info).frame(
+                                width: nameWidth, alignment: .leading)
+                        ForEach(sets) { set in
+                            HStack(spacing: 7) {
+                                EnvironmentSwatch(color: set.color)
+                                Text(set.name).lineLimit(1).truncationMode(.middle).help(set.name)
+                                if set.id == store.workspace.selectedEnvironmentID {
+                                    Image(systemName: "checkmark.circle")
+                                        .foregroundStyle(RillPalette.accent)
+                                        .accessibilityLabel("Active in Workbench")
+                                        .help("Active in Workbench")
+                                }
+                            }.containerRelativeFrame(.horizontal, alignment: .leading, columnWidth)
+                        }
+                    }.font(.headline).padding(.vertical, 10).background(RillPalette.surface)
+                        .overlay(alignment: .bottom) { Divider() }
+                }
+            }
+        }.defaultScrollAnchor(.topLeading, for: .alignment)
+            .rillControls(size: .compact).padding(.horizontal, 12).padding(.vertical, 6)
+            .rillToolPanel()
     }
     @ViewBuilder private func cell(
         _ name: String, environment: RillCore.Environment, masked: Bool, effective: Field?
@@ -168,7 +218,7 @@ struct EnvironmentTable: View {
         HStack(spacing: RillSpacing.controls) {
             Group {
                 if secret && field != nil {
-                    Label("Named secret", systemImage: "lock")
+                    Label("Named secret", systemImage: "lock").foregroundStyle(RillPalette.info)
                 } else if hide {
                     SecureField(field == nil ? prompt : "Masked", text: binding)
                 } else {

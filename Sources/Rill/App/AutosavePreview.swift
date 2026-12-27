@@ -3,7 +3,7 @@
     import RillCore
     import Synchronization
 
-    /// Hold one credential write after the repository has committed its JSON. This exercises
+    /// Hold one credential write before the repository commits its JSON. This exercises
     /// a real in-flight edit without relying on the machine's disk speed or Keychain.
     private final class AutosaveCredentials: CredentialStore {
         private struct State {
@@ -143,11 +143,14 @@
 
             store.selection = first.id
             credentials.denyWrites(true)
+            let previousURL = first.url
+            first.url = "https://staging.example.invalid/orders"
             first.credential = "synthetic-credential-retried"
             store.update(first)
             try await wait("credential failure") { store.failedSave != nil }
             guard store.selected == first, store.hasUnsavedChanges,
                 credentials.read(first.id) != first.credential,
+                try WorkspaceFile.load(from: file).requests.first?.url == previousURL,
                 try Data(contentsOf: file).range(of: Data("synthetic-credential".utf8)) == nil
             else { throw failure("failure retention") }
             store.selection = second.id

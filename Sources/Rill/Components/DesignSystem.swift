@@ -27,12 +27,38 @@ enum RillPalette {
     // The full-screen title bar and both workbench columns use one opaque backing.
     static let chatDimming = 0.28
     static let settingsDimming = 0.35
-    static let chrome = Color(
-        nsColor: NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                ? NSColor(srgbRed: 0.12, green: 0.12, blue: 0.12, alpha: 1)
-                : NSColor.white
-        })
+    // Give each task a stable tone. Rotating the split never swaps their colors.
+    static let chrome = workbenchTone(
+        dark: (0.086, 0.090, 0.102), light: (0.929, 0.937, 0.949))
+    static let request = workbenchTone(
+        dark: (0.119, 0.125, 0.141), light: (0.968, 0.973, 0.981))
+    static let response = workbenchTone(
+        dark: (0.151, 0.161, 0.181), light: (1, 1, 1))
+
+    private static func workbenchTone(
+        dark: (CGFloat, CGFloat, CGFloat), light: (CGFloat, CGFloat, CGFloat)
+    ) -> Color {
+        Color(nsColor: RillSyntax.adaptive(dark: dark, light: light))
+    }
+}
+
+/// Consistent colors for monospaced text in the address field and both editors.
+enum RillSyntax {
+    static let key = NSColor(RillPalette.info)
+    static let value = NSColor(RillPalette.accent)
+    static let amber = adaptive(dark: (1, 0.71, 0.43), light: (0.59, 0.26, 0.02))
+    static let sky = adaptive(dark: (0.56, 0.80, 0.89), light: (0.09, 0.37, 0.49))
+    static let violet = adaptive(dark: (0.80, 0.69, 1), light: (0.43, 0.24, 0.69))
+    static let rose = adaptive(dark: (1, 0.67, 0.86), light: (0.64, 0.15, 0.42))
+
+    fileprivate static func adaptive(
+        dark: (CGFloat, CGFloat, CGFloat), light: (CGFloat, CGFloat, CGFloat)
+    ) -> NSColor {
+        NSColor(name: nil) { appearance in
+            let rgb = appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
+            return NSColor(srgbRed: rgb.0, green: rgb.1, blue: rgb.2, alpha: 1)
+        }
+    }
 }
 
 /// Keep edges on the pixel grid without changing the control's hit area or layout.
@@ -353,6 +379,7 @@ private struct RillButtonResponse: ViewModifier {
 extension EnvironmentValues {
     @Entry var rillExpanded = false
     @Entry var rillFooterSpacing: CGFloat = 12
+    @Entry var rillToolWindow = false
 }
 
 /// Dropdown arrows track the open state without changing the trigger's measured bounds.
@@ -530,18 +557,54 @@ struct RillTabs: View {
     }
 }
 
-private struct ToolIcon: View {
+/// A fixed emblem distinguishes a tool's identity from the interactive glass controls.
+struct RillToolIcon: View {
     let icon: String
-    var prominent = false
+    var side: CGFloat = 44
+    var tint = RillPalette.info
+    var withWaves = false
+    @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
+    @SwiftUI.Environment(\.accessibilityReduceTransparency) private var opaque
 
     var body: some View {
-        let side: CGFloat = prominent ? 64 : 44
+        let shape = RoundedRectangle(cornerRadius: side * 0.3, style: .continuous)
+        let strong = contrast == .increased
         Image(systemName: icon)
-            .font(.system(size: prominent ? 27 : 18, weight: .medium))
-            .foregroundStyle(prominent ? RillPalette.accent : RillPalette.info)
+            .font(.system(size: side * 0.42, weight: .medium))
+            .foregroundStyle(tint)
             .frame(width: side, height: side)
-            .modifier(RillGlassSurface(cornerRadius: side * 0.32))
+            .background {
+                if withWaves && !opaque && !strong { toolWaves }
+                shape.fill(RillPalette.canvas)
+                shape.fill(
+                    LinearGradient(
+                        colors: [tint.opacity(0.16), tint.opacity(0.055)],
+                        startPoint: .topLeading, endPoint: .bottomTrailing))
+            }
+            .overlay {
+                shape.strokeBorder(tint.opacity(strong ? 0.65 : 0.24))
+            }
             .accessibilityHidden(true)
+    }
+
+    private var toolWaves: some View {
+        Canvas { context, size in
+            let w = size.width
+            let y = size.height / 2
+            for offset: CGFloat in [-10, 0, 10] {
+                var line = Path()
+                line.move(to: CGPoint(x: 0, y: y + offset))
+                line.addCurve(
+                    to: CGPoint(x: w, y: y + offset),
+                    control1: CGPoint(x: 0.38 * w, y: -y + offset),
+                    control2: CGPoint(x: 0.62 * w, y: 3 * y + offset))
+                context.stroke(
+                    line,
+                    with: .linearGradient(
+                        Gradient(colors: [.clear, RillPalette.info, RillPalette.accent, .clear]),
+                        startPoint: .zero, endPoint: CGPoint(x: w, y: 0)), lineWidth: 1)
+            }
+        }.frame(width: side * 4.5, height: side).opacity(0.5).allowsHitTesting(false)
     }
 }
 
@@ -553,9 +616,10 @@ struct RillToolStart<Actions: View>: View {
 
     var body: some View {
         VStack(spacing: 18) {
-            ToolIcon(icon: icon, prominent: true)
+            RillToolIcon(icon: icon, side: 64, tint: RillPalette.accent, withWaves: true)
             VStack(spacing: 8) {
-                Text(title).font(.title.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                Text(title).font(.system(.title, design: .rounded).weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
                 Text(detail).foregroundStyle(.secondary).lineSpacing(3)
                     .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 395)
             }.multilineTextAlignment(.center)
@@ -573,7 +637,13 @@ struct RillToolFooter<Actions: View>: View {
 
     var body: some View {
         VStack(spacing: spacing) {
-            Divider()
+            Divider().overlay {
+                LinearGradient(
+                    colors: [
+                        RillPalette.info.opacity(0.22), .clear, RillPalette.accent.opacity(0.22),
+                    ],
+                    startPoint: .leading, endPoint: .trailing)
+            }
             HStack(spacing: RillSpacing.controls, content: actions).rillControls()
         }
     }
@@ -586,9 +656,10 @@ struct RillToolHeading: View {
 
     var body: some View {
         HStack(spacing: 13) {
-            ToolIcon(icon: icon)
+            RillToolIcon(icon: icon)
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                Text(title).font(.system(.title2, design: .rounded).weight(.bold))
+                    .accessibilityAddTraits(.isHeader)
                 Text(subtitle).font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -601,11 +672,15 @@ struct RillToolStatus: View {
     var active = false
 
     var body: some View {
-        Label(title, systemImage: "circle.fill")
-            .font(.caption.weight(.semibold))
-            .foregroundStyle(active ? RillPalette.accent : .secondary)
-            .padding(.horizontal, 10).padding(.vertical, 7)
-            .background(RillPalette.surface, in: Capsule())
+        let tint = active ? RillPalette.accent : Color.secondary
+        HStack(spacing: 7) {
+            Circle().fill(tint).frame(width: 6, height: 6)
+                .background { Circle().fill(tint.opacity(0.15)).padding(-3) }
+                .accessibilityHidden(true)
+            Text(title).font(.caption.weight(.semibold)).monospacedDigit()
+        }
+        .foregroundStyle(tint).padding(.horizontal, 10).padding(.vertical, 7)
+        .background(tint.opacity(active ? 0.10 : 0.065), in: Capsule())
     }
 }
 
@@ -627,6 +702,22 @@ struct RillToolEmpty: View {
     }
 }
 
+private struct ToolPanel: ViewModifier {
+    @SwiftUI.Environment(\.rillToolWindow) private var isTool
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        content.background {
+            if isTool {
+                shape.fill(RillPalette.canvas)
+                    .overlay(shape.fill(Color.primary.opacity(0.035)))
+            } else {
+                shape.fill(Color.primary.opacity(0.04))
+            }
+        }
+        .overlay { RillOutline(shape: shape) }
+    }
+}
+
 extension View {
     @ViewBuilder
     func rillControlProbe(_ name: String) -> some View {
@@ -645,9 +736,7 @@ extension View {
     }
 
     func rillToolPanel() -> some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
-        return background(Color.primary.opacity(0.04), in: shape)
-            .overlay { RillOutline(shape: shape) }
+        modifier(ToolPanel())
     }
 
     func rillControls(size: RillControlSize = .standard) -> some View {
@@ -660,7 +749,7 @@ extension View {
     }
 
     func rillToolControls() -> some View {
-        rillControls().background { RillGlassBackdrop() }
+        rillControls().environment(\.rillToolWindow, true).background { RillToolBackdrop() }
     }
 
     /// Start with room for a single decision. Let the sheet grow with its editor.

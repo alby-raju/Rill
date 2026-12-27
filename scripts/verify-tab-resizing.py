@@ -57,6 +57,7 @@ with tempfile.TemporaryDirectory(prefix="rill-tab-resize-") as directory:
         if (
             not output.exists()
             or expected not in output.read_text()
+            or "RILL_RESPONSE_RESET_OK" not in output.read_text()
             or "RILL_RESPONSE_INTERACTION_OK" not in output.read_text()
             or not (folder / (layout + ".png")).exists()
         ):
@@ -69,4 +70,5 @@ with tempfile.TemporaryDirectory(prefix="rill-tab-resize-") as directory:
             if line.startswith("RILL_TAB_RESIZE_VIEWPORT"):
                 print(line)
         print(expected)
+        print("RILL_RESPONSE_RESET_OK orientation=" + layout)
         print("RILL_RESPONSE_INTERACTION_OK orientation=" + layout)

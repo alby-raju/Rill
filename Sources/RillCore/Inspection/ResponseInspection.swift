@@ -64,6 +64,7 @@ public enum ResponseInspection {
         }.joined(separator: "\n")
     }
     static func maskedURL(_ value: String) -> String {
+        if value == "[redacted]" { return value }
         guard var components = URLComponents(string: value) else { return "[unavailable]" }
         if let items = components.queryItems {
             components.queryItems = items.map { URLQueryItem(name: $0.name, value: "[redacted]") }
@@ -73,9 +74,34 @@ public enum ResponseInspection {
         components.fragment = nil
         return components.url?.absoluteString ?? "[unavailable]"
     }
-    public static func snapshot(_ exchange: Exchange, settings: ResponseSettings) -> Exchange {
+    /// A live exchange can contain a resolved credential even if the request summary
+    /// already masked the path. Check the original inputs before saving either URL.
+    /// Never rerun a hook, generate a dynamic value or ask a credential store for data.
+    private static func hideAddress(_ context: ExecutionContext) -> Bool {
+        let request = context.request
+        if request.preHook?.enabled == true
+            || request.pathParameters?.contains(where: \.enabled) == true
+            || request.parameters.contains(where: { $0.enabled && $0.name.contains("{{") })
+            || request.apiKeyName?.contains("{{") == true
+        {
+            return true
+        }
+        guard request.url.contains("{{") else { return false }
+        let protected = context.environment.map { SharedVariables.maskedNames(in: [$0]) } ?? []
+        // Ordinary base URL variables can still retain their useful path. Refuse
+        // secret lookups and masked references at every level of an alias chain.
+        return
+            (try? VariableExpansion.resolve(
+                request.url, values: WorkflowEngine.variables(in: context.environment),
+                protected: protected, allowDynamic: false)) == nil
+    }
+
+    public static func snapshot(
+        _ exchange: Exchange, settings: ResponseSettings, context: ExecutionContext? = nil
+    ) -> Exchange {
+        let hidden = context.map { $0.request.id != exchange.requestID || hideAddress($0) } ?? false
         var snapshot = exchange
-        snapshot.url = maskedURL(exchange.url)
+        snapshot.url = hidden ? "[redacted]" : maskedURL(exchange.url)
         snapshot.headers = snapshot.headers.map { field in
             var copy = field
             let safeTypes = [
@@ -92,7 +118,7 @@ public enum ResponseInspection {
             CheckResult(title: "Check \($0.offset + 1)", passed: $0.element.passed)
         }
         if var summary = snapshot.preparedRequest {
-            summary.url = maskedURL(summary.url)
+            summary.url = hidden ? "[redacted]" : maskedURL(summary.url)
             summary.headers = summary.headers.map { field in
                 var copy = field
                 copy.value = "[redacted]"
@@ -154,12 +180,15 @@ public actor ExchangeHistory {
             return entries
         }
     }
-    public func record(_ exchange: Exchange, settings: ResponseSettings) throws {
+    public func record(
+        _ exchange: Exchange, settings: ResponseSettings, context: ExecutionContext? = nil
+    ) throws {
         try settings.validate()
         _ = try open()
         var updated = entries
         updated.removeAll { $0.id == exchange.id }
-        updated.insert(ResponseInspection.snapshot(exchange, settings: settings), at: 0)
+        updated.insert(
+            ResponseInspection.snapshot(exchange, settings: settings, context: context), at: 0)
         while updated.count > settings.snapshotCount
             || updated.reduce(0, { $0 + $1.body.count }) > settings.snapshotTotalBodyBytes
         { updated.removeLast() }

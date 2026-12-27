@@ -24,6 +24,14 @@ struct WorkbenchView: View {
     @FocusState private var layoutFocused: Bool
     @ViewState private var restoringPointerFocus = false
     @FocusState private var searching: Bool
+    @ViewState private var tabStripWidth: CGFloat?
+
+    private func binding(for request: RequestDraft) -> Binding<RequestDraft> {
+        Binding(
+            get: { store.editor.request(request.id, in: store.workspace) ?? request },
+            set: { store.update($0) })
+    }
+
     @ViewState private var requestTransfer: RequestTransfer?
     @ViewState<Set<UUID>> private var selectedRows: Set<UUID> = []
     @ViewState<WorkspaceTool?> private var pendingTool: WorkspaceTool?
@@ -44,64 +52,10 @@ struct WorkbenchView: View {
                 .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 360)
                 .background(SplitAutosave(name: "rill.sidebar", vertical: true))
         } detail: {
-            VStack(spacing: 0) {
-                VStack(spacing: 0) {
-                    topbar
-                    if !store.editor.openTabs.isEmpty { tabbar }
-                }
-                .background { RillPalette.chrome.ignoresSafeArea(edges: .top) }
-                Divider()
-                if let request = store.selected {
-                    RequestEditor(
-                        request: Binding(
-                            get: {
-                                store.editor.request(request.id, in: store.workspace) ?? request
-                            }, set: { store.update($0) })
-                    )
-                    .id(request.id)
-                } else if let selection = store.selection, store.editor.spaceTabID == selection {
-                    WorkspaceOverview()
-                } else if let collection = store.editor.collectionTab(
-                    store.selection, in: store.workspace)
-                {
-                    CollectionOverview(collection: collection).id(collection.id)
-                } else {
-                    WelcomeView()
-                }
-                Divider()
-                HStack(spacing: 8) {
-                    Circle().fill(accent).frame(width: 6, height: 6)
-                    Text("LOCAL WORKSPACE").font(
-                        .system(size: 10, weight: .semibold, design: .monospaced))
-                    Spacer()
-                    Text(store.saveStatus)
-                    Text("·").foregroundStyle(.tertiary)
-                    Text("⌘ K  Find request")
-                }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 20).padding(
-                    .vertical, 9)
-            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .background(RillPalette.canvas)
-                .overlay {
-                    ZStack {
-                        if let selector {
-                            ContainedWorkbenchSelector(dismiss: { self.selector = nil }) {
-                                if selector == .layout {
-                                    RequestLayoutSelectionPanel(selection: $requestLayout) {
-                                        self.selector = nil
-                                    }
-                                } else {
-                                    EnvironmentSelectionPanel { self.selector = nil }
-                                }
-                            }
-                            .transition(
-                                reduceMotion
-                                    ? .identity
-                                    : .opacity.combined(
-                                        with: .scale(scale: 0.84, anchor: .topTrailing)))
-                        }
-                    }
-                    .animation(RillMotion.selection(reduceMotion), value: selector)
-                }
+            GeometryReader { viewport in
+                detail(
+                    inlineRequestTabs: viewport.size.width >= 935 && store.selected != nil)
+            }
         }
         #if DEBUG
             .onReceive(RillPreview.selectors) { selector = $0 }
@@ -484,54 +438,179 @@ struct WorkbenchView: View {
             }
 
     }
+    private func detail(inlineRequestTabs: Bool) -> some View {
+        VStack(spacing: 0) {
+            if store.selection != nil || !store.editor.openTabs.isEmpty {
+                VStack(spacing: 0) {
+                    topbar(inlineRequestTabs: inlineRequestTabs)
+                    if !inlineRequestTabs && !store.editor.openTabs.isEmpty {
+                        if let request = store.selected {
+                            requestTabs(request).padding(.trailing, 16).padding(.bottom, 6)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        } else {
+                            tabbar
+                        }
+                    }
+                }
+                .background { RillPalette.chrome.ignoresSafeArea(edges: .top) }
+                .onDisappear { selector = nil }
+                Divider()
+            }
+            if let request = store.selected {
+                RequestEditor(request: binding(for: request))
+                    .id(request.id)
+            } else if let selection = store.selection, store.editor.spaceTabID == selection {
+                WorkspaceOverview()
+            } else if let collection = store.editor.collectionTab(
+                store.selection, in: store.workspace)
+            {
+                CollectionOverview(collection: collection).id(collection.id)
+            } else {
+                WelcomeView()
+            }
+            Divider()
+            HStack(spacing: 8) {
+                Circle().fill(
+                    store.failedSave == nil && store.persistenceAvailable
+                        ? accent : RillPalette.destructive
+                )
+                .frame(width: 6, height: 6)
+                Text("LOCAL WORKSPACE").font(
+                    .system(size: 10, weight: .semibold, design: .monospaced))
+                Spacer()
+                if store.failedSave != nil, store.persistenceAvailable {
+                    Button("Save failed", systemImage: "exclamationmark.triangle") {
+                        store.showSaveFailure = true
+                    }
+                    .buttonStyle(RillInlineButtonStyle())
+                    .foregroundStyle(RillPalette.destructive)
+                    .rillControlProbe("save.review")
+                } else {
+                    Text(store.saveStatus)
+                }
+                Text("·").foregroundStyle(.tertiary)
+                Text("⌘ K  Find request")
+            }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 20).padding(
+                .vertical, 9
+            )
+            .background(RillPalette.chrome)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(RillPalette.canvas)
+            .overlay {
+                ZStack {
+                    if let selector {
+                        ContainedWorkbenchSelector(dismiss: { self.selector = nil }) {
+                            if selector == .layout {
+                                RequestLayoutSelectionPanel(selection: $requestLayout) {
+                                    self.selector = nil
+                                }
+                            } else {
+                                EnvironmentSelectionPanel { self.selector = nil }
+                            }
+                        }
+                        .transition(
+                            reduceMotion
+                                ? .identity
+                                : .opacity.combined(
+                                    with: .scale(scale: 0.84, anchor: .topTrailing)))
+                    }
+                }
+                .animation(RillMotion.selection(reduceMotion), value: selector)
+            }
+    }
+
+    private func requestTabs(_ request: RequestDraft) -> some View {
+        HStack(spacing: RillSpacing.controls) {
+            tabbar.frame(maxWidth: tabStripWidth)
+            RequestChoice(
+                title: "Collection",
+                value: store.workspace.collections.first { $0.id == request.collectionID }?.name
+                    ?? "Unfiled",
+                selection: binding(for: request).collectionID,
+                options: [(nil, "Unfiled")]
+                    + store.workspace.collections.map { (Optional($0.id), $0.name) }
+            ).frame(width: request.collectionID == nil ? 104 : 148)
+            Button {
+                store.testInChat(request.id)
+            } label: {
+                Image(systemName: "flask").foregroundStyle(RillPalette.accent)
+            }
+            .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
+            .help("Test with AI").accessibilityLabel("Test with AI")
+            .rillControlProbe("chat.test")
+        }
+    }
+
+    private func tabLabel(_ id: UUID) -> some View {
+        HStack(spacing: 6) {
+            if store.editor.pinnedTabs.contains(id) {
+                Image(systemName: "pin.fill")
+            }
+            if let request = store.editor.request(id, in: store.workspace) {
+                Text(request.method.rawValue)
+                    .font(
+                        .system(
+                            size: 10, weight: .bold, design: .monospaced)
+                    )
+                    .foregroundStyle(methodColor(request.method))
+                if store.selection == id {
+                    // The active tab doubles as the title field. Bound long names
+                    // so editing can never push the adjacent actions offscreen.
+                    Text(request.name.isEmpty ? "Request name" : request.name)
+                        .lineLimit(1).frame(minWidth: 88, maxWidth: 194)
+                        .hidden().overlay {
+                            TextField("Request name", text: binding(for: request).name)
+                                .textFieldStyle(.plain).lineLimit(1)
+                                .accessibilityLabel("Request name")
+                                .help("Rename this request")
+                                .rillControlProbe("request.name")
+                        }
+                } else {
+                    Text(request.name).lineLimit(1).frame(maxWidth: 200)
+                }
+                if let status = store.lastStatus(id) {
+                    Text(String(status)).monospacedDigit()
+                        .foregroundStyle(
+                            status < 400 ? RillPalette.accent : .orange
+                        )
+                        .accessibilityLabel("Last HTTP status \(status)")
+                }
+            } else if id == store.editor.spaceTabID {
+                Label(
+                    store.workspace.name ?? "Workspace",
+                    systemImage: "square.grid.2x2"
+                )
+                .lineLimit(1).frame(maxWidth: 200)
+            } else if let group = store.editor.collectionTab(
+                id, in: store.workspace)
+            {
+                Label(
+                    group.name, systemImage: group.icon?.symbol ?? "folder"
+                )
+                .lineLimit(1).frame(maxWidth: 200)
+            }
+        }
+        .padding(.leading, 12)
+        .padding(.trailing, store.editor.pinnedTabs.contains(id) ? 12 : 8)
+        .frame(minHeight: 36)
+        .contentShape(Rectangle())
+    }
+
     private var tabbar: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 6) {
                     ForEach(store.editor.openTabs, id: \.self) { id in
                         HStack(spacing: 0) {
-                            Button {
-                                store.selection = id
-                            } label: {
-                                HStack(spacing: 6) {
-                                    if store.editor.pinnedTabs.contains(id) {
-                                        Image(systemName: "pin.fill")
-                                    }
-                                    if let request = store.editor.request(id, in: store.workspace) {
-                                        Text(request.method.rawValue)
-                                            .font(
-                                                .system(
-                                                    size: 10, weight: .bold, design: .monospaced)
-                                            )
-                                            .foregroundStyle(methodColor(request.method))
-                                        Text(request.name).lineLimit(1).frame(maxWidth: 200)
-                                        if let status = store.lastStatus(id) {
-                                            Text(String(status)).monospacedDigit()
-                                                .foregroundStyle(
-                                                    status < 400 ? RillPalette.accent : .orange
-                                                )
-                                                .accessibilityLabel("Last HTTP status \(status)")
-                                        }
-                                    } else if id == store.editor.spaceTabID {
-                                        Label(
-                                            store.workspace.name ?? "Workspace",
-                                            systemImage: "square.grid.2x2"
-                                        )
-                                        .lineLimit(1).frame(maxWidth: 200)
-                                    } else if let group = store.editor.collectionTab(
-                                        id, in: store.workspace)
-                                    {
-                                        Label(
-                                            group.name, systemImage: group.icon?.symbol ?? "folder"
-                                        )
-                                        .lineLimit(1).frame(maxWidth: 200)
-                                    }
-                                }
-                                .padding(.leading, 12)
-                                .padding(.trailing, store.editor.pinnedTabs.contains(id) ? 12 : 8)
-                                .frame(minHeight: 36)
-                                .contentShape(Rectangle())
-                            }.buttonStyle(RillInlineButtonStyle(showsGlass: false))
+                            if store.selection == id && store.selected != nil {
+                                tabLabel(id)
+                            } else {
+                                Button {
+                                    store.selection = id
+                                } label: {
+                                    tabLabel(id)
+                                }.buttonStyle(RillInlineButtonStyle(showsGlass: false))
+                            }
                             if !store.editor.pinnedTabs.contains(id) {
                                 Button {
                                     store.closeTab(id)
@@ -566,8 +645,14 @@ struct WorkbenchView: View {
                             ).id(id).accessibilityAddTraits(
                                 store.selection == id ? .isSelected : [])
                     }
-                }.padding(.horizontal, 16).padding(.bottom, 6)
+                }.padding(.leading, 16).padding(.trailing, store.selected == nil ? 16 : 2)
+                    .padding(.bottom, store.selected == nil ? 6 : 0)
                     .modifier(GlassSelectionGroup(selection: store.selection, radius: 18))
+                    .onGeometryChange(for: CGFloat.self) {
+                        $0.size.width
+                    } action: {
+                        tabStripWidth = $0
+                    }
             }.onChange(of: store.selection, initial: true) { _, id in
                 if let id { proxy.scrollTo(id, anchor: nil) }
             }
@@ -576,23 +661,26 @@ struct WorkbenchView: View {
         // space. Reserve one compact control, 4 pt above and below, and a 6 pt gap.
         .frame(height: RillControlSize.compact.height + 14)
     }
-    private var topbar: some View {
+    private func topbar(inlineRequestTabs: Bool) -> some View {
         HStack(spacing: RillSpacing.controls) {
-            Button {
-                store.openSpaceTab()
-            } label: {
-                Label("Workbench", systemImage: "square.split.2x2").font(.callout.weight(.medium))
-            }.buttonStyle(RillButtonStyle(emphasis: .quiet)).help(
-                "Open workspace tab"
-            )
-            .accessibilityLabel("Open workspace tab")
-            if store.failedSave != nil, store.persistenceAvailable {
-                Button("Save failed", systemImage: "exclamationmark.triangle") {
-                    store.showSaveFailure = true
-                }
-                .buttonStyle(RillButtonStyle(size: .compact))
-                .help("Review the save error and retry")
-                .rillControlProbe("save.review")
+            if inlineRequestTabs, let request = store.selected {
+                requestTabs(request)
+                Button {
+                    store.openSpaceTab()
+                } label: {
+                    Image(systemName: "square.split.2x2")
+                }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
+                    .help("Open workspace tab").accessibilityLabel("Open workspace tab")
+            } else {
+                Button {
+                    store.openSpaceTab()
+                } label: {
+                    Label("Workbench", systemImage: "square.split.2x2").font(
+                        .callout.weight(.medium))
+                }.buttonStyle(RillButtonStyle(emphasis: .quiet)).help(
+                    "Open workspace tab"
+                )
+                .accessibilityLabel("Open workspace tab")
             }
             Spacer()
             AskRillButton { store.openAgentChat() }
@@ -637,7 +725,8 @@ struct WorkbenchView: View {
                 Image(systemName: "command")
             }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .icon)).help("Find request (⌘K)")
                 .accessibilityLabel("Find request")
-        }.padding(.horizontal, 20).padding(.vertical, 9)
+        }.padding(.leading, inlineRequestTabs ? 0 : 20).padding(.trailing, 20)
+            .padding(.vertical, inlineRequestTabs ? 12 : 9)
     }
 }
 private struct SidebarCollectionRow: View {
@@ -765,28 +854,6 @@ struct RequestEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: RillSpacing.controls) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("REQUEST").font(.system(size: 9, weight: .semibold, design: .monospaced))
-                        .foregroundStyle(.secondary)
-                    TextField("Request name", text: $request.name).textFieldStyle(.plain).font(
-                        .system(size: 23, weight: .semibold)
-                    )
-                    .frame(minHeight: 28)
-                    .rillControlProbe("request.name")
-                }
-                Spacer()
-                TestWithAIButton() { store.testInChat(request.id) }
-                RillSelect(
-                    title: "Collection",
-                    value: store.workspace.collections.first(where: {
-                        $0.id == request.collectionID
-                    })?.name ?? "Unfiled", selection: $request.collectionID,
-                    options: [(nil, "Unfiled")]
-                        + store.workspace.collections.map { (Optional($0.id), $0.name) }
-                ).frame(width: RillControlWidth.selector)
-            }.fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 12)
-            HStack(spacing: RillSpacing.controls) {
                 HStack(spacing: RillSpacing.controls) {
                     HTTPMethodPicker(method: $request.method).frame(width: RillControlWidth.method)
                     Divider().frame(height: 18)
@@ -801,16 +868,11 @@ struct RequestEditor: View {
                             .help(
                                 "Choose the default scheme for bare hosts and localhost shortcuts")
                     }
-                    TextField(
-                        prompting
-                            ? "Describe a request without secrets"
-                            : "Enter a URL or describe a request",
-                        text: address
+                    RequestAddressField(
+                        text: address, prompting: prompting, focused: urlFocused,
+                        submit: submitAddress
                     )
-                    .textFieldStyle(.plain).font(.system(.body, design: .monospaced))
-                    .onSubmit { submitAddress() }
                     .focused($urlFocused)
-                    .accessibilityLabel(prompting ? "Request description" : "Request URL")
                     .onChange(of: urlFocused) { _, focused in
                         if focused && !prompting { beforeTyping = request }
                     }
@@ -896,24 +958,34 @@ struct RequestEditor: View {
                             request.url.isEmpty
                                 ? "Enter a URL to send this request" : "Send request (⌘↵)")
                 }
-            }.padding(.horizontal, 20).padding(.bottom, 12)
+            }.padding(.horizontal, RillSpacing.section).padding(.vertical, 12)
+                .background(RillPalette.request)
+            Divider()
             GeometryReader { geometry in
                 let horizontal =
                     requestLayout == "horizontal"
                     || (requestLayout == "automatic" && geometry.size.width >= 1050)
-                RequestSplitView(
-                    vertical: horizontal,
-                    size: geometry.size,
-                    leadingMinimum: horizontal ? 350 : min(140, geometry.size.height * 0.35),
-                    trailingMinimum: horizontal ? 350 : min(180, geometry.size.height * 0.4),
-                    leading: paneStyle(boundedPane { composition }),
-                    trailing: paneStyle(
-                        boundedPane {
-                            ResponseView(
-                                exchange: store.response, running: store.running, workbench: true)
-                        })
-                ).id(horizontal)
-
+                // The header can first be measured with no height left for the editor.
+                // Wait for a real viewport before AppKit seeds the divider position.
+                if geometry.size.width > 0 && geometry.size.height > 0 {
+                    RequestSplitView(
+                        vertical: horizontal,
+                        size: geometry.size,
+                        leadingMinimum: horizontal ? 350 : min(140, geometry.size.height * 0.35),
+                        trailingMinimum: horizontal ? 350 : min(180, geometry.size.height * 0.4),
+                        leading: paneStyle(
+                            boundedPane { composition }.background(RillPalette.request)),
+                        trailing: paneStyle(
+                            boundedPane {
+                                // A new exchange starts on Body without rebuilding the split view.
+                                ResponseView(
+                                    exchange: store.response, running: store.running,
+                                    workbench: true
+                                )
+                                .id(store.response?.id)
+                            }.background(RillPalette.response))
+                    ).id(horizontal)
+                }
             }
         }
         .onAppear {
@@ -959,19 +1031,20 @@ struct RequestEditor: View {
                     "Checks": (request.expectedStatus.isEmpty ? 0 : 1)
                         + (request.bodyContains.isEmpty ? 0 : 1),
                 ]
-            ).padding(.horizontal, RillSpacing.section).padding(.bottom, 4)
+            ).padding(.horizontal, RillSpacing.section).padding(.vertical, 2)
             Divider()
             GeometryReader { _ in
                 Group {
                     switch section {
                     case "Parameters": RequestParametersView(request: $request)
-                    case "Headers": FieldEditor(fields: $request.headers, noun: "header")
+                    case "Headers":
+                        FieldEditor(fields: $request.headers, noun: "header", requestHeaders: true)
                     case "Body": BodyComposer(request: $request)
                     case "Auth":
                         AuthenticationComposer(request: $request)
                     case "GraphQL": GraphQLComposer(request: $request)
                     case "Workflow": WorkflowEditor(request: $request)
-                    default: ResponseChecksEditor(request: $request)
+                    default: ResponseChecksEditor(request: $request) { section = "Workflow" }
                     }
 
                 }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -987,7 +1060,7 @@ struct RequestEditor: View {
 }
 /// Workspaces can contain thousands of variable references. Build the lazy
 /// choice list only for the open field, keeping the other rows inexpensive.
-private struct FieldSuggestions: View {
+struct FieldSuggestions: View {
     let title: String
     let icon: String
     @Binding var selection: String
@@ -1019,12 +1092,25 @@ struct FieldEditor: View {
     var noun: String
     var highlight: UUID?
     var pathRequest: Binding<RequestDraft>?
+    var requestHeaders = false
+    private var requestRow: Bool { pathRequest != nil || requestHeaders || noun == "form field" }
+    @FocusState private var editingKey: UUID?
+
+    private func appendField() {
+        let field = Field()
+        fields.append(field)
+        if requestRow { editingKey = field.id }
+    }
+    private var addField: some View {
+        Button("Add \(noun)", systemImage: "plus", action: appendField)
+            .buttonStyle(RillButtonStyle(size: .compact))
+    }
     var body: some View {
         GeometryReader { viewport in editor(width: viewport.size.width) }
     }
 
     private func editor(width: CGFloat) -> some View {
-        let narrow = width < (noun == "form field" ? 540 : 470)
+        let narrow = width < (noun == "form field" ? 560 : requestRow ? 500 : 470)
         let layout =
             narrow
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
@@ -1050,7 +1136,31 @@ struct FieldEditor: View {
                         PathParameterFields(
                             request: pathRequest, keyColumn: keyColumn, narrow: narrow)
                     }
-                    if !narrow && !fields.isEmpty && noun != "form field" {
+                    if pathRequest != nil || requestHeaders {
+                        HStack(spacing: 12) {
+                            RequestFieldHeading(
+                                title: requestHeaders ? "Request headers" : "Query parameters",
+                                icon: requestHeaders ? "list.bullet.indent" : "list.bullet")
+                            addField
+                            if requestHeaders {
+                                Spacer(minLength: 0)
+                                Button {
+                                    store.showEnvironments = true
+                                } label: {
+                                    ViewThatFits(in: .horizontal) {
+                                        Label("Variables", systemImage: "curlybraces").fixedSize()
+                                        Image(systemName: "curlybraces")
+                                    }
+                                }
+                                .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
+                                .help("Manage environment variables").accessibilityLabel(
+                                    "Manage environment variables")
+                            }
+                        }
+                    }
+                    if !narrow && !fields.isEmpty && requestRow {
+                        RequestFieldColumns(key: "Key", keyWidth: keyColumn)
+                    } else if !narrow && !fields.isEmpty {
                         HStack(spacing: 4) {
                             Text("Key").frame(width: keyColumn, alignment: .leading)
                             Text("Value")
@@ -1073,6 +1183,7 @@ struct FieldEditor: View {
                                 Toggle("Enable \(noun)", isOn: binding.enabled)
                                     .toggleStyle(RillCheckboxStyle(iconOnly: true))
                                 TextField("Key", text: binding.name)
+                                    .focused($editingKey, equals: field.id)
                                     .frame(width: narrow ? nil : keyWidth)
                                     .textInputSuggestions(keys.prefix(headers ? 20 : 0), id: \.self)
                                 {
@@ -1092,6 +1203,9 @@ struct FieldEditor: View {
                                 }
                             }
                             HStack(spacing: 4) {
+                                if requestRow && !narrow {
+                                    Divider().frame(height: 18).padding(.trailing, 6)
+                                }
                                 if hidden {
                                     SecureField("Masked value", text: binding.value)
                                 } else {
@@ -1119,6 +1233,22 @@ struct FieldEditor: View {
                                     MessageToolsButton(
                                         text: binding.value, kind: .text, baseURL: baseURL)
                                 }
+                                if requestRow {
+                                    Button {
+                                        binding.wrappedValue.isMasked = hidden ? nil : true
+                                    } label: {
+                                        Image(systemName: hidden ? "eye" : "eye.slash")
+                                    }
+                                    .buttonStyle(
+                                        RillButtonStyle(emphasis: .quiet, size: .compactIcon)
+                                    )
+                                    .accessibilityLabel(hidden ? "Reveal value" : "Mask value")
+                                    .help(
+                                        hidden
+                                            ? "Reveal value"
+                                            : "Hide this value in the editor. The value stays in plain text in the workspace."
+                                    )
+                                }
                                 if noun == "variable" {
                                     Button {
                                         if field.name.isEmpty {
@@ -1144,14 +1274,13 @@ struct FieldEditor: View {
                                 Button {
                                     fields.removeAll { $0.id == field.id }
                                 } label: {
-                                    Image(systemName: "minus.circle")
+                                    Image(systemName: requestRow ? "xmark" : "minus.circle")
                                 }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
                                     .foregroundStyle(.secondary)
                                     .help("Remove \(noun)").accessibilityLabel("Remove \(noun)")
                             }.padding(.leading, narrow ? 26 : 0)
-                        }.textFieldStyle(RillTextFieldStyle()).font(
-                            .system(size: 12, design: .monospaced)
-                        )
+                        }
+                        .modifier(RequestFieldRow(grouped: requestRow, enabled: field.enabled))
                         .background {
                             if field.id == highlight {
                                 RoundedRectangle(cornerRadius: 9).fill(
@@ -1160,22 +1289,27 @@ struct FieldEditor: View {
                             }
                         }.id(field.id)
                     }
-                    Button {
-                        fields.append(Field())
-                    } label: {
-                        Label("Add \(noun)", systemImage: "plus")
-                    }.buttonStyle(RillButtonStyle(size: .compact)).frame(
-                        maxWidth: .infinity, alignment: .leading
-                    )
-                    .padding(.top, 4)
+                    if pathRequest == nil && !requestHeaders {
+                        addField.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 4)
+                    }
                     if fields.isEmpty {
-                        RillNotice(
-                            text:
-                                "Add a key and value, or use {{variables}} from your environment.",
+                        let notice = RillNotice(
+                            text: requestHeaders
+                                ? "Add a header name and value."
+                                : "Add a key and value, or use {{variables}} from your environment.",
                             icon: "list.bullet.rectangle"
                         )
+                        if requestRow {
+                            Button(action: appendField) { notice.contentShape(Rectangle()) }
+                                .buttonStyle(RillInlineButtonStyle(radius: 12))
+                                .accessibilityHint("Add \(noun)")
+                        } else {
+                            notice
+                        }
                     }
                 }.padding(RillSpacing.section)
+            }.onChange(of: editingKey) { _, id in
+                if let id, requestRow { proxy.scrollTo(id) }
             }.task(id: highlight) {
                 if let highlight {
                     await Task.yield()

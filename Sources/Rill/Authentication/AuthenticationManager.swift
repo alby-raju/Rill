@@ -95,10 +95,16 @@ struct AuthenticationManager: View {
                     store.deleteNamedSecret(secret)
                 }
             }
-            .onChange(of: section) { _, _ in secretValue = "" }
+            .onChange(of: section) {
+                if replacing != nil { resetSecret() } else { secretValue = "" }
+            }
+            .onChange(of: selection) {
+                if !store.oauthRunning { store.oauthStatus = "" }
+            }
             .onDisappear {
                 if store.oauthRunning { store.cancelOAuth() }
-                secretValue = ""
+                store.oauthStatus = ""
+                resetSecret()
             }
     }
 

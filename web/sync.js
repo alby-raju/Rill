@@ -241,6 +241,45 @@ function tagOf(response) {
     if (!/^"[a-f0-9]{32}"$/.test(tag)) throw Error("Missing server revision");
     return tag;
 }
+
+// The decoded stream may exceed Content-Length, or have no declared size at all.
+// Bound both bytes and bookkeeping even when a response arrives in tiny chunks.
+async function snapshotBytes(response) {
+    const maximum = limit + 33;
+    if (Number(response.headers.get("Content-Length")) > maximum) {
+        await response.body?.cancel();
+        throw Error("Snapshot exceeds limit");
+    }
+    if (!response.body) throw Error("Missing snapshot");
+    const reader = response.body.getReader();
+    let bytes = new Uint8Array(0),
+        size = 0;
+    try {
+        while (true) {
+            const { value, done } = await reader.read();
+            if (done) return bytes.subarray(0, size);
+            if (value.byteLength > maximum - size) {
+                await reader.cancel();
+                throw Error("Snapshot exceeds limit");
+            }
+            const next = size + value.byteLength;
+            if (next > bytes.length) {
+                const capacity = Math.min(
+                    maximum,
+                    Math.max(next, bytes.length * 2),
+                );
+                const larger = new Uint8Array(capacity);
+                larger.set(bytes);
+                bytes = larger;
+            }
+            bytes.set(value, size);
+            size = next;
+        }
+    } finally {
+        reader.releaseLock();
+    }
+}
+
 export class Sync {
     constructor(s, key, name, onChange) {
         if (
@@ -297,12 +336,10 @@ export class Sync {
             this.controller.signal,
         );
         if (response.status === 204) return null;
-        if (Number(response.headers.get("Content-Length")) > limit + 33)
-            throw Error("Snapshot exceeds limit");
         const doc = await envelope(
             this.key,
             this.name,
-            await response.arrayBuffer(),
+            await snapshotBytes(response),
             false,
         );
         return { tag: tagOf(response), doc };

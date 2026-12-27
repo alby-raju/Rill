@@ -22,6 +22,9 @@ import SwiftUI
             Bundle.main.bundleIdentifier == "app.rill.workbench.preview.tools" && !capturing
         static let buttonsReview =
             Bundle.main.bundleIdentifier == "app.rill.workbench.preview.buttons" && !capturing
+        static let requestsReview =
+            ["app.rill.workbench.preview.requests", "app.rill.workbench.preview.studio"]
+            .contains(Bundle.main.bundleIdentifier ?? "") && !capturing
         static let chatReview =
             [
                 "app.rill.workbench.preview.chat", "app.rill.workbench.preview.chat-expanded",
@@ -32,6 +35,7 @@ import SwiftUI
         private static let chatServer = MockServer()
         static let interactive =
             (layoutReview || glassReview || toolsReview || buttonsReview || chatReview
+                || requestsReview
                 || Bundle.main.bundleIdentifier == "app.rill.workbench.preview.review"
                 || Bundle.main.bundleIdentifier == "app.rill.workbench.preview")
             && !capturing
@@ -67,7 +71,8 @@ import SwiftUI
                     "preview-save", "save-retry", "save-notice", "delete-request",
                     "delete-saved", "delete-long", "delete-selection", "delete-collection",
                     "close-drafts", "request-autosave", "settings-bob",
-                    "workflow", "environment-first", "tls-retry-local", "runner-matrix",
+                    "workflow", "agent-history", "agent-history-expanded", "agent-history-check",
+                    "environment-first", "tls-retry-local", "runner-matrix",
                     "runner-load", "tls-first", "mock-first",
                     "mock-json", "mock-calls", "mock-project", "mock-routes",
                     "environment-editor", "tls-profiles", "authentication-profiles",
@@ -96,6 +101,8 @@ import SwiftUI
                 previewStore = store
                 if capturing, let layout = argument("--ui-layout") {
                     preferences.set(layout, forKey: "requestLayout")
+                } else if requestsReview {
+                    preferences.set("vertical", forKey: "requestLayout")
                 } else if buttonsReview {
                     store.workspace.mockProjects = [MockProject()]
                     store.showMocks = true
@@ -180,9 +187,15 @@ import SwiftUI
                     store.workspace.requests[0].graphql = GraphQLConfiguration()
                 }
                 if state == "workflow", var request = store.selected {
-                    request.assertions = [ResponseAssertion()]
-                    request.extractions = [ResponseExtraction()]
+                    request.name = "Local health check"
+                    request.method = .GET
+                    request.url = "https://api.example.test/health"
+                    request.body = ""
+                    request.bodyMode = nil
                     store.update(request)
+                    var exchange = response(for: request, state: "response-passed")
+                    exchange.body = Data(#"{"ok":true}"#.utf8)
+                    store.response = exchange
                 }
                 if ["auth-collection", "tls-dropdown"].contains(state), var request = store.selected
                 {
@@ -235,6 +248,7 @@ import SwiftUI
                 case "graphql": return "GraphQL"
                 case "auth", "auth-collection", "tls-dropdown": return "Auth"
                 case "workflow": return "Workflow"
+                case "headers": return "Headers"
                 default: break
                 }
             }
@@ -252,9 +266,12 @@ import SwiftUI
     }
     static func captureIfRequested() async {
         #if DEBUG
-            if chatReview, let store = previewStore, let selected = store.selected {
+            if chatReview || requestsReview, let store = previewStore, let selected = store.selected
+            {
                 // Make the isolated review copy usable without an IBM account when possible.
-                if AgentSettings.deviceIssue == nil { AgentSettings.shared.provider = .device }
+                if chatReview, AgentSettings.deviceIssue == nil {
+                    AgentSettings.shared.provider = .device
+                }
                 var route = MockRoute()
                 route.path = "/health"
                 route.body = #"{"ok":true}"#
@@ -264,9 +281,14 @@ import SwiftUI
                     request.id = selected.id
                     request.url = origin.appendingPathComponent("health").absoluteString
                     request.name = "Local health check"
+                    if requestsReview {
+                        request.headers = [Field(name: "Accept", value: "application/json")]
+                        request.expectedStatus = "200"
+                    }
                     store.update(request)
                     guard store.selected?.url == request.url else { return }
-                    print("RILL_CHAT_PREVIEW_READY")
+                    print(
+                        requestsReview ? "RILL_REQUESTS_PREVIEW_READY" : "RILL_CHAT_PREVIEW_READY")
                     fflush(stdout)
                 }
                 return
@@ -622,10 +644,13 @@ import SwiftUI
                     } else if [
                         "agent-chat", "agent-results", "agent-review", "agent-attach",
                         "agent-server", "agent-expanded", "agent-edit", "agent-answer",
-                        "agent-device",
+                        "agent-device", "agent-history", "agent-history-expanded",
+                        "agent-history-check",
                     ].contains(state) {
                         let session = store.agentChat
-                        if checkingDeviceChat {
+                        if state.hasPrefix("agent-history") {
+                            store.agentChatExpanded = state == "agent-history-expanded"
+                        } else if checkingDeviceChat {
                             try await verifyDeviceChat(session, store: store)
                         } else if state == "agent-results" {
                             try await verifyChat(session, store: store)
@@ -644,6 +669,9 @@ import SwiftUI
                             throw CocoaError(.coderInvalidValue)
                         }
                         panel.makeKeyAndOrderFront(nil)
+                        if state.hasPrefix("agent-history") {
+                            try await verifyChatHistory(store, window: panel, state: state)
+                        }
                     } else if state == "request-suggestion" {
                         let host = NSHostingView(
                             rootView: RequestSuggestionView()
@@ -1183,6 +1211,103 @@ import SwiftUI
             print("RILL_DEVICE_CHAT_OK capabilities explain propose apply review no-traffic")
         }
 
+        private static func verifyChatHistory(
+            _ store: WorkbenchStore, window: NSWindow, state: String
+        ) async throws {
+            let session = store.agentChat
+            let library = session.library
+            guard library.temporary else {
+                throw fail("history preview used a persistent workspace")
+            }
+            func ask(_ question: String, _ answer: String) async throws {
+                session.fixtureReply = #"{"action":"answer","message":"\#(answer)"}"#
+                session.prompt = question
+                session.submit(store)
+                try await settleChat(session)
+                guard session.messages.last?.text == answer else { throw fail("history reply") }
+            }
+            if state == "agent-history-check" {
+                session.prompt = "A cancelled question"
+                session.submit(store)
+                session.stop()
+                try await settleChat(session)
+                guard session.messages.last?.text == "Stopped." else {
+                    throw fail("cancelled chat")
+                }
+                session.reset()
+            }
+            try await ask(
+                "Which status codes should I check?",
+                "Check the documented success code and one validation failure.")
+            try await ask(
+                "What does HTTP 415 mean?",
+                "The server does not accept the media type of this request.")
+            try await click("chat.new", in: window)
+            try await ask(
+                "How can I reuse a response value?",
+                "Open Workflow and choose Capture variable. Select the JSON path or header to capture."
+            )
+            try await ask(
+                "Where can I use it?", "Reference the variable in a later request in the same run.")
+            session.prompt = "Keep this draft"
+            try await click("chat.history", in: window)
+            await library.flush()
+            guard library.chats.count == 2, let first = library.chats.first,
+                first.turns.count == 2, library.chats.last?.matches("media type") == true
+            else { throw fail("missing searchable history") }
+            if state == "agent-history" { return }
+            try await click("history.chat." + first.id.uuidString, in: window)
+            guard find("history.chat.delete", in: window.contentView) != nil else {
+                throw fail("missing chat reader")
+            }
+            if state == "agent-history-expanded" { return }
+            try await click("history.chat.delete", in: window)
+            try await Task.sleep(for: .milliseconds(650))
+            guard let sheet = window.attachedSheet else {
+                throw fail("missing history confirmation")
+            }
+            try await click("confirmation.accept", in: sheet)
+            try await Task.sleep(for: .milliseconds(350))
+            await library.flush()
+            guard library.chats.count == 1, library.chats.first?.id != first.id else {
+                throw fail(
+                    "delete chat, remaining \(library.chats.count), sheet \(window.attachedSheet != nil)"
+                )
+            }
+            try await click("history.chat.toggle", in: window, trailing: true)
+            try await click("chat.back", in: window)
+            guard !library.saving, session.prompt == "Keep this draft", session.messages.count == 4
+            else {
+                throw fail("history changed current chat")
+            }
+            try await ask("Explain this request", "Private session reply")
+            try await click("chat.history", in: window)
+            await library.flush()
+            guard library.chats.count == 1, library.chats.first?.matches("Private session") == false
+            else {
+                throw fail("paused history saved a reply")
+            }
+            try await click("history.chat.clear", in: window)
+            try await Task.sleep(for: .milliseconds(650))
+            guard let confirmation = window.attachedSheet else {
+                throw fail("missing clear confirmation")
+            }
+            try await click("confirmation.accept", in: confirmation)
+            try await Task.sleep(for: .milliseconds(350))
+            await library.flush()
+            guard library.chats.isEmpty, session.messages.count == 6 else {
+                throw fail("clear history")
+            }
+            guard let requestID = store.selected?.id else { throw fail("missing request") }
+            store.testInChat(requestID)
+            try await Task.sleep(for: .milliseconds(300))
+            guard find("chat.back", in: window.contentView) == nil,
+                find("chat.send", in: window.contentView) != nil,
+                session.prompt == "Run my current request", session.messages.count == 6
+            else { throw fail("Test with AI stayed in history") }
+            print("RILL_CHAT_HISTORY_OK cancel new browse delete pause return clear relaunch")
+        }
+
         private static func verifyConversation(
             _ session: AgentChat, store: WorkbenchStore, state: String
         ) async throws {
@@ -1623,7 +1748,7 @@ import SwiftUI
                             root.layoutSubtreeIfNeeded()
                             guard abs(position() - target) <= 3 else {
                                 fputs(
-                                    "Divider shifted in \(requestTab)/\(responseTab): \(position()) vs \(target)\n",
+                                    "Divider shifted in \(validation) \(requestTab)/\(responseTab): \(position()) vs \(target), viewport \(split.bounds.size), panes \(split.arrangedSubviews.map(\.frame))\n",
                                     stderr)
                                 throw CocoaError(.coderInvalidValue)
                             }
@@ -1634,6 +1759,7 @@ import SwiftUI
             }
             try await verifyResponseInteraction(store, root: root, window: window, request: request)
             store.response = response(for: request, state: "response-failed")
+            try await Task.sleep(for: .milliseconds(100))
             responseSections.send("Checks")
             print(
                 "RILL_TAB_RESIZE_OK orientation=\(vertical ? "horizontal" : "vertical") cases=\(count)"
@@ -1666,12 +1792,29 @@ import SwiftUI
                 fputs("Missing large response body, pretty=\(pretty)\n", stderr)
                 throw CocoaError(.coderInvalidValue)
             }
+            func selectHeaders() async throws {
+                guard findText(root) != nil else { throw fail("expected response body") }
+                responseSections.send("Headers")
+                for _ in 0..<100 {
+                    try await Task.sleep(for: .milliseconds(30))
+                    root.layoutSubtreeIfNeeded()
+                    if findText(root) == nil { return }
+                }
+                throw fail("response never switched to Headers")
+            }
             let context = ExecutionContext(request: request, environment: store.environment)
             var large = response(for: request, state: "response-passed")
             let row = #"{"id":12,"name":"sample"}"#
             large.body = Data(("[" + String(repeating: row + ",", count: 12000) + row + "]").utf8)
             store.recordResponse(large, context: context)
-            responseSections.send("Body")
+            _ = try await waitForBody(pretty: true)
+            responseFormatting.send(false)
+            _ = try await waitForBody(pretty: false)
+            // Simulate a second completion for the same request, even if the running
+            // state was too brief for SwiftUI to observe. Both tab and format reset.
+            try await selectHeaders()
+            large.id = UUID()
+            store.recordResponse(large, context: context)
             _ = try await waitForBody(pretty: true)
             responseFormatting.send(false)
             _ = try await waitForBody(pretty: false)
@@ -1687,6 +1830,7 @@ import SwiftUI
                 text.selectedRange() == range
             else { throw CocoaError(.coderInvalidValue) }
             store.togglePin(request.id)
+            try await selectHeaders()
             store.newRequest()
             guard store.response == nil, let other = store.selected, other.id != request.id else {
                 throw CocoaError(.coderInvalidValue)
@@ -1698,6 +1842,7 @@ import SwiftUI
             store.selection = request.id
             _ = try await waitForBody(pretty: true)
             guard store.response?.id == large.id else { throw CocoaError(.coderInvalidValue) }
+            print("RILL_RESPONSE_RESET_OK")
             store.cycleTab(1)
             guard store.response?.id == second.id else { throw CocoaError(.coderInvalidValue) }
             var edited = other
@@ -1716,6 +1861,18 @@ import SwiftUI
             store.workspace.selectedEnvironmentID = environment.id
             store.selection = request.id
             guard store.response == nil else { throw CocoaError(.coderInvalidValue) }
+            let current = response(for: request, state: "response-passed")
+            store.recordResponse(
+                current, context: ExecutionContext(request: request, environment: store.environment)
+            )
+            guard store.response?.id == current.id else { throw fail("missing current response") }
+            store.invalidateSecretContext()
+            guard store.response == nil else { throw fail("stale response after secret update") }
+            store.selection = other.id
+            store.selection = request.id
+            guard store.response == nil, store.workspace.history.first?.id == current.id else {
+                throw fail("secret update must invalidate restoration and preserve history")
+            }
             print("RILL_RESPONSE_INTERACTION_OK")
         }
         private static func finish(_ status: Int32) -> Never {

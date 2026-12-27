@@ -1,6 +1,35 @@
 import RillCore
 import SwiftUI
 
+struct WorkspaceFilterField: View {
+    let title: String
+    @Binding var text: String
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        HStack(spacing: 7) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(
+                true)
+            TextField(title, text: $text)
+                .textFieldStyle(.plain).focused($focused).accessibilityLabel(title)
+            if !text.isEmpty {
+                Button {
+                    text = ""
+                    focused = true
+                } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                }
+                .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
+                .accessibilityLabel("Clear filter").help("Clear filter")
+            }
+        }
+        .padding(.leading, 12).padding(.trailing, 4).frame(
+            minHeight: RillControlSize.standard.height
+        )
+        .modifier(RillFieldSurface(focused: focused, radius: 12))
+    }
+}
+
 struct CookieManagerView: View {
     let jar: CookieJar
     let request: RequestDraft?
@@ -20,6 +49,7 @@ struct CookieManagerView: View {
     }
 
     var body: some View {
+        let matches = visible
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 RillToolHeading(
@@ -29,32 +59,36 @@ struct CookieManagerView: View {
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            HStack {
-                TextField("Filter by domain or name", text: $filter)
-                    .accessibilityLabel("Filter by domain or name")
-                Toggle("Show values", isOn: $showValues)
-                    .disabled(cookies.isEmpty)
+            HStack(spacing: RillSpacing.section) {
+                WorkspaceFilterField(title: "Filter by domain or name", text: $filter)
+                Toggle(isOn: $showValues) {
+                    Label("Show values", systemImage: showValues ? "eye" : "eye.slash")
+                }.toggleStyle(.switch).controlSize(.small).disabled(cookies.isEmpty)
             }
-            if visible.isEmpty {
+            if matches.isEmpty {
                 RillToolEmpty(
                     title: cookies.isEmpty ? "No cookies saved" : "No matching cookies",
                     detail: cookies.isEmpty
                         ? "Send an HTTP request to a server that returns a Set-Cookie header."
                         : "Try another domain or cookie name.",
-                    icon: "tray"
+                    icon: cookies.isEmpty ? "tray" : "magnifyingglass"
                 ).rillToolPanel()
             } else {
                 RillScrollView {
-                    LazyVStack(alignment: .leading, spacing: 10) {
-                        ForEach(visible, id: \.self) { cookie in
+                    LazyVStack(alignment: .leading, spacing: 0) {
+                        ForEach(matches, id: \.self) { cookie in
+                            if cookie != matches.first { Divider() }
                             row(cookie)
                         }
-                    }.padding(.vertical, 2)
-                }
+                    }.padding(.horizontal, RillSpacing.section)
+                }.padding(.vertical, 4).rillToolPanel()
             }
             RillToolFooter {
-                Text("\(visible.count) of \(cookies.count) cookies · cleared when Rill quits")
-                    .font(.caption).foregroundStyle(.secondary)
+                Label(
+                    "\(matches.count) of \(cookies.count) cookies · cleared when Rill quits",
+                    systemImage: "clock"
+                )
+                .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                 Spacer()
                 Button("Clear all…", systemImage: "trash", role: .destructive) {
                     confirmingClear = true
@@ -80,23 +114,28 @@ struct CookieManagerView: View {
 
     private func row(_ cookie: HTTPCookie) -> some View {
         HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 5) {
-                Text(cookie.name).font(.headline).lineLimit(1)
-                Text(cookie.domain + cookie.path)
-                    .font(.system(.caption, design: .monospaced)).foregroundStyle(.secondary)
-                Text(eligibility(cookie)).font(.callout)
-                HStack {
+            VStack(alignment: .leading, spacing: 7) {
+                HStack(spacing: 10) {
+                    Text(cookie.name).font(.headline).lineLimit(1).truncationMode(.middle)
+                    Text(cookie.domain + cookie.path)
+                        .font(.system(.callout, design: .monospaced)).foregroundStyle(.secondary)
+                        .lineLimit(1).truncationMode(.middle).help(cookie.domain + cookie.path)
+                }
+                eligibility(cookie).font(.callout)
+                HStack(spacing: 14) {
                     if cookie.isSecure { Label("Secure", systemImage: "lock.fill") }
                     if cookie.isHTTPOnly { Label("HttpOnly", systemImage: "eye.slash") }
                     if let expires = cookie.expiresDate {
-                        Text("Expires \(expires.formatted(date: .abbreviated, time: .shortened))")
+                        Label(
+                            "Expires \(expires.formatted(date: .abbreviated, time: .shortened))",
+                            systemImage: "calendar")
                     } else {
-                        Text("Session cookie")
+                        Label("Session cookie", systemImage: "clock")
                     }
                 }.font(.caption).foregroundStyle(.secondary)
                 if showValues {
                     Text(cookie.value).font(.system(.callout, design: .monospaced))
-                        .textSelection(.enabled)
+                        .textSelection(.enabled).privacySensitive()
                 }
             }
             Spacer()
@@ -107,21 +146,32 @@ struct CookieManagerView: View {
                 Image(systemName: "trash")
             }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .icon))
                 .help("Delete cookie").accessibilityLabel("Delete cookie \(cookie.name)")
-        }.padding(12).rillToolPanel()
+        }.padding(.vertical, 14)
     }
 
-    private func eligibility(_ cookie: HTTPCookie) -> String {
-        guard let request, let target else { return "Select a request with a resolvable HTTP URL." }
+    private func eligibility(_ cookie: HTTPCookie) -> some View {
+        let status = scope(cookie)
+        return Label(
+            status.message, systemImage: status.matches ? "checkmark.circle" : "info.circle"
+        )
+        .foregroundStyle(status.matches ? RillPalette.accent : Color.secondary)
+    }
+
+    private func scope(_ cookie: HTTPCookie) -> (message: String, matches: Bool) {
+        guard let request, let target else {
+            return ("Select a request with a resolvable HTTP URL.", false)
+        }
         if request.headers.contains(where: { $0.enabled && $0.name.lowercased() == "cookie" }) {
-            return "The request’s Cookie header overrides automatic cookies."
+            return ("The request’s Cookie header overrides automatic cookies.", false)
         }
         switch jar.match(cookie, for: target) {
-        case .eligible: return "Matches the selected request"
-        case .differentHost: return "The request host is outside this cookie’s domain."
-        case .differentPath: return "The request path is outside this cookie’s path."
-        case .requiresHTTPS: return "This Secure cookie requires HTTPS."
-        case .expired: return "This cookie has expired."
-        case .excluded: return "The system cookie store excludes this cookie for the selected URL."
+        case .eligible: return ("Matches the selected request", true)
+        case .differentHost: return ("The request host is outside this cookie’s domain.", false)
+        case .differentPath: return ("The request path is outside this cookie’s path.", false)
+        case .requiresHTTPS: return ("This Secure cookie requires HTTPS.", false)
+        case .expired: return ("This cookie has expired.", false)
+        case .excluded:
+            return ("The system cookie store excludes this cookie for the selected URL.", false)
         }
     }
 

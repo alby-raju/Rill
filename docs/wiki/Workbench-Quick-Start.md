@@ -13,7 +13,7 @@ A request tells a server what to do. A response contains its answer. You'll crea
 
 1. Choose **New request**. If a collection picker appears, choose **Unfiled**. Choose **Blank request**.
 2. Leave the method at **GET**. Paste the copied address and append `/health`. Keep the `http://` prefix and the port number.
-3. Choose **Send** (⌘Return). You should see **200** and `{"ok":true}`. Open **Headers** to inspect the response details.
+3. Choose **Send** (⌘Return). You should see **200** and `{"ok":true}`. Open **Headers** to inspect the response details. New responses start on **Body**, including when you return from another request and send again.
 4. In **Checks**, set the expected status to `200` and send again. Confirm the check passes. Rill saves your changes automatically in the local workspace.
 
 Try changing the path to `/missing` and sending again. A **404** means the server answered but no route matched. The check should fail. Restore `/health` and send again.

@@ -779,6 +779,14 @@ final class HTTPTransportDelegate: NSObject, URLSessionDataDelegate, @unchecked 
         stream?.complete(error)
     }
 
+    // A request's trust policy belongs to its HTTPS origin. Proxy trust is separate.
+    func trustOverride(for space: URLProtectionSpace) -> TLSProfile? {
+        guard let profile, profile.mode != .system,
+            FileTLSConfiguration.matches(space, url: prepared.request.url)
+        else { return nil }
+        return profile
+    }
+
     func urlSession(
         _ session: URLSession, task: URLSessionTask,
         didReceive challenge: URLAuthenticationChallenge,
@@ -787,14 +795,7 @@ final class HTTPTransportDelegate: NSObject, URLSessionDataDelegate, @unchecked 
     ) {
         switch challenge.protectionSpace.authenticationMethod {
         case NSURLAuthenticationMethodServerTrust:
-            guard let profile, profile.mode != .system else {
-                completionHandler(.performDefaultHandling, nil)
-                return
-            }
-            if retryTarget != nil,
-                !FileTLSConfiguration.matches(challenge.protectionSpace, url: prepared.request.url)
-            {
-                // A proxy or a different protection space still uses system trust.
+            guard let profile = trustOverride(for: challenge.protectionSpace) else {
                 completionHandler(.performDefaultHandling, nil)
                 return
             }

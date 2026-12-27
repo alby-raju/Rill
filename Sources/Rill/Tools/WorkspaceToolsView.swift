@@ -88,12 +88,16 @@ struct WorkspaceToolsView: View {
                     Button("Initialize repository") {
                         perform {
                             try await WorkspaceGit.initialize(URL(fileURLWithPath: repository))
+                            try Task.checkCancellation()
                             result = "Repository initialized"
                         }
                     }
                     Button("Status", systemImage: "list.bullet") {
                         perform {
-                            result = try await WorkspaceGit.status(URL(fileURLWithPath: repository))
+                            let status = try await WorkspaceGit.status(
+                                URL(fileURLWithPath: repository))
+                            try Task.checkCancellation()
+                            result = status
                         }
                     }
                     Button("Export current workspace", systemImage: "square.and.arrow.up") {
@@ -118,8 +122,10 @@ struct WorkspaceToolsView: View {
                 TextField("Commit message", text: $commitMessage)
                 Button("Commit reviewed workspace.json and .gitignore") {
                     perform {
-                        result = try await WorkspaceGit.commit(
+                        let message = try await WorkspaceGit.commit(
                             URL(fileURLWithPath: repository), message: commitMessage)
+                        try Task.checkCancellation()
+                        result = message
                     }
                 }.disabled(busy || repository.isEmpty || commitMessage.isEmpty)
             }
@@ -273,6 +279,7 @@ struct WorkspaceToolsView: View {
                 }
             }
             do {
+                try Task.checkCancellation()
                 try await action()
                 try Task.checkCancellation()
             } catch {
@@ -299,9 +306,11 @@ struct WorkspaceToolsView: View {
         let port = UInt16(port)
         let lan = lan
         perform {
-            shareURL = try await server.start(
+            let url = try await server.start(
                 workspace: workspace, token: token, port: port, allowLAN: lan
-            ).absoluteString
+            )
+            try Task.checkCancellation()
+            shareURL = url.absoluteString
             result =
                 lan
                 ? "Listening on all IPv4 interfaces; recipients use this Mac's LAN address and selected port."
@@ -321,6 +330,7 @@ struct WorkspaceToolsView: View {
         perform {
             try await WorkspaceSharing.pull(
                 url, token: token, destination: target, allowPlaintextLAN: allow)
+            try Task.checkCancellation()
             result = "Sanitized copy saved with fresh identities; no existing file was overwritten."
         }
     }
@@ -386,6 +396,10 @@ struct WorkspaceToolsView: View {
         let id = generation
         operation?.cancel()
         operation = nil
+        result = ""
+        error = nil
+        token = ""
+        lan = false
         busy = true
         Task {
             await server.stop()

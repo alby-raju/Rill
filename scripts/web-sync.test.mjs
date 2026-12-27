@@ -81,6 +81,63 @@ test("conflicting edits pause live transfer until another review", async () => {
     assert.equal(local.sync.tag, tag);
 });
 
+test("sync reads a valid encrypted snapshot in chunks without a length header", async (t) => {
+    const { local, client } = fixture();
+    const doc = portable(local);
+    const bytes = new Uint8Array(
+        await (await envelope(key, name, doc, true)).arrayBuffer(),
+    );
+    t.mock.method(
+        globalThis,
+        "fetch",
+        async () =>
+            new Response(
+                new ReadableStream({
+                    start(controller) {
+                        controller.enqueue(bytes.subarray(0, 6));
+                        controller.enqueue(bytes.subarray(6, 19));
+                        controller.enqueue(bytes.subarray(19));
+                        controller.close();
+                    },
+                }),
+                { headers: { ETag: tag } },
+            ),
+    );
+    assert.deepEqual(await client.read(), { tag, doc });
+});
+
+test("sync cancels oversized snapshots before consuming the rest of the stream", async (t) => {
+    const { local, client } = fixture();
+    const original = structuredClone(local);
+    const chunk = new Uint8Array(1024 * 1024);
+    let headers, cancelled, pulls;
+    t.mock.method(
+        globalThis,
+        "fetch",
+        async () =>
+            new Response(
+                new ReadableStream({
+                    pull(controller) {
+                        if (++pulls > 34) throw Error("Read beyond the limit");
+                        controller.enqueue(chunk);
+                    },
+                    cancel() {
+                        cancelled = true;
+                    },
+                }),
+                { headers },
+            ),
+    );
+    for (const size of [undefined, "32", String(32 * 1024 * 1024 + 34)]) {
+        headers = size ? { "Content-Length": size } : {};
+        cancelled = false;
+        pulls = 0;
+        await assert.rejects(client.read(), /Snapshot exceeds limit/);
+        assert.equal(cancelled, true);
+        assert.deepEqual(local, original);
+    }
+});
+
 test("reviewed updates drop authorization, keep drafts and preserve a recovery copy", async () => {
     const { local, client } = fixture();
     const doc = portable(local);

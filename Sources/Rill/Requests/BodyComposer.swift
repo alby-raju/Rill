@@ -4,6 +4,17 @@ import SwiftUI
 struct BodyComposer: View {
     @EnvironmentObject private var store: WorkbenchStore
     @Binding var request: RequestDraft
+    @ViewState private var editing = false
+    @ViewState private var confirmingClear = false
+    private static let types = [
+        ("application/json", "JSON"), ("text/plain", "Text"),
+        ("application/xml", "XML"), ("text/yaml", "YAML"),
+        ("application/x-www-form-urlencoded", "Raw form"),
+    ]
+    private var contentLabel: String {
+        Self.types.first { $0.0 == request.contentType }?.1
+            ?? (request.contentType.isEmpty ? "Unspecified" : request.contentType)
+    }
     private var mode: Binding<RequestBodyMode> {
         Binding(
             get: { request.bodyMode ?? .text },
@@ -25,6 +36,7 @@ struct BodyComposer: View {
                     }
                 }
                 edited.selectBody(next, replaceAlternative: replace)
+                editing = false
                 request = edited
             })
     }
@@ -33,25 +45,27 @@ struct BodyComposer: View {
             HStack(spacing: RillSpacing.controls) {
                 Text("Body type").font(.callout.weight(.medium)).foregroundStyle(.secondary)
                     .fixedSize()
-                RillSelect(
+                RequestChoice(
                     title: "Body type", value: mode.wrappedValue.rawValue, selection: mode,
-                    size: .compact, options: RequestBodyMode.allCases.map { ($0, $0.rawValue) }
-                ).frame(minWidth: 106, maxWidth: RillControlWidth.selector)
+                    options: RequestBodyMode.allCases.map { ($0, $0.rawValue) }
+                ).frame(minWidth: 100, maxWidth: 144)
                 if mode.wrappedValue == .text { textOptions } else { Spacer(minLength: 0) }
             }.padding(.horizontal, RillSpacing.section)
             switch request.bodyMode {
             case .none?:
-                RillScrollView {
-                    RillNotice(
-                        text:
-                            "Only headers and parameters will be sent. Choose a payload type to add a body.",
-                        icon: "doc"
-                    ).padding(.horizontal, RillSpacing.section)
+                emptyBody(icon: "nosign", title: "No body") {
+                    Text("Only headers and parameters will be sent.")
+                        .font(.callout).foregroundStyle(.secondary)
                 }
             case .binary?:
                 RillScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
+                            Image(systemName: "doc.badge.arrow.up")
+                                .foregroundStyle(RillPalette.info).accessibilityHidden(true)
+                            Text(request.binaryFile?.path ?? "Select a file to send").lineLimit(2)
+                                .truncationMode(.middle).textSelection(.enabled)
+                            Spacer(minLength: 0)
                             Button("Select file…", systemImage: "paperclip") {
                                 let panel = NSOpenPanel()
                                 panel.canChooseDirectories = false
@@ -62,9 +76,7 @@ struct BodyComposer: View {
                                         store.error = error.localizedDescription
                                     }
                                 }
-                            }
-                            Text(request.binaryFile?.path ?? "No file selected").lineLimit(2)
-                                .truncationMode(.middle).textSelection(.enabled)
+                            }.buttonStyle(RillButtonStyle(size: .compact))
                         }
                         TextField(
                             "Content type",
@@ -93,51 +105,114 @@ struct BodyComposer: View {
                         get: { request.formFields ?? [] }, set: { request.editForm($0) }),
                     noun: "form field")
             default:
-                GeometryReader { viewport in
-                    RillScrollView {
-                        VStack(alignment: .leading, spacing: RillSpacing.controls) {
-                            CodeEditor(
-                                text: $request.body, contentType: request.contentType,
-                                completions: InputSuggestions.variables(in: store.environment),
-                                baseURL: store.editorLinkBase
-                            ).id(request.id).frame(minHeight: 155, maxHeight: .infinity)
-                            if request.bodyMode == nil && request.body.isEmpty {
-                                HStack {
-                                    Text("No payload will be sent.").font(.caption).foregroundStyle(
-                                        .secondary)
-                                    Spacer()
-                                    Button("Send empty text instead") { request.bodyMode = .text }
-                                        .buttonStyle(
-                                            RillButtonStyle(emphasis: .quiet, size: .compact))
-                                }
-                            }
-                        }.frame(minHeight: viewport.size.height).padding(
-                            .horizontal, RillSpacing.section)
-                    }
-                }
+                textBody
             }
         }.padding(.vertical, RillSpacing.section)
     }
 
-    private var textOptions: some View {
-        let types = [
-            ("application/json", "JSON"), ("text/plain", "Text"),
-            ("application/xml", "XML"), ("text/yaml", "YAML"),
-            ("application/x-www-form-urlencoded", "Raw form"),
-        ]
-        let known = types.first { $0.0 == request.contentType }
-        let current =
-            known ?? (
-                request.contentType,
-                request.contentType.isEmpty ? "Unspecified" : request.contentType
-            )
-        return HStack(spacing: RillSpacing.controls) {
-            RillSelect(
-                title: "Content type", value: current.1,
-                selection: $request.contentType, size: .compact,
-                options: known == nil ? types + [current] : types
-            ).frame(minWidth: 86, maxWidth: 125)
-            Spacer(minLength: 0)
+    private func emptyBody<Footer: View>(
+        icon: String, title: String, edit: (() -> Void)? = nil,
+        @ViewBuilder footer: @escaping () -> Footer
+    ) -> some View {
+        let message = VStack(spacing: RillSpacing.controls) {
+            Image(systemName: icon).font(.system(size: 26, weight: .light))
+                .accessibilityHidden(true)
+            Text(title)
+        }
+        return GeometryReader { viewport in
+            RillScrollView {
+                VStack(spacing: RillSpacing.controls) {
+                    if let edit {
+                        Button(action: edit) { message.contentShape(Rectangle()) }
+                            .buttonStyle(.plain).accessibilityLabel("Edit request body")
+                            .accessibilityHint(title)
+                    } else {
+                        message
+                    }
+                    footer()
+                }
+                .foregroundStyle(.secondary).multilineTextAlignment(.center)
+                .padding(.horizontal, RillSpacing.section)
+                .frame(maxWidth: .infinity, minHeight: viewport.size.height)
+            }
+        }
+    }
+
+    private var sendEmpty: some View {
+        Button("Send empty text instead") {
+            request.bodyMode = .text
+            editing = true
+        }
+        .font(.callout.weight(.medium)).foregroundStyle(RillPalette.accent)
+        .buttonStyle(.plain)
+    }
+    @ViewBuilder private var textBody: some View {
+        if !editing && request.bodyMode == nil && request.body.isEmpty {
+            emptyBody(icon: "doc", title: "No payload will be sent.", edit: { editing = true }) {
+                sendEmpty
+            }
+            .contentShape(Rectangle())
+            .onTapGesture { editing = true }
+            .help("Click to edit the request body")
+        } else {
+            textEditor
+        }
+    }
+
+    private var textEditor: some View {
+        GeometryReader { viewport in
+            RillScrollView {
+                VStack(alignment: .leading, spacing: RillSpacing.controls) {
+                    CodeEditor(
+                        text: $request.body, contentType: request.contentType,
+                        completions: InputSuggestions.variables(in: store.environment),
+                        baseURL: store.editorLinkBase,
+                        requestHeader: .init(title: contentLabel, icon: "curlybraces"),
+                        focusOnAppear: editing
+                    ).frame(minHeight: 134, maxHeight: .infinity)
+                    HStack {
+                        if request.body.isEmpty && request.bodyMode == nil {
+                            Text("No payload will be sent.")
+                            Spacer()
+                            sendEmpty
+                        } else {
+                            Button("Clear body") { confirmingClear = true }
+                                .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
+                            Spacer()
+                            Text(
+                                request.body.isEmpty
+                                    ? "Empty text will be sent."
+                                    : "\(request.body.utf8.count) bytes"
+                            ).monospacedDigit()
+                        }
+                    }.font(.callout).foregroundStyle(.secondary)
+                }.frame(minHeight: viewport.size.height).padding(.horizontal, RillSpacing.section)
+            }
+        }
+        // Once open, keep the editor and undo stack when deleting the final character.
+        .onAppear { editing = true }
+        .rillConfirmationDialog(
+            "Clear request body?", message: "This removes the raw text from this request.",
+            icon: "trash", isPresented: $confirmingClear, actionTitle: "Clear body",
+            role: .destructive
+        ) {
+            var edited = request
+            edited.body = ""
+            edited.bodyMode = nil
+            request = edited
+            editing = false
+        }
+    }
+
+    @ViewBuilder private var textOptions: some View {
+        let types = Self.types
+        let known = types.contains { $0.0 == request.contentType }
+        RequestChoice(
+            title: "Content type", value: contentLabel, selection: $request.contentType,
+            options: known ? types : types + [(request.contentType, contentLabel)]
+        ).frame(minWidth: 82, maxWidth: 114)
+        Spacer(minLength: 0)
+        if request.contentType == "application/json" {
             Button {
                 do { request.body = try JSONTextFormatter.pretty(request.body) } catch {
                     store.error = error.localizedDescription
@@ -147,9 +222,9 @@ struct BodyComposer: View {
                     Label("Format JSON", systemImage: "text.alignleft").fixedSize()
                     Image(systemName: "text.alignleft")
                 }
-            }.buttonStyle(RillButtonStyle(size: .compact))
+            }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
                 .help("Format JSON").accessibilityLabel("Format JSON")
-                .disabled(request.contentType != "application/json")
+                .disabled(request.body.isEmpty)
         }
     }
 }

@@ -39,13 +39,17 @@ struct DeviceContextPanel: View {
         let usage = chat.usage
         RillSection(
             title: issue == nil ? "Ready on this Mac" : "Apple Intelligence unavailable",
-            subtitle: issue ?? "Chat works offline. There’s no daily or monthly message quota.",
-            icon: issue == nil ? "checkmark.circle" : "info.circle"
+            subtitle: issue ?? "The on-device model works offline.",
+            icon: issue == nil ? "cpu" : "info.circle"
         ) {
             if issue == nil {
                 if let capacity = usage?.capacity ?? AgentSettings.deviceCapacity {
-                    VStack(alignment: .leading, spacing: 7) {
-                        HStack {
+                    VStack(alignment: .leading, spacing: 9) {
+                        Divider()
+                        HStack(spacing: 10) {
+                            Image(systemName: "gauge.with.dots.needle.50percent")
+                                .foregroundStyle(RillPalette.info).frame(width: 20)
+                                .accessibilityHidden(true)
                             Text(
                                 usage.map {
                                     ($0.complete ? "Last call" : "Current call") + " · " + $0.stage
@@ -53,19 +57,24 @@ struct DeviceContextPanel: View {
                             )
                             .fontWeight(.medium)
                             Spacer()
-                            if let usage {
-                                Text("\(usage.used) / \(capacity) tokens").monospacedDigit()
-                            } else {
-                                Text("\(capacity) tokens per call").monospacedDigit()
+                            HStack(spacing: 6) {
+                                Text(
+                                    usage.map { "\($0.used.formatted()) / \(capacity.formatted())" }
+                                        ?? capacity.formatted()
+                                )
+                                .font(.system(.body, design: .monospaced).weight(.medium))
+                                .foregroundStyle(RillPalette.accent)
+                                Text(usage == nil ? "tokens per call" : "tokens").foregroundStyle(
+                                    .secondary)
                             }
-                        }
+                        }.accessibilityElement(children: .combine)
                         if let usage {
                             ProgressView(value: usage.fraction).accessibilityLabel("Context used")
                                 .tint(RillPalette.accent)
                             Text(usage.detail).font(.caption).foregroundStyle(.secondary)
                         }
                         Text(
-                            "Each call starts fresh. Instructions, input and output share the limit. One message can use separate calls to understand it and write the reply."
+                            "Each call starts fresh. Instructions, input and output share the limit. Rill may use separate calls to understand a message and write the reply."
                         )
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }.font(.callout)

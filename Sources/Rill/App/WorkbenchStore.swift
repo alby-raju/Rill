@@ -166,10 +166,9 @@ import UniformTypeIdentifiers
 
     func closeSettings() {
         settingsSection = nil
-        if agentChatVisible { agentChatLaunch = UUID() }
     }
 
-    let agentChat = AgentChat()
+    let agentChat: AgentChat
     @Published private(set) var agentChatLaunch = UUID()
     @Published private(set) var agentChatVisible = false
     @Published var agentChatExpanded = false
@@ -357,6 +356,10 @@ import UniformTypeIdentifiers
                     0
                 ]
                 .appendingPathComponent("Rill"))
+        agentChat = AgentChat(
+            library: ChatLibrary(
+                directory: preview == nil && !InstallationCheck.enabled ? directory : nil,
+                preferences: preferences))
         historyArchive = ExchangeHistory(
             url: directory.appendingPathComponent("exchange-history.json"))
         followSameOriginRedirects =
@@ -388,6 +391,10 @@ import UniformTypeIdentifiers
                     request.body = #"{"name":"Alex Morgan","email":"alex@example.test"}"#
                     request.auth = preview == "auth" ? .bearer : .none
                     if preview.hasPrefix("response-") {
+                        if preview == "response-passed" {
+                            request.url =
+                                "https://api.example.test:8443/v1/customers?page=2&limit=10"
+                        }
                         request.name =
                             preview == "response-failed"
                             ? "Intentional assertion failure" : "Inspect a response"
@@ -403,6 +410,7 @@ import UniformTypeIdentifiers
                     selection = request.id
                     if preview.hasPrefix("response-") {
                         response = RillPreview.response(for: request, state: preview)
+                        sampleResponseID = response?.id
                     }
                 }
                 if ["tabs-close", "tabs-menu-close"].contains(preview) {
@@ -521,6 +529,7 @@ import UniformTypeIdentifiers
             importing = false
             return false
         }
+        await agentChat.library.flush()
         await mockSessions.stopAll()
         return true
     }
@@ -908,6 +917,8 @@ import UniformTypeIdentifiers
         }
     }
     #if DEBUG
+        // Only the preloaded example should open on a review-specific tab.
+        private(set) var sampleResponseID: UUID?
         /// Sample sessions never open a workspace revision or a Keychain-backed checkpoint.
         var failNextSampleSave = false
         private func validateSample(_ updated: Workspace) async throws {
@@ -924,6 +935,7 @@ import UniformTypeIdentifiers
         }
     #endif
     func flushPendingChanges() async -> Bool {
+        await agentChat.library.flush()
         guard await saveWorkspaceNow(), await checkpoint() else { return false }
         await mockSessions.stopAll()
         return true
@@ -1010,7 +1022,8 @@ import UniformTypeIdentifiers
                 recordResponse(exchange, context: context)
                 if responseSettings.recordSnapshots && historyAvailable {
                     do {
-                        try await historyArchive.record(exchange, settings: responseSettings)
+                        try await historyArchive.record(
+                            exchange, settings: responseSettings, context: context)
                         historyStatus = "Durable snapshots enabled"
                     } catch {
                         historyAvailable = false
@@ -1177,7 +1190,7 @@ import UniformTypeIdentifiers
                     ?? NamedSecret(name: profile.secretName)
                 // Persist the token only to Keychain; metadata below contains no token bytes.
                 try await secretVault.set(token.accessToken, for: secret)
-                secretRevision = UUID()
+                invalidateSecretContext()
                 try Task.checkCancellation()
                 if !(workspace.namedSecrets ?? []).contains(where: { $0.id == secret.id }) {
                     if workspace.namedSecrets == nil { workspace.namedSecrets = [] }
@@ -1206,6 +1219,13 @@ import UniformTypeIdentifiers
             }
         }
     }
+    // Rotating a Keychain value can leave workspace metadata unchanged. Keep the
+    // historical exchange, but never restore it as a response under new credentials.
+    func invalidateSecretContext() {
+        secretRevision = UUID()
+        responseIDs.removeAll()
+        response = nil
+    }
     func setNamedSecret(name: String, value: String, replacing id: UUID? = nil) {
         guard canEdit, persistenceAvailable else { return }
         let secret = (workspace.namedSecrets ?? []).first { $0.id == id } ?? NamedSecret(name: name)
@@ -1227,7 +1247,7 @@ import UniformTypeIdentifiers
             defer { importing = false }
             do {
                 try await secretVault.set(value, for: secret)
-                secretRevision = UUID()
+                invalidateSecretContext()
                 if !(workspace.namedSecrets ?? []).contains(where: { $0.id == secret.id }) {
                     if workspace.namedSecrets == nil { workspace.namedSecrets = [] }
                     workspace.namedSecrets?.append(secret)
@@ -1243,7 +1263,7 @@ import UniformTypeIdentifiers
             defer { importing = false }
             do {
                 try await secretVault.delete(secret)
-                secretRevision = UUID()
+                invalidateSecretContext()
                 workspace.namedSecrets?.removeAll { $0.id == secret.id }
             } catch { self.error = error.localizedDescription }
         }

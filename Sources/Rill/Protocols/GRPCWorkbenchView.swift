@@ -33,7 +33,9 @@ struct GRPCWorkbenchView: View {
     @ViewState<String?> private var error: String?
     @ViewState<UUID> private var generation = UUID()
     @ViewState<Task<Void, Never>?> private var operation: Task<Void, Never>?
-    private var selected: ProtobufMethod? { schema?.methods.first { $0.id == selection } }
+    private var selected: ProtobufMethod? {
+        schema?.methods.first { $0.id == selection && (mode == nil || $0.mode == mode) }
+    }
     private var streamingInput: Bool {
         selected?.mode == .clientStreaming || selected?.mode == .bidirectional
     }
@@ -152,9 +154,19 @@ struct GRPCWorkbenchView: View {
             .onDisappear { stop() }
             .onChange(of: selection) { _, _ in
                 stop()
+                clearTimeline()
                 message = "{}"
             }
-            .onChange(of: mode) { _, _ in stop() }
+            .onChange(of: mode) {
+                stop()
+                // Filtering out a method must not discard its unsent message.
+                if selected == nil { clearTimeline() }
+            }
+    }
+    private func clearTimeline() {
+        records = []
+        bytes = 0
+        error = nil
     }
     private var connectionControls: some View {
         HStack(spacing: RillSpacing.controls) {

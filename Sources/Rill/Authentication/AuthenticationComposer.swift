@@ -8,33 +8,24 @@ struct AuthenticationComposer: View {
     var body: some View {
         GeometryReader { viewport in
             let available = viewport.size.width - 2 * RillSpacing.section
-            let columns = available >= 700
-            let securityWidth = columns ? max(320, available * 0.4) : available
-            let authWidth = columns ? available - securityWidth - 12 : available
-            let size: RillControlSize = viewport.size.height < 360 ? .compact : .standard
-            let layout =
-                columns
-                ? AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-                : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+            let size: RillControlSize = viewport.size.height < 270 ? .compact : .standard
             RillScrollView {
-                layout {
-                    authentication(width: authWidth, size: size)
-                    security(size: size)
-                        .frame(width: columns ? securityWidth : nil)
+                VStack(alignment: .leading, spacing: RillSpacing.section) {
+                    authentication(width: available, size: size)
+                    Divider()
+                    security(width: available)
                 }
                 .padding(.horizontal, RillSpacing.section)
                 .padding(.vertical, 12)
             }
-
             .rillControls(size: size)
         }
     }
 
     private func authentication(width: CGFloat, size: RillControlSize) -> some View {
-        let pair =
-            width >= 530
-            ? AnyLayout(HStackLayout(spacing: RillSpacing.section))
-            : AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+        let selectorWidth: CGFloat = 205
+        let paired = width >= 2 * selectorWidth + 32
+        let inlineHint = width >= 665
         return VStack(alignment: .leading, spacing: 10) {
             heading("Authentication", icon: "key.horizontal", manage: "Manage profiles and secrets")
             {
@@ -43,53 +34,66 @@ struct AuthenticationComposer: View {
             if let group = store.workspace.collections.first(where: {
                 $0.id == request.collectionID
             }) {
-                Toggle(
-                    "Use collection authentication",
-                    isOn: Binding(
-                        get: { request.usesCollectionAuth },
-                        set: { enabled in
-                            var edited = request
-                            edited.inheritsCollectionAuth = enabled
-                            edited.authProfileID = enabled ? group.authProfileID : nil
-                            request = edited
-                        })
-                ).frame(minHeight: size.height)
-                if request.usesCollectionAuth {
-                    Text(
-                        group.authProfileID.map { id in
-                            store.workspace.authProfiles?.first(where: { $0.id == id })?.name
-                                ?? "Missing profile"
-                        } ?? "No authentication configured for this collection"
-                    ).font(.callout).foregroundStyle(.secondary)
+                line(horizontal: width >= 550) {
+                    Toggle(
+                        "Use collection authentication",
+                        isOn: Binding(
+                            get: { request.usesCollectionAuth },
+                            set: { enabled in
+                                var edited = request
+                                edited.inheritsCollectionAuth = enabled
+                                edited.authProfileID = enabled ? group.authProfileID : nil
+                                request = edited
+                            })
+                    ).toggleStyle(.switch).controlSize(.small)
+                    if request.usesCollectionAuth {
+                        let name =
+                            group.authProfileID.map { id in
+                                store.workspace.authProfiles?.first(where: { $0.id == id })?.name
+                                    ?? "Missing profile"
+                            } ?? "No authentication configured for this collection"
+                        Text(name).font(.callout).foregroundStyle(.secondary)
+                            .lineLimit(1).truncationMode(.middle).help(name)
+                    }
                 }
             }
             if request.collectionID == nil || !request.usesCollectionAuth {
-                pair {
-                    row("Profile") {
-                        profileSelector(size: size)
-                    }
+                line(horizontal: paired) {
+                    profileSelector.frame(width: paired ? selectorWidth : nil)
                     if request.authProfileID == nil {
-                        row("Method") {
-                            RillSelect(
-                                title: "Authentication method", value: request.auth.rawValue,
-                                selection: $request.auth, size: size,
-                                options: AuthKind.allCases.map { ($0, $0.rawValue) })
-                        }
+                        RequestChoice(
+                            title: "Authentication method", value: request.auth.rawValue,
+                            selection: $request.auth, icon: "key.horizontal",
+                            options: AuthKind.allCases.map { ($0, $0.rawValue) }
+                        ).frame(width: paired ? selectorWidth : nil)
+                        if inlineHint && request.auth == .none { noAuthentication }
+                    } else if let profile = store.workspace.authProfiles?.first(where: {
+                        $0.id == request.authProfileID
+                    }) {
+                        Text(profile.oauth == nil ? profile.kind.rawValue : "OAuth 2.0")
+                            .font(.callout).foregroundStyle(.secondary)
+                            .help(
+                                "This profile supplies authentication. Request-specific settings are inactive."
+                            )
                     }
                 }
                 if request.authProfileID == nil {
-                    credentials(pair: pair, size: size)
-                } else {
-                    detail(
-                        "This profile supplies authentication. Rill keeps your request-specific settings inactive.",
-                        icon: "key.horizontal")
+                    if request.auth == .none {
+                        if !inlineHint { noAuthentication }
+                    } else {
+                        credentials(width: width, size: size)
+                    }
                 }
             }
         }
-        .padding(12).frame(maxWidth: .infinity, alignment: .leading).rillToolPanel()
     }
 
-    private func profileSelector(size: RillControlSize) -> some View {
+    private var noAuthentication: some View {
+        Text("No authentication is added.").font(.callout).foregroundStyle(.secondary)
+            .help("You can still set headers manually.")
+    }
+
+    private var profileSelector: some View {
         let profiles = store.workspace.authProfiles ?? []
         let profile = profiles.first { $0.id == request.authProfileID }
         var options: [(UUID?, String)] = [(nil, "Request-specific auth")]
@@ -97,25 +101,27 @@ struct AuthenticationComposer: View {
         if let id = request.authProfileID, profile == nil {
             options.append((id, "Missing profile"))
         }
-        return RillSelect(
+        return RequestChoice(
             title: "Authentication profile",
             value: request.authProfileID == nil
                 ? "Request-specific auth" : profile?.name ?? "Missing profile",
-            selection: $request.authProfileID, size: size, options: options)
+            selection: $request.authProfileID, icon: "person", options: options)
     }
 
-    @ViewBuilder private func credentials(pair: AnyLayout, size: RillControlSize) -> some View {
-        if request.auth == .apiKey {
-            pair {
-                row("Key") {
+    private func credentials(width: CGFloat, size: RillControlSize) -> some View {
+        let apiKey = request.auth == .apiKey
+        let credentialTitle = request.auth == .basic ? "Password" : apiKey ? "Value" : "Token"
+        return line(horizontal: width >= (apiKey ? 650 : 460), alignment: .bottom) {
+            if apiKey {
+                field("Key name", icon: "key.horizontal") {
                     TextField(
                         "API key name",
                         text: Binding(
                             get: { request.apiKeyName ?? "" },
                             set: { request.apiKeyName = $0 }))
                 }
-                row("Send in") {
-                    RillSelect(
+                field("Location", icon: "mappin") {
+                    RequestChoice(
                         title: "API key location",
                         value: (request.apiKeyLocation ?? .header).rawValue,
                         selection: Binding(
@@ -124,32 +130,53 @@ struct AuthenticationComposer: View {
                         options: APIKeyLocation.allCases.map { ($0, $0.rawValue) })
                 }
             }
-        }
-        if request.auth != .none {
-            pair {
-                if request.auth == .basic {
-                    row("Username") {
-                        TextField("Username", text: $request.username)
-                    }
-                }
-                row(request.auth == .basic ? "Password" : "Token") {
-                    SecureField(
-                        request.auth == .basic
-                            ? "Password or {{secret:name}}" : "Token or {{secret:name}}",
-                        text: $request.credential)
+            if request.auth == .basic {
+                field("Username", icon: "person") {
+                    TextField("Username", text: $request.username)
                 }
             }
-            detail(
-                "Credentials stay in macOS Keychain. Use {{secret:name}} for a named secret.",
-                icon: "lock.shield")
-        } else {
-            detail(
-                "No authentication is added. You can still set headers manually.", icon: "lock.open"
-            )
+            field(credentialTitle, icon: "lock") {
+                RequestInput(size: size, trailing: 3) {
+                    SecureField("\(credentialTitle) or {{secret:name}}", text: $request.credential)
+                        .privacySensitive()
+                        .accessibilityLabel(credentialTitle)
+                        .accessibilityHint(
+                            "Credentials stay in macOS Keychain. Use {{secret:name}} for a named secret."
+                        )
+                } accessory: {
+                    secretMenu
+                }
+            }
         }
     }
 
-    private func security(size: RillControlSize) -> some View {
+    /// Insert only a reference. Rendering this menu never looks up Keychain values.
+    private var secretMenu: some View {
+        RillMenu {
+            if let secrets = store.workspace.namedSecrets, !secrets.isEmpty {
+                ForEach(secrets) { secret in
+                    let reference = "{{secret:\(secret.name)}}"
+                    Button(
+                        request.credential.isEmpty
+                            ? "Use \(reference)" : "Replace with \(reference)"
+                    ) {
+                        request.credential = reference
+                    }
+                }
+                Divider()
+            }
+            Button("Manage profiles and secrets…") { store.showAuthentication = true }
+        } label: {
+            Image(systemName: "curlybraces").foregroundStyle(.secondary)
+        }
+        .rillMenu(size: .compactIcon)
+        .accessibilityLabel("Use a named secret")
+        .help(
+            "Replace this credential with a named secret reference. Credentials stay in macOS Keychain."
+        )
+    }
+
+    private func security(width: CGFloat) -> some View {
         let profiles = store.workspace.tlsProfiles ?? []
         let profile = profiles.first { $0.id == request.tlsProfileID }
         var options: [(UUID?, String)] = [(nil, "System trust · recommended")]
@@ -161,53 +188,81 @@ struct AuthenticationComposer: View {
             options.append((id, "Missing TLS profile"))
         }
         return VStack(alignment: .leading, spacing: 10) {
-            heading("Connection security", icon: "lock.shield", manage: "Manage TLS profiles") {
+            heading(
+                "TLS profile",
+                icon: profile?.mode == .insecure ? "exclamationmark.shield" : "checkmark.shield",
+                manage: "Manage TLS profiles"
+            ) {
                 store.showTLS = true
             }
-            row("TLS profile") {
-                RillSelect(
+            line(horizontal: width >= 540) {
+                RequestChoice(
                     title: "TLS profile",
                     value: request.tlsProfileID == nil
                         ? "System trust" : profile?.name ?? "Missing TLS profile",
-                    selection: $request.tlsProfileID, size: size, options: options)
-            }
-            if profile?.mode == .insecure {
-                Label(
-                    "Certificate and hostname verification are disabled.",
-                    systemImage: "exclamationmark.shield"
-                ).font(.callout).foregroundStyle(.red)
-            } else {
-                detail("Certificate verification is enabled by default.", icon: "checkmark.shield")
+                    selection: $request.tlsProfileID, icon: "shield", options: options
+                ).frame(width: width >= 540 ? 205 : nil)
+                trustDescription(profile)
+                    .font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .padding(12).frame(maxWidth: .infinity, alignment: .leading).rillToolPanel()
+    }
+
+    @ViewBuilder private func trustDescription(_ profile: TLSProfile?) -> some View {
+        if profile?.mode == .insecure {
+            Label(
+                "Certificate and hostname verification are disabled.",
+                systemImage: "exclamationmark.shield"
+            ).foregroundStyle(RillPalette.destructive)
+        } else if request.tlsProfileID != nil && profile == nil {
+            Label("Choose an available TLS profile.", systemImage: "exclamationmark.shield")
+                .foregroundStyle(RillPalette.destructive)
+        } else {
+            let custom = profile?.mode == .custom
+            Label {
+                Text(
+                    custom
+                        ? "Uses custom trust certificates." : "Uses the system certificate store."
+                )
+                .foregroundStyle(.secondary)
+            } icon: {
+                Image(systemName: "lock").foregroundStyle(RillPalette.accent)
+            }
+        }
     }
 
     private func heading(
         _ title: String, icon: String, manage: String, action: @escaping () -> Void
     ) -> some View {
-        HStack(spacing: RillSpacing.controls) {
-            Image(systemName: icon).foregroundStyle(RillPalette.accent).accessibilityHidden(true)
+        HStack(spacing: 4) {
+            Image(systemName: icon).foregroundStyle(RillPalette.info).frame(width: 22)
+                .accessibilityHidden(true)
             Text(title).font(.headline).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
-            Button("Manage…", action: action)
+            Button("Manage…", systemImage: "slider.horizontal.3", action: action)
                 .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
                 .accessibilityLabel(manage).help(manage)
         }
     }
 
-    private func detail(_ text: String, icon: String) -> some View {
-        Label(text, systemImage: icon).font(.callout).foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+    private func field<Control: View>(
+        _ title: String, icon: String, @ViewBuilder control: () -> Control
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            RequestFieldTitle(title: title, icon: icon)
+            control().font(.system(.callout, design: .monospaced))
+        }
     }
 
-    private func row<Control: View>(_ title: String, @ViewBuilder control: () -> Control)
-        -> some View
-    {
-        HStack(spacing: RillSpacing.controls) {
-            Text(title).font(.callout.weight(.medium)).foregroundStyle(.secondary)
-                .frame(width: 68, alignment: .leading)
-            control().frame(maxWidth: .infinity)
-        }
+    private func line<Content: View>(
+        horizontal: Bool, alignment: VerticalAlignment = .center,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        let layout =
+            horizontal
+            ? AnyLayout(HStackLayout(alignment: alignment, spacing: RillSpacing.section))
+            : AnyLayout(VStackLayout(alignment: .leading, spacing: 10))
+        return layout(content)
     }
 }

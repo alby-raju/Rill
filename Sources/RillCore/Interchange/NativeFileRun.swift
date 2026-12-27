@@ -175,6 +175,16 @@ public struct NativeFileRun: Sendable {
         let secrets = NamedSecretResolver(
             catalog: catalog, credentials: TransientCredentials(values: values),
             processEnvironment: processEnvironment.filter { $0.key.hasPrefix("RILL_SECRET_") })
+        // Flattening variables for execution loses field metadata. Keep mask flags on
+        // the public snapshot used by Ask Rill's credential warning and HTTPS policy.
+        var environment = WorkflowEngine.environment(variables)
+        if let inherited {
+            let masked = SharedVariables.maskedNames(in: [inherited])
+            for i in environment.variables.indices
+            where masked.contains(environment.variables[i].name) {
+                environment.variables[i].isMasked = true
+            }
+        }
         return Self(
             requests: requests, selectedCollectionID: collectionID,
             selectedEnvironmentID: environmentID,
@@ -184,7 +194,7 @@ public struct NativeFileRun: Sendable {
                 uniqueKeysWithValues: workspace.requests.enumerated().map {
                     ($0.element.id.uuidString, "/requests/\($0.offset)")
                 }),
-            environment: WorkflowEngine.environment(variables),
+            environment: environment,
             secrets: secrets,
             profiles: profiles, tlsProfiles: tlsProfiles, definitions: definitions,
             iterationData: iterationData,

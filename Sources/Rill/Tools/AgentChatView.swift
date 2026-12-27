@@ -130,8 +130,15 @@ struct AgentChatView: View {
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var settings = AgentSettings.shared
     @ObservedObject var chat: AgentChat
+    @ObservedObject private var library: ChatLibrary
+    @ViewState private var browsing = false
     @ViewState private var dragging = false
     @FocusState private var composing: Bool
+
+    init(chat: AgentChat) {
+        self.chat = chat
+        library = chat.library
+    }
 
     private var welcome: Bool { chat.messages.isEmpty && !chat.busy }
     private var canSend: Bool { !chat.locked && !chat.empty }
@@ -140,36 +147,40 @@ struct AgentChatView: View {
         VStack(spacing: 0) {
             header
             Divider()
-            VStack(spacing: 0) {
-                if welcome {
-                    Spacer(minLength: 8)
-                    introduction
-                    Spacer(minLength: 18)
-                } else {
-                    conversation
-                }
-                if !chat.busy && chat.plan == nil && chat.review == nil {
-                    composer
-                        .disabled(chat.attaching)
-                        .padding(.horizontal, inset)
+            if browsing {
+                ChatHistoryView(library: library, expanded: expanded)
+            } else {
+                VStack(spacing: 0) {
                     if welcome {
-                        prompts.padding(.top, 18)
-                            .opacity(chat.empty ? 1 : 0)
-                            .disabled(!chat.empty)
-                            .accessibilityHidden(!chat.empty)
                         Spacer(minLength: 8)
+                        introduction
+                        Spacer(minLength: 18)
+                    } else {
+                        conversation
                     }
+                    if !chat.busy && chat.plan == nil && chat.review == nil {
+                        composer
+                            .disabled(chat.attaching)
+                            .padding(.horizontal, inset)
+                        if welcome {
+                            prompts.padding(.top, 18)
+                                .opacity(chat.empty ? 1 : 0)
+                                .disabled(!chat.empty)
+                                .accessibilityHidden(!chat.empty)
+                            Spacer(minLength: 8)
+                        }
+                    }
+                    footer
                 }
-                footer
+                .frame(maxWidth: 940, maxHeight: .infinity)
             }
-            .frame(maxWidth: 940, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(ChatWindowAnchor(view: anchor).allowsHitTesting(false))
         .background {
             ZStack {
                 RillPalette.chrome
-                if welcome {
+                if welcome && !browsing {
                     RadialGradient(
                         colors: [RillPalette.info.opacity(0.09), .clear],
                         center: UnitPoint(x: 0.5, y: 0.32), startRadius: 0, endRadius: 310)
@@ -177,7 +188,7 @@ struct AgentChatView: View {
             }
         }
         .overlay {
-            if dragging && !chat.locked {
+            if !browsing && dragging && !chat.locked {
                 RoundedRectangle(cornerRadius: 18)
                     .fill(.ultraThinMaterial)
                     .overlay(
@@ -192,16 +203,24 @@ struct AgentChatView: View {
             }
         }
         .dropDestination(for: URL.self) { urls, _ in
-            guard !chat.locked, !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
+            guard !browsing, !chat.locked, !urls.isEmpty, urls.allSatisfy(\.isFileURL) else {
+                return false
+            }
             chat.attach(urls)
             return true
         } isTargeted: {
             dragging = $0
         }
         .task(id: store.agentChatLaunch) {
+            // An explicit launch (including Test with AI) always shows the live
+            // conversation. Dismissing Settings only restores keyboard focus.
+            browsing = false
             await Task.yield()
-            guard !Task.isCancelled else { return }
-            composing = true
+            guard !Task.isCancelled, store.settingsSection == nil else { return }
+            composing = !chat.locked
+        }
+        .onChange(of: store.settingsSection) {
+            if store.settingsSection == nil && !browsing && !chat.locked { composing = true }
         }
         .onAppear {
             #if DEBUG
@@ -217,11 +236,22 @@ struct AgentChatView: View {
                 store.closeSettings()
                 return
             }
-            if expanded { toggleSize() } else { store.closeAgentChat() }
+            if browsing {
+                toggleHistory()
+            } else if expanded {
+                toggleSize()
+            } else {
+                store.closeAgentChat()
+            }
         }
         .onChange(of: chat.locked) { _, locked in
-            if !locked && store.settingsSection == nil { composing = true }
+            if !browsing && !locked && store.settingsSection == nil { composing = true }
         }
+    }
+
+    private func toggleHistory() {
+        browsing.toggle()
+        composing = !browsing && !chat.locked
     }
 
     private func toggleSize() {
@@ -235,32 +265,43 @@ struct AgentChatView: View {
 
     private var header: some View {
         HStack(spacing: 5) {
-            Image(systemName: "sparkles").font(.title2).foregroundStyle(spectrum)
-                .padding(.trailing, 3)
-            Text("Ask Rill").font(.system(size: 16, weight: .semibold))
-            Spacer(minLength: 4)
-            Button(action: openAgentSettings) {
-                HStack(spacing: 5) {
-                    Image(systemName: "gearshape")
-                    Text(settings.isConfigured ? "AI settings" : "Set up AI")
+            if browsing {
+                Button("Back to chat", systemImage: "chevron.left", action: toggleHistory)
+                    .help("Back to chat").rillControlProbe("chat.back")
+                Text("Chat history").font(.system(size: 16, weight: .semibold))
+                Spacer()
+            } else {
+                Image(systemName: "sparkles").font(.title2).foregroundStyle(spectrum)
+                    .padding(.trailing, 3)
+                Text("Ask Rill").font(.system(size: 16, weight: .semibold))
+                Spacer(minLength: 4)
+                Button(action: openAgentSettings) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "gearshape")
+                        Text(settings.isConfigured ? "AI settings" : "Set up AI")
+                    }
+                    .fixedSize().font(.callout.weight(.medium))
+                    .foregroundStyle(RillPalette.accent)
+                    .padding(.horizontal, 10).frame(height: 30)
+                    .background(RillPalette.accent.opacity(0.10), in: Capsule())
                 }
-                .fixedSize().font(.callout.weight(.medium))
-                .foregroundStyle(RillPalette.accent)
-                .padding(.horizontal, 10).frame(height: 30)
-                .background(RillPalette.accent.opacity(0.10), in: Capsule())
-            }
-            .buttonStyle(RillInlineButtonStyle(radius: 15))
-            .help("Configure IBM Bob or Apple Intelligence in Settings → AI agents")
-            .rillControlProbe("chat.settings")
-            if !chat.messages.isEmpty || chat.attachments.collection != nil
-                || chat.attachments.environment != nil
-            {
-                Button("New chat", systemImage: "square.and.pencil") {
-                    chat.reset()
-                    composing = true
+                .buttonStyle(RillInlineButtonStyle(radius: 15))
+                .help("Configure IBM Bob or Apple Intelligence in Settings → AI agents")
+                .rillControlProbe("chat.settings")
+                Button("Chat history", systemImage: "clock.arrow.circlepath", action: toggleHistory)
+                    .help("Search saved chats in this workspace")
+                    .rillControlProbe("chat.history")
+                if !chat.messages.isEmpty || chat.attachments.collection != nil
+                    || chat.attachments.environment != nil
+                {
+                    Button("New chat", systemImage: "square.and.pencil") {
+                        chat.reset()
+                        composing = true
+                    }
+                    .help("Start fresh and remove attachments. Saved chats stay in History.")
+                    .disabled(chat.busy || chat.attaching)
+                    .rillControlProbe("chat.new")
                 }
-                .help("Clear messages and attachments").disabled(chat.busy || chat.attaching)
-                .rillControlProbe("chat.new")
             }
             Button(
                 expanded ? "Collapse chat" : "Expand chat",
@@ -320,19 +361,37 @@ struct AgentChatView: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "lock.shield")
-            if settings.provider == .bob {
-                Text("IBM Bob receives chat and API summaries. Omit secrets.")
-            } else if let usage = chat.usage {
-                Text("On this Mac")
-                Spacer(minLength: 4)
-                DeviceTokenMeter(usage: usage)
-            } else {
-                Text("Apple Intelligence · On this Mac. You approve every action.")
+        VStack(spacing: 5) {
+            if let issue = library.issue {
+                Label(issue, systemImage: "exclamationmark.triangle")
+                    .foregroundStyle(RillPalette.destructive)
+            }
+            HStack(spacing: 6) {
+                Image(systemName: settings.provider == .bob ? "network" : "lock.shield")
+                    .foregroundStyle(settings.provider == .bob ? Color.orange : RillPalette.accent)
+                if settings.provider == .bob {
+                    Text("IBM Bob receives chat and API summaries. Omit secrets.")
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if let usage = chat.usage {
+                    Text("On this Mac")
+                    Spacer(minLength: 0)
+                    DeviceTokenMeter(usage: usage)
+                } else {
+                    Text("Apple Intelligence · On this Mac")
+                }
+                Spacer(minLength: 0)
+                Button(action: toggleHistory) {
+                    Label(
+                        library.saving
+                            ? (library.temporary ? "Session history" : "History on")
+                            : "History paused",
+                        systemImage: library.saving ? "clock" : "pause.circle"
+                    )
+                    .fixedSize()
+                    .foregroundStyle(RillPalette.info)
+                }.buttonStyle(.plain).help("Review chats or pause local history")
             }
         }.font(.caption).foregroundStyle(.secondary)
-            .multilineTextAlignment(.center)
             .padding(.horizontal, inset).padding(.vertical, 14)
     }
 

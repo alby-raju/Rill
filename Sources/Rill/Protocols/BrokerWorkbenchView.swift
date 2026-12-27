@@ -149,6 +149,12 @@ struct MQTTAMQPWorkbenchView: View {
             .onDisappear { stop() }
             .onChange(of: protocolName) { _, value in
                 stop()
+                timeline = []
+                retainedBytes = 0
+                error = nil
+                // The protocol switch also changes the destination.
+                configuration.username = ""
+                configuration.password = ""
                 configuration.endpoint =
                     value == "AMQP" ? "amqp://localhost:5672" : "mqtt://localhost:1883"
                 filter = value == "AMQP" ? "existing" : "events/#"

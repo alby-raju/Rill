@@ -1,0 +1,95 @@
+name: Verify signed standalone CLI
+on:
+  workflow_dispatch:
+    inputs:
+      team:
+        description: Expected Apple Developer ID team (10 uppercase letters or digits)
+        required: true
+        type: string
+      arm64_assets:
+        description: Apple silicon asset IDs (ZIP, checksum, provenance, separated by spaces)
+        required: true
+        type: string
+      arm64_sha256:
+        description: Reviewed Apple silicon ZIP SHA-256 (lowercase hex)
+        required: true
+        type: string
+      x86_64_assets:
+        description: Intel asset IDs (ZIP, checksum, provenance, separated by spaces)
+        required: true
+        type: string
+      x86_64_sha256:
+        description: Reviewed Intel ZIP SHA-256 (lowercase hex)
+        required: true
+        type: string
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.repository == 'alby-raju/Rill' && github.ref == 'refs/heads/main'
+    name: Signed CLI (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+            assets: ${{ inputs.arm64_assets }}
+            sha256: ${{ inputs.arm64_sha256 }}
+          - runner: macos-15-intel
+            arch: x86_64
+            assets: ${{ inputs.x86_64_assets }}
+            sha256: ${{ inputs.x86_64_sha256 }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    env:
+      ARCH: ${{ matrix.arch }}
+      TEAM: ${{ inputs.team }}
+      EXPECTED_SHA256: ${{ matrix.sha256 }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Download the three draft assets by ID
+        id: download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ASSET_IDS: ${{ matrix.assets }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          fail() { echo "$1" >&2; exit 1; }
+          [[ "$(uname -m)" == "$ARCH" ]] || fail 'Unexpected runner architecture'
+          [[ "$TEAM" =~ ^[A-Z0-9]{10}$ ]] || fail 'Invalid Apple team ID'
+          [[ "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]] || fail 'Invalid SHA-256'
+          triple='^[1-9][0-9]* [1-9][0-9]* [1-9][0-9]*$'
+          [[ "$ASSET_IDS" =~ $triple ]] || fail 'Expected three numeric asset IDs'
+          read -r zip_id checksum_id provenance_id <<< "$ASSET_IDS"
+          version=$(sed -nE 's/^ +public static let number = "([0-9.]+)"$/\1/p' Sources/RillCore/Support/RillVersion.swift)
+          [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]] || fail 'Invalid source version'
+          archive="RillCLI-$version-$ARCH"
+          echo "archive=$archive" >> "$GITHUB_OUTPUT"
+          cd "$RUNNER_TEMP"
+          download_asset() {
+            gh api -H 'Accept: application/octet-stream' "repos/alby-raju/Rill/releases/assets/$1" > "$2"
+          }
+          download_asset "$zip_id" "$archive.zip"
+          download_asset "$checksum_id" "$archive.zip.sha256"
+          download_asset "$provenance_id" "$archive.provenance.json"
+      - name: Check the reviewed digest, Developer ID, mTLS and bundled demo
+        env:
+          ARCHIVE: ${{ steps.download.outputs.archive }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP"
+          printf '%s  %s.zip\n' "$EXPECTED_SHA256" "$ARCHIVE" | cmp -s - "$ARCHIVE.zip.sha256"
+          shasum -a 256 -c "$ARCHIVE.zip.sha256"
+          python3 "$GITHUB_WORKSPACE/scripts/verify-installed-cli-tls.py" \
+            --source-commit "$GITHUB_SHA" --team "$TEAM" "$ARCHIVE.zip"
+          folder="$(mktemp -d)"
+          ditto -x -k "$ARCHIVE.zip" "$folder"
+          cd "$folder/$ARCHIVE"
+          ./bin/rill --version
+          ./bin/rill doctor --json
+          RILL_BIN="$PWD/bin/rill" bash demo-cli.sh

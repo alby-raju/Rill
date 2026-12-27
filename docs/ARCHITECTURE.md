@@ -42,6 +42,10 @@ HTTP, collection, matrix, load and CLI commands share RillCore preparation and w
 
 `WorkspaceSession` coordinates revision-aware metadata and Keychain operations. `WorkspaceFile` validates portable documents and uses atomic writes. Stale revisions must fail without overwriting newer data. Workbench applies each edit to the in-memory request immediately. A single writer groups edits over 150 ms, starts a flush on tab close and drains pending changes before a workspace switch or quit. A completed write acknowledges only its own revision. Failures keep edits available for recovery. Editor checkpoints stay separate from the workspace. Legacy drafts require review, and conflicting recovered changes become copies. Imports still require preview and explicit application with regenerated identities.
 
+A workspace save verifies its revision under the file lock before staging changed request credentials. Keychain denial prevents publication of the new metadata. A failed save attempts to restore each prior credential and reports a separate error if restoration fails. Keychain and the workspace file have independent durability. A crash between writes can still require manual credential verification.
+
+Local chat history has its own bounded, authenticated archive and Keychain service per workspace account. The history reader cannot resume an old action. Workspace transfers, exports, recovery files and sync omit that archive.
+
 URLSession handles the shared HTTP workflow except for payload-bearing GET and HEAD, which use a bounded HTTP/1.1 connection through Network.framework. Both paths use the same frozen request, trust profiles, cookie scope, contract checks, response limits and atomic download writer. The dedicated path requests identity response coding and rejects ambiguous framing. The [terminal sender](TERMINAL-INTEGRATION.md) remains separate.
 
 [Account sync](ACCOUNT-SYNC.md) and manual folder exchange share a portable selection, conflict plan and revision-aware local repository. Account transfers also check strong server revisions. Network providers cannot supply a local credential destination. Automatic sync requires a reviewed first transfer and explicit opt-in. The local suggestion providers and update checks use isolated sessions and do not reuse request state.
@@ -50,7 +54,7 @@ Credentials belong in Keychain, not exported workspaces. Entered URLs, bodies, f
 
 ## Native UI boundaries
 
-Shared SwiftUI styles live in Components. Native text editing retains selection, undo, completion and accessibility behavior. Request-tab context menus are AppKit snapshots: build once when opened and defer mutations until tracking ends. Do not bind an active native menu to continuous store updates; live reconciliation previously caused severe allocation/layout churn.
+Shared SwiftUI styles live in Components. The request ID scopes the editor. The exchange ID scopes the response inspector inside its fixed native host. A new response resets its tab and formatting while unrelated updates preserve selection and the divider. URL tokenization paints the original UTF-16 ranges without resolving variables or preparing a request. Request and response JSON use the same token colors. The native request editor skips syntax work on unrelated store updates. Native text editing retains selection, undo, completion and accessibility behavior. Request-tab context menus are AppKit snapshots: build once when opened and defer mutations until tracking ends. Do not bind an active native menu to continuous store updates; live reconciliation previously caused severe allocation/layout churn.
 
 Debug preview/diagnostic states use synthetic stores, temporary directories and isolated preferences. Release builds ignore their command-line flags. Never use a real user workspace for screenshot generation.
 
