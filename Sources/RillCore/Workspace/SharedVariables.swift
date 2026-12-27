@@ -13,10 +13,8 @@ public enum SharedVariables {
         return names
     }
 
-    @discardableResult private static func ensureDefaults(in workspace: inout Workspace) -> UUID {
-        if let root = workspace.environments.first(where: { $0.isDefault == true }) {
-            return root.id
-        }
+    private static func ensureDefaults(in workspace: inout Workspace) {
+        guard !workspace.environments.contains(where: { $0.isDefault == true }) else { return }
         var base = Environment(name: "Defaults")
         base.isLocalOnly = true
         base.isDefault = true
@@ -31,7 +29,6 @@ public enum SharedVariables {
             workspace.environments[index].parentID = base.id
         }
         workspace.environments.insert(base, at: 0)
-        return base.id
     }
 
     @discardableResult public static func createEnvironment(
@@ -40,7 +37,8 @@ public enum SharedVariables {
         var result = workspace
         var item = Environment(name: name)
         item.isLocalOnly = true
-        item.parentID = ensureDefaults(in: &result)
+        // Only adding a shared variable needs to create a shared root.
+        item.parentID = result.environments.first { $0.isDefault == true }?.id
         result.environments.append(item)
         try EnvironmentResolver.validateHierarchy(result.environments)
         workspace = result

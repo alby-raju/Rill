@@ -16,7 +16,7 @@ struct IsolatedHTMLView: View {
     var body: some View {
         VStack {
             if finding {
-                HStack {
+                HStack(spacing: RillSpacing.controls) {
                     TextField("Find in rendered HTML", text: $query).focused($focused)
                         .onSubmit { search &+= 1 }
                     Button("Next") { search &+= 1 }.disabled(query.isEmpty)

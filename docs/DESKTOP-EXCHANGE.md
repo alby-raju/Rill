@@ -6,11 +6,19 @@ Use the workspace menu in the sidebar to create, rename or switch spaces. The de
 
 The collection menu lets you choose an icon, duplicate a collection and its current requests, or choose an authentication profile. Requests can inherit the collection profile, opt out or use a different profile or credentials. Moving an inheriting request changes which collection supplies its auth. Moving it to Unfiled disables inherited credentials. In the authentication manager, choose **Use environment variable** and enter the variable name without braces, or supply a named secret. Use Keychain for credentials. Duplicates can reference the same auth profile. Check the destination before sending.
 
+## Test an internal HTTPS server
+
+Choose **Send** as usual. Rill checks the server certificate and hostname using macOS trust. For a private certificate authority, a TLS profile with your organization’s CA certificate keeps those checks enabled.
+
+If macOS reports a certificate error on a request without a TLS profile, check the host and port shown in the prompt. Choose **Cancel** if the server is unexpected or the request contains sensitive data. For a one-off test, **Send once without verification** retries only that HTTPS origin. Anyone impersonating the server could read the request, including authentication and any cookies entered in the headers. The retry skips redirects and leaves the workspace cookie jar untouched. Your next send checks the certificate again. This shortcut never changes a saved TLS profile.
+
 ## Variables and paths
 
 Enter a bare host such as `example.test/catalog` or a localhost shortcut such as `:8080/catalog` in the URL field. Choose HTTP or HTTPS from the scheme menu that appears. The initial desktop default is HTTPS. Save and Send expand valid shorthand. A leading `{{base}}` template can still supply a complete address.
 
-**All variables** in the environment editor compares variable definitions across environments. **Add variable** defines a name on each root. Children inherit it until you set an override. If you start with an empty workspace, Rill creates a local default environment. The row menu can rename references across the workspace and hide or reveal the values together. Enter a value to create an override. Remove it to fall back to the parent. An empty value is an override. **Default** makes new and unparented environments inherit that environment. An explicit parent can provide another level of fallback. Choose **No environment** on the request to send without environment variables. Duplicating an environment creates an independent set of rows.
+**New environment** creates one local environment. If a default already exists, the new environment inherits from it. You can mark an environment as **Default** to share its variables with new and unparented environments. An explicit parent can provide another level of fallback. Choose **No environment** on the request to send without environment variables. Duplicating an environment creates an independent set of rows.
+
+**All variables** compares definitions across environments. Choosing **Add variable** here creates a local **Defaults** environment if there is no default yet. The new variable is defined on each root. Children inherit it until you set an override. The row menu can rename references across the workspace and hide or reveal the values together. Enter a value to create an override. Remove it to fall back to the parent. An empty value is an override.
 
 Use the eye control to hide a value in the editor and table. This also redacts masked values in the default command and client previews and ordinary exports. Masking is a display aid. The local workspace, recovery files and backups can contain the plain value. Use a named secret for a credential. A request can transmit a resolved value and a response can echo it.
 

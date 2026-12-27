@@ -30,7 +30,7 @@ struct BodyComposer: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 6) {
+            HStack(spacing: RillSpacing.controls) {
                 Text("Body type").font(.callout.weight(.medium)).foregroundStyle(.secondary)
                     .fixedSize()
                 RillSelect(
@@ -131,7 +131,7 @@ struct BodyComposer: View {
                 request.contentType,
                 request.contentType.isEmpty ? "Unspecified" : request.contentType
             )
-        return HStack(spacing: 6) {
+        return HStack(spacing: RillSpacing.controls) {
             RillSelect(
                 title: "Content type", value: current.1,
                 selection: $request.contentType, size: .compact,
@@ -197,7 +197,7 @@ private struct MultipartComposer: View {
                     part.name = "field"
                     parts.append(part)
                     editing = part
-                }
+                }.buttonStyle(RillButtonStyle(size: .compact))
                 Text(
                     "The generated boundary and content type always match the body. Exports include file paths and metadata, not attached files. Total upload limit: 256 MiB."
                 ).font(.caption).foregroundStyle(.secondary)
@@ -265,11 +265,13 @@ private struct MultipartPartEditor: View {
             }
             if draft.kind != .json { TextField("Content type", text: $draft.contentType) }
             if let error { Text(error).foregroundStyle(.red) }
-            HStack {
+            RillToolFooter {
                 Spacer()
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Apply") { apply(draft) }.buttonStyle(RillButtonStyle(emphasis: .primary))
-                    .keyboardShortcut(.defaultAction)
+                Button("Apply", systemImage: "checkmark") { apply(draft) }.buttonStyle(
+                    RillButtonStyle(emphasis: .primary)
+                )
+                .keyboardShortcut(.defaultAction)
             }
         }.padding(RillSpacing.sheet).frame(width: 650, height: 450).rillToolControls()
     }

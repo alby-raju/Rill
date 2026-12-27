@@ -22,6 +22,7 @@ struct WorkbenchView: View {
     private var showingLaunch: Bool { store.loading || !launchIntroductionFinished }
     @ViewState private var selector: WorkbenchSelector?
     @FocusState private var layoutFocused: Bool
+    @ViewState private var restoringPointerFocus = false
     @FocusState private var searching: Bool
     @ViewState private var requestTransfer: RequestTransfer?
     @ViewState<Set<UUID>> private var selectedRows: Set<UUID> = []
@@ -74,9 +75,6 @@ struct WorkbenchView: View {
                         .system(size: 10, weight: .semibold, design: .monospaced))
                     Spacer()
                     Text(store.saveStatus)
-                    if store.persistenceHealth == .failed && store.persistenceAvailable {
-                        Button("Retry saving") { store.persist() }
-                    }
                     Text("·").foregroundStyle(.tertiary)
                     Text("⌘ K  Find request")
                 }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 20).padding(
@@ -134,6 +132,55 @@ struct WorkbenchView: View {
         .sheet(item: $store.collectionEdit) {
             CollectionEditor(edit: $0).environmentObject(store)
         }
+        .sheet(isPresented: $store.showSaveFailure) {
+            if let failure = store.failedSave {
+                RillConfirmation(
+                    title: failure.draftIDs.isEmpty
+                        ? "Couldn’t save the workspace" : "Couldn’t save request changes",
+                    message: "Your edits are still in memory. " + failure.message,
+                    icon: "exclamationmark.triangle"
+                ) {
+                    Spacer()
+                    Button("Keep editing", role: .cancel) { store.showSaveFailure = false }
+                        .keyboardShortcut(.cancelAction)
+                        .rillControlProbe("save.cancel")
+                    Button("Retry saving", systemImage: "arrow.clockwise") { store.retrySaving() }
+                        .buttonStyle(RillButtonStyle(emphasis: .primary))
+                        .disabled(!store.canEdit || store.persistenceHealth != .failed)
+                        .keyboardShortcut(.defaultAction)
+                        .rillControlProbe("save.retry")
+                }
+            }
+        }
+        .sheet(item: $store.deletion) { item in
+            RillDeleteConfirmation(
+                title: item.title, message: item.message, actionTitle: item.actionTitle
+            ) { store.confirmDeletion(item) }
+        }
+        .sheet(item: $store.pendingClose) { item in
+            let count = item.dirty.count
+            RillConfirmation(
+                title: "Save changes before closing?",
+                message: count == 1
+                    ? "One request has unsaved changes."
+                    : "\(count) requests have unsaved changes.",
+                icon: "doc.badge.ellipsis"
+            ) {
+                Button("Discard", systemImage: "trash", role: .destructive) {
+                    store.resolveClose(item, save: false)
+                }.rillControlProbe("close.discard")
+                Spacer()
+                Button("Cancel", role: .cancel) { store.pendingClose = nil }
+                    .keyboardShortcut(.cancelAction)
+                Button(count == 1 ? "Save" : "Save all", systemImage: "checkmark") {
+                    store.resolveClose(item, save: true)
+                }
+                .buttonStyle(RillButtonStyle(emphasis: .primary))
+                .keyboardShortcut(.defaultAction)
+                .disabled(!store.persistenceAvailable)
+                .rillControlProbe("close.save")
+            }
+        }
         .sheet(item: $requestTransfer) {
             RequestTransferSheet(transfer: $0).environmentObject(store)
         }
@@ -157,6 +204,12 @@ struct WorkbenchView: View {
             CommandExportView().environmentObject(store)
         }
         .sheet(isPresented: $store.showTLS) { TLSManagerView().environmentObject(store) }
+        .sheet(item: $store.certificateRetry) { retry in
+            CertificateRetryView(
+                origin: retry.target.displayOrigin,
+                cancel: { store.certificateRetry = nil },
+                sendOnce: { store.sendOnce(retry) })
+        }
         .sheet(isPresented: $store.showAuthentication) {
             AuthenticationManager().environmentObject(store)
         }
@@ -421,7 +474,10 @@ struct WorkbenchView: View {
                 }
             }
             Divider()
-            Button(ids.count == 1 ? "Delete request…" : "Delete requests…", role: .destructive) {
+            Button(
+                ids.count == 1 ? "Delete request…" : "Delete requests…", systemImage: "trash",
+                role: .destructive
+            ) {
                 store.deleteRequests(ids)
             }
         }
@@ -554,15 +610,23 @@ struct WorkbenchView: View {
         .frame(height: RillControlSize.compact.height + 14)
     }
     private var topbar: some View {
-        HStack {
+        HStack(spacing: RillSpacing.controls) {
             Button {
                 store.openSpaceTab()
             } label: {
                 Label("Workbench", systemImage: "square.split.2x2").font(.callout.weight(.medium))
-            }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact)).help(
+            }.buttonStyle(RillButtonStyle(emphasis: .quiet)).help(
                 "Open workspace tab"
             )
             .accessibilityLabel("Open workspace tab")
+            if store.failedSave != nil, store.persistenceAvailable {
+                Button("Save failed", systemImage: "exclamationmark.triangle") {
+                    store.showSaveFailure = true
+                }
+                .buttonStyle(RillButtonStyle(size: .compact))
+                .help("Review the save error and retry")
+                .rillControlProbe("save.review")
+            }
             Spacer()
             Button {
                 store.showHistory = true
@@ -585,10 +649,18 @@ struct WorkbenchView: View {
                 .environment(\.rillExpanded, selector == .layout)
                 .focusable()
                 .focused($layoutFocused)
+                .focusEffectDisabled(restoringPointerFocus)
+                .onChange(of: layoutFocused) { _, focused in
+                    if !focused { restoringPointerFocus = false }
+                }
                 .onChange(of: selector) { previous, current in
                     // When the focused row disappears, AppKit can otherwise select the
                     // first editable field in the newly arranged workbench (the title).
-                    if previous == .layout && current == nil { layoutFocused = true }
+                    if previous == .layout && current == nil {
+                        let event = NSApp.currentEvent?.type
+                        restoringPointerFocus = event != .keyDown && event != .keyUp
+                        layoutFocused = true
+                    }
                 }
                 .rillControlProbe("layout.button")
             Button {
@@ -724,7 +796,7 @@ struct RequestEditor: View {
     @AppStorage("requestLayout") private var requestLayout = "automatic"
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
+            HStack(spacing: RillSpacing.controls) {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("REQUEST").font(.system(size: 9, weight: .semibold, design: .monospaced))
                         .foregroundStyle(.secondary)
@@ -735,12 +807,9 @@ struct RequestEditor: View {
                     .rillControlProbe("request.name")
                 }
                 Spacer()
-                Button {
-                    store.saveSelected()
-                } label: {
-                    Label("Save", systemImage: "checkmark")
-                }.buttonStyle(RillButtonStyle()).disabled(
-                    !store.editor.isDirty(request.id, in: store.workspace))
+                Button("Save", systemImage: "checkmark") { store.saveSelected() }
+                    .disabled(!store.canSaveSelected)
+                    .rillControlProbe("request.save")
                 RillSelect(
                     title: "Collection",
                     value: store.workspace.collections.first(where: {
@@ -751,10 +820,10 @@ struct RequestEditor: View {
                 ).frame(width: RillControlWidth.selector)
             }.fixedSize(horizontal: false, vertical: true)
                 .padding(.horizontal, 20).padding(.top, 14).padding(.bottom, 12)
-            HStack(spacing: 10) {
-                HStack(spacing: 3) {
+            HStack(spacing: RillSpacing.controls) {
+                HStack(spacing: RillSpacing.controls) {
                     HTTPMethodPicker(method: $request.method).frame(width: RillControlWidth.method)
-                    Divider().frame(height: 18).padding(.horizontal, 6)
+                    Divider().frame(height: 18)
                     if !prompting && !request.url.isEmpty && !request.url.contains("://")
                         && !request.url.hasPrefix("{{")
                     {

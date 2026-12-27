@@ -46,7 +46,7 @@ struct VariableActions: View {
         .font(.caption).foregroundStyle(.secondary)
         if let pending, context == captured {
             Text("\(pending.definitions) definitions · \(pending.references) references")
-            Button("Apply rename") {
+            Button("Apply rename", systemImage: "checkmark") {
                 guard store.canEdit, captured?.workspace == store.workspace,
                     captured?.editor == store.editor
                 else { return }
@@ -72,7 +72,7 @@ struct VariableActions: View {
                 "Inline writes the active environment value into the draft as plain text. Escape keeps the reference literal when sent."
             )
             .font(.caption).foregroundStyle(.secondary)
-            HStack {
+            HStack(spacing: RillSpacing.controls) {
                 Button("Inline value") { edit(escape: false) }
                 Button("Escape reference") { edit(escape: true) }
             }.disabled(!store.canEdit)

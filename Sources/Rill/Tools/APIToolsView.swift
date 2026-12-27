@@ -30,7 +30,7 @@ struct APIToolsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            HStack(spacing: RillSpacing.controls) {
                 RillToolHeading(
                     title: "API definitions and tools",
                     subtitle: "Import contracts, validate data and test locally.",
@@ -95,7 +95,7 @@ struct APIToolsView: View {
                             (Optional($0.id), sourceTitle($0))
                         }
                 ).disabled(busy)
-                HStack {
+                HStack(spacing: RillSpacing.controls) {
                     Button("Load local definition…") {
                         let panel = NSOpenPanel()
                         panel.allowedContentTypes = [.json, .yaml]
@@ -112,7 +112,7 @@ struct APIToolsView: View {
                     preview.source.title + " · " + preview.source.version
                         + " · \(preview.operations.count) operations"
                 ).font(.headline)
-                HStack {
+                HStack(spacing: RillSpacing.controls) {
                     Button("Review changes and Apply…") {
                         let definition = preview
                         let id = refreshID
@@ -247,13 +247,15 @@ struct APIToolsView: View {
                 ).font(.caption).foregroundStyle(.secondary)
                 TextField("Explicit target URL", text: $probeURL)
                     .font(.system(.body, design: .monospaced)).disabled(busy)
-                HStack {
+                HStack(spacing: RillSpacing.controls) {
                     RillSelect(
                         title: "Method", value: probeMethod.rawValue, selection: $probeMethod,
+                        size: .compact,
                         options: [(.GET, "GET"), (.HEAD, "HEAD")], optionColor: methodColor
                     ).frame(width: RillControlWidth.method)
                     RillSelect(
                         title: "Probe", value: probe.rawValue, selection: $probe,
+                        size: .compact,
                         options: ActiveProbeKind.allCases.map { ($0, $0.rawValue) }
                     ).frame(width: RillControlWidth.selector)
                     if probe == .rate {
@@ -262,7 +264,7 @@ struct APIToolsView: View {
                     } else {
                         TextField("One existing query name", text: $queryName)
                     }
-                }.disabled(busy)
+                }.rillControls(size: .compact).disabled(busy)
                 Button("Send explicit probe requests") {
                     let url = probeURL
                     let method = probeMethod

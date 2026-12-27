@@ -26,23 +26,23 @@ struct RunnerView: View {
     private var targets: some View {
         HStack(spacing: RillSpacing.section) {
             HStack {
-                Text("Saved collection").foregroundStyle(.secondary)
+                Text("Saved collection").font(.callout.weight(.medium)).fixedSize()
                 RillSelect(
                     title: "Saved collection",
                     value: store.workspace.collections.first { $0.id == collectionID }?.name
                         ?? "All saved requests",
-                    selection: $collectionID, size: .compact,
+                    selection: $collectionID,
                     options: [(nil, "All saved requests")]
                         + store.workspace.collections.map { (Optional($0.id), $0.name) }
                 )
             }
             if mode == "Load test" {
                 HStack {
-                    Text("Saved request").foregroundStyle(.secondary)
+                    Text("Saved request").font(.callout.weight(.medium)).fixedSize()
                     RillSelect(
                         title: "Saved request",
                         value: requests.first { $0.id == requestID }?.name ?? "Choose request",
-                        selection: $requestID, size: .compact,
+                        selection: $requestID,
                         options: [(nil, "Choose request")]
                             + requests.map { (Optional($0.id), $0.name) }
                     )
@@ -56,7 +56,8 @@ struct RunnerView: View {
             HStack {
                 RillToolHeading(
                     title: "Run and compare",
-                    subtitle: "Exercise saved requests and review their outcomes.",
+                    subtitle:
+                        "Runs send real requests using a snapshot of your saved data. Save drafts first.",
                     icon: "play.rectangle")
                 Spacer()
                 Button("Done") {
@@ -64,92 +65,27 @@ struct RunnerView: View {
                     dismiss()
                 }.keyboardShortcut(.cancelAction)
             }
-            Text(
-                "Runs use a saved-workspace snapshot. Save drafts first. These actions send real requests to your configured targets; variables stay local to the run. Cancellation and closing stop owned work."
-            ).font(.caption).foregroundStyle(.secondary)
             RillTabs(titles: ["Collection", "Environment matrix", "Load test"], selection: $mode)
                 .disabled(running)
-            VStack(alignment: .leading, spacing: RillSpacing.controls) {
-                Label("Targets and execution", systemImage: "slider.horizontal.3")
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: RillSpacing.controls) {
+                    targets.disabled(running)
+                    if running {
+                        Button("Cancel", systemImage: "stop.fill") { task?.cancel() }
+                    } else {
+                        Button("Run selected targets", systemImage: "play.fill") { start() }
+                            .buttonStyle(RillButtonStyle(emphasis: .primary))
+                            .disabled(requests.isEmpty)
+                    }
+                }
+                Divider()
+                options.disabled(running)
+                Text("Variables stay local to the run. Cancel or close this window to stop it.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }.padding(RillSpacing.section).rillToolPanel()
+            HStack {
+                Label("Results", systemImage: "list.bullet.rectangle")
                     .font(.headline).accessibilityAddTraits(.isHeader)
-                targets
-                if mode == "Load test" {
-                    HStack(spacing: RillSpacing.sheet) {
-                        number("Requests", $loadConfiguration.count)
-                        number("Concurrency", $loadConfiguration.concurrency)
-                        number("Ramp (ms)", $loadConfiguration.rampMilliseconds)
-                    }
-                    Text(
-                        "1–10,000 requests · 1–64 concurrent · ramp up to 60,000 ms. Each request starts with isolated variables. No implicit retries."
-                    ).font(.caption).foregroundStyle(.secondary)
-                } else {
-                    HStack(spacing: RillSpacing.sheet) {
-                        number("Iterations", $configuration.iterations)
-                        number("Retries", $configuration.retries)
-                        number("Execution limit", $configuration.executionLimit)
-                    }
-                    HStack(spacing: RillSpacing.sheet) {
-                        number("Delay (ms)", $configuration.delayMilliseconds)
-                        number("Retry delay (ms)", $configuration.retryDelayMilliseconds)
-                        Toggle("Stop on failure", isOn: $configuration.stopOnFailure)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
-                    HStack(spacing: RillSpacing.sheet) {
-                        Toggle(
-                            "Use run-local cookies",
-                            isOn: Binding(
-                                get: { configuration.cookieSession ?? false },
-                                set: { configuration.cookieSession = $0 })
-                        )
-                        .help(
-                            "Start an empty private jar per run/environment; share cookies across its requests and iterations."
-                        )
-                        if mode == "Environment matrix" {
-                            Spacer()
-                            RillStepper(
-                                title: "Concurrent environments", value: $matrixConcurrency,
-                                range: 1...4)
-                        }
-                    }
-                    if mode == "Environment matrix" {
-                        ScrollView(.horizontal) {
-                            HStack {
-                                ForEach(store.workspace.environments) { environment in
-                                    Toggle(
-                                        environment.name,
-                                        isOn: Binding(
-                                            get: { environmentIDs.contains(environment.id) },
-                                            set: {
-                                                if $0 {
-                                                    environmentIDs.insert(environment.id)
-                                                } else {
-                                                    environmentIDs.remove(environment.id)
-                                                }
-                                            }))
-                                }
-                            }
-                        }.frame(height: 30)
-                        Text(
-                            "Choose 1–16 environments. Parent values resolve independently; body fingerprints can differ because of dynamic data."
-                        ).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            }.rillControls(size: .compact)
-                .padding(RillSpacing.section).rillToolPanel().disabled(running)
-            HStack {
-                Button(running ? "Running…" : "Run selected targets") { start() }.buttonStyle(
-                    RillButtonStyle(emphasis: .primary)
-                ).disabled(running || requests.isEmpty)
-                if running {
-                    Button("Cancel") { task?.cancel() }
-                    ProgressView().controlSize(.small)
-                    Text("\(completed) completed attempts")
-                }
-                Spacer()
-            }
-            if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
-            HStack {
-                Label("Results", systemImage: "list.bullet.rectangle").font(.headline)
                 Spacer()
                 if report != nil || matrix != nil || load != nil {
                     RillMenu("Export results") {
@@ -161,9 +97,107 @@ struct RunnerView: View {
                         if load != nil { Button("Load metrics") { exportLoad() } }
                     }.rillMenu(size: .compact)
                 }
+            }.frame(minHeight: RillControlSize.compact.height)
+            resultPanel.frame(maxWidth: .infinity, maxHeight: .infinity).rillToolPanel()
+        }.padding(RillSpacing.sheet).rillSheetFrame(width: 980, height: 720).rillToolControls()
+            .onAppear {
+                collectionID = store.focusedCollectionID
+                environmentIDs = Set(store.workspace.selectedEnvironmentID.map { [$0] } ?? [])
             }
+            .onDisappear {
+                generation = UUID()
+                task?.cancel()
+            }
+    }
+
+    @ViewBuilder private var options: some View {
+        if mode == "Load test" {
+            HStack(spacing: RillSpacing.section) {
+                number("Requests", $loadConfiguration.count)
+                number("Concurrency", $loadConfiguration.concurrency)
+                number("Ramp (ms)", $loadConfiguration.rampMilliseconds)
+            }
+            Text(
+                "1–10,000 requests · 1–64 concurrent · ramp up to 60,000 ms. Each request starts with isolated variables. No implicit retries."
+            ).font(.caption).foregroundStyle(.secondary)
+        } else {
+            HStack(spacing: RillSpacing.section) {
+                number("Iterations", $configuration.iterations)
+                number("Delay (ms)", $configuration.delayMilliseconds)
+                number("Retries", $configuration.retries)
+                number("Retry delay (ms)", $configuration.retryDelayMilliseconds)
+                number("Execution limit", $configuration.executionLimit)
+            }
+            HStack(spacing: RillSpacing.sheet) {
+                Toggle("Stop on failure", isOn: $configuration.stopOnFailure)
+                Toggle(
+                    "Use run-local cookies",
+                    isOn: Binding(
+                        get: { configuration.cookieSession ?? false },
+                        set: { configuration.cookieSession = $0 })
+                )
+                .help(
+                    "Share a private cookie jar across requests and iterations in each run or environment."
+                )
+                if mode == "Environment matrix" {
+                    Spacer()
+                    RillStepper(
+                        title: "Concurrent environments", value: $matrixConcurrency,
+                        range: 1...4
+                    ).fixedSize()
+                }
+            }
+            if mode == "Environment matrix" {
+                environmentChoices
+            }
+        }
+    }
+
+    @ViewBuilder private var environmentChoices: some View {
+        if store.workspace.environments.isEmpty {
+            Text("Create an environment in Workspace tools to run a comparison.")
+                .font(.callout).foregroundStyle(.secondary)
+        } else {
+            ScrollView(.horizontal) {
+                HStack(spacing: RillSpacing.section) {
+                    ForEach(store.workspace.environments) { environment in
+                        Toggle(
+                            environment.name,
+                            isOn: Binding(
+                                get: { environmentIDs.contains(environment.id) },
+                                set: {
+                                    if $0 {
+                                        environmentIDs.insert(environment.id)
+                                    } else {
+                                        environmentIDs.remove(environment.id)
+                                    }
+                                }))
+                    }
+                }
+            }.frame(height: 30)
+            Text(
+                "Choose 1–16 environments. Each resolves its own parent values. Dynamic data can change body fingerprints."
+            ).font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private var resultPanel: some View {
+        if running {
+            VStack(spacing: RillSpacing.controls) {
+                ProgressView().controlSize(.small)
+                Text(mode == "Collection" ? "\(completed) completed attempts" : "Running…")
+            }
+        } else if report == nil && matrix == nil && load == nil && error == nil {
+            RillToolEmpty(
+                title: "No run results",
+                detail: requests.isEmpty
+                    ? "Save a request in this collection to run it."
+                    : "Select saved targets and run them to inspect outcomes.",
+                icon: "checklist")
+        } else {
             RillScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
+                LazyVStack(alignment: .leading, spacing: RillSpacing.controls) {
+                    if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
                     if let report { results(report) }
                     if let matrix {
                         Text(matrix.passed ? "Matrix passed" : "Matrix unsuccessful").font(
@@ -188,45 +222,28 @@ struct RunnerView: View {
                             "Seconds: min \(metric(load.minimum)), p50 \(metric(load.percentile(0.5))), p95 \(metric(load.percentile(0.95))), p99 \(metric(load.percentile(0.99))), max \(metric(load.maximum))"
                         )
                     }
-                    if report == nil && matrix == nil && load == nil {
-                        RillToolEmpty(
-                            title: "No run results",
-                            detail: "Select saved targets and run them to inspect outcomes.",
-                            icon: "checklist")
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
-            }.rillToolPanel()
-        }.padding(RillSpacing.sheet).rillSheetFrame(width: 980, height: 720).rillToolControls()
-            .onAppear {
-                collectionID = store.focusedCollectionID
-                environmentIDs = Set(store.workspace.selectedEnvironmentID.map { [$0] } ?? [])
-            }
-            .onDisappear {
-                generation = UUID()
-                task?.cancel()
-            }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(RillSpacing.section)
+            }.id(error)
+        }
     }
     private func number(_ label: String, _ binding: Binding<Int>) -> some View {
-        HStack {
-            Text(label).foregroundStyle(.secondary)
-            Spacer()
-            TextField(label, value: binding, format: .number).frame(width: RillControlWidth.number)
-                .monospacedDigit()
-        }.frame(maxWidth: .infinity)
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label).font(.callout.weight(.medium))
+            TextField(label, value: binding, format: .number).monospacedDigit()
+                .accessibilityLabel(label)
+        }.frame(maxWidth: .infinity, alignment: .leading)
     }
     private func metric(_ value: Double?) -> String {
         value.map { String(format: "%.4f", $0) } ?? "—"
     }
-    private func results(_ report: RunReport) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
+    @ViewBuilder private func results(_ report: RunReport) -> some View {
+        Text(
+            "\(report.passed ? "Passed" : "Unsuccessful") · \(report.outcomes.count) outcomes · \(report.duration, specifier: "%.3f") s · Cancelled: \(report.cancelled ? "yes" : "no") · Budget exhausted: \(report.exhausted ? "yes" : "no")"
+        ).font(.headline)
+        ForEach(report.outcomes) { outcome in
             Text(
-                "\(report.passed ? "Passed" : "Unsuccessful") · \(report.outcomes.count) outcomes · \(report.duration, specifier: "%.3f") s · Cancelled: \(report.cancelled ? "yes" : "no") · Budget exhausted: \(report.exhausted ? "yes" : "no")"
-            ).font(.headline)
-            ForEach(report.outcomes) { outcome in
-                Text(
-                    "\(String(outcome.requestID.uuidString.prefix(8))) · iteration \(outcome.iteration), attempt \(outcome.attempt) · \(outcome.state.rawValue) · HTTP \(outcome.status.map(String.init) ?? "—") · \(outcome.duration, specifier: "%.3f") s\(outcome.bodyOmitted ? " · body omitted" : "")"
-                ).font(.system(.caption, design: .monospaced))
-            }
+                "\(String(outcome.requestID.uuidString.prefix(8))) · iteration \(outcome.iteration), attempt \(outcome.attempt) · \(outcome.state.rawValue) · HTTP \(outcome.status.map(String.init) ?? "—") · \(outcome.duration, specifier: "%.3f") s\(outcome.bodyOmitted ? " · body omitted" : "")"
+            ).font(.system(.caption, design: .monospaced))
         }
     }
     private func start() {

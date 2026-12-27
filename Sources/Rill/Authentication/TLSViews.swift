@@ -1,16 +1,47 @@
 import RillCore
 import SwiftUI
 
+struct CertificateRetryView: View {
+    let origin: String
+    let cancel: () -> Void
+    let sendOnce: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: RillSpacing.section) {
+            RillToolHeading(
+                title: "Can’t verify this server",
+                subtitle: "macOS couldn’t validate the server certificate.",
+                icon: "exclamationmark.shield")
+            Text(verbatim: origin).font(.body.monospaced().weight(.medium))
+                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                .padding(12).frame(maxWidth: .infinity, alignment: .leading).rillToolPanel()
+            Text(
+                "Skipping certificate and hostname checks could expose your headers, tokens and request data to an impostor. Only continue for a test server you trust."
+            )
+            .fixedSize(horizontal: false, vertical: true)
+            Text("No redirects, saved exception or access to workspace cookies.")
+                .font(.callout).foregroundStyle(.secondary)
+            RillToolFooter {
+                RillConfirmationActions(
+                    actionTitle: "Send once without verification", role: .destructive,
+                    cancel: cancel, confirm: sendOnce)
+            }
+        }.rillDialogFrame()
+    }
+}
+
 struct TLSManagerView: View {
     @EnvironmentObject private var store: WorkbenchStore
     @SwiftUI.Environment(\.dismiss) private var dismiss
     @ViewState<UUID?> private var selection: UUID?
+    @ViewState private var pendingDeletion: TLSProfile?
     @ViewState<[TLSIdentityChoice]> private var identities = []
     @ViewState<Bool> private var busy = false
     private let manager = TLSIdentityManager()
+    private var empty: Bool { store.workspace.tlsProfiles?.isEmpty != false }
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack {
+        VStack(alignment: .leading, spacing: RillSpacing.section) {
+            HStack(spacing: RillSpacing.controls) {
                 RillToolHeading(
                     title: "TLS profiles",
                     subtitle: "Manage certificate trust and client identities.",
@@ -21,38 +52,82 @@ struct TLSManagerView: View {
                 }
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
             }
-            HStack(alignment: .top, spacing: RillSpacing.section) {
-                CredentialSidebar(
-                    title: "PROFILES", count: store.workspace.tlsProfiles?.count ?? 0,
-                    selection: selection, buttonTitle: "New profile", create: createProfile
+            if empty {
+                RillToolStart(
+                    title: "Connect with a private certificate",
+                    detail:
+                        "Rill uses macOS trust by default. Add a profile for a private certificate authority or a client identity.",
+                    icon: "checkmark.shield"
                 ) {
-                    ForEach(store.workspace.tlsProfiles ?? []) { profile in
-                        SelectionRow(
-                            title: profile.name, detail: profile.mode.rawValue,
-                            icon: profile.mode == .insecure
-                                ? "exclamationmark.shield" : "lock.shield",
-                            selected: selection == profile.id
-                        ) { selection = profile.id }
+                    newProfileButton
+                }
+            } else {
+                profilesEditor.disabled(busy)
+                RillToolFooter {
+                    newProfileButton
+                    Spacer()
+                    if let profile = selectedProfile {
+                        Button("Delete TLS profile", systemImage: "trash", role: .destructive) {
+                            pendingDeletion = profile
+                        }.rillControlProbe("tls.delete")
+                    }
+                }.disabled(busy)
+            }
+        }.rillToolSheet(empty: empty, width: 850, height: 600)
+            .onAppear { selection = store.workspace.tlsProfiles?.first?.id }
+            .sheet(item: $pendingDeletion) { profile in
+                RillDeleteConfirmation(
+                    title: "Delete TLS profile “\(profile.name)”?",
+                    message:
+                        "Requests that use this profile will keep that selection and fail until you reconfigure them.",
+                    actionTitle: "Delete profile"
+                ) {
+                    store.workspace.tlsProfiles?.removeAll { $0.id == profile.id }
+                    if selection == profile.id {
+                        selection = store.workspace.tlsProfiles?.first?.id
                     }
                 }
-                Group {
-                    if let profile = (store.workspace.tlsProfiles ?? []).first(where: {
-                        $0.id == selection
-                    }) {
-                        profileForm(profile).id(profile.id)
-                    } else {
-                        RillToolEmpty(
-                            title: "No TLS profile selected",
-                            detail:
-                                "Create a profile to customize certificate trust or attach a Keychain identity.",
-                            icon: "lock.shield"
-                        ).rillToolPanel()
-                    }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                .disabled(busy)
-        }.padding(RillSpacing.sheet).frame(width: 850, height: 600).rillToolControls()
-            .onAppear { selection = store.workspace.tlsProfiles?.first?.id }
+            }
+    }
+
+    private var selectedProfile: TLSProfile? {
+        store.workspace.tlsProfiles?.first { $0.id == selection }
+    }
+
+    private var newProfileButton: some View {
+        Button("New profile", systemImage: "plus", action: createProfile)
+            .buttonStyle(RillButtonStyle(emphasis: .primary))
+            .rillControlProbe("tls.new")
+    }
+
+    private var profilesEditor: some View {
+        HStack(alignment: .top, spacing: RillSpacing.section) {
+            CredentialSidebar(
+                title: "PROFILES", count: store.workspace.tlsProfiles?.count ?? 0,
+                selection: selection
+            ) {
+                ForEach(store.workspace.tlsProfiles ?? []) { profile in
+                    SelectionRow(
+                        title: profile.name, detail: profile.mode.rawValue,
+                        icon: profile.mode == .insecure
+                            ? "exclamationmark.shield" : "lock.shield",
+                        selected: selection == profile.id
+                    ) { selection = profile.id }
+                }
+            }
+            Group {
+                if let profile = selectedProfile {
+                    profileForm(profile).id(profile.id)
+                } else {
+                    RillToolEmpty(
+                        title: "No TLS profile selected",
+                        detail:
+                            "Create a profile to customize certificate trust or attach a Keychain identity.",
+                        icon: "lock.shield"
+                    ).rillToolPanel()
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     private func createProfile() {
         let profile = TLSProfile()
@@ -94,7 +169,7 @@ struct TLSManagerView: View {
                 }
             })
         return RillScrollView {
-            VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: RillSpacing.section) {
                 RillSection(
                     title: "Certificate verification",
                     subtitle: "Choose how Rill verifies the server certificate.",
@@ -116,35 +191,38 @@ struct TLSManagerView: View {
                         Toggle("Also trust system roots", isOn: profile.includeSystemRoots)
                         Text("\(profile.wrappedValue.anchors.count) custom anchor(s)").font(
                             .caption)
-                        Button("Add DER/PEM certificate…", systemImage: "plus") {
-                            let panel = NSOpenPanel()
-                            panel.canChooseDirectories = false
-                            if panel.runModal() == .OK, let url = panel.url {
-                                busy = true
-                                store.importing = true
-                                Task {
-                                    defer {
-                                        busy = false
-                                        store.importing = false
-                                    }
-                                    do {
-                                        let data = try await Task.detached {
-                                            try TLSProfiles.certificateData(
-                                                TLSProfiles.readFile(url, maximum: 1024 * 1024))
-                                        }.value
-                                        guard profile.wrappedValue.anchors.count < 16 else {
-                                            throw TLSError.invalidProfile
+                        HStack(spacing: RillSpacing.controls) {
+                            Button("Add DER/PEM certificate…", systemImage: "plus") {
+                                let panel = NSOpenPanel()
+                                panel.canChooseDirectories = false
+                                if panel.runModal() == .OK, let url = panel.url {
+                                    busy = true
+                                    store.importing = true
+                                    Task {
+                                        defer {
+                                            busy = false
+                                            store.importing = false
                                         }
-                                        profile.wrappedValue.anchors.append(data)
-                                    } catch { store.error = error.localizedDescription }
+                                        do {
+                                            let data = try await Task.detached {
+                                                try TLSProfiles.certificateData(
+                                                    TLSProfiles.readFile(url, maximum: 1024 * 1024))
+                                            }.value
+                                            guard profile.wrappedValue.anchors.count < 16 else {
+                                                throw TLSError.invalidProfile
+                                            }
+                                            profile.wrappedValue.anchors.append(data)
+                                        } catch { store.error = error.localizedDescription }
+                                    }
                                 }
                             }
+                            Button(
+                                "Remove custom anchors", systemImage: "trash",
+                                role: .destructive
+                            ) {
+                                profile.wrappedValue.anchors = []
+                            }.disabled(profile.wrappedValue.anchors.isEmpty)
                         }
-                        Button(
-                            "Remove custom anchors", systemImage: "minus.circle", role: .destructive
-                        ) {
-                            profile.wrappedValue.anchors = []
-                        }.disabled(profile.wrappedValue.anchors.isEmpty)
                         Text(
                             "Hostname verification remains enabled. Custom evaluation does not fetch missing certificates from the network."
                         ).font(.caption).foregroundStyle(.secondary)
@@ -218,18 +296,6 @@ struct TLSManagerView: View {
                 Text(
                     "Workspace files store public trust certificates and identity references, never private keys or import passwords. Removing a profile does not remove imported identities from Keychain."
                 ).font(.caption).foregroundStyle(.secondary)
-                Button("Delete TLS profile", systemImage: "trash", role: .destructive) {
-                    let alert = NSAlert()
-                    alert.messageText = "Delete TLS profile?"
-                    alert.informativeText =
-                        "Requests retain the missing profile selection and fail until reconfigured."
-                    alert.addButton(withTitle: "Cancel")
-                    alert.addButton(withTitle: "Delete")
-                    if alert.runModal() == .alertSecondButtonReturn {
-                        store.workspace.tlsProfiles?.removeAll { $0.id == original.id }
-                        selection = store.workspace.tlsProfiles?.first?.id
-                    }
-                }
             }.padding(2)
         }
     }

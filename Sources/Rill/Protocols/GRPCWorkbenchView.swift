@@ -39,7 +39,7 @@ struct GRPCWorkbenchView: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            HStack(spacing: RillSpacing.controls) {
                 RillToolHeading(
                     title: "gRPC workbench",
                     subtitle: "Discover methods, compose Protobuf JSON and inspect calls.",
@@ -101,7 +101,7 @@ struct GRPCWorkbenchView: View {
                         FieldEditor(fields: $configuration.metadata, noun: "metadata").frame(
                             height: 150
                         ).disabled(running || busy)
-                    }.padding(.trailing, 12)
+                    }.rillControls(size: .compact).padding(.trailing, 12)
                 }.frame(minWidth: 340, idealWidth: 390)
                 VStack(alignment: .leading) {
                     Label("Request message", systemImage: "curlybraces").font(.headline)
@@ -113,7 +113,7 @@ struct GRPCWorkbenchView: View {
                         text: $message, contentType: "application/json", completions: [],
                         label: "Protobuf JSON message"
                     ).frame(minHeight: 130, idealHeight: 210, maxHeight: 250)
-                    HStack {
+                    HStack(spacing: RillSpacing.controls) {
                         Button("Start call") { start() }
                             .buttonStyle(RillButtonStyle(emphasis: .primary))
                             .disabled(running || busy || selected == nil)
@@ -142,7 +142,8 @@ struct GRPCWorkbenchView: View {
                                 Divider()
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                    }.frame(minHeight: 95).rillToolPanel()
+                    }.defaultScrollAnchor(records.isEmpty ? .center : .topLeading, for: .alignment)
+                        .frame(minHeight: 95).rillToolPanel()
                     Text("\(records.count) records · \(bytes) bytes retained").font(.caption)
                         .foregroundStyle(.secondary)
                 }.padding(.leading, 12).frame(minWidth: 570)
@@ -156,7 +157,7 @@ struct GRPCWorkbenchView: View {
             .onChange(of: mode) { _, _ in stop() }
     }
     private var connectionControls: some View {
-        HStack {
+        HStack(spacing: RillSpacing.controls) {
             TextField("Explicit grpc(s):// host:port", text: $configuration.endpoint).font(
                 .system(.body, design: .monospaced)
             ).disabled(running || busy)
@@ -170,10 +171,10 @@ struct GRPCWorkbenchView: View {
     }
     private var definitionControls: some View {
         VStack(alignment: .leading) {
-            HStack {
+            HStack(spacing: RillSpacing.controls) {
                 Button("Load .proto / descriptor set…") { load() }.disabled(running || busy)
                 Button("Add import folder…") { addRoot() }.disabled(running || busy)
-            }.rillControls(size: .compact)
+            }
             Text("\(roots.count) additional import folders · \(schema?.methods.count ?? 0) methods")
                 .font(.caption).foregroundStyle(.secondary)
             Text(

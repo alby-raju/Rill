@@ -42,6 +42,8 @@ states = [
     ("collection-actions", "dark", 1050),
     ("dropdown-edge", "dark", 1050),
     ("new-request", "light", 1050),
+    ("delete-saved", "dark", 1440),
+    ("delete-long", "light", 1050),
     ("edit-collection", "dark", 1050),
     ("workspace-library", "dark", 1050),
     ("collection-overview", "light", 1050),

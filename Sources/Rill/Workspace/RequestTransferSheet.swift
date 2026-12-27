@@ -71,9 +71,9 @@ struct RequestTransferSheet: View {
             )
             .font(.caption).foregroundStyle(.secondary)
             if let failure { Text(failure).font(.caption).foregroundStyle(.red) }
-            HStack {
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+            RillToolFooter {
                 Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(transfer.copy ? "Copy here" : "Move here") {
                     do {
                         try store.transferRequests(
@@ -88,7 +88,7 @@ struct RequestTransferSheet: View {
                                 && destination == source)
                     )
             }
-        }.padding(RillSpacing.sheet).frame(width: 510, height: 510).rillToolControls()
+        }.rillDialogFrame(height: 510)
             .onAppear {
                 if sameCollection { choose(source) }
             }

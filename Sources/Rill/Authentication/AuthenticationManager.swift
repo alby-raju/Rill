@@ -5,8 +5,6 @@ struct CredentialSidebar<Rows: View>: View {
     let title: String
     let count: Int
     let selection: UUID?
-    let buttonTitle: String
-    let create: () -> Void
     @ViewBuilder var rows: () -> Rows
 
     var body: some View {
@@ -20,11 +18,7 @@ struct CredentialSidebar<Rows: View>: View {
                     if let next { reader.scrollTo(next) }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            Button(action: create) {
-                Label(buttonTitle, systemImage: "plus")
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }.buttonStyle(RillButtonStyle(emphasis: .primary))
-        }.padding(12).frame(width: 220).frame(maxHeight: .infinity).rillToolPanel()
+        }.padding(12).frame(width: 244).frame(maxHeight: .infinity).rillToolPanel()
     }
 }
 
@@ -36,13 +30,19 @@ struct AuthenticationManager: View {
     @ViewState<String> private var secretName = ""
     @ViewState<String> private var secretValue = ""
     @ViewState<UUID?> private var replacing: UUID?
+    @ViewState private var pendingProfileDeletion: AuthenticationProfile?
+    @ViewState private var pendingSecretDeletion: NamedSecret?
     init(showSecrets: Bool = false) {
         _section = ViewState(wrappedValue: showSecrets ? "Secrets" : "Profiles")
     }
 
+    private var empty: Bool {
+        section == "Profiles" && (store.workspace.authProfiles ?? []).isEmpty
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: RillSpacing.section) {
-            HStack {
+            HStack(spacing: RillSpacing.controls) {
                 RillToolHeading(
                     title: "Authentication and secrets",
                     subtitle: "Reuse auth profiles and manage Keychain-backed values.",
@@ -57,7 +57,7 @@ struct AuthenticationManager: View {
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                 .disabled(store.oauthRunning)
             if store.oauthRunning {
-                HStack {
+                HStack(spacing: RillSpacing.controls) {
                     ProgressView().controlSize(.small)
                     Text(store.oauthStatus).fixedSize(horizontal: false, vertical: true)
                     Spacer()
@@ -67,9 +67,34 @@ struct AuthenticationManager: View {
                 Text(store.oauthStatus).font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-        }.padding(RillSpacing.sheet).frame(width: 850, height: 620, alignment: .topLeading)
-            .rillToolControls().disabled(store.importing)
+            if !empty { footer.disabled(store.oauthRunning) }
+        }.rillToolSheet(empty: empty, width: 850, height: 620)
+            .disabled(store.importing)
             .onAppear { selection = store.workspace.authProfiles?.first?.id }
+            .sheet(item: $pendingProfileDeletion) { profile in
+                RillDeleteConfirmation(
+                    title: "Delete authentication profile “\(profile.name)”?",
+                    message:
+                        "Requests that use this profile will keep that selection and fail until you choose another profile or request-specific authentication.",
+                    actionTitle: "Delete profile"
+                ) {
+                    store.workspace.authProfiles?.removeAll { $0.id == profile.id }
+                    if selection == profile.id {
+                        selection = store.workspace.authProfiles?.first?.id
+                    }
+                }
+            }
+            .sheet(item: $pendingSecretDeletion) { secret in
+                RillDeleteConfirmation(
+                    title: "Delete native secret “\(secret.name)”?",
+                    message:
+                        "Profiles and templates will still reference this secret. A matching RILL_SECRET_ process value can take its place. If no value is available, requests that need the secret will fail.",
+                    actionTitle: "Delete secret"
+                ) {
+                    guard store.workspace.namedSecrets?.contains(secret) == true else { return }
+                    store.deleteNamedSecret(secret)
+                }
+            }
             .onChange(of: section) { _, _ in secretValue = "" }
             .onDisappear {
                 if store.oauthRunning { store.cancelOAuth() }
@@ -77,11 +102,60 @@ struct AuthenticationManager: View {
             }
     }
 
-    private var profilesPage: some View {
+    private var selectedProfile: AuthenticationProfile? {
+        store.workspace.authProfiles?.first { $0.id == selection }
+    }
+
+    private var newProfileButton: some View {
+        Button("New profile", systemImage: "plus", action: createProfile)
+            .buttonStyle(RillButtonStyle(emphasis: .primary))
+            .rillControlProbe("auth.new")
+    }
+
+    private var footer: some View {
+        RillToolFooter {
+            if section == "Profiles" {
+                newProfileButton
+                Spacer()
+                if let profile = selectedProfile {
+                    Button("Delete profile", systemImage: "trash", role: .destructive) {
+                        pendingProfileDeletion = profile
+                    }.rillControlProbe("auth.delete")
+                }
+            } else {
+                Button("New secret", systemImage: "plus", action: resetSecret)
+                    .buttonStyle(RillButtonStyle(emphasis: .primary))
+                    .rillControlProbe("secret.new")
+                Spacer()
+                if let secret = store.workspace.namedSecrets?.first(where: { $0.id == replacing }) {
+                    Button("Delete secret", systemImage: "trash", role: .destructive) {
+                        pendingSecretDeletion = secret
+                    }.rillControlProbe("secret.delete")
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private var profilesPage: some View {
+        if empty {
+            RillToolStart(
+                title: "Reuse a sign-in",
+                detail:
+                    "Create a profile to share authentication settings across requests. Credentials stay in Keychain.",
+                icon: "key.horizontal"
+            ) {
+                newProfileButton
+            }
+        } else {
+            profilesEditor
+        }
+    }
+
+    private var profilesEditor: some View {
         HStack(alignment: .top, spacing: RillSpacing.section) {
             CredentialSidebar(
                 title: "PROFILES", count: store.workspace.authProfiles?.count ?? 0,
-                selection: selection, buttonTitle: "New profile", create: createProfile
+                selection: selection
             ) {
                 ForEach(store.workspace.authProfiles ?? []) { profile in
                     SelectionRow(
@@ -90,7 +164,7 @@ struct AuthenticationManager: View {
                     ) { selection = profile.id }
                 }
             }
-            if let profile = store.workspace.authProfiles?.first(where: { $0.id == selection }) {
+            if let profile = selectedProfile {
                 profileForm(profile).id(profile.id)
             } else {
                 RillToolEmpty(
@@ -106,7 +180,7 @@ struct AuthenticationManager: View {
         HStack(alignment: .top, spacing: RillSpacing.section) {
             CredentialSidebar(
                 title: "NATIVE SECRETS", count: store.workspace.namedSecrets?.count ?? 0,
-                selection: replacing, buttonTitle: "New secret", create: resetSecret
+                selection: replacing
             ) {
                 ForEach(store.workspace.namedSecrets ?? []) { secret in
                     SelectionRow(
@@ -115,7 +189,7 @@ struct AuthenticationManager: View {
                         replacing = secret.id
                         secretName = secret.name
                         secretValue = ""
-                    }
+                    }.rillControlProbe("secret.row")
                 }
             }
             RillScrollView {
@@ -131,20 +205,12 @@ struct AuthenticationManager: View {
                             store.setNamedSecret(
                                 name: secretName, value: secretValue, replacing: replacing)
                             secretValue = ""
-                        }.buttonStyle(RillButtonStyle(emphasis: .primary))
-                            .disabled(secretName.isEmpty || secretValue.isEmpty)
+                        }.disabled(secretName.isEmpty || secretValue.isEmpty)
                     }
                     RillNotice(
                         text:
                             "Use {{secret:name}} directly or inside an environment value. Native entries take precedence over the read-only RILL_SECRET_NAME process fallback."
                     )
-                    if let secret = store.workspace.namedSecrets?.first(where: {
-                        $0.id == replacing
-                    }) {
-                        Button("Delete secret…", systemImage: "trash", role: .destructive) {
-                            store.deleteNamedSecret(secret)
-                        }
-                    }
                 }.padding(2)
             }.onChange(of: store.workspace.namedSecrets?.map(\.id)) { _, ids in
                 if let replacing, ids?.contains(replacing) != true { resetSecret() }
@@ -247,7 +313,7 @@ struct AuthenticationManager: View {
                         Text(
                             "The profile secret name above receives the access token. Client secrets use a different named entry. Tokens are acquired only by these buttons; refresh tokens are not retained."
                         ).font(.caption).foregroundStyle(.secondary)
-                        HStack {
+                        HStack(spacing: RillSpacing.controls) {
                             Button("Client credentials", systemImage: "key.horizontal") {
                                 store.acquireOAuth(profileID: original.id, browser: false)
                             }
@@ -264,18 +330,6 @@ struct AuthenticationManager: View {
                     "Profiles store references and metadata. Secret values stay in Keychain or the process provider."
                 ).font(.caption).foregroundStyle(.secondary).fixedSize(
                     horizontal: false, vertical: true)
-                Button("Delete profile…", systemImage: "trash", role: .destructive) {
-                    let alert = NSAlert()
-                    alert.messageText = "Delete this profile?"
-                    alert.informativeText =
-                        "Requests retain their selection and fail until another profile or request-specific auth is selected."
-                    alert.addButton(withTitle: "Cancel")
-                    alert.addButton(withTitle: "Delete")
-                    if alert.runModal() == .alertSecondButtonReturn {
-                        store.workspace.authProfiles?.removeAll { $0.id == original.id }
-                        selection = store.workspace.authProfiles?.first?.id
-                    }
-                }
             }.padding(2)
         }
     }

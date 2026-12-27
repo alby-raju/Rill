@@ -220,3 +220,23 @@ Packaging and fresh-machine acceptance are described in [RELEASE.md](RELEASE.md)
 After `zsh scripts/package.sh`, run `python3 scripts/verify-tab-resizing.py`. It builds an isolated debug app using synthetic data and preferences, exercises all 42 request/response tab combinations at two divider positions in each orientation and with empty, failed and passed checks, and rejects layout jumps or constrained resize positions. It does not use the personal workspace. Debug controls are ignored by release builds.
 
 Use `python3 scripts/verify-tab-resizing.py --width 1050 --height 700` to exercise a compact viewport similar to hosted CI. Divider targets are derived from the actual pane size, since WindowServer can clamp the requested window to its display. All tab-switch stability checks remain enabled. Request/response panes use native hosting views with automatic content sizing disabled; their explicit pane minima remain enforced by AppKit.
+
+### Desktop editing and confirmations
+
+On a Mac with an active display, run the debug app with a disposable workspace.
+Run one window at a time so keyboard focus stays with the sheet under test.
+
+```sh
+swift build --product Rill
+app="$(swift build --show-bin-path)/Rill"
+out="$(mktemp -d)"
+for state in preview-save save-notice save-retry close-drafts delete-request delete-selection delete-collection environment-first tls-first mock-first; do
+    "$app" --ui-state "$state" --ui-snapshot "$out/$state.png" --ui-button-audit yes || exit 1
+done
+```
+
+These checks edit sample requests, reopen a saved tab, inject a failed save and
+retry it with an unrelated draft open. They also exercise Cancel and Delete,
+Save All and Discard, and nested confirmations in the workspace tools. The
+button audit measures visible control heights and adjacent alignment. Add
+`--ui-appearance light` for light mode. Debug samples reset on quit.

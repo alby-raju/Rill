@@ -26,6 +26,124 @@ private struct FixtureTLSIdentity: TLSIdentityProvider, @unchecked Sendable {
         draft.url = try XCTUnwrap(ProcessInfo.processInfo.environment[key]) + "/json"
         return draft
     }
+    func testRetryTargetOnlyExposesTheHTTPSOriginOfACertificateFailure() throws {
+        func failure(_ code: URLError.Code, _ address: String) throws -> URLError {
+            URLError(
+                code, userInfo: [NSURLErrorFailingURLErrorKey: try XCTUnwrap(URL(string: address))])
+        }
+        let address = "https://INTERNAL.test:8443/private?key=example#fragment"
+        let target = try XCTUnwrap(
+            TLSRetryTarget(error: failure(.serverCertificateHasUnknownRoot, address)))
+        XCTAssertEqual(target.displayOrigin, "https://internal.test:8443")
+        for code in [
+            URLError.Code.secureConnectionFailed, .timedOut, .clientCertificateRequired,
+            .clientCertificateRejected, .cancelled,
+        ] {
+            XCTAssertNil(TLSRetryTarget(error: try failure(code, address)))
+        }
+        XCTAssertNil(TLSRetryTarget(error: URLError(.serverCertificateUntrusted)))
+        for invalid in [
+            "http://internal.test", "https://user:secret@internal.test", "https://internal.test:0",
+        ] {
+            XCTAssertNil(TLSRetryTarget(error: try failure(.serverCertificateUntrusted, invalid)))
+        }
+        let proxy = URLProtectionSpace(
+            proxyHost: "internal.test", port: 8443, type: NSURLProtectionSpaceHTTPSProxy,
+            realm: nil, authenticationMethod: NSURLAuthenticationMethodServerTrust)
+        XCTAssertFalse(FileTLSConfiguration.matches(proxy, url: URL(string: address)))
+    }
+
+    func testCertificateRetryIsOneShotAndDoesNotChangeNormalSends() async throws {
+        let request = try draft()
+        func rejected() async throws -> TLSRetryTarget {
+            do {
+                _ = try await WorkflowEngine.execute(request, variables: [:])
+            } catch {
+                return try XCTUnwrap(TLSRetryTarget(error: error))
+            }
+            XCTFail("Normal send accepted an untrusted certificate")
+            throw FileTLSError.invalidOptions
+        }
+        let target = try await rejected()
+        XCTAssertEqual(
+            target.displayOrigin, ProcessInfo.processInfo.environment["RILL_TEST_TLS_URL"])
+        let config = try target.configuration()
+        let retry = try await WorkflowEngine.execute(request, variables: [:], fileTLS: config)
+        XCTAssertEqual(retry.exchange.status, 200)
+        XCTAssertEqual(retry.exchange.preparedRequest?.tlsPolicy, TLSMode.insecure.rawValue)
+        do {
+            _ = try await WorkflowEngine.execute(request, variables: [:], fileTLS: config)
+            XCTFail("Retry was reusable")
+        } catch FileTLSError.invalidOptions {}
+        _ = try await rejected()
+    }
+
+    func testCertificateRetryWithGETPayload() async throws {
+        var request = try draft()
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["RILL_TEST_TLS_URL"])
+        request.url = base + "/payload"
+        request.timeout = 3
+        request.bodyMode = .text
+        request.body = "sample"
+        do {
+            _ = try await WorkflowEngine.execute(request, variables: [:])
+            XCTFail("Untrusted certificate accepted")
+        } catch {
+            let target = try XCTUnwrap(TLSRetryTarget(error: error), "\(error)")
+            XCTAssertEqual(target.displayOrigin, base)
+            let result = try await WorkflowEngine.execute(
+                request, variables: [:], fileTLS: target.configuration())
+            XCTAssertEqual(result.exchange.body, Data(request.body.utf8))
+        }
+    }
+
+    func testCertificateRetryStopsBeforeEvenASameOriginRedirect() async throws {
+        var request = try draft()
+        request.url =
+            try XCTUnwrap(ProcessInfo.processInfo.environment["RILL_TEST_TLS_URL"])
+            + "/redirect-same"
+        let failure = URLError(
+            .serverCertificateUntrusted,
+            userInfo: [NSURLErrorFailingURLErrorKey: try XCTUnwrap(URL(string: request.url))])
+        let target = try XCTUnwrap(TLSRetryTarget(error: failure))
+        let result = try await WorkflowEngine.execute(
+            request, variables: [:], fileTLS: target.configuration())
+        XCTAssertEqual(result.exchange.status, 302)
+    }
+
+    func testCertificateRetryChecksEffectiveOriginAndRefusesSavedProfiles() async throws {
+        var request = try draft()
+        let url = try XCTUnwrap(URL(string: request.url))
+        let failure = URLError(
+            .serverCertificateUntrusted, userInfo: [NSURLErrorFailingURLErrorKey: url])
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["RILL_TEST_TLS_URL"])
+        var hook = RequestHook()
+        hook.enabled = true
+        hook.source = #"[{"op":"url","value":"{{base}}/json"}]"#
+        request.preHook = hook
+        for changed in [
+            base.replacingOccurrences(of: "localhost", with: "127.0.0.1"),
+            base.replacingOccurrences(of: "https:", with: "http:"),
+            try XCTUnwrap(ProcessInfo.processInfo.environment["RILL_TEST_MTLS_URL"]),
+        ] {
+            let target = try XCTUnwrap(TLSRetryTarget(error: failure))
+            do {
+                _ = try await WorkflowEngine.execute(
+                    request, variables: ["base": changed], fileTLS: target.configuration())
+                XCTFail("Approval followed a changed destination")
+            } catch FileTLSError.invalidOrigin {}
+        }
+        let target = try XCTUnwrap(TLSRetryTarget(error: failure))
+        let profile = try profile()
+        request.tlsProfileID = profile.id
+        do {
+            _ = try await WorkflowEngine.execute(
+                request, variables: ["base": base], tlsProfiles: [profile],
+                fileTLS: target.configuration())
+            XCTFail("Retry overrode a saved TLS profile")
+        } catch FileTLSError.invalidOptions {}
+    }
+
     func testCustomTrustSucceedsWithoutChangingSystemTrust() async throws {
         var request = try draft()
         do {
@@ -43,6 +161,36 @@ private struct FixtureTLSIdentity: TLSIdentityProvider, @unchecked Sendable {
             XCTFail("Custom trust changed system defaults")
         } catch {}
     }
+    func testCertificateRetryCannotReadOrWriteWorkspaceCookies() async throws {
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["RILL_TEST_TLS_URL"])
+        let jar = CookieJar()
+        func retry(_ path: String) async throws -> Exchange {
+            var request = RequestDraft()
+            request.url = base + path
+            let error = URLError(
+                .serverCertificateUntrusted,
+                userInfo: [NSURLErrorFailingURLErrorKey: try XCTUnwrap(URL(string: request.url))])
+            let target = try XCTUnwrap(TLSRetryTarget(error: error))
+            return try await RequestEngine.execute(
+                request, environment: nil, fileTLS: target.configuration(), cookieJar: jar)
+        }
+
+        _ = try await retry("/echo/secure-login")
+        XCTAssertTrue(jar.cookies.isEmpty)
+        var login = RequestDraft()
+        login.url = base + "/echo/secure-login"
+        let trust = try profile()
+        login.tlsProfileID = trust.id
+        _ = try await RequestEngine.execute(
+            login, environment: nil, tlsProfiles: [trust], cookieJar: jar)
+        XCTAssertEqual(jar.cookies.count, 1)
+        let account = try await retry("/echo/account")
+        let echo = try JSONDecoder().decode([String: [String: String]].self, from: account.body)
+        let headers = try XCTUnwrap(echo["headers"])
+        XCTAssertFalse(headers.keys.contains { $0.lowercased() == "cookie" })
+        XCTAssertEqual(jar.cookies.count, 1)
+    }
+
     func testSecureCookieReplaysOnlyOverHTTPSOnTheSameHost() async throws {
         let jar = CookieJar()
         let trust = try profile()

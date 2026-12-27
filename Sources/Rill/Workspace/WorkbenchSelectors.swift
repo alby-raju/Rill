@@ -21,8 +21,7 @@ struct SelectionRow: View {
                     if !detail.isEmpty {
                         Text(detail).font(.callout).foregroundStyle(.primary.opacity(0.86))
                     }
-                }
-                Spacer(minLength: 10)
+                }.frame(maxWidth: .infinity, alignment: .leading)
                 if selected {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(RillPalette.accent)
                 }

@@ -118,7 +118,7 @@ private struct FrozenMessageViewer: View {
     @ViewState private var error: String?
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack {
+            HStack(spacing: RillSpacing.controls) {
                 RequestFormatPicker(
                     selection: Binding(
                         get: { selection.representation },
@@ -174,7 +174,7 @@ private struct FrozenMessageViewer: View {
             .font(.caption).foregroundStyle(.secondary)
             if let page, rendered == selection {
                 if page.encoded {
-                    HStack {
+                    HStack(spacing: RillSpacing.controls) {
                         Text(
                             "Base64 body · \(selection.index + 1) of \(page.pages). Copy or export body bytes for all original data."
                         )

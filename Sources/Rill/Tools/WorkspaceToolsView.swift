@@ -78,13 +78,13 @@ struct WorkspaceToolsView: View {
                 title: "Repository",
                 subtitle: "Choose a local directory for the portable workspace.", icon: "folder"
             ) {
-                HStack {
+                HStack(spacing: RillSpacing.controls) {
                     TextField("Repository directory", text: $repository)
                     Button("Choose…", systemImage: "folder") {
                         chooseDirectory { repository = $0.path }
                     }
                 }
-                HStack {
+                HStack(spacing: RillSpacing.controls) {
                     Button("Initialize repository") {
                         perform {
                             try await WorkspaceGit.initialize(URL(fileURLWithPath: repository))
@@ -137,7 +137,7 @@ struct WorkspaceToolsView: View {
             ) {
                 SecureField("Access token (generate or paste 32–256 characters)", text: $token)
                     .disabled(!shareURL.isEmpty)
-                HStack {
+                HStack(spacing: RillSpacing.controls) {
                     Button("Generate token", systemImage: "key") {
                         do { token = try WorkspaceSharing.token() } catch {
                             self.error = error.localizedDescription
@@ -154,7 +154,7 @@ struct WorkspaceToolsView: View {
                         !shareURL.isEmpty)
                     Toggle("Allow LAN (plaintext HTTP)", isOn: $lan).disabled(!shareURL.isEmpty)
                 }
-                HStack {
+                HStack(spacing: RillSpacing.controls) {
                     Button("Start read-only share") { startSharing() }.disabled(
                         busy || !shareURL.isEmpty || token.isEmpty)
                     Button("Stop share") {
@@ -195,7 +195,7 @@ struct WorkspaceToolsView: View {
                 subtitle: "Choose a directory containing a local extension manifest.",
                 icon: "puzzlepiece.extension"
             ) {
-                HStack {
+                HStack(spacing: RillSpacing.controls) {
                     TextField("Extension directory", text: $pluginDirectory)
                     Button("Choose…", systemImage: "folder") {
                         chooseDirectory { pluginDirectory = $0.path }
@@ -231,7 +231,7 @@ struct WorkspaceToolsView: View {
                                 }.disabled(busy)
                             }
                             ForEach(plugin.descriptor.services) { service in
-                                HStack {
+                                HStack(spacing: RillSpacing.controls) {
                                     Text(service.id + " · " + service.kind.rawValue).font(.caption)
                                     Spacer()
                                     if service.kind == .mockRoutes {
@@ -244,7 +244,7 @@ struct WorkspaceToolsView: View {
                                             importTemplate(plugin, service: service.id)
                                         }.disabled(busy || !allowed)
                                     }
-                                }
+                                }.rillControls(size: .compact)
                             }
                         }.padding(14).frame(maxWidth: .infinity, alignment: .leading)
                             .rillToolPanel()

@@ -51,7 +51,7 @@ struct WelcomeView: View {
                         )
                         .font(.system(size: 14)).foregroundStyle(.secondary).fixedSize(
                             horizontal: false, vertical: true)
-                        HStack(spacing: 10) {
+                        HStack(spacing: RillSpacing.controls) {
                             NewRequestControl().fixedSize()
                             Button {
                                 store.showCommandImport = true
@@ -100,6 +100,7 @@ struct WelcomeView: View {
                     horizontal: false, vertical: true
                 ).frame(maxWidth: .infinity, alignment: .leading)
             }.padding(10).frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
-        }.buttonStyle(RillButtonStyle()).accessibilityLabel(title).accessibilityHint(detail)
+        }.buttonStyle(RillButtonStyle(size: .row)).accessibilityLabel(title).accessibilityHint(
+            detail)
     }
 }
