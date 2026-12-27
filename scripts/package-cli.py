@@ -34,6 +34,8 @@ class Fixture(BaseHTTPRequestHandler):
 
 
 def main() -> None:
+    if platform.machine() != "arm64":
+        raise SystemExit("Rill CLI packaging requires an Apple silicon Mac.")
     with (APP / "Info.plist").open("rb") as handle:
         version = plistlib.load(handle)["CFBundleShortVersionString"]
     name = f"RillCLI-{version}-{platform.machine()}-development"

@@ -1,6 +1,7 @@
-"""Exercise the actual workflow's two-architecture staging without GitHub access."""
+"""Exercise the development workflow's Apple silicon staging without GitHub access."""
 
 import hashlib
+import os
 import subprocess
 import tempfile
 import textwrap
@@ -9,45 +10,51 @@ from pathlib import Path
 
 
 class ReleaseStagingTests(unittest.TestCase):
-    def test_kit_checksum_matches_the_selected_kit_and_both_cli_archives_survive(self):
+    def test_exact_app_cli_and_kit_are_staged_with_their_sidecars(self):
         workflow = (
             Path(__file__).resolve().parents[2] / ".github/workflows/release.yml"
         ).read_text()
-        start = workflow.index("          for architecture in ")
+        start = workflow.index("          set -euo pipefail")
         end = workflow.index("          cp LICENSE", start)
-        script = "set -euo pipefail\n" + textwrap.dedent(workflow[start:end])
+        script = textwrap.dedent(workflow[start:end])
         with tempfile.TemporaryDirectory(prefix="rill-staging-") as temporary:
             root = Path(temporary)
-            (root / "publish").mkdir()
-            for runner, architecture in (
-                ("release-macos-15", "arm64"),
-                ("release-macos-15-intel", "x86_64"),
-            ):
-                directory = root / "release-assets" / runner
-                directory.mkdir(parents=True)
-                for name in (
-                    f"Rill-0.4.5-{architecture}-development.dmg",
-                    f"Rill-0.4.5-{architecture}-development.sha256",
-                    f"Rill-0.4.5-{architecture}-development.provenance.json",
-                    f"RillCLI-0.4.5-{architecture}-development.zip",
-                    f"RillCLI-0.4.5-{architecture}-development.zip.sha256",
-                    f"RillCLI-0.4.5-{architecture}-development.provenance.json",
-                ):
-                    (directory / name).write_text(architecture)
-                kit = architecture.encode()
-                (directory / "Rill-Verification-Kit.zip").write_bytes(kit)
-                (directory / "Rill-Verification-Kit.zip.sha256").write_text(
-                    hashlib.sha256(kit).hexdigest() + "  Rill-Verification-Kit.zip\n"
-                )
-            subprocess.run(["bash", "-c", script], cwd=root, check=True, timeout=10)
+            directory = root / "release-assets"
+            directory.mkdir()
+            app = "Rill-1.0.0-arm64-development"
+            cli = "RillCLI-1.0.0-arm64-development"
+            kit = "Rill-Verification-Kit.zip"
+            expected = {
+                f"{app}.dmg",
+                f"{app}.sha256",
+                f"{app}.provenance.json",
+                f"{cli}.zip",
+                f"{cli}.zip.sha256",
+                f"{cli}.provenance.json",
+                kit,
+                f"{kit}.sha256",
+            }
+            for name in expected | {
+                "RillCLI-0.4.5-arm64-development.zip",
+                "installed-cli-tls.json",
+            }:
+                (directory / name).write_text(name)
+            (directory / f"{kit}.sha256").write_text(
+                f"{hashlib.sha256(kit.encode()).hexdigest()}  {kit}\n"
+            )
+            subprocess.run(
+                ["bash", "-c", script],
+                env={**os.environ, "RELEASE_TAG": "v1.0.0-dev.1"},
+                cwd=root,
+                check=True,
+                timeout=10,
+            )
             staged = root / "publish"
-            kit = (staged / "Rill-Verification-Kit.zip").read_bytes()
-            self.assertEqual(kit, b"arm64")
-            checksum = (staged / "Rill-Verification-Kit.zip.sha256").read_text()
-            self.assertEqual(checksum.split()[0], hashlib.sha256(kit).hexdigest())
-            self.assertEqual(len(list(staged.glob("RillCLI-*.zip"))), 2)
-            self.assertEqual(len(list(staged.glob("RillCLI-*.zip.sha256"))), 2)
-            self.assertEqual(len(list(staged.glob("*.provenance.json"))), 4)
+            self.assertEqual({path.name for path in staged.iterdir()}, expected)
+            checksum = (staged / f"{kit}.sha256").read_text()
+            self.assertEqual(
+                checksum.split()[0], hashlib.sha256((staged / kit).read_bytes()).hexdigest()
+            )
 
 
 if __name__ == "__main__":

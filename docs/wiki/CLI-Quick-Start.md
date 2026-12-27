@@ -1,6 +1,6 @@
 # CLI quick start
 
-Use Terminal on macOS 15 or later to send requests and run collections. The [Mac walkthrough](https://github.com/alby-raju/Rill/blob/main/docs/CLI.md) includes a practice server, sample JSON and a fake token. You can complete it without a real API or user account.
+Use Terminal on a Mac with Apple silicon running macOS 15 or later to send requests and run collections. The [Mac walkthrough](https://github.com/alby-raju/Rill/blob/main/docs/CLI.md) includes a practice server, sample JSON and a fake token. You can complete it without a real API or user account.
 
 ## Install once
 
@@ -10,7 +10,7 @@ Open Terminal with Command-Space. If you installed Rill in Applications, run the
 /Applications/Rill.app/Contents/Helpers/rill install
 ```
 
-If you downloaded the standalone ZIP, keep the extracted folder intact. Type `cd` followed by a space, drag the folder into Terminal, press Return and run the next block instead.
+If you downloaded the [standalone CLI ZIP](https://github.com/alby-raju/Rill/releases/download/v1.0.0/RillCLI-1.0.0-arm64.zip), keep the extracted folder intact. Type `cd` followed by a space, drag the folder into Terminal, press Return and run the next block instead.
 
 ```sh
 ./bin/rill install

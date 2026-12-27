@@ -407,6 +407,7 @@ import SwiftUI
                         print(
                             "RILL_SELECTOR_CONTAINED state=\(state) rect=\(rect) window=\(root.bounds)"
                         )
+                        fflush(stdout)
                         window.makeKeyAndOrderFront(nil)
                         NSApplication.shared.activate(ignoringOtherApps: true)
                         try await Task.sleep(for: .milliseconds(350))
@@ -430,18 +431,7 @@ import SwiftUI
                         let outside = root.convert(
                             NSPoint(x: root.bounds.width * 0.4, y: root.bounds.height * 0.5),
                             to: nil)
-                        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                            guard
-                                let event = NSEvent.mouseEvent(
-                                    with: type, location: outside, modifierFlags: [],
-                                    timestamp: ProcessInfo.processInfo.systemUptime,
-                                    windowNumber: window.windowNumber, context: nil,
-                                    eventNumber: 1, clickCount: 1, pressure: 1
-                                )
-                            else { throw CocoaError(.coderInvalidValue) }
-                            window.sendEvent(event)
-                            try await Task.sleep(for: .milliseconds(40))
-                        }
+                        try await selectorClick(at: outside, in: window)
                         try await settleDismissal()
                         guard find(root) == nil else {
                             fputs("Click-away did not dismiss selector\n", stderr)
@@ -466,18 +456,7 @@ import SwiftUI
                                 }
                                 let point = choice.convert(
                                     NSPoint(x: choice.bounds.midX, y: choice.bounds.midY), to: nil)
-                                for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                                    guard
-                                        let event = NSEvent.mouseEvent(
-                                            with: type, location: point, modifierFlags: [],
-                                            timestamp: ProcessInfo.processInfo.systemUptime,
-                                            windowNumber: window.windowNumber, context: nil,
-                                            eventNumber: 1, clickCount: 1, pressure: 1
-                                        )
-                                    else { throw CocoaError(.coderInvalidValue) }
-                                    window.sendEvent(event)
-                                    try await Task.sleep(for: .milliseconds(40))
-                                }
+                                try await selectorClick(at: point, in: window)
                                 try await settleDismissal()
                                 try await Task.sleep(for: .milliseconds(120))
                                 guard previewStore?.selected?.name == name else {

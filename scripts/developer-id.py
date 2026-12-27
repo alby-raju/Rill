@@ -155,10 +155,14 @@ def assess(path, *, image=False):
 def sign_app(app, identity, team):
     contents = app / "Contents"
     helpers = [contents / "Helpers/rill", contents / "Resources/protoc"]
+    executables = [contents / "MacOS/Rill", *helpers]
     libraries = sorted((contents / "Frameworks").glob("*.dylib"))
-    for binary in [contents / "MacOS/Rill", *helpers, *libraries]:
+    for binary in [*executables, *libraries]:
         if not binary.is_file() or binary.resolve() != binary:
             raise ValueError(f"Missing or unsafe bundled executable {binary.name}")
+    for binary in executables:
+        if output("/usr/bin/lipo", "-archs", binary) != "arm64":
+            raise ValueError(f"Expected an arm64 executable at {binary}")
     for item in [*libraries, *helpers, app]:
         run(CODESIGN, "--force", "--options", "runtime", "--timestamp", "--sign", identity, item)
     require_signature(app, team)
@@ -220,14 +224,7 @@ def sign_package(mode, identity, team, profile):
         info["RillSourceRevision"] = commit
     elif info.get("RillReleaseTag") != "v" + version or info.get("RillSourceRevision") != commit:
         raise ValueError("Use the stable release workflow to prepare the exact tagged build.")
-    arch = (
-        platform.machine()
-        if preview
-        else output("/usr/bin/lipo", "-archs", source / "Contents/MacOS/Rill")
-    )
-    if arch not in ("x86_64", "arm64"):
-        raise ValueError("Expected a single supported Mac architecture.")
-    name = f"Rill-{version}-{arch}" + ("-preview" if preview else "") + ".dmg"
+    name = f"Rill-{version}-arm64" + ("-preview" if preview else "") + ".dmg"
     target = DIST / "developer-id" / commit[:12] if preview else DIST
     if (preview and target.exists()) or os.path.lexists(target / name):
         raise ValueError(f"Output already exists in {target}. Preserve it before rebuilding.")
@@ -271,7 +268,7 @@ def sign_package(mode, identity, team, profile):
                 "file": name,
                 "sha256": checksum,
                 "bytes": image.stat().st_size,
-                "architecture": arch,
+                "architecture": "arm64",
                 "sourceCommit": commit,
                 "team": team,
                 "dirtySource": dirty,
@@ -304,6 +301,8 @@ def main():
     )
     parser.add_argument("--team", help="Restrict signing to this Apple team ID")
     args = parser.parse_args()
+    if platform.system() != "Darwin" or platform.machine() != "arm64":
+        parser.error("Use an Apple silicon Mac for signing and notarization.")
     if args.mode == "stable" and not args.team:
         parser.error("Run scripts/stable-release.py build with the reviewed team ID.")
     credentials = preflight(args.mode, args.team)

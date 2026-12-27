@@ -139,7 +139,7 @@ def check_archive(archive, root, expected_source=None, expected_team=None):
     arch = platform.machine()
     part = r"(?:0|[1-9][0-9]{0,8})"
     match = re.fullmatch(
-        rf"RillCLI-({part}\.{part}\.{part})-(arm64|x86_64)(-development)?\.zip", archive.name
+        rf"RillCLI-({part}\.{part}\.{part})-(arm64)(-development)?\.zip", archive.name
     )
     require(match and match[2] == arch, "Expected the CLI ZIP for this Mac.")
     version, stable = match[1], match[3] is None

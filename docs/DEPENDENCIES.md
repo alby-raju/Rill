@@ -4,7 +4,7 @@ Rill's original code is MIT licensed. Third-party libraries, vendored components
 
 ## System libraries
 
-On macOS 15 and newer the terminal sender links the system libcurl and zlib through [RillTransfer](../Sources/RillTransfer/include/RillTransfer.h). The SDK supplies the headers and macOS supplies both libraries on Apple Silicon and Intel. No new SwiftPM dependency or redistributed third-party binary is added. macOS updates determine supported TLS versions, cipher configuration, CA handling and network library fixes. The sender restricts protocols to HTTP(S) and handles redirects itself. See [limits and verification](CLI.md#httpie-style-terminal-commands). The optional [external HTTPie runtime](TERMINAL-INTEGRATION.md) remains outside Rill's process and package dependency graph.
+On macOS 15 and newer the terminal sender links the system libcurl and zlib through [RillTransfer](../Sources/RillTransfer/include/RillTransfer.h). The SDK supplies the headers and macOS supplies both libraries on Apple silicon. No new SwiftPM dependency or redistributed third-party binary is added. macOS updates determine supported TLS versions, cipher configuration, CA handling and network library fixes. The sender restricts protocols to HTTP(S) and handles redirects itself. See [limits and verification](CLI.md#httpie-style-terminal-commands). The optional [external HTTPie runtime](TERMINAL-INTEGRATION.md) remains outside Rill's process and package dependency graph.
 
 ## Production selections
 
@@ -31,7 +31,7 @@ SwiftPM resolves 26 pinned packages. Not every transitive source component is li
 
 ## Dependency review on 24 December 2026
 
-The five Swift upgrades below keep the existing licenses and add no packages to the resolved graph. The manifests support Rill's Swift 6.2.3 and macOS 15 baseline. The app and compiler still build from source for arm64 and x86_64. The combined arm64 run passed all 440 fixture-backed tests. This review does not establish Intel runtime acceptance.
+The five Swift upgrades below keep the existing licenses and add no packages to the resolved graph. The manifests support Rill's Swift 6.2.3 and macOS 15 baseline. The app and compiler built from source for arm64. The combined arm64 run passed all 440 fixture-backed tests.
 
 [SwiftProtobuf 1.43.0](https://github.com/apple/swift-protobuf/releases/tag/1.43.0) uses revision `0c8bd809d31c7322762454fbc2395ce25d1e661f`. Since 1.41, the decoder rejects duplicate JSON fields and the runtime reduces work on deeply nested FieldMask and Any values. The Swift 6.2 package still builds the bundled compiler for the target CPU. Rill retains its import, time and output limits.
 
@@ -60,7 +60,7 @@ The [dated dependency audit](dependency-audit.json) found no OSV matches for the
 1. Inspect official upstream release/support/security information and record the date, version and revision.
 2. Review license changes, transitive/vendored notices, privacy resources and runtime packaging.
 3. Keep production pins exact and update Package.resolved deliberately.
-4. Preserve parser/transport bounds, TLS/redaction and explicit unsupported cases. Re-run success/failure/cancellation/adversarial tests and the full supported architecture matrix.
+4. Preserve parser/transport bounds, TLS/redaction and explicit unsupported cases. Re-run success/failure/cancellation/adversarial tests and both supported Xcode versions on Apple silicon.
 5. Regenerate and verify notices; validate the packaged app/CLI/compiler offline. Document migration/removal implications before changing stored representations.
 
 ```sh

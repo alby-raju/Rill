@@ -1,9 +1,17 @@
-name: Verify signed standalone CLI
+name: Verify signed Mac app and CLI
 on:
   workflow_dispatch:
     inputs:
       team:
         description: Expected Apple Developer ID team (10 uppercase letters or digits)
+        required: true
+        type: string
+      dmg_asset:
+        description: Apple silicon DMG asset ID
+        required: true
+        type: string
+      dmg_sha256:
+        description: Reviewed DMG SHA-256 (lowercase hex)
         required: true
         type: string
       arm64_assets:
@@ -14,47 +22,28 @@ on:
         description: Reviewed Apple silicon ZIP SHA-256 (lowercase hex)
         required: true
         type: string
-      x86_64_assets:
-        description: Intel asset IDs (ZIP, checksum, provenance, separated by spaces)
-        required: true
-        type: string
-      x86_64_sha256:
-        description: Reviewed Intel ZIP SHA-256 (lowercase hex)
-        required: true
-        type: string
 permissions:
   contents: read
 jobs:
   verify:
     if: github.repository == 'alby-raju/Rill' && github.ref == 'refs/heads/main'
-    name: Signed CLI (${{ matrix.arch }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-15
-            arch: arm64
-            assets: ${{ inputs.arm64_assets }}
-            sha256: ${{ inputs.arm64_sha256 }}
-          - runner: macos-15-intel
-            arch: x86_64
-            assets: ${{ inputs.x86_64_assets }}
-            sha256: ${{ inputs.x86_64_sha256 }}
-    runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    name: Signed app and CLI (arm64)
+    runs-on: macos-15
+    timeout-minutes: 25
     env:
-      ARCH: ${{ matrix.arch }}
+      ARCH: arm64
       TEAM: ${{ inputs.team }}
-      EXPECTED_SHA256: ${{ matrix.sha256 }}
+      EXPECTED_SHA256: ${{ inputs.arm64_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - name: Download the three draft assets by ID
+      - name: Download the draft assets by ID
         id: download
         env:
           GH_TOKEN: ${{ github.token }}
-          ASSET_IDS: ${{ matrix.assets }}
+          DMG_ID: ${{ inputs.dmg_asset }}
+          ASSET_IDS: ${{ inputs.arm64_assets }}
         shell: bash
         run: |
           set -euo pipefail
@@ -62,20 +51,31 @@ jobs:
           [[ "$(uname -m)" == "$ARCH" ]] || fail 'Unexpected runner architecture'
           [[ "$TEAM" =~ ^[A-Z0-9]{10}$ ]] || fail 'Invalid Apple team ID'
           [[ "$EXPECTED_SHA256" =~ ^[0-9a-f]{64}$ ]] || fail 'Invalid SHA-256'
+          [[ "$DMG_ID" =~ ^[1-9][0-9]*$ ]] || fail 'Invalid disk image asset ID'
           triple='^[1-9][0-9]* [1-9][0-9]* [1-9][0-9]*$'
           [[ "$ASSET_IDS" =~ $triple ]] || fail 'Expected three numeric asset IDs'
           read -r zip_id checksum_id provenance_id <<< "$ASSET_IDS"
           version=$(sed -nE 's/^ +public static let number = "([0-9.]+)"$/\1/p' Sources/RillCore/Support/RillVersion.swift)
           [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]] || fail 'Invalid source version'
           archive="RillCLI-$version-$ARCH"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "archive=$archive" >> "$GITHUB_OUTPUT"
           cd "$RUNNER_TEMP"
           download_asset() {
             gh api -H 'Accept: application/octet-stream' "repos/alby-raju/Rill/releases/assets/$1" > "$2"
           }
+          download_asset "$DMG_ID" "Rill-$version-$ARCH.dmg"
           download_asset "$zip_id" "$archive.zip"
           download_asset "$checksum_id" "$archive.zip.sha256"
           download_asset "$provenance_id" "$archive.provenance.json"
+      - name: Verify the signed disk image and launch the relocated app
+        env:
+          VERSION: ${{ steps.download.outputs.version }}
+          DIGEST: ${{ inputs.dmg_sha256 }}
+        run: |
+          python3 scripts/stable-release.py verify-download "v$VERSION" \
+            --team "$TEAM" --commit "$GITHUB_SHA" --sha256 "$DIGEST" \
+            --image "$RUNNER_TEMP/Rill-$VERSION-$ARCH.dmg"
       - name: Check the reviewed digest, Developer ID, mTLS and bundled demo
         env:
           ARCHIVE: ${{ steps.download.outputs.archive }}

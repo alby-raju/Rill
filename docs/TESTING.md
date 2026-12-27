@@ -108,7 +108,7 @@ python3 scripts/stable-release.py plan v1.0.0
 
 Formatting tools and setup are in [CONTRIBUTING.md](../CONTRIBUTING.md). The docs check validates local links/screenshots, MIT/license packaging inputs and the preserved capability checklist. Dependency notices are generated from exact pinned clean checkouts; do not hand-edit the collected license text.
 
-The offline release tests exercise version and build consistency, Intel artifact validation, architecture-specific CLI packaging, signing order and draft checksums. They use synthetic inputs. The plan reads the source version and lists the expected disk images without submitting anything to Apple or GitHub.
+The offline release tests use synthetic inputs to check version and build consistency, arm64 CLI packaging, signing order and draft checksums. The plan reads the source version and names the expected arm64 disk image without submitting anything to Apple or GitHub.
 
 ## Manual verification
 
@@ -131,25 +131,35 @@ Build the development artifacts from a clean checkout, then quit Rill and pass t
 ```sh
 bash scripts/release-artifacts.sh
 python3 scripts/verify-installed-cli-tls.py --source-commit "$(git rev-parse HEAD)" \
-  "dist/RillCLI-1.0.0-$(uname -m)-development.zip"
+  "dist/RillCLI-1.0.0-arm64-development.zip"
 ```
 
 The verifier extracts the signed CLI into a temporary path with spaces. It generates a 600-request Postman collection, environment file and disposable certificates. Two loopback HTTPS servers require different client identities and check request order, four variable overrides and the client certificate on every request. The verifier checks terminal and JSON reports for success and credential redaction, compares input hashes, and checks the default workspace metadata before and after. It prints a JSON evidence record with the source commit, archive hash, OS, architecture and TLS provider.
 
-The verifier also runs the packaged Bash and Zsh completions and tests a staged versioned install with a replaceable symlink. Supply `--fish /path/to/fish` for actual Fish completion candidates. Full Swift CI includes a checksum-pinned universal Fish 4.10.0 in runner temporary storage. No shell profile changes are needed.
+The verifier also runs the packaged Bash and Zsh completions and tests a staged versioned install with a replaceable symlink. Supply `--fish /path/to/fish` for actual Fish completion candidates. Full Swift CI includes a checksum-pinned Fish 4.10.0 binary in runner temporary storage. No shell profile changes are needed.
 
 The second service is the system Apache executable running without privileges, on an ephemeral IPv4 loopback port with a private document root, configuration, trust anchors and access log. No system daemon configuration changes. An ordinary response must fail without a client identity or the custom CA. The access log independently checks the verified peer, variable precedence, request order, Secure cookie rotation, path exclusions, expiry and isolation. Two iteration rows intentionally share one jar. Fresh invocations start empty. Identical seeded JSON and CSV inputs must compare equal before the fixture changes one body. Tests locate that drift, distinguish ordinary and explicit private output, check hostile HTML, enforce deadlines and interrupt native and Postman runs. Process credentials and inputs are synthetic. This exercises a real local web server. It cannot verify an owner's service, Keychain behavior on upgrade or an external proxy.
 
-The manually dispatched Swift CI release matrix verifies the newly built CLI ZIP and retains a JSON evidence artifact for each runner and Xcode combination. The development release matrix runs the same check on each candidate ZIP before attestation and staging. Both require the ZIP provenance to match the exact workflow revision via `--source-commit`.
+The manually dispatched Swift CI release matrix verifies the newly built CLI ZIP and retains a JSON evidence artifact for each Xcode version. The development release workflow runs the same check on the candidate ZIP before attestation and staging. Both require the ZIP provenance to match the exact workflow revision via `--source-commit`.
 
 ### Verify the standalone release
 
-If both CPU types are unavailable locally, run [Verify signed standalone CLI](../.github/workflows/verify-stable.yml) on the exact reviewed `main` commit. Supply the Apple team ID and, for each architecture, the SHA-256 of the locally signed ZIP and three space-separated GitHub asset IDs from the matching draft. List the ZIP first, its checksum second and its provenance JSON third. The workflow checks the digest before unpacking and runs the signed tools on native runners with the download token confined to the fetch step. Compare the reported revision and both archive digests with the signing records. A failed download or skipped job leaves that architecture unverified.
+Run [Verify signed Mac app and CLI](../.github/workflows/verify-stable.yml) on the exact reviewed `main` commit. Use these inputs from the signing records and the [stable draft](RELEASE.md#prepare-the-draft).
 
-Test the [stable draft](RELEASE.md#prepare-the-draft) on each matching architecture. Quit Rill and place the trusted ZIP, `.zip.sha256` and `.provenance.json` files in `dist/stable/v1.0.0/`. From the release checkout, use the reviewed commit and Apple team ID to repeat the 600-request mTLS check on the final archive.
+| Input | Value |
+|---|---|
+| `team` | Apple Developer ID team ID, 10 uppercase letters or digits |
+| `dmg_asset` | Numeric GitHub asset ID of the Apple silicon disk image |
+| `dmg_sha256` | SHA-256 of the locally signed DMG, in lowercase hexadecimal |
+| `arm64_assets` | Three space-separated numeric GitHub asset IDs in order — the CLI ZIP, its checksum and its provenance JSON |
+| `arm64_sha256` | SHA-256 of the locally signed CLI ZIP, in lowercase hexadecimal |
+
+The workflow checks both digests before use. On a fresh Apple silicon runner it verifies the DMG and app signatures, notarization, Gatekeeper assessments and source commit. It launches a relocated copy and exercises the signed CLI with mutual TLS. Only the download step receives the token. Compare the reported revision and archive digest with the signing records. A failed download or skipped job leaves the release unverified.
+
+To test the draft locally on Apple silicon, quit Rill and place the trusted ZIP, `.zip.sha256` and `.provenance.json` files in `dist/stable/v1.0.0/`. From the release checkout, use the reviewed commit and Apple team ID to repeat the 600-request mTLS check on the final archive.
 
 ```sh
-archive="RillCLI-1.0.0-$(uname -m)"
+archive="RillCLI-1.0.0-arm64"
 python3 scripts/verify-installed-cli-tls.py --source-commit "$COMMIT" --team "$TEAM" \
   "dist/stable/v1.0.0/$archive.zip"
 ```
@@ -235,11 +245,11 @@ These tests exercise the native libraries on plaintext loopback. Broker TLS and 
 | Tier | Trigger | Coverage |
 |---|---|---|
 | Fast | PRs to main and pushes to main | Swift syntax, docs, Python tests and formatting, web formatting and JavaScript tests, Firefox, workflow lint, dependency audit and Python CodeQL. All jobs use Ubuntu. The target is under five minutes. |
-| Nightly | Monday through Saturday at 03:41 UTC | Apple Silicon Xcode 26.3 Debug desktop and CLI, fixture-backed Swift tests, terminal mTLS, HTTPie comparisons, formatting, notices, project and migration checks, script conformance, manual kit, Chromium and native interoperability |
+| Nightly | Monday through Saturday at 03:41 UTC | Apple silicon, Xcode 26.3, Debug desktop and CLI, fixture-backed Swift tests, terminal mTLS, HTTPie comparisons, formatting, notices, project and migration checks, script conformance, manual kit, Chromium and native interoperability |
 | Weekly | Sunday at 03:41 UTC in place of the nightly run | Nightly tests across the compatibility matrix, optimized app packaging and installed app checks, packaged CLI and browser interoperability, both UI resize runs and selector previews, desktop and CLI benchmarks, all 81 executable generated-client cases. Security runs deep Swift CodeQL on Sunday at 02:23 UTC. |
 | Before release | Dispatch **Swift CI** with the **release** tier and **Security** on the same revision | Full weekly coverage plus mounted DMG, CLI ZIP, shell and installed mTLS tests on each configuration. Both development and stable releases require **Release compatibility**, **PR validation**, the dependency scan and both CodeQL results on that commit. |
 
-Nightly uses the standard macOS 26 Apple Silicon runner with Xcode 26.3. Weekly adds Xcode 26.2 on the same image and Xcode 26.3 on macOS 15 Intel. The release matrix uses macOS 15 for both architectures. Browser integration and the HTTPie reference comparison run on the primary toolchain. Manual **nightly** and **weekly** runs use the same jobs as the matching schedules.
+All Mac jobs run on Apple silicon. Nightly uses macOS 26 with Xcode 26.3. Weekly tests both Xcode 26.2 and 26.3 on macOS 26. The release matrix tests the same two toolchains on macOS 15. Browser integration and the HTTPie reference comparison run on the primary toolchain. Manual **nightly** and **weekly** runs use the same jobs as the matching schedules.
 
 Weekly and release Mac jobs have a three-hour limit, including up to 75 minutes for benchmarks. Deep Swift CodeQL has a two-hour limit. If GitHub reports that no hosted runner acquired the job, retry the affected jobs on the same revision once capacity returns. Check the failing step and its log before retrying a test failure.
 
@@ -247,13 +257,13 @@ The required **PR validation** aggregate checks the planner and expected web res
 
 Only PRs limited to the explicit root-documentation allowlist, `docs/` Markdown/CSV/PNG, direct Discussion/Issue YAML forms, or the CI planner/docs validator and their dedicated regression tests skip browser and Swift syntax checks. These changes still receive repository checks, workflow linting and Python CodeQL. The planner checks both sides of renamed/deleted paths. Empty lists, unrecognized paths and mixed changes require the full fast checks. The aggregate rejects unexpected skips.
 
-Only successful scheduled nightly jobs save Debug builds and source repositories. Compiled caches require matching runner image, CPU, Xcode/Swift/SDK fingerprint and package manifests. Cold builds can reuse just the pinned SwiftPM repositories. Release preflight always compiles from source. CodeQL prepares upstream targets for arm64 under Rosetta and rejects pre-existing first-party modules before tracing a Debug build. Cache eviction, queue load and toolchain changes affect timings.
+Only successful scheduled nightly jobs save Debug builds and source repositories. Compiled caches require matching runner image, CPU, Xcode/Swift/SDK fingerprint and package manifests. Cold builds can reuse just the pinned SwiftPM repositories. Release preflight always compiles from source. CodeQL prepares upstream targets for arm64 and rejects pre-existing first-party modules before tracing a Debug build. Cache eviction, queue load and toolchain changes affect timings.
 
 Generated-client validation uses the stable Ubuntu 24.04 image and selects an installed stable .NET 10 SDK, recording the version and pinning it per temporary C# fixture. Missing SDKs fail clearly; no rolling installer or blob-origin download is used. Python automation formatting runs in the fast planner job even when native work is unnecessary.
 
 During release preflight, `scripts/release-artifacts.sh` builds the development DMG. The verifier checks hashes, architecture and clean provenance, mounts it read-only, verifies the signature and compares the app, CLI and compiler against the packaged tree. CI retains verification JSON and [performance measurements](PERFORMANCE.md).
 
-On a manual **release** run from `main`, the Intel job also retains `rill-intel-signing-input` for seven days. It contains the tested Intel DMG, provenance, mounted image report and CLI TLS report. The [signing workflow](RELEASE.md#sign-both-disk-images) can use this input once the run succeeds. Swift CI publishes no installer.
+Swift CI publishes no installer. After the release checks pass, build and [sign the disk image](RELEASE.md#sign-the-disk-image) from the reviewed revision on the Apple silicon signing Mac.
 
 Packaging and fresh-machine acceptance are described in [RELEASE.md](RELEASE.md). Record exact commit/artifact hash, OS/CPU and service versions for manual outcomes. MVP does not automatically mark partial capabilities verified.
 

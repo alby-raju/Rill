@@ -31,7 +31,7 @@ products="$(swift build --show-bin-path)"
 "$products/RillCLI" --help
 ```
 
-The product name avoids conflicts with the app on case-insensitive filesystems. `bash scripts/release-artifacts.sh` produces a local app build and an architecture-specific CLI archive. After packaging the app, `python3 scripts/package-cli.py` can package the CLI separately. Packaging verifies relocation to a path containing spaces, signatures, a protobuf import and a local request. Keep `Frameworks`, `Resources` and `bin` together. See the [distribution design](https://github.com/alby-raju/Rill/blob/main/docs/adr/0002-distribution-and-clients.md) for the Homebrew evaluation.
+The product name avoids conflicts with the app on case-insensitive filesystems. `bash scripts/release-artifacts.sh` produces a local Apple silicon app build and an arm64 CLI archive. After packaging the app, `python3 scripts/package-cli.py` can package the CLI separately. Packaging verifies relocation to a path containing spaces, signatures, a protobuf import and a local request. Keep `Frameworks`, `Resources` and `bin` together. See the [distribution design](https://github.com/alby-raju/Rill/blob/main/docs/adr/0002-distribution-and-clients.md) for the Homebrew evaluation.
 
 ```sh
 rill doctor --json

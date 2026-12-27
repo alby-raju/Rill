@@ -90,7 +90,7 @@ class InstalledArchiveTests(unittest.TestCase):
             ("sha256", "0" * 64),
             ("team", "WRONG12345"),
             ("team", 'TEST" or true'),
-            ("architecture", "x86_64"),
+            ("architecture", "other"),
             ("dirtySource", True),
             ("sourceCommit", "b" * 40),
         ):
@@ -100,6 +100,13 @@ class InstalledArchiveTests(unittest.TestCase):
                 self.assertRaises(SystemExit),
             ):
                 self.check(TEAM)
+        self.tools.assert_not_called()
+        self.check_output.assert_not_called()
+
+    def test_unsupported_host_rejected_before_extraction(self):
+        self.prepare()
+        with patch("platform.machine", return_value="other"), self.assertRaises(SystemExit):
+            self.check(TEAM)
         self.tools.assert_not_called()
         self.check_output.assert_not_called()
 

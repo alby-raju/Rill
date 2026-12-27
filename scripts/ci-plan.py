@@ -7,15 +7,14 @@ import subprocess
 from pathlib import Path
 
 
-def compatibility_matrix(arm_runner):
+def compatibility_matrix(runner):
     return [
-        {"runner": arm_runner, "xcode": "26.3", "primary": True},
-        {"runner": arm_runner, "xcode": "26.2", "primary": False},
-        {"runner": "macos-15-intel", "xcode": "26.3", "primary": False},
+        {"runner": runner, "xcode": "26.3", "primary": True},
+        {"runner": runner, "xcode": "26.2", "primary": False},
     ]
 
 
-# Keep release validation on the same images as the development release workflow.
+# Keep release validation on the same image as the development release workflow.
 WEEKLY = compatibility_matrix("macos-26")
 RELEASE = compatibility_matrix("macos-15")
 ROOT_DOCS = {

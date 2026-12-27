@@ -29,6 +29,18 @@ INSTALLER = f"Developer ID Installer: Example, Inc. ({TEAM})"
 
 
 class IdentityTests(unittest.TestCase):
+    def test_unsupported_host_stops_before_accessing_signing_credentials(self):
+        with (
+            patch("sys.argv", ["developer-id", "preview"]),
+            patch("platform.system", return_value="Darwin"),
+            patch("platform.machine", return_value="other"),
+            patch.object(signing, "preflight") as preflight,
+            patch("sys.stderr"),
+            self.assertRaises(SystemExit),
+        ):
+            signing.main()
+        preflight.assert_not_called()
+
     def test_auto_selection_ignores_other_certificate_types_and_revoked_entries(self):
         listing = f"""
   1) {"C" * 40} "Apple Development: Example ({TEAM})"
@@ -132,6 +144,22 @@ class PackageTests(unittest.TestCase):
             signing.sign_app(self.app, SHA, TEAM)
         run.assert_not_called()
 
+    def test_wrong_architecture_stops_before_signing_any_component(self):
+        for name in ("MacOS/Rill", "Helpers/rill", "Resources/protoc"):
+            wrong = self.app / "Contents" / name
+            with (
+                self.subTest(binary=name),
+                patch.object(signing, "run") as run,
+                patch.object(
+                    signing,
+                    "output",
+                    side_effect=lambda *cmd: "other" if cmd[-1] == wrong else "arm64",
+                ),
+                self.assertRaisesRegex(ValueError, "arm64"),
+            ):
+                signing.sign_app(self.app, SHA, TEAM)
+            run.assert_not_called()
+
     def test_preview_isolated_from_stable_and_verified_before_exposing_files(self):
         def simulate(*cmd, **kwargs):
             if cmd[0] == "/bin/zsh":
@@ -142,6 +170,8 @@ class PackageTests(unittest.TestCase):
                 cmd[-1].write_bytes(b"synthetic")
 
         def output(*args):
+            if args[:2] == ("/usr/bin/lipo", "-archs"):
+                return "arm64"
             if args[0] == "/usr/bin/shasum":
                 return "0" * 64
             return SHA if args[1] == "rev-parse" else ""
@@ -154,6 +184,7 @@ class PackageTests(unittest.TestCase):
             patch.object(signing, "output", side_effect=output),
             patch.object(signing, "notarize", side_effect=["app-id", "disk-id"]) as submit,
             patch.object(signing, "verify_preview") as verify,
+            patch("builtins.print"),
         ):
             signing.sign_package("preview", SHA, TEAM, "test")
         self.assertEqual(submit.call_count, 2)
@@ -172,6 +203,7 @@ class PackageTests(unittest.TestCase):
         self.assertNotIn("RillReleaseTag", info)
         image = next(folder.glob("*-preview.dmg"))
         record = json.loads(image.with_suffix(".dmg.provenance.json").read_text())
+        self.assertEqual(record["architecture"], "arm64")
         self.assertEqual(
             (record["appSubmission"], record["imageSubmission"]), ("app-id", "disk-id")
         )

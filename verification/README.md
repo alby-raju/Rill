@@ -1,6 +1,6 @@
 # Rill manual verification kit
 
-Use this kit to try Rill 1.0.0 on macOS 15 or later. The sample data, credentials and services are synthetic. You need Python 3 (`python3 --version`). The basic server and self-check need no extra packages, Docker or system trust changes.
+Use this kit to try Rill 1.0.0 on a Mac with Apple silicon running macOS 15 or later. The sample data, credentials and services are synthetic. You need Python 3 (`python3 --version`). The basic server and self-check need no extra packages, Docker or system trust changes.
 
 For **CLI only**, start the server in step 1 and jump to [CLI examples](#cli-examples). For **manual app tests**, use a disposable workspace. Applying an import changes the selected workspace. Creating a named credential or importing a test identity can change your Keychain.
 
@@ -298,4 +298,4 @@ Select `materials/plugins` as the extension root. The `rill-kit` extension offer
 
 Record the request name, steps, expected and actual results, app version, macOS version, CPU, screenshot or redacted report and whether the issue survives restart. Use CHECKLIST.csv as a template. **Nothing is pre-marked passed.** Fresh-machine, real-provider, format conformance and accessibility checks require separate evidence.
 
-For [release verification](https://github.com/alby-raju/Rill/blob/main/docs/RELEASE.md), record the revision and SHA-256 digests of the app disk image and standalone CLI ZIP. Check the downloaded files against `SHA256SUMS`. Test both the installed app and the extracted CLI, including their bundled resources. Keep **A18** open until the Developer ID signed, notarized release artifacts pass Gatekeeper and upgrades preserve Keychain access on Apple silicon and Intel. Ad hoc CI builds cannot establish that result.
+For [release verification](https://github.com/alby-raju/Rill/blob/main/docs/RELEASE.md), record the revision and SHA-256 digests of the app disk image and standalone CLI ZIP. Check the downloaded files against `SHA256SUMS`. Test both the installed app and the extracted CLI, including their bundled resources. Keep **A18** open until the Developer ID signed, notarized release artifacts pass Gatekeeper and upgrades preserve Keychain access on Apple silicon. Ad hoc CI builds cannot establish that result.

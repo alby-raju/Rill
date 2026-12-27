@@ -1,5 +1,9 @@
 #!/bin/zsh
 set -euo pipefail
+if [[ "$(uname -m)" != arm64 ]]; then
+  echo 'Rill packaging requires an Apple silicon Mac.' >&2
+  exit 1
+fi
 RILL_ROOT="${0:A:h:h}"
 RILL_SOURCE="$RILL_ROOT/Sources/RillCore/Support/RillVersion.swift"
 RILL_VERSION="$(sed -nE 's/^ +public static let number = "([0-9.]+)"$/\1/p' "$RILL_SOURCE")"
