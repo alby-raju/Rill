@@ -211,6 +211,9 @@ jobs:
           python3 scripts/verify-installed-cli-tls.py --source-commit "$GITHUB_SHA" \
             --fish "$RUNNER_TEMP/fish/fish-4.10.0.app/Contents/Resources/base/usr/local/bin/fish" \
             dist/RillCLI-*-"$(uname -m)"-development.zip > "$RUNNER_TEMP/installed-cli-tls.json"
+      - name: Collect installed Intel results with the image
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.plan.outputs.tier == 'release' && matrix.runner == 'macos-15-intel'
+        run: cp "$RUNNER_TEMP/installed-image.json" "$RUNNER_TEMP/installed-cli-tls.json" dist/
       - name: Upload installed CLI TLS evidence
         if: needs.plan.outputs.tier == 'release'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -221,6 +224,18 @@ jobs:
             ${{ runner.temp }}/installed-image.json
           if-no-files-found: error
           retention-days: 14
+      - name: Save verified Intel image for the owner's signing Mac
+        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.plan.outputs.tier == 'release' && matrix.runner == 'macos-15-intel'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: rill-intel-signing-input
+          path: |
+            dist/Rill-*-x86_64-development.dmg
+            dist/Rill-*-x86_64-development.provenance.json
+            dist/installed-image.json
+            dist/installed-cli-tls.json
+          if-no-files-found: error
+          retention-days: 7
       - name: Measure installed desktop, CLI, isolated workers and Allure on the full matrix
         if: (needs.plan.outputs.tier == 'weekly' || needs.plan.outputs.tier == 'release')
         # Five samples plus warmup for each format at 600, 5000 and 10000 requests.

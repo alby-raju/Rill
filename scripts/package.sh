@@ -1,6 +1,20 @@
 #!/bin/zsh
 set -euo pipefail
 RILL_ROOT="${0:A:h:h}"
+RILL_SOURCE="$RILL_ROOT/Sources/RillCore/Support/RillVersion.swift"
+RILL_VERSION="$(sed -nE 's/^ +public static let number = "([0-9.]+)"$/\1/p' "$RILL_SOURCE")"
+RILL_BUILD="$(sed -nE 's/^ +public static let build = "([0-9]+)"$/\1/p' "$RILL_SOURCE")"
+RILL_PART='(0|[1-9][0-9]{0,8})'
+RILL_VERSION_PATTERN="^${RILL_PART}[.]${RILL_PART}[.]${RILL_PART}$"
+if [[ ! "$RILL_VERSION" =~ "$RILL_VERSION_PATTERN" || ! "$RILL_BUILD" =~ '^[1-9][0-9]*$' ]]; then
+  echo 'Invalid version or build in RillVersion.swift.' >&2
+  exit 1
+fi
+RILL_TAG_PATTERN="^v${RILL_VERSION//./[.]}(-dev[.][1-9][0-9]{0,8})?$"
+if [[ -n "${RILL_RELEASE_TAG:-}" && ! "$RILL_RELEASE_TAG" =~ "$RILL_TAG_PATTERN" ]]; then
+  echo 'Release tag does not match this build.' >&2
+  exit 1
+fi
 swift build --package-path "$RILL_ROOT" -c release
 swift build --package-path "$RILL_ROOT" -c release --product protoc
 RILL_BIN="$(swift build --package-path "$RILL_ROOT" -c release --show-bin-path)"
@@ -13,7 +27,7 @@ cp "$RILL_BIN/Rill" "$RILL_APP/Contents/MacOS/Rill"
 cp "$RILL_BIN/RillCLI" "$RILL_APP/Contents/Helpers/rill"
 codesign --force --sign - "$RILL_APP/Contents/Helpers/rill"
 cp "$RILL_ROOT/Sources/Rill/Resources/Rill.icns" "$RILL_APP/Contents/Resources/Rill.icns"
-cat > "$RILL_APP/Contents/Info.plist" <<'PLIST'
+cat > "$RILL_APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
@@ -21,8 +35,8 @@ cat > "$RILL_APP/Contents/Info.plist" <<'PLIST'
 <key>CFBundleIdentifier</key><string>app.rill.workbench</string>
 <key>CFBundleName</key><string>Rill</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleShortVersionString</key><string>0.4.6</string>
-<key>CFBundleVersion</key><string>13</string>
+<key>CFBundleShortVersionString</key><string>$RILL_VERSION</string>
+<key>CFBundleVersion</key><string>$RILL_BUILD</string>
 <key>CFBundleIconFile</key><string>Rill.icns</string>
 <key>LSMinimumSystemVersion</key><string>15.0</string>
 <key>NSHighResolutionCapable</key><true/>
@@ -33,11 +47,6 @@ cat > "$RILL_APP/Contents/Info.plist" <<'PLIST'
 </dict></plist>
 PLIST
 if [[ -n "${RILL_RELEASE_TAG:-}" ]]; then
-  RILL_TAG_PATTERN='^v0\.4\.6(-dev\.[1-9][0-9]{0,8})?$'
-  [[ "$RILL_RELEASE_TAG" =~ "$RILL_TAG_PATTERN" ]] || {
-    echo 'Release tag does not match this build.' >&2
-    exit 1
-  }
   plutil -insert RillReleaseTag -string "$RILL_RELEASE_TAG" "$RILL_APP/Contents/Info.plist"
 fi
 for RILL_RESOURCE in "$RILL_BIN"/*.bundle(N); do
@@ -59,7 +68,7 @@ for RILL_DYLIB in "$RILL_APP"/Contents/Frameworks/*.dylib(N); do
   codesign --verify --strict "$RILL_DYLIB"
 done
 plutil -lint "$RILL_APP/Contents/Info.plist"
-[[ "$("$RILL_APP/Contents/Helpers/rill" --version)" == "0.4.6" ]]
+[[ "$("$RILL_APP/Contents/Helpers/rill" --version)" == "$RILL_VERSION" ]]
 "$RILL_APP/Contents/Helpers/rill" --help >/dev/null
 codesign --verify --strict "$RILL_APP/Contents/Helpers/rill"
 codesign --force --sign - "$RILL_APP"

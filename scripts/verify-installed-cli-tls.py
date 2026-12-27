@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import json
 import platform
+import re
 import ssl
 import subprocess
 import sys
@@ -134,47 +135,73 @@ def write_json(path, document):
     return path
 
 
-def check_archive(archive, root, expected_source=None):
+def check_archive(archive, root, expected_source=None, expected_team=None):
+    arch = platform.machine()
+    part = r"(?:0|[1-9][0-9]{0,8})"
+    match = re.fullmatch(
+        rf"RillCLI-({part}\.{part}\.{part})-(arm64|x86_64)(-development)?\.zip", archive.name
+    )
+    require(match and match[2] == arch, "Expected the CLI ZIP for this Mac.")
+    version, stable = match[1], match[3] is None
     checksum = Path(str(archive) + ".sha256").read_text(encoding="utf-8").split()[0]
     require(checksum == digest(archive), "CLI archive checksum mismatch.")
     provenance = json.loads(archive.with_suffix(".provenance.json").read_text(encoding="utf-8"))
     require(
         provenance["artifact"] == archive.name
-        and provenance["architecture"] == platform.machine()
-        and not provenance["dirtySource"],
+        and provenance["architecture"] == arch
+        and provenance["dirtySource"] is False,
         "Expected a clean source archive for this architecture.",
     )
+    verify = ["/usr/bin/codesign", "--verify", "--strict", "--all-architectures"]
+    if stable:
+        team = provenance.get("team")
+        require(
+            provenance.get("tag") == "v" + version
+            and provenance.get("sha256") == checksum
+            and re.fullmatch("[0-9a-f]{40}", provenance.get("sourceCommit") or "")
+            and isinstance(team, str)
+            and re.fullmatch("[A-Z0-9]{10}", team)
+            and (expected_team is None or team == expected_team),
+            "Stable CLI tag, checksum, revision or signing team mismatch.",
+        )
+        requirement = (
+            "anchor apple generic and certificate 1[field.1.2.840.113635.100.6.2.6] exists "
+            "and certificate leaf[field.1.2.840.113635.100.6.1.13] exists "
+            f'and certificate leaf[subject.OU] = "{team}"'
+        )
+        verify.append("-R=" + requirement)
+    else:
+        require(expected_team is None, "--team requires a stable CLI ZIP.")
     if expected_source is not None:
         require(
             provenance["sourceCommit"] == expected_source,
             "CLI archive source does not match the expected revision.",
         )
-    subprocess.run(["ditto", "-x", "-k", str(archive), str(root)], check=True, timeout=60)
-    installation = root / archive.stem
+    subprocess.run(["/usr/bin/ditto", "-x", "-k", archive, root], check=True, timeout=60)
+    installation = root.resolve() / archive.stem
     binary = installation / "bin" / "rill"
-    for executable in (binary, installation / "Resources" / "protoc"):
-        subprocess.run(["codesign", "--verify", "--strict", executable], check=True, timeout=10)
-        subprocess.run(
-            ["lipo", executable, "-verify_arch", platform.machine()], check=True, timeout=10
+    libraries = (installation / "Frameworks").glob("*.dylib") if stable else ()
+    for executable in (binary, installation / "Resources" / "protoc", *libraries):
+        require(
+            executable.is_file() and executable.resolve() == executable, "Unsafe CLI executable."
         )
-    version = subprocess.check_output([binary, "--version"], timeout=10, text=True).strip()
-    require(
-        archive.stem == f"RillCLI-{version}-{platform.machine()}-development",
-        "CLI archive version mismatch.",
-    )
+        subprocess.run([*verify, executable], check=True, timeout=10)
+        subprocess.run(["/usr/bin/lipo", executable, "-verify_arch", arch], check=True, timeout=10)
     for key, name in (
         ("packageResolvedSHA256", "Package.resolved"),
         ("noticesSHA256", "THIRD_PARTY_NOTICES.txt"),
     ):
         actual = digest(installation / name)
-        # Accept older standalone provenance only outside an exact-revision check.
-        if expected_source is not None or key in provenance:
+        # Historical development ZIPs can lack these hashes.
+        if stable or expected_source is not None or key in provenance:
             require(provenance.get(key) == actual, f"CLI provenance mismatch for {name}.")
         if expected_source is not None:
             require(
                 digest(Path(__file__).resolve().parents[1] / name) == actual,
                 f"CLI source mismatch for {name}.",
             )
+    actual_version = subprocess.check_output([binary, "--version"], timeout=10, text=True).strip()
+    require(actual_version == version, "CLI archive version mismatch.")
     doctor = subprocess.check_output([binary, "doctor", "--json"], timeout=10)
     require(json.loads(doctor)["passed"], "Relocated CLI doctor failed.")
     return binary, provenance["sourceCommit"], checksum
@@ -288,6 +315,7 @@ def main():
         "archive", type=Path, help="trusted CLI ZIP with checksum and provenance sidecars"
     )
     parser.add_argument("--source-commit", help="require the archive's exact source revision")
+    parser.add_argument("--team", help="require a stable archive signed by this Apple team ID")
     parser.add_argument(
         "--fish", type=Path, help="also verify completions with this Fish executable"
     )
@@ -295,7 +323,9 @@ def main():
     require_desktop_closed()
     with tempfile.TemporaryDirectory(prefix="Rill installed TLS ") as temporary:
         root = Path(temporary)
-        binary, source, checksum = check_archive(args.archive.resolve(), root, args.source_commit)
+        binary, source, checksum = check_archive(
+            args.archive.resolve(), root, args.source_commit, args.team
+        )
         shells = verify_shells(binary, root, args.fish.resolve(strict=True) if args.fish else None)
         workspace = workspace_snapshot()
         elapsed = run_acceptance(binary, root)

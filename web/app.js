@@ -1,4 +1,6 @@
 import {
+    rillVersion,
+    rillBuild,
     localSnapshot,
     SessionCredentials,
     variableAt,
@@ -27,6 +29,7 @@ import {
 } from "./model.js";
 import { Sync, call, portable } from "./sync.js";
 
+const versionLabel = `Rill Web ${rillVersion} · build ${rillBuild}`;
 const $ = (id) => document.getElementById(id);
 const dialog = document.querySelector("dialog"),
     modal = $("modal");
@@ -2434,8 +2437,8 @@ function settings() {
         button("Forget RillCore conversion approval", () =>
             sessionStorage.removeItem("allow-tools"),
         ),
-        heading("Rill Web · build 13"),
-        button("Copy version", () => copy("Rill Web · build 13")),
+        heading(versionLabel),
+        button("Copy version", () => copy(versionLabel)),
         button("Check for updates", async () => {
             const registration =
                 await navigator.serviceWorker?.getRegistration();

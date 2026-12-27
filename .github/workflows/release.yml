@@ -3,7 +3,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'New prerelease tag (v0.4.5-dev.1 format); never reuse a tag'
+        description: 'New prerelease tag matching the source version (vX.Y.Z-dev.N)'
         required: true
         type: string
 permissions:
