@@ -32,6 +32,15 @@ final class TestCredentials: CredentialStore, @unchecked Sendable {
 }
 
 @MainActor final class WorkspaceSessionTests: XCTestCase {
+    private struct SelectiveCredentials: CredentialStore {
+        let backing = TestCredentials()
+        func read(_ id: UUID) throws -> String { try backing.read(id) }
+        func write(_ value: String, id: UUID) throws {
+            guard value != "denied" else { throw WorkspaceError.unavailable }
+            try backing.write(value, id: id)
+        }
+    }
+
     private func temporary() throws -> URL {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
             UUID().uuidString)
@@ -70,13 +79,83 @@ final class TestCredentials: CredentialStore, @unchecked Sendable {
             try await session.save(workspace)
             XCTFail("Credential write failure was ignored")
         } catch {}
-        XCTAssertEqual(try WorkspaceFile.load(from: file).requests[0].credential, "")
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
         credentials.failures()
         try await session.save(workspace)
+        XCTAssertEqual(try WorkspaceFile.load(from: file).requests[0].credential, "")
         XCTAssertEqual(try credentials.read(workspace.requests[0].id), "pending-secret")
         XCTAssertFalse(
             String(decoding: try Data(contentsOf: file), as: UTF8.self).contains("pending-secret"))
     }
+    func testDeniedCredentialRestoresEarlierWritesAndPreservesSavedDestinations() async throws {
+        let file = try temporary()
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        let credentials = SelectiveCredentials()
+        let session = WorkspaceSession(url: file, credentials: credentials)
+        var workspace = try await session.open()
+        workspace.requests = [RequestDraft(), RequestDraft()]
+        workspace.requests[0].url = "https://old.example/first"
+        workspace.requests[0].credential = "previous-first"
+        workspace.requests[1].url = "https://old.example/second"
+        workspace.requests[1].credential = "previous-second"
+        try await session.save(workspace)
+        let original = workspace.requests
+        let bytes = try Data(contentsOf: file)
+
+        workspace.requests[0].credential = ""
+        workspace.requests[1].credential = "denied"
+        workspace.requests[1].url = "https://new.example/second"
+        credentials.backing.failures(read: true)
+        do {
+            try await session.save(workspace)
+            XCTFail("Saved new metadata despite a denied credential")
+        } catch { XCTAssertEqual(error as? WorkspaceError, .unavailable) }
+        credentials.backing.failures()
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+        let reader = WorkspaceSession(url: file, credentials: credentials)
+        let beforeRetry = try await reader.open()
+        XCTAssertEqual(beforeRetry.requests, original)
+
+        workspace.requests[1].credential = "replacement"
+        try await session.save(workspace)
+        let reopened = try await reader.open()
+        XCTAssertEqual(reopened.requests, workspace.requests)
+    }
+
+    func testFileWriteFailureRestoresDeletedAndUpdatedCredentialsAndAllowsRetry() async throws {
+        let file = try temporary()
+        let directory = file.deletingLastPathComponent()
+        let manager = FileManager.default
+        defer {
+            try? manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+            try? manager.removeItem(at: directory)
+        }
+        let credentials = TestCredentials()
+        let session = WorkspaceSession(url: file, credentials: credentials)
+        var workspace = try await session.open()
+        workspace.requests = [RequestDraft(), RequestDraft()]
+        workspace.requests[0].credential = "before"
+        workspace.requests[1].credential = "retained"
+        try await session.save(workspace)
+        let saved = workspace.requests
+        let bytes = try Data(contentsOf: file)
+        workspace.requests[0].credential = "after"
+        workspace.requests.removeLast()
+        try manager.setAttributes([.posixPermissions: 0o500], ofItemAtPath: directory.path)
+        do {
+            try await session.save(workspace)
+            XCTFail("Saved to a read-only directory")
+        } catch {}
+        try manager.setAttributes([.posixPermissions: 0o700], ofItemAtPath: directory.path)
+        XCTAssertEqual(try Data(contentsOf: file), bytes)
+        for request in saved {
+            XCTAssertEqual(try credentials.read(request.id), request.credential)
+        }
+        try await session.save(workspace)
+        XCTAssertEqual(try credentials.read(saved[0].id), "after")
+        XCTAssertEqual(try credentials.read(saved[1].id), "")
+    }
+
     func testUnchangedCredentialsAreNotRewrittenAndDeletionFollowsSuccessfulSave() async throws {
         let file = try temporary()
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }

@@ -81,6 +81,56 @@ import XCTest
                 "SEEDED_SECRET"))
         XCTAssertEqual(ResponseInspection.mimeType(result), "application/json")
     }
+
+    func testHistoryOmitsResolvedSecretsFromBothURLsAndKeepsOrdinaryPaths() async throws {
+        let file = try temporary()
+        let history = ExchangeHistory(url: file)
+        var draft = RequestDraft()
+        var input = exchange()
+        input.requestID = draft.id
+        input.url = "https://example.test/private/SEEDED_SECRET"
+        input.preparedRequest = PreparedRequestSummary(
+            URLRequest(url: try XCTUnwrap(URL(string: input.url))))
+        var environment = Environment(name: "Local")
+        var masked = Field(name: "hidden", value: "SEEDED_SECRET")
+        masked.isMasked = true
+        environment.variables = [
+            masked, Field(name: "alias", value: "{{hidden}}"),
+            Field(name: "other", value: "{{secret:token}}"),
+            Field(name: "base", value: "https://example.test"),
+        ]
+        func context() -> ExecutionContext {
+            ExecutionContext(request: draft, environment: environment)
+        }
+        for suffix in ["{{alias}}", "{{other}}", "{{secret:token}}", ":id"] {
+            draft.url = "{{base}}/private/" + suffix
+            RequestPathParameters.synchronize(&draft)
+            if suffix == ":id" { draft.pathParameters?[0].value = "SEEDED_SECRET" }
+            input.id = UUID()
+            try await history.record(input, settings: ResponseSettings(), context: context())
+        }
+        try await history.apply(settings: ResponseSettings())
+        let entries = try await ExchangeHistory(url: file).open()
+        XCTAssertEqual(entries.count, 4)
+        XCTAssertTrue(
+            entries.allSatisfy {
+                $0.url == "[redacted]" && $0.preparedRequest?.url == "[redacted]"
+            })
+        XCTAssertNil(try Data(contentsOf: file).range(of: Data("SEEDED_SECRET".utf8)))
+        XCTAssertTrue(input.url.hasSuffix("SEEDED_SECRET"))
+
+        draft.url = "{{base}}/original"
+        RequestPathParameters.synchronize(&draft)
+        input.url = "https://example.test/redirected?token=SEEDED_SECRET"
+        input.preparedRequest = PreparedRequestSummary(
+            URLRequest(url: try XCTUnwrap(URL(string: "https://example.test/original"))))
+        let ordinary = ResponseInspection.snapshot(
+            input, settings: ResponseSettings(), context: context())
+        XCTAssertTrue(ordinary.url.hasPrefix("https://example.test/redirected?"))
+        XCTAssertFalse(ordinary.url.contains("SEEDED_SECRET"))
+        XCTAssertEqual(ordinary.preparedRequest?.url, "https://example.test/original")
+    }
+
     func testSnapshotRetentionIsExplicitlyTruncatedAndBoundedAcrossRestart() async throws {
         let url = try temporary()
         let history = ExchangeHistory(url: url)

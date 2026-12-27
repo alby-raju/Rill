@@ -78,6 +78,31 @@ private struct FixtureTLSIdentity: TLSIdentityProvider, @unchecked Sendable {
         _ = try await rejected()
     }
 
+    func testTrustOverridesOnlyApplyToThePreparedHTTPSAuthority() throws {
+        let address = try XCTUnwrap(URL(string: "https://service.test:8443/path"))
+        let request = PreparedHTTPRequest(request: URLRequest(url: address))
+        func origin(host: String, port: Int) -> URLProtectionSpace {
+            URLProtectionSpace(
+                host: host, port: port, protocol: "https", realm: nil,
+                authenticationMethod: NSURLAuthenticationMethodServerTrust)
+        }
+        let proxy = URLProtectionSpace(
+            proxyHost: "service.test", port: 8443, type: NSURLProtectionSpaceHTTPSProxy,
+            realm: nil, authenticationMethod: NSURLAuthenticationMethodServerTrust)
+        for mode in TLSMode.allCases {
+            var profile = TLSProfile()
+            profile.mode = mode
+            let delegate = HTTPTransportDelegate(
+                prepared: request, profile: profile, identity: nil)
+            XCTAssertEqual(
+                delegate.trustOverride(for: origin(host: "SERVICE.test", port: 8443)),
+                mode == .system ? nil : profile)
+            XCTAssertNil(delegate.trustOverride(for: proxy))
+            XCTAssertNil(delegate.trustOverride(for: origin(host: "service.test", port: 443)))
+            XCTAssertNil(delegate.trustOverride(for: origin(host: "other.test", port: 8443)))
+        }
+    }
+
     func testCertificateRetryWithGETPayload() async throws {
         var request = try draft()
         let base = try XCTUnwrap(ProcessInfo.processInfo.environment["RILL_TEST_TLS_URL"])

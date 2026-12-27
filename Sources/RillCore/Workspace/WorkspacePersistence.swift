@@ -22,7 +22,7 @@ public enum WorkspaceError: LocalizedError, Equatable {
         case .conflict:
             "The workspace changed in another process. Saving has paused to protect both versions. Export your current edits before reopening the app."
         case .companionRollback:
-            "The workspace was preserved, but companion cleanup failed. Check the draft checkpoint and Keychain for unreferenced import data."
+            "The workspace file was preserved, but some related changes could not be undone. Check the draft checkpoint and Keychain credentials before sending requests."
         case .unavailable:
             "The workspace could not be accessed. Check its permissions and available storage, then retry."
         }

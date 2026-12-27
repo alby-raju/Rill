@@ -41,20 +41,47 @@ public actor WorkspaceSession {
         var disk = workspace
         disk.history = []
         for index in disk.requests.indices { disk.requests[index].credential = "" }
-        self.revision = try repository.commit(disk, expecting: revision) { committed in
-            // Record the accepted revision even if a later Keychain operation fails.
-            self.revision = committed
-            // Keep companion-store reads/writes within the same cooperative lock.
-            for request in workspace.requests where credentials[request.id] != request.credential {
-                try credentialStore.write(request.credential, id: request.id)
-                credentials[request.id] = request.credential
-            }
-            let retained = Set(workspace.requests.map(\.id))
-            for id in Array(credentials.keys) where !retained.contains(id) {
-                try credentialStore.write("", id: id)
-                credentials.removeValue(forKey: id)
-            }
+        // Never publish a changed destination while its previous credential remains in
+        // Keychain because a replacement was denied. Stage only after the revision check.
+        typealias Change = (id: UUID, previous: String?)
+        var changed: [Change] = []
+        func stage(_ value: String?, for id: UUID, into changes: inout [Change]) throws {
+            guard credentials[id] != value else { return }
+            try Task.checkCancellation()
+            try credentialStore.write(value ?? "", id: id)
+            changes.append((id, credentials[id]))
+            credentials[id] = value
         }
+        func rollback(_ changes: [Change]) throws {
+            var failed = false
+            for (id, previous) in changes.reversed() {
+                do {
+                    try credentialStore.write(previous ?? "", id: id)
+                    credentials[id] = previous
+                } catch {
+                    // Keep tracking the actual value so retry can repair a partial rollback.
+                    failed = true
+                }
+            }
+            if failed { throw WorkspaceError.companionRollback }
+        }
+        let retained = Set(workspace.requests.map(\.id))
+        self.revision = try repository.commitWithCompanion(
+            disk, expecting: revision,
+            beforeWrite: {
+                do {
+                    for request in workspace.requests {
+                        try stage(request.credential, for: request.id, into: &changed)
+                    }
+                    for id in Array(credentials.keys) where !retained.contains(id) {
+                        try stage(nil, for: id, into: &changed)
+                    }
+                    try Task.checkCancellation()
+                } catch {
+                    try rollback(changed)
+                    throw error
+                }
+            }, onWriteFailure: { try rollback(changed) })
     }
     /// Native import adds fresh identities with no credentials. Commit metadata
     /// without unnecessary companion-store writes, then publish the accepted value.

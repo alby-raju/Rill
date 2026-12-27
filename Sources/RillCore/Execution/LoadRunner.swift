@@ -78,8 +78,9 @@ public enum LoadRunner {
                         if remaining > 0 { try await Task.sleep(for: .seconds(remaining)) }
                         try Task.checkCancellation()
                         before = ProcessInfo.processInfo.systemUptime
-                        let result = try await execute(request, values)
+                        var result = try await execute(request, values)
                         try Task.checkCancellation()
+                        result.requireSuccessWhenUnchecked()
                         return LatencySample(
                             index: index, state: result.passed ? .passed : .failed,
                             duration: ProcessInfo.processInfo.systemUptime - before!,
