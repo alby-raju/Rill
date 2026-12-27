@@ -1,6 +1,17 @@
 import AppKit
 import SwiftUI
 
+/// Size the host from the pane in one direction only. Autoresizing-mask constraints
+/// from a newly inserted editor must not resize the split or the outer sidebar.
+private final class RequestPaneContainer: NSView {
+    override func layout() {
+        super.layout()
+        if let host = subviews.first, host.frame != bounds {
+            host.frame = bounds
+        }
+    }
+}
+
 /// Fixed native hosting boundaries keep tab-specific intrinsic sizes out of divider layout.
 struct RequestSplitView<Leading: View, Trailing: View>: NSViewControllerRepresentable {
     let vertical: Bool
@@ -56,8 +67,9 @@ struct RequestSplitView<Leading: View, Trailing: View>: NSViewControllerRepresen
                         : CGSize(width: size.width, height: half))
                 // Keep Auto Layout inside the hosting view. A tab inserting a native
                 // control must never contribute constraints to the split item itself.
-                let container = NSView(frame: host.frame)
-                host.autoresizingMask = [.width, .height]
+                let container = RequestPaneContainer(frame: host.frame)
+                container.autoresizesSubviews = false
+                host.translatesAutoresizingMaskIntoConstraints = false
                 container.addSubview(host)
                 let child = NSViewController()
                 child.view = container

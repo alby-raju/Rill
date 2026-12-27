@@ -119,6 +119,11 @@
                 guard let split = editorSplit(root), let last = split.arrangedSubviews.last else {
                     throw fail("missing editor split")
                 }
+                for pane in split.arrangedSubviews {
+                    guard pane.subviews.first?.frame == pane.bounds else {
+                        throw fail("editor content did not follow the resized pane")
+                    }
+                }
                 let frame = last.convert(last.bounds, to: root)
                 let footer = root.isFlipped ? root.bounds.maxY - frame.maxY : frame.minY
                 guard abs(frame.maxX - root.bounds.maxX) <= 2, (24...52).contains(footer) else {

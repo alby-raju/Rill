@@ -84,8 +84,8 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
-    # A cold Intel build and installation can take 42m before measurement starts.
-    timeout-minutes: ${{ needs.plan.outputs.tier == 'nightly' && 70 || 120 }}
+    # Allow for cold Intel compilation, up to 75 minutes of benchmarks and UI checks.
+    timeout-minutes: ${{ needs.plan.outputs.tier == 'nightly' && 70 || 180 }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
     steps:
@@ -239,7 +239,7 @@ jobs:
       - name: Measure installed desktop, CLI, isolated workers and Allure on the full matrix
         if: (needs.plan.outputs.tier == 'weekly' || needs.plan.outputs.tier == 'release')
         # Five samples plus warmup for each format at 600, 5000 and 10000 requests.
-        timeout-minutes: 60
+        timeout-minutes: 75
         run: |
           python3 scripts/benchmark-desktop.py --app dist/Rill.app --repetitions 5 \
             --output "$RUNNER_TEMP/performance-desktop.json"
@@ -255,11 +255,13 @@ jobs:
           if-no-files-found: error
           retention-days: 14
       - name: Verify tab resizing with synthetic UI
+        timeout-minutes: 12
         if: (needs.plan.outputs.tier == 'weekly' || needs.plan.outputs.tier == 'release')
         run: |
           python3 scripts/verify-tab-resizing.py
           python3 scripts/verify-tab-resizing.py --width 1050 --height 700
       - name: Verify window-contained workbench selectors
+        timeout-minutes: 15
         if: (needs.plan.outputs.tier == 'weekly' || needs.plan.outputs.tier == 'release')
         run: bash scripts/render-ui-previews.sh --selectors
       - name: Upload synthetic generated programs
