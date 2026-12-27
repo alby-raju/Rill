@@ -1,28 +1,32 @@
-# Workbench quick start
+# Your first request on a Mac
 
-Press **⌘N** to start a blank request, enter a URL, and click **Send**. Use the response tabs to inspect the body, headers, and checks.
+A request tells a server what to do. A response contains its answer. You'll create a mock server on this Mac so you can try both sides without a real API, credentials or Terminal.
 
-In the development build, **New request** lets you choose a destination and start blank or use a REST, JSON, bearer token or GraphQL template. In [earlier previews](https://github.com/alby-raju/Rill/releases), open the chevron beside **New request** for templates.
+## Create a local API
 
-## Organize requests
+1. In Rill's sidebar open **Workspace tools → Sessions and testing → Local Mocks**.
+2. Choose **New project**. Leave **Port** at `0` so Rill picks an available port.
+3. Under **Routes**, choose **Add route**. Keep **GET**, replace the path with `/health` and set **Status** to `200`. In the **Response** body, enter `{"ok":true}`.
+4. Choose **Start**. When you see **Listening**, choose **Copy URL**, then **Done**. The server keeps running.
 
-Use **Collection actions** beside the Collections heading to create a collection or select all visible requests. In the development build, right-click a collection or open **…** on its row to rename, customize or move it. You can also drag a collection onto another to reorder it.
+## Ask for a reply
 
-Command-click to select individual requests or Shift-click for a range. Open the selection count menu to duplicate, copy, move, or delete. Moves keep request identity and unsaved edits. Delete shows a confirmation before removing selected requests and drafts.
+1. Choose **New request**. If a collection picker appears, choose **Unfiled**. Choose **Blank request**.
+2. Leave the method at **GET**. Paste the copied address and append `/health`. Keep the `http://` prefix and the port number.
+3. Choose **Send** (⌘Return). You should see **200** and `{"ok":true}`. Open **Headers** to inspect the response details.
+4. In **Checks**, set the expected status to `200` and send again. Confirm the check passes. Press **⌘S** to save the request.
 
-## Find tools
+Try changing the path to `/missing` and sending again. A **404** means the server answered but no route matched. The check should fail. Restore `/health` and send again.
 
-Open **Workspace tools** in the sidebar and search or browse by category. The macOS **Workspace** menu also lists these tools.
+## Finish and reuse
 
-- **Request setup** has Environments, Authentication and Secrets, and TLS Profiles. Authentication separates reusable profiles from Keychain-backed secrets.
-- **Sessions and testing** has Response History, Cookie Manager, Collection Runner, and API Definitions and Tools.
-- **Protocols** has live connections, gRPC, and message brokers.
-- **Files and integrations** has native workspace import/export, backup, and Git, sharing, and extension tools.
+Open **Local Mocks → Calls** to see what arrived, then choose **Stop**. To repeat the exercise later, start the saved project and copy its address again. Port `0` can yield a different number each time.
 
-Use **File** for request and collection interchange. Use **Request** for send, search, and tab commands.
+If the connection fails, check **Listening**, the port and the `http://` prefix. If **404** persists, compare the method and path, then **Restart** after editing routes.
 
-## Cookies and local verification
+## Next steps
 
-Workbench HTTP requests capture server cookies and replay them for matching requests. Open **Cookie Manager** to filter, reveal, remove, or clear cookies. The jar clears when Rill quits. CLI and runner sessions do not share it.
-
-For synthetic endpoints and collections, follow the [verification kit guide](https://github.com/alby-raju/Rill/tree/main/verification). Find documented boundaries in [Features and supported limits](https://github.com/alby-raju/Rill/blob/main/docs/FEATURES.md).
+- Create a **File → New Collection** to group related requests. See [saving and running a collection](https://github.com/alby-raju/Rill/blob/main/docs/WORKBENCH-TOOLS.md#run-a-saved-collection).
+- Open **Workspace tools → Request setup** for [environments, credentials and private certificates](https://github.com/alby-raju/Rill/blob/main/docs/DESKTOP-EXCHANGE.md).
+- Open **Sessions and testing → Cookie Manager** under **Workspace tools** to inspect or clear sign-in cookies. They clear on quit. The CLI and collection runner have separate sessions.
+- Try [more mock responses](https://github.com/alby-raju/Rill/wiki/Local-Mocks) or [run a collection in Terminal](https://github.com/alby-raju/Rill/wiki/CLI-Quick-Start).

@@ -1,9 +1,8 @@
 # What comes next
 
-**[Read the prioritized roadmap](https://github.com/alby-raju/Rill/blob/main/ROADMAP.md)** · [Suggest priorities](https://github.com/alby-raju/Rill/discussions)
+Use the [prioritized roadmap](https://github.com/alby-raju/Rill/blob/main/ROADMAP.md) to see planned work and how each item will be tested. A planned feature may change before release.
 
-The roadmap tracks remaining work in CLI installation and independent acceptance, deeper script compatibility, failure reports, mock fixture replay, and native performance. It also covers Linux and Windows CLI delivery, with a separate desktop portability decision.
-
-The [HTTPie comparison plan](https://github.com/alby-raju/Rill/blob/main/ROADMAP.md#httpie-comparison-plan) records remaining terminal and desktop work. The [changelog](https://github.com/alby-raju/Rill/blob/main/CHANGELOG.md) records implemented changes.
-
-Share the workflow you cannot complete today, the smallest sanitized reproduction and the outcome you need. Vote with reactions or describe your use case in Discussions. Confirmed bugs and implementation tracking belong in [Issues](https://github.com/alby-raju/Rill/issues). Do not post private API details or credentials.
+- To see what you can use today, check [features and limits](https://github.com/alby-raju/Rill/blob/main/docs/FEATURES.md).
+- To find what changed between versions, read the [changelog](https://github.com/alby-raju/Rill/blob/main/CHANGELOG.md) or [latest release notes](https://github.com/alby-raju/Rill/releases/latest).
+- To suggest a change, describe your task, where you got stuck and what result you need in [Discussions](https://github.com/alby-raju/Rill/discussions). Use fictional examples in place of private API data.
+- If a documented feature fails, follow the [reporting guide](https://github.com/alby-raju/Rill/wiki/Contributing-and-Support).

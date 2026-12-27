@@ -1,63 +1,102 @@
-# Workbench editing and optional services
+# Send and test requests in the Mac app
+
+A **request** is a message you send to a server. Its **method** describes the action, its **URL** gives the destination and its **body** holds any data you send. A **response** includes a status code, headers and usually a body.
+
+## Send a first request
+
+1. Start a [local health check](wiki/Workbench-Quick-Start.md#create-a-local-api) and copy its address. Everything runs on your Mac.
+2. Choose **New request → Blank request**. If prompted for a collection, choose **Unfiled**. Select **GET**, paste the address and add `/health`.
+3. Open **Preview**. Verify the address, including the port. Choose **Send** or press ⌘Return. Expect status **200** and body `{"ok":true}`.
+4. In **Checks**, enter an expected status of `200`. Send again and look for a passing check. Press ⌘S to keep the request.
+
+If the server returns **404**, compare the method and path with the mock route. If the connection fails, check that the project is **Listening** and use its latest URL. Keep the mock running for the next exercise.
+
+## Plan a test in chat
+
+Open **Ask Rill** (⇧⌘J) to run a request, collection or small load test. [Choose a source, connect IBM Bob and review a plan](ASK-RILL.md). Quick commands work without an account.
+
+## Run a saved collection
+
+A collection groups requests you want to repeat together. The runner sends saved requests. Save recent changes first.
+
+1. Choose **File → New Collection** and name it `Practice`.
+2. Choose **New request**, select **Practice** and create a **Blank request**. Set up the same GET address and expected status as above. Press ⌘S.
+3. Open **Workspace tools → Sessions and testing → Collection Runner**. On **Collection**, set **Saved collection** to **Practice**. Check this carefully because **All saved requests** can include unrelated servers.
+4. Choose **Run selected targets**. Inspect the result for the health request. **Export results** saves a report. **Cancel** stops the remaining work.
+5. Return to **Local Mocks** and choose **Stop**. After restarting a project on port `0`, update saved addresses or [set a base URL variable](DESKTOP-EXCHANGE.md#variables-and-paths).
+
+**Use run-local cookies** lets a login carry over during that run. **Environment matrix** repeats a collection across selected environments. **Load test** sends repeated requests. Use only authorized test targets. For scripts and automation, see [CLI collection runs](CLI-COLLECTIONS.md).
+
+## Find your tools
+
+| Goal | Open |
+| --- | --- |
+| Use a different server, token or client certificate | **Workspace tools → Request setup** and the [connection guide](DESKTOP-EXCHANGE.md) |
+| Compare responses or check cookies | **Workspace tools → Sessions and testing → Response History** or **Cookie Manager** |
+| Import a collection or pasted command | **File → Import Requests and Collections** and the [import guide](DESKTOP-EXCHANGE.md#commands-and-archive-imports) |
+| Test WebSocket, server-sent events, gRPC or a broker | **Workspace tools → Protocols** and [protocol limits](FEATURES.md#live-and-broker-protocols) |
+| Back up a workspace | **Workspace tools → Files and integrations → Create Backup** |
+| Work offline | **Help → Rill Offline Help** |
 
 ## Workspace, collection and request tabs
 
-Choose **Tabs → Open Workspace Tab** to manage collections, drafts and variable values in the current local space. Open a collection by clicking its name in the sidebar. Use the disclosure arrow to expand or collapse its contents. In a collection tab you can search requests, create one, manage inherited authentication or change the collection itself.
+Choose **Request → Tabs → Open Workspace Tab** for collections, drafts and variables. Click a collection name to open it. The disclosure arrow hides or shows its requests. Right-click the collection to rename, move or edit its authentication.
 
-Control-click a tab to pin it, close it or close a group. Shift-Command-T reopens a recently closed tab. Tab order, selection and pins are checkpointed separately in each space. On a request, **Duplicate Request** creates a saved copy in the same collection. **Duplicate as Draft** opens an unsaved copy with the current edits outside the collection. An inherited profile becomes an explicit selection. Review credentials before sending a copy.
+Use Command-click for individual requests or Shift-click for a range. The selection menu can copy, duplicate, move or delete them. Moving keeps open edits. Deleting asks for confirmation.
 
-## Form encodings
-
-Switch between form and multipart in the body editor to keep the ordered text fields, repeated names and disabled rows. Changing a text field in either encoding updates both. Files remain attached to the multipart variant and are omitted from URL-encoded data. If an imported request has two different sets of fields, **Use Saved Fields** keeps both alternatives. **Replace Fields** copies the other set over the selected encoding and links future edits.
-
-## GraphQL
-
-In the request’s GraphQL tab, turn on **Use GraphQL JSON POST**. Supply an operation name when the document contains multiple operations. Edit the query and JSON variables independently. **Format query** lays out selection sets while retaining string contents and comments. **Format JSON** formats the variables. Disabling GraphQL retains the query for later editing.
-
-- Use **Load schema JSON offline** for an introspection result containing `data.__schema.types` or `__schema.types`. The editor accepts an 8 MiB snapshot. Old name-only snapshots can be browsed, but cannot supply missing return or input types.
-- **Introspect endpoint** makes an explicit request using the selected connection settings. Opting into endpoint-change introspection also sends those settings to edited endpoints while the editor is visible. Imports disable it. A change to the address, effective environment, path or query parameters, headers, authentication or TLS profile invalidates the current schema. The editor stores a tag for those settings. With protected inputs the tag is private to this launch. After a restart, or for an older snapshot, confirm **Use saved schema with current settings** or load the schema again.
-- Type in a selection, argument, input object, enum, directive, variable or fragment position. Press Control-Space to request suggestions. The editor follows the parent type, ignores aliases, filters impossible fragment types and checks argument and variable compatibility. Completion examines up to 128 KiB around the caret. Schema-name search remains available.
-- Open **Checks…** for diagnostics with line numbers. Local checks cover syntax, operation roots, subscription rules, fields, required inputs, OneOf objects, variable values, fragments and selection sets. They also compare merged response keys, including argument order, return shapes and mutually exclusive branches. Introspected directives are checked for location, repeatability, arguments and variable use.
-- **Checks…** also lets you choose a local input rule per custom scalar, including UUID, timestamp, absolute URL, number, string, Boolean, array or object. Rill recognizes selected UUID and timestamp specification URLs without fetching them. Other scalar types default to server-defined behavior. Overrides last until the schema reloads. Introspection cannot provide arbitrary server coercion code or directive execution logic. The server makes the final decision.
-- For an older endpoint that rejects newer introspection fields, enable **Use legacy introspection** under **Checks…** and explicitly request the schema again. This omits OneOf, scalar specification URLs and directive repeatability. Queries are bounded to 1 MiB, 32,768 tokens and 64 levels per selection or value, with additional work limits on fragment expansion. Formatting requires parseable GraphQL. Unresolved templates can prevent checking or formatting.
+Control-click a tab to pin or close it. ⇧⌘T reopens a closed tab. ⌘N starts a blank request, ⌘L focuses its URL and ⇧⌘[ or ⇧⌘] switches tabs. **Duplicate Request** creates a saved copy in the same collection. **Duplicate as Draft** keeps edits outside the collection and can carry over authentication. Check the destination before sending.
 
 ## Request preview
 
-Open **Preview** and select Summary, Raw HTTP, Body, cURL, HTTPie or a client language. Edits refresh the selected view after a short delay. **Copy** and **Export…** use the displayed text. Select Body to filter a JSON, XML or HTML document.
+Open **Preview** to inspect a summary, raw HTTP, the body, cURL, HTTPie or client code. This local view uses placeholders for uploads and credentials. It leaves cookies and Keychain alone. Query values, custom headers and bodies are masked by default. Hostnames and literal paths remain visible. **Reveal values** can disclose private data. Named secrets, masked variables and credential headers stay masked.
 
-The automatic preview runs native preparation locally without sending traffic, reading Keychain, consulting cookies or opening uploads. It uses file placeholders. Query values, custom headers and body data are masked by default. Hostnames and literal paths remain visible. **Reveal values** can expose sensitive request data. Named secrets, masked variables and credential headers stay masked. Client examples omit TLS profiles. Live previews allow up to 1 MiB of inline body data and 2 MiB of rendered text.
+**Copy** and **Export…** use displayed text. Client examples omit TLS profiles. Live previews allow 1 MiB of inline data and 2 MiB of rendered text.
 
 ### Capture all prepared bytes
 
-1. Choose **Complete request…** and inspect the draft address and selected file paths.
-2. Choose **Read files and credentials, then reveal** only when it is safe to display private data. Rill prepares one local snapshot including eligible cookies, credentials, masked variables and enabled uploads. The request stays unsent. The same bytes and multipart boundary are reused across all views. A changed or unavailable upload fails preparation.
-3. Use **Copy** or **Export** for the complete HTTP message, headers, body bytes or displayed text. Copy also offers the request line and URL. Binary and large bodies appear in reversible base64 pages. **Body bytes** and **HTTP message** always include all original body bytes across pages. Search applies to the displayed page. Inline client and shell snippets have a 1 MiB body limit and decline unsupported TLS profiles. Binary shell examples use the macOS base64 decoder.
-4. Close the snapshot when done. Draft and workspace changes dismiss it. Copied values and exported files remain available outside the app. Keep them private.
+1. Choose **Complete request…** and check the destination and file paths.
+2. **Read files and credentials, then reveal** creates an unsent snapshot including eligible cookies, credentials, masked variables and uploads. Do this only in private.
+3. Copy or export the complete HTTP message, headers, body or displayed text. Binary and large bodies appear as base64 pages. **Body bytes** and **HTTP message** include all pages. Search covers the displayed page only. Inline snippets allow 1 MiB and reject unsupported TLS settings.
+4. Close the snapshot. Copies on the clipboard and exported files remain outside Rill.
 
-Both views show the prepared HTTP/1.1 representation. A later send can change dynamic values, cookies, multipart boundaries, transport headers or the negotiated protocol. A response transcript also reflects the status, headers and body retained by the application. Truncated history cannot restore omitted data.
+The snapshot shows a prepared HTTP/1.1 message. A later send can change cookies, dynamic values, multipart boundaries, transport headers or protocol.
 
 ## Inspect and transform messages
 
-- Use the response actions menu to copy the URL, status, status and headers, retained body or complete retained response. Export the headers, body or retained message separately. Text selections can be copied directly. Control-click or Command-click links in request previews and responses to copy the resolved URL, open it, create a clean draft, duplicate the current draft or duplicate a saved request in its collection. Check the destination before duplicating credentials. Relative links use the prepared request URL or final response URL. In the body, GraphQL and field editors, Rill expands the URL template and path parameters locally. It removes the query and fragment and declines to resolve a base that requires a masked value or secret.
-- Choose **Render** for complete HTML responses up to 2 MiB. Toggle it off for source. The offscreen parser rebuilds tables, headings, lists and other document structures with an allowlist of local CSS. The isolated web view disables page JavaScript and persistent website storage. Scripts, forms, remote resources, frames, custom fonts and network-bearing styles are excluded. Images use alternative text. Links open the action menu. **Reader** uses native text layout without document styles.
-- To interact with a trusted site, use the globe button and review the full URL before choosing **Open live page**. This makes a fresh GET in a temporary browser. Rill accepts HTTPS or numeric loopback, drops fragments and leaves out the query unless you include it. The URL may still reveal private values. The page can run JavaScript, load third-party resources, show challenges and submit forms. Top-level navigation stays on the reviewed origin. Your API headers, cookies, files, credentials, TLS overrides and POST data stay separate. This page may differ from the captured response. Rill never executes the stored HTML. End the session to discard browser storage.
-- The magnifying-glass tool supports literal or regular-expression search, case matching, previous and next matches and one or all replacements. Use `$0` for a whole match, `$1` through `$99` for captures and `$$` for a literal dollar. Apply changes to editable text explicitly. For received messages, the tool edits a temporary copy. Copy a match, copy all results or export the result before closing. Received bytes remain unchanged.
-- Filter a complete document with JSONPath such as `$.items[?(@.price < 10)].name`, XML XPath such as `//item/@id` or HTML XPath such as `//a/@href`. **Work on filtered result** turns that output into the working copy. **Reset** restores the opening text. Search is bounded to 16 MiB and 50,000 matches. JSONPath allows 8 MiB documents, XML and HTML XPath allow 2 MiB. Query and time limits apply. External entities, DTDs and extension functions are unavailable.
+- **Headers** shows response metadata. **Copy all** includes repeated names and can expose cookies. The response menu exports retained bytes. See [retention and headers](FEATURES.md#response-retention-and-headers).
+- **Render** displays complete HTML up to 2 MiB offline. It removes scripts, forms, frames and remote resources. **Reader** shows text without document styles.
+- **Open live page** uses a new temporary browser session. Review the HTTPS or numeric loopback destination and optional query. The page can execute scripts and load third-party resources. Rill makes a fresh GET without your API credentials, cookies, files, TLS overrides or POST data. End the session to clear browser storage.
+- Command-click or right-click links for available actions. A fresh draft starts without credentials. Duplicates can keep authentication. Check the resolved destination first.
+- **Search and filter** supports regular expressions, JSONPath such as `$.items[?(@.price < 10)].name` and XPath such as `//item/@id` or `//a/@href`. Use `default:` for a root XML default namespace. Filters require a complete document. JSONPath accepts up to 8 MiB, XML or HTML up to 2 MiB. External entities and extension functions are disabled.
+- In **Search, replace and filter**, use `$0` for a whole match, `$1` through `$99` for captures and `$$` for a dollar sign. Choose **Work on filtered result** to edit that copy. **Reset** restores the original. Received bytes stay unchanged. Search allows 16 MiB and 50,000 matches.
 
 ## Variables
 
-Choose the braces button beside the URL or press Option-Command-V. Use the arrow to go to a definition. The pencil opens actions for the selected name.
+Use `{{base}}/health` to reuse a server address. [Create the variable](DESKTOP-EXCHANGE.md#variables-and-paths), then press ⌥⌘V to visit its definition or choose an action.
 
-- Add a shared name from the environment table. When needed, Rill creates a local **Defaults** environment and attaches existing roots. Values entered there flow to new environments and can be overridden. Existing private values stay in their original environment. A mask covers every definition and override of that name, including in environments added later. Masking protects display and export. Use a named Keychain secret for secret storage.
-- **Apply rename** updates matching definitions across environments, saved requests, unsaved drafts, nested references, request profiles, extraction destinations and native hook operations. Review the counts first. A name collision or stale workspace prevents application. History, foreign scripts and schema snapshots stay unchanged.
-- Choose a numbered location to **Inline value** in the active draft. This places the resolved value in ordinary text. Values that depend on a masked variable or a named secret cannot be inlined. Use **Escape reference** to retain a literal expression. Existing escaped occurrences are excluded from these operations.
-- With `key` set to `value`, `{{key}}` expands to `value`, `\{{key}}` sends `{{key}}`, and `\\{{key}}` sends `\value`. Each pair of backslashes before a token contributes one literal backslash. An odd remaining backslash prevents lookup. Inside JSON-encoded native hook source, escape backslashes for JSON too.
+- **Apply rename** updates definitions and matching references across saved requests, drafts, profiles, extraction and native hooks. Review the counts. History, imported scripts and schemas stay unchanged.
+- **Inline value** writes the resolved value into ordinary text. Masked and secret-dependent values cannot be inlined.
+- **Escape reference** sends literal text. If `key` is `value`, then `{{key}}` sends `value`, `\{{key}}` sends `{{key}}`, and `\\{{key}}` sends `\value`. Escape backslashes again in JSON hook source.
+
+## Form encodings
+
+Switch between URL-encoded forms and multipart to reuse ordered text fields. Files stay with multipart. For imported alternatives, **Use Saved Fields** keeps separate values. **Replace Fields** copies the other set into the selected encoding and links future edits.
+
+## GraphQL
+
+1. In **GraphQL**, enable **Use GraphQL JSON POST**. Enter a query and JSON variables. Choose an operation name when the document has multiple operations. Use **Format query** and **Format JSON** to tidy them.
+2. Choose **Load schema JSON offline** for a saved introspection result or **Introspect endpoint** to contact the selected server. Automatic introspection can send current settings to edited endpoints. Imports disable it.
+3. Press Control-Space for suggestions and open **Checks…** for line-numbered diagnostics. Check fields, required inputs, variables, fragments, operation roots, directives and response keys before sending.
+
+A changed URL, environment, parameters, headers, authentication or TLS profile invalidates the schema. After reopening, review **Use saved schema with current settings** or reload. Snapshots accept `data.__schema.types` or `__schema.types` up to 8 MiB.
+
+**Checks…** includes local custom scalar rules and **Use legacy introspection** for older servers. Legacy mode omits OneOf, scalar specification URLs and directive repeatability. The server decides final validity. Completion examines 128 KiB around the cursor. Query limits are 1 MiB, 32,768 tokens and 64 levels per selection or value. Unresolved templates can prevent formatting or checking.
 
 ## Draft from a description
 
-![Provider choice and editable request in a synthetic workspace](images/request-suggestion.png)
+![Provider choice and editable request in an example workspace](images/request-suggestion.png)
 
-Choose **File → Draft from Description** (Command-I) for a new draft. To work in an existing tab, select the wand beside its URL or start with `? ` in the address field. A plain first word followed by a space also starts a description unless it is a supported command. Press Return or choose **Review…** to open the prompt editor. Choose a provider and click **Generate** when ready. Typing and opening the editor send nothing. No model or hosted account comes with Rill.
+Choose **File → Draft from Description…** (⌘I) for a new draft. In an existing tab, use the wand or type `? ` followed by a description in the URL field. Review the prompt before **Generate**. Leave out secrets because a provider can log or forward prompts. Rill includes no hosted model.
 
 - **Apple Intelligence** uses an available [on-device language model](https://developer.apple.com/documentation/foundationmodels/generating-content-and-performing-tasks-with-foundation-models) on a compatible Mac running macOS 26 or later.
 - **Ollama** uses the [generate endpoint](https://docs.ollama.com/api/generate), normally `http://127.0.0.1:11434/api/generate`. Enter the name of an installed model. Rill requests one JSON response with streaming disabled. Rill supplies instructions for the request format.
@@ -82,16 +121,16 @@ The expected response is a JSON object like this one. Rill also accepts this JSO
 }
 ```
 
-Only `method` and `url` are required. For a text payload use string fields `body` and `contentType`. Templates, file attachments, credential headers, profiles and hooks are rejected. Prompts are limited to 16 KiB and replies to 256 KiB. **Regenerate** requests a replacement and preserves the current suggestion on failure. Edit the JSON and inspect the destination before choosing **Save as Draft** or **Open New Draft**. This checkpoints a standalone draft without inherited authentication. With an inline description you can also choose **Update Current Tab…**. Confirm replacement only if you want to discard the previous draft contents. The tab keeps its identity and collection. Old credentials, inherited authentication, files, headers and hooks are cleared. Saving the request and sending it are separate actions.
+Only `method` and `url` are required. A text payload can include `body` and `contentType`. Templates, attachments, credential headers, profiles and hooks are rejected. Prompts are limited to 16 KiB and replies to 256 KiB.
+
+Review the suggestion or choose **Regenerate**. **Save as Draft** or **Open New Draft** creates a separate draft without inherited authentication. **Update Current Tab…** replaces its contents and clears old credentials, inherited authentication, files, headers and hooks. Saving and sending remain separate actions.
 
 ## Updates and recovery
 
-**Rill → Check for Updates** reads the project's public [GitHub releases](https://github.com/alby-raju/Rill/releases). It compares numeric version components and development sequence numbers for up to 100 recent entries. It ignores drafts, invalid version tags and links supplied by release descriptions. The app displays the installed version and build. Automatic daily checks are off by default.
+Choose **Rill → Check for Updates** to compare the installed build with [GitHub releases](https://github.com/alby-raju/Rill/releases/latest). Daily checks are off by default. Save drafts and make a private workspace backup before upgrading. Restoring an app cannot restore your data or credentials.
 
-Development builds cannot install upgrades automatically. Use the [release verification guide](RELEASE.md) for a manual install. Keep your previous app and make a workspace backup before switching versions. App recovery does not restore data or credentials.
-
-On an eligible Developer ID build, installation is a **second opt-in**. It requires a user-owned, writable `Rill.app` directly in `/Applications` or `~/Applications`. The updater never requests administrator privileges. Automatic installation considers only a newer stable version with an immutable GitHub release and an architecture-matched, SHA-256-described signed disk image. The updater verifies the digest, publisher, code signatures, notarization, Gatekeeper assessment, app identity, architecture and version. Publisher verification can contact Apple. Scheduled checks skip releases missing an eligible installer. Manual checks show the newest matching version even when it lacks an installer. A failed verification stops installation. Pending installations can be canceled before quitting.
-
-The switch occurs only at a clean quit after workspace and draft saves succeed. The app exchanges directories atomically, retains the previous copy in the displayed hidden recovery folder and reverses the exchange if post-install verification fails. After a successful switch, **Restore previous app** verifies the retained copy and schedules the reverse exchange for the next clean quit. If the new app cannot start, use Finder’s **Go to Folder** with the recovery folder path recorded before quitting, then restore the retained app manually. Never delete the only working copy.
-
-Development verification covers synthetic release metadata, checksums, loopback provider behavior and disposable directory exchanges, including failed verification and rollback. A publisher-signed, notarized end-to-end upgrade still needs release acceptance.
+- For a manual upgrade, choose the disk image for your Mac and follow the [release instructions](RELEASE.md). Keep the last working copy.
+- Automatic installation needs a separate opt-in on an eligible Developer ID build. It requires a writable, user-owned `Rill.app` directly in `/Applications` or `~/Applications`. It never requests administrator privileges.
+- The updater checks for an immutable, newer stable release and a signed image for this architecture. It verifies the digest, publisher, signature, notarization, Gatekeeper assessment, app identity and version. Verification may contact Apple. Failed verification blocks installation.
+- The switch happens on a clean quit after saves succeed. You can cancel first. Record the displayed recovery folder. Rill keeps the previous app there and reverses a failed verification after the switch.
+- **Restore previous app** verifies the retained copy and schedules restoration on the next clean quit. If Rill cannot start, use Finder's **Go to Folder** with the recorded path and restore that copy manually.

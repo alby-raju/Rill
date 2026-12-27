@@ -1,41 +1,109 @@
-# Local workspaces and desktop exchange
+# Bring your API into the Mac app
+
+Choose a starting point based on what you have. New to APIs? [Send a local test request](wiki/Workbench-Quick-Start.md) first.
+
+| What you have | Where to go |
+| --- | --- |
+| Postman or Insomnia export, Bruno project, HAR recording or pasted command | [Commands and archive imports](#commands-and-archive-imports) |
+| HTTPie Desktop export | [HTTPie Desktop 1.0.0](#httpie-desktop-100) |
+| Native Rill workspace | **Workspace tools → Files and integrations → Import Rill Workspace** |
+| A server URL and credentials | [Set up a server](#variables-and-paths), [sign in](#add-authentication) and [check certificates](#test-an-internal-https-server) |
+| A teammate's requests | [Manual folder sync](#manual-folder-sync) or [account sync](ACCOUNT-SYNC.md) |
 
 ## Keep projects separate
 
-Use the workspace menu in the sidebar to create, rename or switch spaces. The default workspace keeps its original location. Each additional space has its own workspace file, editor checkpoint, tabs, request history and cookie jar. Rill saves changes and checkpoints drafts before switching. Finish an active send before switching. Choose **Recover Drafts** on return to restore edits and pinned tabs. If a space's saved file is missing or unreadable, recover it from backup before switching to it. Workspace names and the last choice are local preferences. Application settings and explicitly configured process environment providers still apply across spaces.
+A **workspace** holds your requests, collections, environments and settings for a project. A **collection** groups saved requests within that workspace.
 
-The collection menu lets you choose an icon, duplicate a collection and its current requests, or choose an authentication profile. Requests can inherit the collection profile, opt out or use a different profile or credentials. Moving an inheriting request changes which collection supplies its auth. Moving it to Unfiled disables inherited credentials. In the authentication manager, choose **Use environment variable** and enter the variable name without braces, or supply a named secret. Use Keychain for credentials. Duplicates can reference the same auth profile. Check the destination before sending.
+1. Open the workspace menu in the sidebar. Create a space for the new project or switch to the right one. Finish any active send before switching.
+2. Before a large import, save drafts and choose **Workspace tools → Files and integrations → Create Backup**. Keep the backup private. It can include masked text. Credentials and response history stay out.
+3. Preview the import. Check the destination, request names, warnings and file placeholders before applying. Importing sends no requests.
+4. Select one imported request and review **Auth**, the active environment, attachments and **Preview**. Send only after you recognize the destination. Save imported drafts with ⌘S before running a collection.
 
-## Test an internal HTTPS server
-
-Choose **Send** as usual. Rill checks the server certificate and hostname using macOS trust. For a private certificate authority, a TLS profile with your organization’s CA certificate keeps those checks enabled.
-
-If macOS reports a certificate error on a request without a TLS profile, check the host and port shown in the prompt. Choose **Cancel** if the server is unexpected or the request contains sensitive data. For a one-off test, **Send once without verification** retries only that HTTPS origin. Anyone impersonating the server could read the request, including authentication and any cookies entered in the headers. The retry skips redirects and leaves the workspace cookie jar untouched. Your next send checks the certificate again. This shortcut never changes a saved TLS profile.
+Each space has its own saved data, drafts, tabs, history and cookie jar. Choose **Recover Drafts** when you return to restore pending edits and pinned tabs. Restore unreadable spaces from backup first. App preferences and configured process environment providers can apply across spaces.
 
 ## Variables and paths
 
-Enter a bare host such as `example.test/catalog` or a localhost shortcut such as `:8080/catalog` in the URL field. Choose HTTP or HTTPS from the scheme menu that appears. The initial desktop default is HTTPS. Save and Send expand valid shorthand. A leading `{{base}}` template can still supply a complete address.
+Use an environment to change the server for a whole project. Start with a running [local mock](wiki/Local-Mocks.md).
 
-**New environment** creates one local environment. If a default already exists, the new environment inherits from it. You can mark an environment as **Default** to share its variables with new and unparented environments. An explicit parent can provide another level of fallback. Choose **No environment** on the request to send without environment variables. Duplicating an environment creates an independent set of rows.
+1. Copy the mock's base URL. Under **Workspace tools → Request setup → Environments**, choose **New environment** and name it `Local`.
+2. Add a variable named `base`. Paste the copied address as its value, without a trailing slash. Choose **Done**.
+3. Select **Local** for the request. Set the URL to `{{base}}/health`. Check **Preview** and send. Expect **200** if you created the health route.
+4. To test another server, duplicate the environment, rename it and replace `base`. Review the destination and credentials after switching. **No environment** stops variable substitution.
 
-**All variables** compares definitions across environments. Choosing **Add variable** here creates a local **Defaults** environment if there is no default yet. The new variable is defined on each root. Children inherit it until you set an override. The row menu can rename references across the workspace and hide or reveal the values together. Enter a value to create an override. Remove it to fall back to the parent. An empty value is an override.
+**Default** supplies shared values to new and unparented environments. **Inherits from** chooses a parent. Use **All variables…** to compare values and rename or mask a name across environments. Adding a shared variable can create a local **Defaults** environment. Delete an override to inherit again. An empty override still counts as a value.
 
-Use the eye control to hide a value in the editor and table. This also redacts masked values in the default command and client previews and ordinary exports. Masking is a display aid. The local workspace, recovery files and backups can contain the plain value. Use a named secret for a credential. A request can transmit a resolved value and a response can echo it.
+Masking hides values on screen and in ordinary exports. Workspace files, checkpoints and backups can contain the original text. Use Keychain for credentials.
 
-For a URL such as `https://example.test/catalog/:item`, edit `item` under path parameters. A name can use ASCII letters, digits, underscores or dashes. Renaming the row updates matching segments. An enabled row with `lime tea` becomes `lime%20tea` and embedded slashes are encoded. Disabled rows leave the literal segment. Use `/\:item` for a literal colon. Query values are independent. Empty or dot-only navigation values, duplicate enabled rows and enabled rows without a matching segment fail validation.
+For `https://example.test/catalog/:item`, set `item` in path parameters. `lime tea` becomes `lime%20tea`. Slashes inside a value are encoded. Disabled rows leave the literal segment. Use `/\:item` for a literal colon. Duplicate enabled names, blank or dot-only navigation values and unmatched enabled rows fail validation. For a bare host, confirm the scheme in the URL editor. The default is HTTPS.
+
+## Add authentication
+
+For a reusable bearer token, use a Keychain secret and a profile.
+
+1. Open **Workspace tools → Request setup → Authentication and Secrets → Secrets**. Choose **New secret** and enter a name such as `testToken`. Paste the token in **New value** and choose **Create secret**.
+2. In **Profiles**, choose **New profile**, give it a name, choose **Bearer token** and enter `testToken` in **Secret name**. Choose **Done**.
+3. In the request's **Auth** tab, turn off **Use collection authentication** if necessary and select your profile. Review the HTTPS destination before sending. Rill supplies the bearer header.
+
+For **Basic**, add the username and use a password secret. For **API key**, choose the key name and header or query location required by your API. For OAuth, enable **Acquire tokens for this profile** and use **Client credentials** or **Browser + PKCE** with your provider's settings. [CLI OAuth](CLI-OAUTH.md) supports automated client credentials.
+
+You can reference a named secret as `{{secret:testToken}}` in supported fields. The **Use environment variable** setting expects a variable name without braces. Avoid putting credentials in ordinary headers or URLs that you plan to share.
+
+To share authentication within a collection, open its **… → Rename and edit…** settings and choose a profile. Requests using collection authentication follow the destination collection when moved. Moving them to **Unfiled** disables inheritance. Duplicates can still reference the original profile.
+
+## Test an internal HTTPS server
+
+Rill checks the server's certificate and hostname with macOS trust by default. If verification fails, confirm the address and ask the server owner for the correct certificate authority (CA) certificate.
+
+1. Open **Workspace tools → Request setup → TLS Profiles → New profile**. Name the profile.
+2. Choose **Custom trust → Add DER/PEM certificate…** and select the approved CA certificate. **Also trust system roots** adds macOS trust alongside your custom certificates. Hostname checks stay enabled.
+3. If the server also requires a client certificate (mutual TLS), choose **Load from Keychain** and select the identity. **Import PKCS#12…** adds a certificate and its private key to your default Keychain.
+4. Choose **Done**. In the request's **Auth → Connection security**, select the **TLS profile** and retry.
+
+An HTTP **401** means the server replied. Check the authentication settings next. For Terminal, see [TLS diagnostics](CLI-TLS-DIAGNOSTICS.md).
+
+If a request without a TLS profile fails verification, **Send once without verification** can retry that HTTPS origin. Anyone impersonating the server could read headers, credentials and data. Cancel for unexpected destinations or sensitive requests. The one-time retry skips redirects and workspace cookies. The next send checks the certificate again.
+
+## Commands and archive imports
+
+Open **File → Import Requests and Collections**. Select the matching source.
+
+| Source | What to do |
+| --- | --- |
+| cURL or HTTPie | Choose **cURL / HTTPie / HAR…**, paste a command such as `curl https://example.test/health`, then **Preview import → Open as unsaved draft**. This example is for preview only. |
+| HAR browser recording | Use **cURL / HTTPie / HAR…** to import requests. To simulate recorded responses, use [Local Mocks](wiki/Local-Mocks.md) instead. Keep the original recording private. |
+| Postman | Choose **Postman JSON / ZIP…**. Review v2 collections, environments and globals separately. |
+| Insomnia | Choose **Insomnia JSON / YAML / ZIP…** for v4 JSON or v5 YAML. |
+| Bruno | Choose **Bruno File / Folder / ZIP…** for `.bru` requests. OpenCollection YAML is unsupported. |
+
+**Pasted commands.** Rill parses supported options without running a shell. It accepts repeated query pairs, typed or nested JSON, form fields and multipart data. Unsupported flags and shell expressions can block conversion. HTTPie `tag==first tag==second` keeps both query values. cURL `-G` moves form pairs into the query. Use `-X GET` to retain an explicit body.
+
+**Referenced files.** Pasted paths never open automatically. Choose local replacements for text references such as `-H @file` or `text=@file`. Limit each to 1 MiB, up to 16 files and 8 MiB total. Changing the command clears selections. For binary and multipart placeholders, select files again in **Body**. Inline text becomes part of the saved request.
+
+**Postman and Insomnia archives.** Choose individual documents. A bad selection blocks the whole batch. Deselect unsupported documents and preview again. Rill skips manifest files and reads members in memory. Limits are 4,096 entries, 4 MiB per file, 32 MiB total, 16 path components and 1,024 path bytes. Unsafe paths, links, nested archives, encryption and ZIP64 are rejected.
+
+Imported path variables remain editable. Postman binds `url.variable` to whole `:name` segments. Insomnia also accepts `{name}`. Repeated segments share a row. Review disabled rows and missing values. See [project review](PROJECT-REVIEW.md) for conversion rules and offline checks.
 
 ## HTTPie Desktop 1.0.0
 
-1. Under **File → Import Requests and Collections**, choose **HTTPie Desktop JSON** for a file or use **Paste from Clipboard**. Filter the proposed items and select the requests, empty collections and environments you want. Removing all requests from a nonempty collection also removes its auth from this import. For a workspace with metadata, clear all content to import the metadata alone.
-2. Choose the current workspace or a new one. In the current space, choose the incoming name, icon and color independently. In a new space, edit the suggested name and select the icon and color you want. Review the destination, saved requests and drafts before Apply. No request runs during import.
-3. Rill opens each imported draft in a new unsaved tab with a fresh identity. Save it explicitly to include it in saved request runs. The editor has a 100-tab limit. Close tabs or import fewer drafts if the selection would exceed it. Incoming credentials stay in memory until Apply. Rill stores imported auth values and nonempty secret variables in the appropriate local credential store. Set missing credentials locally. Select the intended environment before sending.
-4. Under **File → Export Requests and Collections**, choose **HTTPie Desktop JSON**. **Show private items** reveals local environments, unfiled requests and unsaved drafts. If you edited a saved request, export uses the edited version. **Automatic** picks a standalone request or environment, a single collection or a mixed workspace. A new unsaved tab uses the workspace draft list even when selected alone in the portable format. Choose **Collection** to retain grouping for one filed request, or **Workspace** to include the workspace name and icon. To export metadata alone, choose **Workspace** and clear all content. Choose **Save As** or **Copy as JSON**.
+### Import
 
-**Embed environment values** substitutes ordinary values from the active environment into request text. This can reveal private data, including inherited values, even if you leave the environment itself out of the selection. Masked and credential-like variables are unavailable for embedding. A missing variable can block export. Copying puts the entire selection on the system clipboard.
+1. Open **File → Import Requests and Collections → HTTPie Desktop JSON…** or **Paste from Clipboard**. Filter and select requests, empty collections and environments. Omitting every request in a populated collection also omits its authentication.
+2. Choose the current workspace or a new space. Review the name, icon, color, saved requests and drafts. Clear all content to import only workspace metadata. Apply after review.
+3. Imported drafts open as unsaved tabs. Close tabs or reduce the selection if you would exceed 100 tabs. Imported credentials stay in memory until Apply, then move into local credential storage. Supply missing credentials, select an environment and reselect uploads before sending.
 
-For a Rill-to-Rill transfer, choose **Include Rill editing data for round trips**. This adds a top-level `rillEditing` object alongside the portable HTTPie entry. It records which selected requests are unsaved, including drafts with collection membership. The standard workspace format uses the draft list for unfiled requests. Editing data distinguishes unfiled saved requests from drafts. It also preserves a second form, alternate GraphQL operations and the selected operation, the body mode behind GraphQL, file media types, timeout, disabled variable definitions and additional environment parent levels. Inspect all alternate bodies before sharing. They can contain plain text. Other tools may discard the extra object.
+### Export
 
-On import choose **Restore Rill editing data for unchanged items** to opt in. Rill checks each selected row against its recorded digest and skips stale annotations. The digest detects stale entries. It cannot authenticate a file. If the parent was omitted the child retains its portable values. Rill excludes auth values, masked variable values and upload paths from annotations. Custom data can still contain private text. Attachments always require local reselection. The standard conversion below still determines what a client that reads only the portable entry receives.
+Choose **File → Export Requests and Collections → HTTPie Desktop JSON…**. **Show private items** includes local environments, unfiled requests and drafts in the picker. Edited requests export with current changes.
+
+- **Automatic** chooses a request, environment, collection or workspace. **Collection** preserves grouping for one filed request. **Workspace** includes its name and icon. Clear all content to export only metadata.
+- **Embed environment values** substitutes ordinary and inherited values even if you omit the environment. This may disclose private data. Masked and credential-like values cannot be embedded.
+- Review alternate bodies, URLs, filenames, usernames and plain fields. Choose **Save As** or **Copy as JSON**. The system clipboard receives the full selection.
+
+### Preserve additional Rill edits
+
+**Include Rill editing data for round trips** adds a `rillEditing` object. It distinguishes saved unfiled requests from drafts and retains draft membership, a second form, alternate GraphQL operations, the selected operation, underlying body mode, media types, timeout, disabled variables and extra parent levels. Other tools may discard this object.
+
+On import choose **Restore Rill editing data for unchanged items**. Rill skips annotations whose digest no longer matches. The digest cannot authenticate a file. Annotations omit auth values, masked variable values and upload paths. Alternate content can still contain private text.
 
 | Data | Behavior and limits |
 | --- | --- |
@@ -47,27 +115,17 @@ On import choose **Restore Rill editing data for unchanged items** to opt in. Ri
 
 GET and HEAD requests retain the difference between **None**, an explicit empty **Raw text** body and a nonempty body. Some servers reject these payloads. Review URLs, request bodies, alternate bodies, ordinary fields, usernames and filenames for sensitive data before sharing. See [migration checks](PROJECT-REVIEW.md) and the [payload round-trip matrix](../Tests/RillCoreTests/Interchange/PayloadExchangeTests.swift).
 
-The CLI previews saved requests and drafts separately. For example, `RillCLI collection-import api.json --format httpie --workspace workspace.json --space-metadata icon,color` keeps the destination name. Use `name`, `icon`, `color`, a comma-separated combination, `all` or `none`. With no metadata option, an empty workspace adopts the incoming identity. Add `--apply` after review. Imported drafts go into `editor-session.json` beside `workspace.json`. A custom name such as `api.json` uses `api.json.editor-session.json`. To convert incoming drafts to saved requests explicitly, add `--save-drafts` to both preview and Apply.
-
-## Commands and archive imports
-
-Choose **cURL** beside the URL field, paste a cURL or HTTPie command into the URL field, or use **cURL / HTTPie / HAR** in the import menu. Choose **Preview import**, inspect the request and then **Open as unsaved draft** or **Apply Import**. The parser decodes ANSI-C dollar-quoted escapes as UTF-8 without invoking a shell. Shell expressions and unsupported options can fail conversion.
-
-HTTPie input accepts bare hosts, `:8080/path`, `:/path`, `--default-scheme`, `--path-as-is`, ordered query pairs, escaped item delimiters, nested JSON, typed fields, `--form`, `--multipart` and `--raw`. For example, `https example.test 'tag==first' 'tag==second' 'items[0][count]:=2' 'a\=b=value'` keeps both query values and makes `a=b` a literal JSON key. Quote backslashes for the command lexer. cURL supports `--proto-default`, `-X`, `-H`, `-G`, `--data-raw`, `--data-binary`, `--data-urlencode` and `-F` among other options. `-G` moves form pairs into the query. Use `-X GET` to retain an explicit request body.
-
-For HTTPie `Header:@file`, `query==@file`, `text=@file` and `value:=@file`, or cURL `-H @file`, `--data @file` and `--data-urlencode key@file`, explicitly choose each local replacement file in the review window. Rill never opens a pasted path. Text selections are limited to 1 MiB each, 8 MiB total and 16 files. Changing the command clears those selections. Header and typed JSON validation still apply. Binary `@file` and multipart `name@file` tokens remain placeholders until you select an upload in the body editor. Rill does not execute imported shell commands or reproduce shell expansion, plugins, interactive prompts or arbitrary transport options.
-
-For Postman or Insomnia exports, select the corresponding JSON or ZIP menu item. Insomnia also accepts YAML. ZIP selection supports Postman v2 collections, environments and globals, and Insomnia v4 JSON or v5 YAML. Choose individual documents. A conversion error in a selected document blocks the batch. Unselect unsupported documents and review again. Archive members are checked in memory. Metadata files such as `archive.json` and `manifest.json` are skipped. Limits are 4,096 entries, 4 MiB per file, 32 MiB total, 16 path components and 1,024 path bytes. Unsafe paths, nested archives, links, encryption and ZIP64 are rejected.
-
-Both plain files and ZIP members preserve Postman URL variables and Insomnia path parameters as editable rows. For example, Postman's `url.variable` with key `item` binds to `/catalog/:item`. Insomnia accepts `:item` and `{item}` in whole path segments. A repeated segment uses the same value each time. Values can reference an environment variable. Review disabled rows and set missing values before sending. Duplicate definitions, malformed names and active rows without a matching segment block the import.
+For Terminal, use [project review](PROJECT-REVIEW.md) to preview a transfer. `--space-metadata name,icon,color` selects properties to merge. Drafts go into a separate editor checkpoint unless you explicitly use `--save-drafts` for both preview and Apply.
 
 ## Manual folder sync
 
-Open **Workspace → Files and integrations → Workspace Integrations → Folder sync**. Choose a dedicated folder on this Mac or in storage you already synchronize. Rill uses a single `Rill Sync.json` file and a local file lock. It has no provider login or background transfer. A separate provider controls replication, access and retention. Wait for it to finish and avoid simultaneous edits on different devices. A local lock cannot prevent a provider from replacing a file after a check.
+Use **Workspace → Files and integrations → Workspace Integrations → Folder sync**. Choose a dedicated folder on both Macs. Your storage provider copies `Rill Sync.json` between them. Wait for replication to finish before editing from another Mac. A local lock cannot prevent simultaneous changes on different devices.
 
-1. Save drafts. On the first Mac select saved collections and environments. An environment becomes eligible only when **Local only** is explicitly off. Select the parent too to share its values. Choose **Review status**, inspect **Review JSON**, then confirm **Publish selection**. Publishing replaces the previous file's full selection.
-2. On a second Mac select the same folder. **Review status** shows incoming counts and request names. Review the JSON before importing alongside existing items. Imported items have fresh identities. Nothing runs on receipt. Inspect URLs, variable references and auth before sending.
-3. On either Mac, **Review status** compares local and folder content with the last manual transfer. Local changes allow publishing. Folder changes can replace the linked items after review. If both changed or replacing would discard private settings, import alongside local items. The imported copy becomes the new linked selection. Compare the copies and choose which items to publish next.
-4. **Show recovery copies** opens the local backup directory. Before an import Rill saves the previous local workspace. Before replacing a published file it saves the previous folder selection. To inspect a backup safely, create a separate local workspace and use **Restore Backup** there. Backups omit credential values and response history. **Unlink** removes the local association while keeping both copies. A missing linked file requires recovery or deliberate relinking.
+1. Save drafts on the first Mac. Select collections and environments. Turn off **Local only** for each environment you intend to share. Include its parent to transfer inherited definitions.
+2. Choose **Review status**, then **Review JSON**. Confirm **Publish selection** only after checking the entire selection. It replaces the previous file.
+3. On the other Mac, choose **Review status** and review the incoming JSON. Import alongside existing items. Rill creates fresh copies. Check URLs and credentials before sending.
+4. Review again before each transfer. If both sides changed or replacement would discard private settings, import alongside local items and compare. The incoming copy becomes the linked selection.
 
-Manual folder sync omits unfiled requests, drafts, Keychain values, profiles, scripts, schemas, local-only environments, marked values and history. Binary and multipart attachments require local reselection. File-as-text placeholders retain no local paths or file data. Embedded URL credentials and unsafe secret references can prevent publication. Ordinary values and request bodies remain plain text. A local-only flag governs folder sync and private-item selection. Explicit native exports and backups can still contain local data. Backups preserve ordinary masked values for recovery. Protect the destination accordingly.
+**Show recovery copies** opens the backups taken before replacement. Use **Restore Backup** in a separate space. **Unlink** keeps both copies and removes the local connection.
+
+Folder sync omits unfiled requests, drafts, Keychain values, profiles, scripts, schemas, local-only environments, marked values and history. Select attachments again. Embedded credentials and unsafe secret references can block publication. Ordinary values and bodies remain plain text. Explicit native backups can retain local data and masked values.

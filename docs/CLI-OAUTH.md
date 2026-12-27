@@ -1,6 +1,6 @@
 # OAuth client credentials from the terminal
 
-Use `request` for a single call and `run` for a Postman or native file. Both can obtain a bearer token for a confidential client, send it to one HTTPS origin and renew it during the command. These options are available in development builds.
+Use `request` for a single call and `run` for a Postman or native file. Both can obtain a bearer token for a confidential client, send it to one HTTPS origin and renew it during the command.
 
 ## Run without a workspace
 

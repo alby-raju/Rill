@@ -42,7 +42,7 @@ rill request GET "$origin/health" --ca-cert ./team-ca.pem \
 The collection example expects URLs built from `{{baseUrl}}`. The CA bundle replaces
 the system roots for the entire file run. Add `--include-system-roots` if the run
 also needs public issuers. Keep client keys and passphrase files private. See
-[file TLS options](CLI.md#ca-trust-and-mutual-tls-from-files) for PEM pairs and maps.
+[file TLS options](CLI-COLLECTIONS.md#ca-trust-and-mutual-tls-from-files) for PEM pairs and maps.
 For a saved request, use `rill run-request Health --tls Corporate` with a configured
 profile. The terminal commands use `rill https --verify ./team-ca.pem "$origin/health"`
 and can print raw response data.
@@ -62,5 +62,5 @@ look for `failureKind` equal to `tls` and the optional `tlsFailure` code on the
 attempt. NDJSON attempt events include the same fields. Offline HTML, Markdown
 and GitHub annotations show the code. JUnit and Allure include the guidance in
 the failure message. A dry run checks declarations without negotiating
-TLS. The `http` and `https` commands retain their [terminal exit codes](CLI.md#httpie-style-terminal-commands)
+TLS. The `http` and `https` commands retain their [terminal exit codes](CLI-REQUESTS.md#output-and-automation)
 and suppress error messages with `-qq`.

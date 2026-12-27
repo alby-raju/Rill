@@ -1,10 +1,10 @@
 # Roadmap: CLI-first API testing
 
-Updated 26 December 2026. Checked items describe implemented behavior with evidence for the stated scope. Release sign-off stays separate. For each revision, inspect the [Swift CI matrix](https://github.com/alby-raju/Rill/actions/workflows/swift.yml) and [Security](https://github.com/alby-raju/Rill/actions/workflows/security.yml) results before using hosted evidence. See [features and limits](docs/FEATURES.md) and the [CLI guide](docs/CLI.md) for current behavior, and the [capability audit](docs/1.0-CAPABILITY-AUDIT.md) for implementation history.
+Rill 1.0.0 targets macOS 15 and later on Apple silicon and Intel. Checked items describe implemented behavior with evidence for the stated scope. Release sign-off stays separate. For each revision, inspect the [Swift CI matrix](https://github.com/alby-raju/Rill/actions/workflows/swift.yml) and [Security](https://github.com/alby-raju/Rill/actions/workflows/security.yml) results before using hosted evidence. See [features and limits](docs/FEATURES.md) and the [CLI guide](docs/CLI.md) for current behavior, and the [capability audit](docs/1.0-CAPABILITY-AUDIT.md) for implementation history.
 
 ## 1.0 scope and release-critical sequence
 
-Prioritize local API development and CI on macOS. Hosted team collaboration and Linux/Windows desktop apps are outside the 1.0 scope.
+Prioritize local API development and CI on macOS. The [distribution plan](docs/RELEASE.md) covers an app disk image and standalone CLI ZIP per processor, plus a shared verification kit. Hosted team collaboration and Linux/Windows desktop apps are outside the 1.0 scope.
 
 | Gate | Evidence and remaining acceptance |
 | --- | --- |
@@ -16,6 +16,8 @@ Prioritize local API development and CI on macOS. Hosted team collaboration and 
 | G5 — Acceptance and distribution | The [122 criteria](docs/CAPABILITIES.csv) retain their individual acceptance states. See [evidence and follow-up by ID](docs/ACCEPTANCE.md). The [independent broker checks](docs/TESTING.md#independent-local-brokers) cover local RabbitMQ, Mosquitto and Kafka. Both macOS runners check mounted DMGs, archives and performance on full CI. Verify the exact revision, release attestations, physical installs, external protocol services and remaining manual criteria before release. |
 
 ## 1. CLI file runner and migration diagnostics
+
+Start with [one local request and a collection](docs/CLI.md). The [team workflow checks](scripts/verify-cli-team.py) cover [Postman selection](docs/CLI-SELECTION.md), server overrides, secret bindings and progress while requests are in flight. Separately verify [OAuth](docs/CLI-OAUTH.md), [private CA trust and mTLS](docs/CLI-TLS-DIAGNOSTICS.md) and [report reproduction](docs/RUN-INVESTIGATION.md) against an authorized service. Keep synthetic and independent results separate.
 
 - [ ] **CLI-04 — CLI installation.** The [standalone check](scripts/installed_shells.py) verifies completion behavior and resource discovery across symlink upgrades. The [Homebrew evaluation](docs/adr/0002-distribution-and-clients.md) recommends retaining the ZIP for now. Verify clean Apple Silicon and Intel results for the same candidate before closing.
 
@@ -53,7 +55,7 @@ Use 200 ms for p95 warm listing at 600 requests and 100 ms of main-thread CPU fo
 
 Use HTTPie Terminal 3.2.4 and documented desktop workflows as the references. [HTTPie Terminal](https://httpie.io/docs/cli/usage) · [HTTPie Web and Desktop](https://httpie.io/docs/desktop)
 
-| Area | Implemented in development source | Remaining comparison |
+| Area | Implementation and evidence | Remaining comparison |
 | --- | --- | --- |
 | 1. Terminal requests | Eight offline cases, four live workflows, seven body comparisons and an eight-request Apache mTLS cookie chain compare HTTPie 3.2.4. `request` blocks cross-origin redirects. The separate `http --follow` sender strips origin state before an eligible cross-origin GET or HEAD. | Verify an external system-trusted proxy and deployment-specific workflows. |
 | 2. Desktop workflows | Masked live preview, selective import and export, GraphQL variables, environment navigation, tab shortcuts, responsive controls and searchable formatted responses. | [Eight schema validations and rejection cases](docs/PROJECT-REVIEW.md) cover file exchange. Repeat the tasks in both installed apps and check VoiceOver. |
@@ -64,7 +66,7 @@ Use HTTPie Terminal 3.2.4 and documented desktop workflows as the references. [H
 
 Compare behavior against [HTTPie Terminal 3.2.4](https://httpie.io/docs/cli) and [Web and Desktop](https://httpie.io/docs/desktop). The earlier workflow samples do not establish parity. A box closes only when every listed behavior is available and has evidence. Keep deliberate safety differences, partial coverage, optional integrations and hosted dependencies visible. Local scope excludes operating a hosted service and Windows/Linux clients.
 
-The [item-by-item evidence and limits](docs/HTTPIE-COVERAGE.md) distinguish native behavior, integration paths and external acceptance. Reopened the 19 items reviewed after #133. The [regression register](docs/HTTPIE-COVERAGE.md#reopened-after-the-implementation-audit) maps every finding to a change and its checks. Browser startup and network boundaries are in the [web guide](docs/WEB.md). Keep each open until the feature and regression checks cover the complete listed behavior. Release and independent interoperability checks remain separate below. Use the [terminal guide](docs/CLI.md#httpie-style-terminal-commands), [workbench guide](docs/WORKBENCH-TOOLS.md) and [desktop exchange guide](docs/DESKTOP-EXCHANGE.md) for the development build.
+The [item-by-item evidence and limits](docs/HTTPIE-COVERAGE.md) distinguish native behavior, integration paths and external acceptance. Reopened the 19 items reviewed after #133. The [regression register](docs/HTTPIE-COVERAGE.md#reopened-after-the-implementation-audit) maps every finding to a change and its checks. Browser startup and network boundaries are in the [web guide](docs/WEB.md). Keep each open until the feature and regression checks cover the complete listed behavior. Release and independent interoperability checks remain separate below. Use the [terminal guide](docs/CLI.md#httpie-style-terminal-commands), [workbench guide](docs/WORKBENCH-TOOLS.md) and [desktop exchange guide](docs/DESKTOP-EXCHANGE.md) for Rill 1.0.0.
 
 ### Requests and transport
 
@@ -112,4 +114,4 @@ The [item-by-item evidence and limits](docs/HTTPIE-COVERAGE.md) distinguish nati
 
 ## Delivery and acceptance policy
 
-Use focused PRs with fixtures, relevant performance evidence, and help and documentation updates. Preserve the [122 original capability criteria](docs/CAPABILITIES.csv) and their independent acceptance states. Verify both macOS architectures, relocated app launch and provenance at release. Keep the owner's workspace and credentials out of published fixtures.
+Use focused PRs with fixtures, relevant performance evidence, and help and documentation updates. Preserve the [122 original capability criteria](docs/CAPABILITIES.csv) and their independent acceptance states. Follow the [stable release checks](docs/RELEASE.md#prepare-the-revision) for the exact main revision. Verify both macOS architectures, relocated app launch, standalone CLI resources, signatures, notarization and provenance before publication. Keep the owner's workspace and credentials out of published fixtures.
