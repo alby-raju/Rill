@@ -2,6 +2,7 @@ import CoreFoundation
 import CryptoKit
 import Foundation
 import Security
+import Synchronization
 
 public struct OAuthConfiguration: Codable, Equatable, Sendable {
     public var authorizationEndpoint = ""
@@ -206,7 +207,7 @@ public enum OAuthClient {
     }
     public static func acquire(
         configuration: OAuthConfiguration, secrets: NamedSecretResolver, code: String? = nil,
-        redirect: URL? = nil, verifier: String? = nil
+        redirect: URL? = nil, verifier: String? = nil, tokenTrust: FileTLSConfiguration? = nil
     ) async throws -> OAuthToken {
         let secret =
             configuration.clientAuthentication == .none
@@ -214,15 +215,36 @@ public enum OAuthClient {
         let request = try tokenRequest(
             configuration: configuration, secret: secret, code: code, redirect: redirect,
             verifier: verifier)
-        return try await acquire(request)
+        return try await acquire(request, tokenTrust: tokenTrust)
     }
-    public static func acquire(_ request: URLRequest) async throws -> OAuthToken {
+    public static func acquire(
+        _ request: URLRequest, tokenTrust: FileTLSConfiguration? = nil
+    ) async throws -> OAuthToken {
         try Task.checkCancellation()
+        if let tokenTrust {
+            guard tokenTrust.profile.mode == .custom, !tokenTrust.hasClientIdentity,
+                let url = request.url, HTTPSOrigin(url: url) != nil
+            else { throw OAuthError.invalidConfiguration }
+        }
         let configuration = HTTPClientConfiguration.make()
+        configuration.timeoutIntervalForResource = 30
+        let delegate = OAuthNoRedirect(endpoint: request.url, profile: tokenTrust?.profile)
         let session = URLSession(
-            configuration: configuration, delegate: OAuthNoRedirect(), delegateQueue: nil)
+            configuration: configuration, delegate: delegate, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
-        let (bytes, response) = try await session.bytes(for: request)
+        let started = Date()
+        let received: (URLSession.AsyncBytes, URLResponse)
+        do {
+            received = try await session.bytes(for: request)
+        } catch {
+            try Task.checkCancellation()
+            if let failure = delegate.rejection.withLock({ $0 }) ?? TLSFailure.classify(error) {
+                throw failure == .serverTrust ? TLSFailure.oauthServerTrust : failure
+            }
+            if (error as? URLError)?.code == .cancelled { throw OAuthError.tokenRejected }
+            throw error
+        }
+        let (bytes, response) = received
         guard let response = response as? HTTPURLResponse else { throw OAuthError.invalidResponse }
         guard response.expectedContentLength <= 64 * 1024 else { throw OAuthError.responseTooLarge }
         var data = Data()
@@ -231,10 +253,50 @@ public enum OAuthClient {
             if data.count % 1024 == 0 { try Task.checkCancellation() }
             data.append(byte)
         }
-        return try decodeToken(data, status: response.statusCode)
+        return try decodeToken(data, status: response.statusCode, now: started)
     }
 }
 private final class OAuthNoRedirect: NSObject, URLSessionTaskDelegate, Sendable {
+    let endpoint: URL?
+    let profile: TLSProfile?
+    let rejection = Mutex<TLSFailure?>(nil)
+
+    init(endpoint: URL?, profile: TLSProfile?) {
+        self.endpoint = endpoint
+        self.profile = profile
+    }
+
+    func urlSession(
+        _ session: URLSession, task: URLSessionTask,
+        didReceive challenge: URLAuthenticationChallenge,
+        completionHandler:
+            @escaping @Sendable (
+                URLSession.AuthChallengeDisposition, URLCredential?
+            ) -> Void
+    ) {
+        let space = challenge.protectionSpace
+        guard space.authenticationMethod == NSURLAuthenticationMethodServerTrust else {
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
+        }
+        guard let profile, !space.isProxy() else {
+            completionHandler(.performDefaultHandling, nil)
+            return
+        }
+        guard FileTLSConfiguration.matches(space, url: endpoint), let trust = space.serverTrust
+        else {
+            rejection.withLock { $0 = .oauthServerTrust }
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
+        }
+        if let reason = TLSProfiles.trustFailure(trust, host: space.host, profile: profile) {
+            rejection.withLock { $0 = reason }
+            completionHandler(.cancelAuthenticationChallenge, nil)
+            return
+        }
+        completionHandler(.useCredential, URLCredential(trust: trust))
+    }
+
     func urlSession(
         _ session: URLSession, task: URLSessionTask,
         willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,

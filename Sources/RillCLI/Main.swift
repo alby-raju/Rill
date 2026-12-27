@@ -18,7 +18,12 @@ import RillCore
                     return try await TerminalCommand.run(command, Array(raw.dropFirst()))
                 }
                 let arguments = try Arguments(raw)
-                try await execute(arguments)
+                let server = try arguments.serverOverride()
+                try await RunServer.$current.withValue(server) {
+                    try await OAuthOptions.withAuthorization(arguments) { @Sendable in
+                        try await execute(arguments)
+                    }
+                }
                 return Task.isCancelled ? 130 : 0
             } catch is CancellationError { return 130 } catch CLIError.assertion {
                 return 4
@@ -34,6 +39,11 @@ import RillCore
                 return 3
             } catch {
                 if Task.isCancelled { return 130 }
+                if let failure = TLSFailure.classify(error) {
+                    try? FileHandle.standardError.write(
+                        contentsOf: Data((failure.message + "\n").utf8))
+                    return 3
+                }
                 try? FileHandle.standardError.write(
                     contentsOf: Data(
                         ("Operation failed (" + DiagnosticFailure.classify(error).rawValue
@@ -57,6 +67,7 @@ import RillCore
         switch args.command {
         case "help": try help(args)
         case "doctor": try doctor(args)
+        case "install": try install(args)
         case "completion": try completion(args)
         case "preflight": try await preflight(args)
         case "openapi-review": try reviewOpenAPI(args)
@@ -72,7 +83,11 @@ import RillCore
                 throw CLIError.usage("Workspace already exists.")
             }
             try WorkspaceFile.create(Workspace(), at: args.workspaceURL)
-            try args.text("Workspace created")
+            if args.flags.contains("json") {
+                try args.json(["created": true])
+            } else {
+                try args.text("Workspace created")
+            }
         case "graphql", "grpc", "sse", "ws", "mock-serve", "share-pull":
             try await protocolCommand(args)
         default: try await workspaceCommand(args)

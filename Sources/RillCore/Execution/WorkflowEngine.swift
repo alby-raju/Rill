@@ -7,6 +7,13 @@ public struct WorkflowStepResult: Sendable {
     public var stop: Bool
     public var skipped = false
     public var commitVariablesOnFailure = false
+    mutating func requireSuccessWhenUnchecked() {
+        guard !skipped, exchange.checks.isEmpty else { return }
+        exchange.checks.append(
+            CheckResult(
+                title: "HTTP status is 2xx (no native checks configured)",
+                passed: (200...299).contains(exchange.status)))
+    }
     public var passed: Bool { exchange.checks.allSatisfy(\.passed) }
 }
 public enum WorkflowEngine {

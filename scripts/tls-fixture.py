@@ -1,14 +1,18 @@
 """Generate disposable local TLS/mTLS fixtures. Never uses a personal Keychain."""
 
+import base64
 import json
 import os
 import ssl
 import subprocess
 import sys
 import threading
+import uuid
+from collections import deque
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from socketserver import TCPServer
+from urllib.parse import parse_qs
 
 root = Path(sys.argv[1])
 root.mkdir(parents=True, exist_ok=True)
@@ -253,9 +257,52 @@ class Server(ThreadingHTTPServer):
         TCPServer.server_bind(self)
         self.server_name = "127.0.0.1"
         self.server_port = self.server_address[1]
+        self.short_grants = deque(maxlen=16)
+        self.grant_lock = threading.Lock()
 
 
 class Handler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        if self.path == "/oauth/redirect":
+            self.send_response(307)
+            self.send_header("Location", "/oauth/token")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        if self.path not in ("/oauth/token", "/oauth/short-token"):
+            self.send_error(404)
+            return
+        length = int(self.headers.get("Content-Length", "0"))
+        if not 0 < length <= 4096:
+            self.send_error(413)
+            return
+        fields = parse_qs(self.rfile.read(length).decode(), max_num_fields=8)
+        expected = {"grant_type": ["client_credentials"], "scope": ["orders.read"]}
+        client = "fixture-oauth-client"
+        secret = "fixture-oauth-secret"
+        auth = self.headers.get("Authorization")
+        basic = "Basic " + base64.b64encode(f"{client}:{secret}".encode()).decode()
+        if auth is None:
+            expected.update(client_id=[client], client_secret=[secret])
+        allowed = fields == expected and auth in (None, basic)
+        token = "fixture-issued-token"
+        lifetime = 3600
+        if allowed and self.path == "/oauth/short-token":
+            lifetime = 3
+            token += "-" + uuid.uuid4().hex
+            with self.server.grant_lock:
+                self.server.short_grants.append("Bearer " + token)
+        body = json.dumps(
+            {"token_type": "Bearer", "access_token": token, "expires_in": lifetime}
+            if allowed
+            else {"error": "invalid_client", "error_description": "fixture-private-error"}
+        ).encode()
+        self.send_response(200 if allowed else 400)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
     def do_GET(self):
         if self.path == "/redirect-second":
             self.send_response(302)
@@ -277,6 +324,16 @@ class Handler(BaseHTTPRequestHandler):
             "/client-ec": "RillFixtureECClient",
         }.get(self.path)
         status = 200
+        if self.path == "/oauth/protected":
+            if self.headers.get_all("Authorization") != ["Bearer fixture-issued-token"]:
+                status = 401
+        if self.path == "/oauth/consume":
+            # Require a newly issued grant on each visit, without checking the fixture clock.
+            with self.server.grant_lock:
+                try:
+                    self.server.short_grants.remove(self.headers.get("Authorization"))
+                except ValueError:
+                    status = 401
         if expected_client:
             peer = self.connection.getpeercert()
             subject = dict(pair for group in (peer or {}).get("subject", ()) for pair in group)

@@ -158,6 +158,23 @@ enum TerminalCommand {
             case TerminalFailure.invalidOption(let detail):
                 status = 1
                 message = detail
+            case let failure as TLSFailure:
+                status = 1
+                switch failure {
+                case .serverTrust:
+                    message =
+                        "TLS [serverTrust] Check the hostname, certificate dates and issuer chain. For a private issuer, supply --verify CA_FILE."
+                case .configuration:
+                    message =
+                        "TLS [configuration] Check that the CA file supplied to --verify or --proxy-ca-cert is readable and valid."
+                case .identityUnavailable:
+                    message =
+                        "TLS [identityUnavailable] Check --cert, --cert-key and the passphrase. Use --cert-key-pass - to prompt."
+                case .clientCertificateRequired:
+                    message =
+                        "TLS [clientCertificateRequired] The server requires a client identity. Supply --cert and the corresponding --cert-key for a separate PEM key."
+                default: message = failure.message
+                }
             default:
                 status = 1
                 message =

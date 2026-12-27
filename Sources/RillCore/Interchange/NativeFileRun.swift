@@ -16,6 +16,7 @@ public struct NativeFileRun: Sendable {
     public let selectedEnvironmentID: UUID?
     public var hasSelectedEnvironment: Bool { selectedEnvironmentID != nil }
     public let deferredRequestPositions: Set<Int>
+    public let plannedOrigins: [Int: Set<String>]
     private let planningOnly: Bool
     public let sourceLocations: [String: String]
     public let environment: Environment
@@ -32,7 +33,8 @@ public struct NativeFileRun: Sendable {
         overrides: [String: String] = [:], processEnvironment: [String: String] = [:],
         allowInsecure: Bool = false, iterationData: IterationData? = nil,
         fileTLS: FileTLSConfiguration? = nil,
-        planningTLS: (identityDeclared: Bool, overridesTrust: Bool)? = nil
+        planningTLS: (identityDeclared: Bool, overridesTrust: Bool)? = nil,
+        showOrigins: Bool = false
     ) throws -> Self {
         try Task.checkCancellation()
         let workspace = try WorkspaceFile.decode(data)
@@ -114,8 +116,9 @@ public struct NativeFileRun: Sendable {
             }
             _ = try APIContractContext(request.apiLink, definitions: definitions)
         }
+        var origins: [Int: Set<String>] = [:]
         var deferredRequestPositions = Set<Int>()
-        if planningTLS != nil {
+        if planningTLS != nil || RunServer.current != nil || OAuthAuthorization.current != nil {
             var changesVariables = false
             for (position, request) in requests.enumerated() {
                 try ResponseRules.validate(request.assertions ?? [], request.extractions ?? [])
@@ -126,13 +129,28 @@ public struct NativeFileRun: Sendable {
                     changesVariables || request.preHook != nil || request.postHook != nil
                     || !(request.extractions ?? []).isEmpty
             }
+            // Only workflow-dependent steps must wait for earlier requests. A credential
+            // deferred in one row must never hide a later row's invalid server override.
+            let workflowDependent = deferredRequestPositions
             for index in 0..<(iterationData?.rows.count ?? 1) {
                 let values =
                     try iterationData?.variables(at: index, base: variables, overrides: overrides)
                     ?? variables
                 let environment = WorkflowEngine.environment(values)
+                if showOrigins {
+                    let masked = (inherited?.variables ?? []).contains {
+                        $0.enabled && $0.isMasked == true
+                    }
+                    for (position, request) in requests.enumerated() {
+                        try Task.checkCancellation()
+                        origins[position, default: []].insert(
+                            RunServer.preview(
+                                request, environment: environment,
+                                dynamic: masked || changesVariables))
+                    }
+                }
                 for (position, request) in requests.enumerated()
-                where !deferredRequestPositions.contains(position) {
+                where !workflowDependent.contains(position) {
                     try Task.checkCancellation()
                     if try RequestEngine.prepareForPlanning(
                         request, environment: environment, profiles: profiles)
@@ -161,7 +179,7 @@ public struct NativeFileRun: Sendable {
             requests: requests, selectedCollectionID: collectionID,
             selectedEnvironmentID: environmentID,
             deferredRequestPositions: deferredRequestPositions,
-            planningOnly: planningTLS != nil,
+            plannedOrigins: origins, planningOnly: planningTLS != nil,
             sourceLocations: Dictionary(
                 uniqueKeysWithValues: workspace.requests.enumerated().map {
                     ($0.element.id.uuidString, "/requests/\($0.offset)")
@@ -178,13 +196,14 @@ public struct NativeFileRun: Sendable {
     /// Native checks retain their semantics; unchecked responses receive an explicit 2xx check.
     public func run(
         configuration: RunConfiguration, timeout: Double? = nil,
+        activity: CollectionRunner.Activity? = nil,
         exportEnvironment: CollectionRunner.EnvironmentExport? = nil, cookieJar: CookieJar? = nil
     ) async throws -> RunReport {
         guard !planningOnly else { throw WorkflowError.invalidConfiguration }
         var report = try await FileRunHTTPConnections.withSession {
             try await executeRun(
                 configuration: configuration, timeout: timeout,
-                exportEnvironment: exportEnvironment,
+                activity: activity, exportEnvironment: exportEnvironment,
                 cookieJar: cookieJar)
         }
         let ids = Set(requests.map { $0.id.uuidString })
@@ -194,6 +213,7 @@ public struct NativeFileRun: Sendable {
     }
     private func executeRun(
         configuration: RunConfiguration, timeout: Double? = nil,
+        activity: CollectionRunner.Activity? = nil,
         exportEnvironment: CollectionRunner.EnvironmentExport? = nil, cookieJar: CookieJar? = nil
     ) async throws -> RunReport {
         var requests = self.requests
@@ -212,7 +232,7 @@ public struct NativeFileRun: Sendable {
         return try await CollectionRunner.run(
             requests: requests, environment: environment, configuration: configuration,
             iterationData: iterationData, iterationOverrides: iterationOverrides,
-            exportEnvironment: exportEnvironment,
+            activity: activity, exportEnvironment: exportEnvironment,
             executor: { request, variables in
                 var result: WorkflowStepResult
                 do {
@@ -228,12 +248,7 @@ public struct NativeFileRun: Sendable {
                     }
                     throw error
                 }
-                if result.exchange.checks.isEmpty {
-                    result.exchange.checks.append(
-                        CheckResult(
-                            title: "HTTP status is 2xx (no native checks configured)",
-                            passed: (200...299).contains(result.exchange.status)))
-                }
+                result.requireSuccessWhenUnchecked()
                 return result
             })
     }

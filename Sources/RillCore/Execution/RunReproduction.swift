@@ -5,6 +5,7 @@ import Foundation
 public struct RunReproduction: Sendable {
     public enum Target: Sendable {
         case postman(folder: [Int])
+        case postmanRequest([Int])
         case native(collection: UUID?)
         case contract(source: UUID, requests: [UUID])
         case request(UUID)
@@ -14,6 +15,14 @@ public struct RunReproduction: Sendable {
     }
 
     public enum Input: String, CaseIterable, Sendable {
+        case server
+        case oauthEndpoint = "oauth-endpoint"
+        case oauthOrigin = "oauth-origin"
+        case oauthClient = "oauth-client-id"
+        case oauthSecretName = "oauth-client-secret-name"
+        case oauthMethod = "oauth-client-auth"
+        case oauthScope = "oauth-scope"
+        case oauthCA = "oauth-ca-cert"
         case globals
         case environmentFile = "environment-file"
         case attachments
@@ -40,6 +49,7 @@ public struct RunReproduction: Sendable {
     public var reviewTLS = false
     public var configuredOverrides = 0
     public var explicitOverrides = 0
+    public var secretBindings = 0
 
     public init(
         target: Target, configuration: RunConfiguration, environmentID: UUID? = nil,
@@ -55,7 +65,8 @@ public struct RunReproduction: Sendable {
 
     func template() throws -> (command: String, notes: [String]) {
         try configuration.validate()
-        guard (0...512).contains(configuredOverrides), (0...512).contains(explicitOverrides),
+        guard (0...256).contains(secretBindings), (0...512).contains(configuredOverrides),
+            (0...512).contains(explicitOverrides),
             configuredOverrides + explicitOverrides <= 512,
             timeout.map({ $0.isFinite && (1...300).contains($0) }) ?? true
         else { throw WorkflowError.invalidConfiguration }
@@ -79,6 +90,14 @@ public struct RunReproduction: Sendable {
                     "Folder indices are zero-based. Reordering the collection can change the target. Check the selection with --dry-run first."
                 )
             }
+        case .postmanRequest(let indices):
+            guard (1...33).contains(indices.count), indices.allSatisfy({ (0...99999).contains($0) })
+            else { throw WorkflowError.invalidConfiguration }
+            args = ["run", variable("COLLECTION"), "--format", "postman"]
+            option("request-pointer", indices.map { "/item/\($0)" }.joined())
+            notes.append(
+                "Request indices are zero-based. Reordering the collection can change the target. Check the selection with --dry-run first."
+            )
         case .native(let collection):
             args = ["run", variable("WORKSPACE"), "--format", "native"]
             if let collection { option("collection", collection.uuidString) }
@@ -101,6 +120,11 @@ public struct RunReproduction: Sendable {
             option(
                 input.rawValue,
                 variable(input.rawValue.uppercased().replacingOccurrences(of: "-", with: "_")))
+        }
+        if secretBindings > 0 {
+            for index in 1...secretBindings { option("secret-env", variable("BINDING_\(index)")) }
+            notes.append(
+                "Supply each binding as VARIABLE=ENV_NAME and set its process secret separately.")
         }
         if includeSystemRoots { args.append("--include-system-roots") }
         if translateScripts { args.append("--translate-scripts") }

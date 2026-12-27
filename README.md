@@ -20,6 +20,8 @@ The published preview and CI development builds use ad hoc signatures. [Develope
 
 The **0.4.6 preview** adds streaming responses, proxy controls, resumable downloads, encrypted HTTPS header sessions, and updated workflow and mock tools. See the [changelog](CHANGELOG.md) and [CLI guide](docs/CLI.md).
 
+Try the [live CLI walkthrough](docs/CLI.md#run-your-first-collection) with `bash scripts/demo-cli.sh` after packaging a development build. It runs a sample collection and an intentional authentication failure on a local server.
+
 Development source also includes [HTTPie-style terminal commands](docs/CLI.md#httpie-style-terminal-commands), [live previews and GraphQL editing](docs/WORKBENCH-TOOLS.md), and [response search, filters and offline HTML previews](docs/FEATURES.md#response-retention-and-headers). For plugins or HTTPie session upgrades, see the [optional runtime guide](docs/TERMINAL-INTEGRATION.md).
 
 Run [Rill Web](docs/WEB.md) on a private origin to edit and send requests from a desktop or mobile browser. The installed browser shell also opens offline. Rill can [sync selected collections, unfiled requests and environments](docs/ACCOUNT-SYNC.md) through an optional private account service. Offline use requires no server. [Draft from Description](docs/WORKBENCH-TOOLS.md#draft-from-a-description) supports local providers and compatible on-device models.

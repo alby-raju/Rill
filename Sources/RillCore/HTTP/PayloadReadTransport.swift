@@ -39,9 +39,15 @@ enum PayloadReadTransport {
                     tls,
                     { _, trust, finish in
                         let reference = sec_trust_copy_ref(trust).takeRetainedValue()
-                        finish(
-                            profile.mode == .insecure
-                                || TLSProfiles.evaluate(reference, host: host, profile: profile))
+                        if profile.mode != .insecure,
+                            let reason = TLSProfiles.trustFailure(
+                                reference, host: host, profile: profile)
+                        {
+                            delegate.rejectTLS(.serverCertificateUntrusted, reason: reason)
+                            finish(false)
+                        } else {
+                            finish(true)
+                        }
                     }, DispatchQueue(label: "app.rill.payload-trust"))
             }
             if let identity = delegate.identity {
@@ -100,13 +106,13 @@ enum PayloadReadTransport {
             }
             // Network.framework may leave an untrusted chain in .waiting until
             // the request times out. Preserve the cause before cancelling I/O.
-            let rejected = Mutex(false)
-            if delegate.profile == nil, url.scheme?.lowercased() == "https" {
+            let rejected = Mutex<TLSFailure?>(nil)
+            if url.scheme?.lowercased() == "https" {
                 channel.stateUpdateHandler = { [weak channel] state in
-                    guard case .waiting(let error) = state, isCertificateFailure(error) else {
-                        return
-                    }
-                    rejected.withLock { $0 = true }
+                    guard case .waiting(let error) = state,
+                        delegate.tlsRejection != nil || isCertificateFailure(error)
+                    else { return }
+                    rejected.withLock { $0 = TLSFailure.classify(error) }
                     channel?.forceCancel()
                 }
             }
@@ -201,14 +207,18 @@ enum PayloadReadTransport {
                 }
             } catch {
                 try Task.checkCancellation()
+                if let rejection = delegate.tlsRejection { throw rejection }
                 if ContinuousClock.now >= deadline { throw URLError(.timedOut) }
-                if delegate.profile == nil,
-                    rejected.withLock({ $0 }) || isCertificateFailure(error),
-                    let origin = URL(string: "/", relativeTo: url)?.absoluteURL
+                if let reason = rejected.withLock({ $0 })
+                    ?? (isCertificateFailure(error) ? TLSFailure.classify(error) : nil)
                 {
-                    throw URLError(
-                        .serverCertificateUntrusted,
-                        userInfo: [NSURLErrorFailingURLErrorKey: origin])
+                    var info: [String: Any] = [NSUnderlyingErrorKey: reason]
+                    if delegate.profile == nil,
+                        let origin = URL(string: "/", relativeTo: url)?.absoluteURL
+                    {
+                        info[NSURLErrorFailingURLErrorKey] = origin
+                    }
+                    throw URLError(.serverCertificateUntrusted, userInfo: info)
                 }
                 throw error
             }

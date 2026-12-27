@@ -85,8 +85,9 @@ extension RillCLI {
                 }
             }
             guard lines.count < 100 else { break }
+            let tls = attempt.tlsFailure.map { " tlsFailure=\($0.rawValue)" } ?? ""
             lines.append(
-                "::error title=Rill request \(attempt.requestID)::iteration=\(attempt.iteration) attempt=\(attempt.attempt) kind=\(attempt.failureKind?.rawValue ?? "unsuccessful") status=\(attempt.status.map(String.init) ?? "none")"
+                "::error title=Rill request \(attempt.requestID)::iteration=\(attempt.iteration) attempt=\(attempt.attempt) kind=\(attempt.failureKind?.rawValue ?? "unsuccessful") status=\(attempt.status.map(String.init) ?? "none")\(tls)"
             )
         }
         if !report.passed && lines.isEmpty {

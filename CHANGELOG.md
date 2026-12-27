@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Watch [collection progress](docs/CLI.md#terminal-run-experience) and retry results live in the terminal. Review failures, check counts and response times in the final summary. Try the local demo included with the standalone CLI.
+- [Run one Postman request](docs/CLI-SELECTION.md), bind process secrets, preview destination origins and retarget file or saved runs. Unchecked saved responses now require HTTP 2xx. Unsupported saved-run options fail before traffic.
+- Install a personal CLI link, [acquire and renew OAuth client credentials](docs/CLI-OAUTH.md) in memory and investigate [TLS failures](docs/CLI-TLS-DIAGNOSTICS.md) with redacted guidance.
+
 - Keep the request name unselected when switching layouts. Use quieter tab highlights and blue accents for guidance while retaining the HTTP method colors and mint Send button.
 - Fit Checks and the live request summary to their panes. Open a larger editor for multiline checks or expand the preview to inspect long requests.
 - Show confirmation when copying from the workbench. Copy one response header value or choose **Copy all** for every header in order.

@@ -12,6 +12,15 @@ extension RillCLI {
             throw CLIError.usage("Unknown help command; use --help.")
         }
         let focused: [String: String] = [
+            "install":
+                "install [--bin-dir DIRECTORY] [--dry-run] [--json]\nCreate a symlink to this executable in ~/.local/bin or an explicit directory. Existing files and shell profiles are left alone. Keep the app or extracted archive in place.",
+            "run-request": savedHelp("run-request NAME_OR_ID"),
+            "run-folder": savedHelp("run-folder NAME_OR_ID"),
+            "run-collection": savedHelp(
+                "run-collection NAME_OR_ID | rill run-collection --all-saved --workspace FILE"),
+            "contract-check": savedHelp("contract-check NAME_OR_ID"),
+            "oauth-client":
+                "oauth-client --workspace FILE --endpoint URL --client-id ID --client-secret-name NAME --save-secret TOKEN_NAME [--scope TEXT] [--oauth-client-auth basic|body] [--oauth-ca-cert FILE] [--json]\nStores a token in Keychain. For automatic renewal in memory, see rill help run.",
             "http": TerminalCommand.help + "\n" + TerminalCommand.manual,
             "https": TerminalCommand.help + "\n" + TerminalCommand.manual,
             "httpie":
@@ -21,7 +30,7 @@ extension RillCLI {
             "project-diff":
                 "project-diff BEFORE AFTER [--json]\nCompare like JSON formats by native or Insomnia ID, otherwise by structural position. Values are omitted. Exit 4 for changes.",
             "contract-run":
-                "contract-run SOURCE_ID [--workspace FILE] [--request-id UUID ...] [--environment NAME] [--continue-on-failure] [--report FILE --report-format json|markdown|junit|html|ndjson] [--comparison-output PRIVATE_FILE] [--json|--detail|--quiet]\nRun saved contract-linked requests in workspace order using their configured endpoints. Select exact request IDs or run the source's complete saved selection. Contract checks must be enabled and native hooks must keep execution sequential.",
+                "contract-run SOURCE_ID [--workspace FILE] [--server ORIGIN] [--progress auto|always|never] [--request-id UUID ...] [--environment NAME] [--continue-on-failure] [--report FILE --report-format json|markdown|junit|html|ndjson] [--comparison-output PRIVATE_FILE] [--json|--detail|--quiet]\nRun saved contract-linked requests in workspace order using their configured endpoints. Select exact request IDs or run the source's complete saved selection. Contract checks must be enabled and native hooks must keep execution sequential.",
             "openapi-review":
                 "openapi-review SOURCE_ID --source FILE [--workspace FILE] [--format examples|mock --output NEW_FILE] [--json|--quiet] [--show-messages]\nCompare a saved definition with a local candidate and list impacted request IDs and planned refresh actions. Paths are omitted unless explicitly requested. Reads workspace metadata without applying changes, accessing Keychain or sending requests.",
             "report-diff":
@@ -34,12 +43,11 @@ extension RillCLI {
                 "doctor [--workspace FILE] [--json|--quiet]\nChecks local installation and optional explicit workspace without network, Keychain access or mutation. Optional compiler absence is a warning; invalid workspace exits 2.",
             "completion":
                 "completion bash|zsh|fish\nPrint static shell completion source. No workspace, network or credential access. Preserve the full CLI installation when adding its bin directory to PATH.",
-            "run":
-                "run FILE [--format postman|native] [--dry-run]\nPostman: [--folder /Parent/Child | --folder-pointer /item/1/item/0] --globals FILE --environment-file FILE --attachments FILE\nNative: --collection NAME_OR_ID --environment NAME_OR_ID\nBoth: --env-var key=value --iteration-data FILE --cookies --export-environment FILE\nUse --export-scope environment with --translate-scripts for only the Postman environment layer.\n--iterations N --retries N --delay MS --retry-delay MS --continue-on-failure\n--report FILE --report-format json|markdown|junit|html|ndjson --allure DIR --output FILE --overwrite\n--config FILE --seed N [--seed-time EPOCH] --deadline SECONDS --github-annotations\n--comparison-output FILE explicitly saves raw response payloads/headers for report-diff.\n--json|--detail|--quiet; see full help for bounded TLS inputs. Postman file attachments require explicit bindings. Unsupported scripts block before traffic; --translate-scripts opts into the finite native subset. No desktop workspace or Keychain access.",
+            "run": runHelp,
             "preflight":
-                "preflight FILE [--translate-scripts] [--script-inventory] [--folder /Parent/Child | --folder-pointer /item/1/item/0] [--globals FILE] [--environment-file FILE] [--env-var key=value] [--json]\nOffline Postman validation; no requests or credential hydration. Does not execute scripts, iteration data or cookie chains.",
+                "preflight FILE [--request /Folder/Name | --request-pointer /item/0/item/1] [--secret-env KEY=NAME] [--translate-scripts] [--script-inventory] [--folder /Parent/Child | --folder-pointer /item/1/item/0] [--globals FILE] [--environment-file FILE] [--env-var key=value] [--json]\nOffline Postman validation; no requests or credential hydration. Does not execute scripts, iteration data or cookie chains.",
             "request":
-                "request [METHOD] URL [--header 'Name: value'] [--header-file NAME=FILE] [--data TEXT|--data-file FILE|--binary-file FILE|--form NAME=VALUE|NAME@PATH] [--multipart] [--json-field PATH=VALUE] [--env-var key=value] [--output FILE|--download FILE|--body-stdout|--pretty-json|--pretty-xml] [--session FILE --session-key-file FILE] [--no-follow] [--headers-stdout | --response-header NAME] [--save-test NEW_FILE] [--json]\nOmit METHOD for GET, or POST with a body. Use :[PORT][/PATH] for localhost or --default-scheme http|https for a bare host. Form fields repeat. File fields use multipart automatically. Use --ca-cert and scoped --ssl-client options for headless TLS. --download streams a successful GET to disk. One explicit HTTP request. Cookies persist only with an explicit encrypted session. --save-test stores a live inline request and expected status in plaintext. Raw output can contain secrets.",
+                "request [METHOD] URL [--header 'Name: value'] [--header-file NAME=FILE] [--data TEXT|--data-file FILE|--binary-file FILE|--form NAME=VALUE|NAME@PATH] [--multipart] [--json-field PATH=VALUE] [--env-var key=value] [--output FILE|--download FILE|--body-stdout|--pretty-json|--pretty-xml] [--session FILE --session-key-file FILE] [--no-follow] [--headers-stdout | --response-header NAME] [--save-test NEW_FILE] [--json]\nOmit METHOD for GET, or POST with a body. Use :[PORT][/PATH] for localhost or --default-scheme http|https for a bare host. Form fields repeat. File fields use multipart automatically. Use --ca-cert and scoped --ssl-client options for headless TLS. --download streams a successful GET to disk. One explicit HTTP request. Cookies persist only with an explicit encrypted session. --save-test stores a live inline request and expected status in plaintext. Raw output can contain secrets.\nFor automatic bearer tokens: --oauth-endpoint URL --oauth-origin HTTPS_ORIGIN --oauth-client-id ID --oauth-client-secret-name NAME [--oauth-ca-cert FILE]. Supply RILL_OAUTH_SECRET_NAME in the environment.",
         ]
         if let text = focused[command] {
             try args.text(
@@ -50,9 +58,61 @@ extension RillCLI {
             try args.text("Command: " + command + "\n\n" + usage)
         }
     }
+    private static let runHelp = """
+        run FILE [--format postman|native] [OPTIONS]
+
+        Get started
+          rill run smoke.json --dry-run --show-origins
+          rill run smoke.json --request '/Accounts/Me' --secret-env token=API_TOKEN
+          rill run smoke.json --server https://staging.example.test
+          rill run workspace.json --format native --collection Smoke --environment QA
+
+        Selection and inputs
+          Postman  --folder /Parent/Child | --request /Folder/Name
+                   --folder-pointer /item/1 | --request-pointer /item/0/item/1
+                   --secret-env KEY=NAME --globals FILE --environment-file FILE
+                   --attachments FILE --translate-scripts
+          Native   --collection NAME_OR_ID --environment NAME_OR_ID
+          Both     --server ORIGIN --env-var key=value --iteration-data FILE --cookies
+                   --iterations N --retries N --delay MS --retry-delay MS
+                   --continue-on-failure --deadline SECONDS --dry-run [--show-origins]
+
+        Trust and authentication
+          --ca-cert FILE [--include-system-roots] --ssl-client-origin ORIGIN
+          --ssl-client-p12 FILE --ssl-passphrase-file FILE | --ssl-client-map FILE
+          --oauth-origin HTTPS_ORIGIN --oauth-endpoint URL --oauth-client-id ID
+          --oauth-client-secret-name NAME [--oauth-scope TEXT] [--oauth-ca-cert FILE]
+          [--oauth-client-auth basic|body]  Reads RILL_OAUTH_SECRET_NAME and renews
+          expiring client credentials. See rill --help for all TLS inputs.
+
+        Progress and output
+          Watch live in a terminal. Use --detail for each attempt and check.
+          --progress auto|always|never   --color auto|always|never   --json | --quiet
+          --report FILE --report-format json|markdown|junit|html|ndjson --allure DIR
+          --config FILE --seed N [--seed-time EPOCH] --github-annotations --overwrite
+          Private exports may contain secrets. Use --output FILE, --comparison-output
+          FILE or --export-environment FILE [--export-scope environment] with care.
+
+        Postman file attachments require explicit bindings. Unsupported scripts block
+        before traffic. --translate-scripts opts into the finite native subset and
+        enables --export-scope environment. No desktop workspace or Keychain access.
+        """
+
+    private static func savedHelp(_ syntax: String) -> String {
+        syntax + """
+             [--workspace FILE] [--environment NAME_OR_ID]
+            --server ORIGIN --tls PROFILE --allow-insecure --auth-profile PROFILE --cookies
+            --iterations N --retries N --delay MS --retry-delay MS --execution-limit N
+            --continue-on-failure --report FILE --report-format json|ndjson|junit|html|markdown
+            --detail | --json | --quiet    --progress auto|always|never    --color auto|always|never
+            Saved names must be unique. Use list --workspace FILE for IDs. Unchecked responses require HTTP 2xx.
+            """
+    }
+
     static let commandNames = [
         "project-inspect", "project-diff", "http", "https", "httpie",
-        "report-diff", "help", "version", "doctor", "completion", "preflight", "request", "run",
+        "report-diff", "help", "version", "doctor", "install", "completion", "preflight", "request",
+        "run",
         "init", "list",
         "search", "run-request", "run-collection", "run-folder", "backup", "restore", "diagnostics",
         "collection-import", "openapi-list", "openapi-import", "openapi-refresh", "openapi-review",
@@ -79,6 +139,15 @@ extension RillCLI {
                     "No Keychain or process secrets inspected. Supply explicit inputs for file runs."
             ),
         ]
+        let path = pathStatus()
+        checks.append(
+            Check(
+                id: "commandOnPath", status: path == "active" ? "passed" : "warning",
+                guidance: path == "active"
+                    ? "This CLI is on PATH."
+                    : path == "different"
+                        ? "A different rill comes first on PATH. Check command -v rill."
+                        : "Run this executable with install to create a personal rill command."))
         let compiler = try? ProtobufCompiler.bundledExecutable()
         checks.append(
             Check(

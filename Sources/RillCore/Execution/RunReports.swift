@@ -148,8 +148,9 @@ public enum RunReportExporter {
                 "# Rill run\n\nResult: \(report.passed ? "passed" : "unsuccessful") · Cancelled: \(report.cancelled) · Budget exhausted: \(report.exhausted)\n\n| Request ID | Iteration | Attempt | State | Status | Seconds |\n|---|---:|---:|---|---:|---:|\n"
             )
             for row in report.outcomes {
+                let tls = row.tlsFailure.map { " (TLS \($0.rawValue))" } ?? ""
                 try text(
-                    "| \(row.requestID) | \(row.iteration) | \(row.attempt) | \(row.state.rawValue) | \(row.status.map(String.init) ?? "—") | \(row.duration) |\n"
+                    "| \(row.requestID) | \(row.iteration) | \(row.attempt) | \(row.state.rawValue)\(tls) | \(row.status.map(String.init) ?? "—") | \(row.duration) |\n"
                 )
             }
         case .junit:
@@ -164,7 +165,7 @@ public enum RunReportExporter {
             for row in report.outcomes {
                 let tag =
                     row.state == .failed
-                    ? "<failure message=\"Execution unsuccessful\"/>"
+                    ? "<failure message=\"\(xml(row.tlsFailure?.message ?? "Execution unsuccessful"))\"/>"
                     : row.state == .passed ? "" : "<skipped message=\"\(row.state.rawValue)\"/>"
                 try text(
                     "<testcase classname=\"Rill\" name=\"\(row.requestID)-\(row.iteration)-\(row.attempt)\" time=\"\(row.duration)\">\(tag)</testcase>"

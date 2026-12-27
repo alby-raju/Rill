@@ -307,7 +307,7 @@ public final class FileTLSConfiguration: @unchecked Sendable {
     }
 }
 
-private struct HTTPSOrigin: Hashable, Sendable {
+struct HTTPSOrigin: Hashable, Sendable {
     let host: String
     let port: Int
     static func host(_ name: String) -> String {

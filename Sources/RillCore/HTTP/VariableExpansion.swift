@@ -15,6 +15,7 @@ public enum VariableExpansion {
 
     public static func resolve(
         _ text: String, values: [String: String], protected: Set<String> = [],
+        allowDynamic: Bool = true,
         secretLookup: ((String) throws -> String)? = nil
     ) throws -> String {
         let regex = template
@@ -61,6 +62,7 @@ public enum VariableExpansion {
                     guard !protected.contains(key) else { throw VariableEditError.masked }
                     let value: String
                     if key.hasPrefix("$") {
+                        guard allowDynamic else { throw VariableEditError.masked }
                         value = try DynamicTemplates.generate(key)
                     } else if let cached = cache[key] {
                         value = cached
