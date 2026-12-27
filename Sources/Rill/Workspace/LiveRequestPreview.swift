@@ -216,7 +216,7 @@ struct LiveRequestPreview: View {
         }
         return ViewThatFits(in: .vertical) {
             VStack(alignment: .leading, spacing: RillSpacing.controls) {
-                HStack {
+                HStack(spacing: RillSpacing.controls) {
                     if !expanded { revealToggle }
                     Spacer(minLength: 0)
                     MessageToolsButton(
@@ -228,7 +228,7 @@ struct LiveRequestPreview: View {
                     CopyButton("Copy", systemImage: "doc.on.doc") {
                         MessageClipboard.copy(content.text)
                     }.disabled(content.text.isEmpty)
-                }
+                }.rillControls(size: .compact)
                 Text(disclosure(content))
                     .font(.caption).foregroundStyle(reveal ? Color.orange : Color.secondary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -351,7 +351,7 @@ struct VariableNavigator: View {
         } label: {
             Image(systemName: "curlybraces")
         }
-        .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .icon))
+        .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
         .keyboardShortcut("v", modifiers: [.command, .option])
         .help("Insert a variable or go to its definition (⌥⌘V)")
         .accessibilityLabel("Browse environment variables")
@@ -381,7 +381,7 @@ struct VariableNavigator: View {
                         expanded = false
                     }
                 }
-            }.padding(RillSpacing.sheet).frame(width: 500, height: 488).rillToolControls()
+            }.rillDialogFrame(height: 488)
         }
     }
 
@@ -429,7 +429,7 @@ struct VariableNavigator: View {
                                 Image(systemName: "arrow.up.forward.square")
                             }.help("Go to definition").accessibilityLabel(
                                 "Go to definition of \(name)")
-                        }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
+                        }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .icon))
                     }
                 }.padding(12)
             }.rillToolPanel()

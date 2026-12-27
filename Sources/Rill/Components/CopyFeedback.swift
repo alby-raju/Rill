@@ -53,7 +53,7 @@ private struct CopyNotice: View {
         .font(.callout.weight(.semibold))
         .padding(.horizontal, 10).frame(height: 26)
         .background(RillPalette.surface, in: Capsule())
-        .overlay(Capsule().strokeBorder(RillPalette.line))
+        .overlay { RillOutline(shape: Capsule()) }
         .shadow(color: .black.opacity(0.16), radius: 3, y: 1)
         .padding(5).fixedSize()
     }

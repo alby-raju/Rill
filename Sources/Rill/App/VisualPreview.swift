@@ -18,8 +18,13 @@ import SwiftUI
         static let glassReview =
             Bundle.main.bundleIdentifier == "app.rill.workbench.preview.glass"
             || Bundle.main.bundleIdentifier == "app.rill.workbench.preview.menus"
+        static let toolsReview =
+            Bundle.main.bundleIdentifier == "app.rill.workbench.preview.tools" && !capturing
+        static let buttonsReview =
+            Bundle.main.bundleIdentifier == "app.rill.workbench.preview.buttons" && !capturing
         static let interactive =
-            (layoutReview || glassReview
+            (layoutReview || glassReview || toolsReview || buttonsReview
+                || Bundle.main.bundleIdentifier == "app.rill.workbench.preview.review"
                 || Bundle.main.bundleIdentifier == "app.rill.workbench.preview")
             && !capturing
         static var capturing: Bool {
@@ -40,6 +45,21 @@ import SwiftUI
         : isRendering ? UserDefaults(suiteName: preferenceDomain)! : .standard
 
     #if DEBUG
+        static let checkingButtons = capturing && argument("--ui-button-audit") == "yes"
+        static var checkingTools: Bool {
+            capturing
+                && [
+                    "preview-save", "save-retry", "save-notice", "delete-request",
+                    "delete-saved", "delete-long", "delete-selection", "delete-collection",
+                    "close-drafts",
+                    "workflow", "environment-first", "tls-retry-local", "runner-matrix",
+                    "runner-load", "tls-first", "mock-first",
+                    "mock-json", "mock-calls", "mock-project", "mock-routes",
+                    "environment-editor", "tls-profiles", "authentication-profiles",
+                    "authentication-secrets",
+                    "api-mocks", "api-inspection", "folder-sync", "sharing", "extensions",
+                ].contains(argument("--ui-state") ?? "")
+        }
         static var checkingLayout: Bool {
             isRendering && argument("--ui-state")?.hasPrefix("selector-layout") == true
         }
@@ -61,6 +81,18 @@ import SwiftUI
                 previewStore = store
                 if capturing, let layout = argument("--ui-layout") {
                     preferences.set(layout, forKey: "requestLayout")
+                } else if buttonsReview {
+                    store.workspace.mockProjects = [MockProject()]
+                    store.showMocks = true
+                } else if toolsReview, var request = store.selected {
+                    preferences.set("vertical", forKey: "requestLayout")
+                    // The example should not require a token in a user's own API response.
+                    var extraction = ResponseExtraction()
+                    extraction.enabled = false
+                    request.expectedStatus = ""
+                    request.assertions = [ResponseAssertion()]
+                    request.extractions = [extraction]
+                    store.update(request)
                 }
                 store.workspace.name = "Preview"
                 store.response?.headers = [
@@ -123,6 +155,7 @@ import SwiftUI
                 }
                 if state == "workflow", var request = store.selected {
                     request.assertions = [ResponseAssertion()]
+                    request.extractions = [ResponseExtraction()]
                     store.update(request)
                 }
                 if ["auth-collection", "tls-dropdown"].contains(state), var request = store.selected
@@ -137,6 +170,12 @@ import SwiftUI
                 if state == "form", var request = store.selected {
                     request.selectBody(.form, replaceAlternative: false)
                     request.editForm([Field(name: "customer", value: "Alex Morgan")])
+                    store.update(request)
+                }
+                if state == "multipart" || state == "binary", var request = store.selected {
+                    request.selectBody(
+                        state == "binary" ? .binary : .multipart, replaceAlternative: false)
+                    if state == "multipart" { request.editMultipart([MultipartPart()]) }
                     store.update(request)
                 }
                 if ["collections-expanded", "collections-collapsed"].contains(state) {
@@ -161,11 +200,12 @@ import SwiftUI
     static var section: String {
         #if DEBUG
             if layoutReview { return "Checks" }
+            if toolsReview { return "Workflow" }
             if argument("--ui-snapshot") != nil {
                 switch argument("--ui-state") {
                 case "response-failed", "response-passed", "response-unchecked", "checks-preview":
                     return "Checks"
-                case "body", "blank", "form": return "Body"
+                case "body", "blank", "form", "multipart", "binary": return "Body"
                 case "graphql": return "GraphQL"
                 case "auth", "auth-collection", "tls-dropdown": return "Auth"
                 case "workflow": return "Workflow"
@@ -203,7 +243,7 @@ import SwiftUI
                     NSSize(width: max(1050, compact), height: max(700, previewHeight)))
                 if argument("--ui-state") == "glass-transition"
                     || argument("--ui-state") == "tabs-menu-close"
-                    || layoutReview
+                    || layoutReview || checkingTools
                 {
                     window.makeKeyAndOrderFront(nil)
                     NSApplication.shared.activate(ignoringOtherApps: true)
@@ -416,7 +456,10 @@ import SwiftUI
                             }
                         }
                         print("RILL_SELECTOR_INTERACTIONS_OK state=\(state)")
-                        selectors.send(state.hasPrefix("selector-layout") ? .layout : .environment)
+                        if state != "selector-layout-closed" {
+                            selectors.send(
+                                state.hasPrefix("selector-layout") ? .layout : .environment)
+                        }
                         try await Task.sleep(for: .milliseconds(350))
 
                     }
@@ -492,12 +535,12 @@ import SwiftUI
                             .environmentObject(store).preferredColorScheme(scheme))
                         showSurface(host, size: NSSize(width: 850, height: 620))
                         view = host
-                    } else if state == "tls-profiles" {
-                        store.workspace.tlsProfiles = [TLSProfile()]
+                    } else if state == "tls-profiles" || state == "tls-empty" {
+                        store.workspace.tlsProfiles = state == "tls-empty" ? [] : [TLSProfile()]
                         let host = NSHostingView(
                             rootView: TLSManagerView().environmentObject(store)
                                 .preferredColorScheme(scheme))
-                        showSurface(host, size: NSSize(width: 850, height: 600))
+                        showSurface(host, size: host.fittingSize)
                         view = host
                     } else if state == "account-sync" {
                         let host = NSHostingView(
@@ -532,7 +575,7 @@ import SwiftUI
                         let host = NSHostingView(
                             rootView: EnvironmentEditor().environmentObject(store)
                                 .preferredColorScheme(scheme))
-                        showSurface(host, size: NSSize(width: 900, height: 650))
+                        showSurface(host, size: host.fittingSize)
                         view = host
                     } else if state == "copy-request" || state == "move-request",
                         let request = store.workspace.requests.first
@@ -547,12 +590,18 @@ import SwiftUI
                                 transfer: RequestTransfer(
                                     requestIDs: [request.id], copy: state == "copy-request")
                             ).environmentObject(store).preferredColorScheme(scheme))
-                        showSurface(host, size: NSSize(width: 510, height: 510))
+                        showSurface(host, size: host.fittingSize)
                         view = host
                     }
                 }
                 view.layoutSubtreeIfNeeded()
                 try await Task.sleep(for: .milliseconds(introduction ? 30 : 300))
+                if checkingTools, let state = argument("--ui-state"), let store = previewStore {
+                    try await verifyTool(state, store: store, in: view.window ?? window)
+                }
+                if checkingButtons {
+                    try auditButtons(in: window.attachedSheet?.contentView ?? view)
+                }
                 if argument("--ui-state") == "collection-transfer", let store = previewStore,
                     var request = store.workspace.requests.first
                 {
@@ -633,7 +682,10 @@ import SwiftUI
                         "Stable tab menu: 30 live state updates, one menu build, Close All action passed (100 tabs)"
                     )
                 }
-                var captureWindow = window
+                var captureWindow = checkingTools ? (window.attachedSheet ?? window) : window
+                if captureWindow !== window, let content = captureWindow.contentView {
+                    view = content
+                }
                 if checkingControls, let store = previewStore {
                     switch argument("--ui-state") {
                     case "checks-preview":
@@ -718,6 +770,7 @@ import SwiftUI
     }
     #if DEBUG
         private static func verifyControlSizes() throws {
+            var count = 0
             func measure<Content: View>(_ control: Content) -> NSSize {
                 NSHostingView(rootView: control.fixedSize()).fittingSize
             }
@@ -730,6 +783,7 @@ import SwiftUI
                     fputs("Unexpected control size for \(name): \(measured)\n", stderr)
                     throw CocoaError(.coderInvalidValue)
                 }
+                count += 1
             }
             for (name, size, expected): (String, RillControlSize, CGFloat) in [
                 ("standard", .standard, 34), ("compact", .compact, 28), ("row", .row, 48),
@@ -739,6 +793,23 @@ import SwiftUI
                     measure(Button("Action") {}.buttonStyle(RillButtonStyle(size: size))),
                     height: expected)
                 if size != .row {
+                    try check(
+                        name + " destructive action",
+                        measure(
+                            Button("Delete project", systemImage: "trash", role: .destructive) {}
+                                .rillControls(size: size)), height: expected)
+                    try check(
+                        name + " menu",
+                        measure(RillMenu("Import") { Button("Open") {} }.rillControls(size: size)),
+                        height: expected)
+                    try check(
+                        name + " inherited selector",
+                        measure(
+                            RillSelect(
+                                title: "Format", value: "Summary", selection: .constant("Summary"),
+                                options: [("Summary", "Summary")]
+                            ).rillControls(size: size)),
+                        height: expected)
                     try check(
                         name + " field",
                         measure(
@@ -801,7 +872,7 @@ import SwiftUI
             } else {
                 throw CocoaError(.coderInvalidValue)
             }
-            print("RILL_CONTROL_SIZES_OK cases=14")
+            print("RILL_CONTROL_SIZES_OK cases=\(count)")
         }
 
         @MainActor private final class MenuDiagnosticDriver: NSObject {

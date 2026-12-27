@@ -67,10 +67,9 @@ struct NewRequestSheet: View {
                     }
                 }
             }
-            Divider()
-            HStack {
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+            RillToolFooter {
                 Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button("Blank request", systemImage: "plus") { create(nil) }
                     .buttonStyle(RillButtonStyle(emphasis: .primary))
                     .keyboardShortcut(.defaultAction)
@@ -81,9 +80,7 @@ struct NewRequestSheet: View {
                     #endif
             }
         }
-        .padding(RillSpacing.sheet)
-        .frame(width: 540)
-        .rillControls().background(RillGlassBackdrop())
+        .rillDialogFrame()
     }
 
     private func template(

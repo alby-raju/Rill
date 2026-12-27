@@ -8,97 +8,102 @@ struct EnvironmentEditor: View {
     @ViewState private var pendingDeletion: RillCore.Environment?
     @ViewState private var showTable = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
+        VStack(alignment: .leading, spacing: RillSpacing.section) {
+            HStack(spacing: RillSpacing.controls) {
                 RillToolHeading(
                     title: "Environments", subtitle: "Manage reusable variables and inheritance.",
                     icon: "square.stack.3d.up")
                 Spacer()
-                Button("All variables…") { showTable = true }
+                Button("All variables…", systemImage: "tablecells") { showTable = true }
                     .sheet(isPresented: $showTable) { EnvironmentTable().environmentObject(store) }
                 Button("Done") {
                     store.persist()
                     dismiss()
                 }
-                .buttonStyle(RillButtonStyle()).keyboardShortcut(.defaultAction)
+                .keyboardShortcut(.defaultAction)
             }
-            HSplitView {
-                VStack(alignment: .leading, spacing: 12) {
-                    Text("VARIABLE SETS · \(store.workspace.environments.count)")
-                        .font(.system(size: 10, weight: .semibold)).foregroundStyle(.secondary)
-                    RillScrollView {
-                        LazyVStack(spacing: 5) {
-                            ForEach(store.workspace.environments) { environment in
-                                SelectionRow(
-                                    title: environment.name
-                                        + (environment.isDefault == true ? " · Default" : ""),
-                                    detail: environment.variables.count == 1
-                                        ? "1 variable" : "\(environment.variables.count) variables",
-                                    icon: "square.stack.3d.up", selected: selected == environment.id
-                                ) { selected = environment.id }
-                            }
-                            if store.workspace.environments.isEmpty {
-                                Text("No environments yet").font(.callout).foregroundStyle(
-                                    .secondary
-                                ).padding(.vertical, 20)
-                            }
-                        }
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                    Button("New environment", systemImage: "plus", action: create)
-                        .buttonStyle(RillButtonStyle(emphasis: .primary))
-                }.padding(14).frame(
-                    minWidth: 210, idealWidth: 235, maxWidth: 270, maxHeight: .infinity
-                )
-                .rillToolPanel()
-                Group {
-                    if let environment = store.workspace.environments.first(where: {
-                        $0.id == selected
-                    }) {
-                        editor(environment).id(environment.id)
-                    } else {
-                        VStack(spacing: 15) {
-                            Image(systemName: "square.stack.3d.up").font(.system(size: 38))
-                                .foregroundStyle(RillPalette.accent)
-                            Text("Your API, in every environment").font(.title3.weight(.semibold))
-                            Text(
-                                store.workspace.environments.isEmpty
-                                    ? "Create a variable set, then select it from the Workbench."
-                                    : "Select a variable set to edit its name, parent and values."
-                            )
-                            .foregroundStyle(.secondary).multilineTextAlignment(.center)
-                            Button(
-                                "New environment", systemImage: "plus", action: create
-                            )
-                            .buttonStyle(RillButtonStyle(emphasis: .primary))
-                        }.padding(26).frame(maxWidth: .infinity, maxHeight: .infinity)
-                    }
-                }.frame(minWidth: 430, maxWidth: .infinity, maxHeight: .infinity)
-            }.frame(maxWidth: .infinity, maxHeight: .infinity)
-        }.padding(RillSpacing.sheet).rillSheetFrame(width: 900, height: 650).rillToolControls()
-            .alert(
-                "Delete environment?",
-                isPresented: Binding(
-                    get: { pendingDeletion != nil },
-                    set: { if !$0 { pendingDeletion = nil } }),
-                presenting: pendingDeletion
-            ) { environment in
-                Button("Delete", role: .destructive) { delete(environment.id) }
-                Button("Cancel", role: .cancel) {}
-            } message: { environment in
-                Text(
-                    "“\(environment.name)” and its variables will be removed. Environments that inherit from it will lose that parent."
-                )
+            if let editing {
+                HSplitView {
+                    sidebar(editing: editing.id)
+                    editor(editing)
+                        .onAppear { selected = editing.id }
+                        .id(editing.id)
+                        .frame(minWidth: 430, maxWidth: .infinity, maxHeight: .infinity)
+                }.frame(maxWidth: .infinity, maxHeight: .infinity)
+                RillToolFooter {
+                    newEnvironmentButton
+                    Spacer()
+                    Button("Delete environment", systemImage: "trash", role: .destructive) {
+                        pendingDeletion = editing
+                    }.rillControlProbe("environment.delete")
+                }
+            } else {
+                RillToolStart(
+                    title: "Create your first environment",
+                    detail:
+                        "Group variables for a server or project, then choose the environment in the Workbench to use it.",
+                    icon: "square.stack.3d.up"
+                ) {
+                    newEnvironmentButton
+                }
             }
-            .onAppear {
-                selected =
-                    store.variableTarget?.environment ?? store.workspace.selectedEnvironmentID
-                    ?? store.workspace.environments.first?.id
+        }.rillToolSheet(empty: store.workspace.environments.isEmpty, width: 900, height: 650)
+            .sheet(item: $pendingDeletion) { environment in
+                RillDeleteConfirmation(
+                    title: "Delete environment “\(environment.name)”?",
+                    message:
+                        "This removes the environment and its variables. Environments that inherit from it will lose that parent.",
+                    actionTitle: "Delete environment"
+                ) { delete(environment.id) }
             }
             .onDisappear {
                 store.variableTarget = nil
                 store.persist()
             }
     }
+
+    // Editing a set must not switch which variables the Workbench uses.
+    private var editing: RillCore.Environment? {
+        let sets = store.workspace.environments
+        let id =
+            selected ?? store.variableTarget?.environment ?? store.workspace.selectedEnvironmentID
+        return sets.first { $0.id == id } ?? sets.first { $0.isDefault != true } ?? sets.first
+    }
+
+    private func sidebar(editing: UUID) -> some View {
+        VStack(alignment: .leading, spacing: RillSpacing.controls) {
+            Text("VARIABLE SETS · \(store.workspace.environments.count)")
+                .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                .accessibilityAddTraits(.isHeader)
+            RillScrollView {
+                LazyVStack(spacing: 4) {
+                    ForEach(store.workspace.environments) { environment in
+                        SelectionRow(
+                            title: environment.name, detail: detail(environment),
+                            icon: "square.stack.3d.up", selected: editing == environment.id
+                        ) { selected = environment.id }
+                    }
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.padding(12).frame(
+            minWidth: 210, idealWidth: 235, maxWidth: 270, maxHeight: .infinity
+        ).rillToolPanel()
+    }
+
+    private func detail(_ environment: RillCore.Environment) -> String {
+        let count = environment.variables.count
+        var text = count == 1 ? "1 variable" : "\(count) variables"
+        if environment.isDefault == true { text += " · Default" }
+        if store.workspace.selectedEnvironmentID == environment.id { text += " · Active" }
+        return text
+    }
+
+    private var newEnvironmentButton: some View {
+        Button("New environment", systemImage: "plus", action: create)
+            .buttonStyle(RillButtonStyle(emphasis: .primary))
+            .rillControlProbe("environment.new")
+    }
+
     private func create() {
         var suffix = 1
         let names = Set(store.workspace.environments.map(\.name))
@@ -113,7 +118,7 @@ struct EnvironmentEditor: View {
         }
     }
     private func delete(_ id: UUID) {
-        selected = store.workspace.environments.first { $0.id != id }?.id
+        selected = nil
         WorkspaceOperations.deleteEnvironment(id, in: &store.workspace)
         store.persist()
     }
@@ -127,7 +132,7 @@ struct EnvironmentEditor: View {
             ) {
                 TextField("Environment name", text: environment.name)
                     .accessibilityLabel("Environment name")
-                HStack {
+                HStack(spacing: RillSpacing.controls) {
                     Toggle(
                         "Default",
                         isOn: Binding(
@@ -191,9 +196,6 @@ struct EnvironmentEditor: View {
                 text:
                     "Use {{name}} in URLs, headers, bodies or auth. Masking hides the display only. Use named secrets for credentials.",
                 icon: "curlybraces")
-            Button("Delete environment", systemImage: "trash", role: .destructive) {
-                pendingDeletion = original
-            }.foregroundStyle(.red)
-        }.padding(.leading, 16).padding(.vertical, 2)
+        }.padding(.leading, RillSpacing.section).padding(.vertical, 2)
     }
 }

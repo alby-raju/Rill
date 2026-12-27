@@ -40,7 +40,7 @@ struct MQTTAMQPWorkbenchView: View {
     @ViewState<Task<Void, Never>?> private var sendTask: Task<Void, Never>?
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            HStack(spacing: RillSpacing.controls) {
                 RillToolHeading(
                     title: "Broker workbench", subtitle: "Subscribe and publish on MQTT or AMQP.",
                     icon: "antenna.radiowaves.left.and.right")
@@ -63,7 +63,7 @@ struct MQTTAMQPWorkbenchView: View {
                             options: [("MQTT", "MQTT"), ("AMQP", "AMQP 0-9-1")]
                         ).disabled(running || busy)
                         connectionSettings.disabled(running || busy)
-                        HStack {
+                        HStack(spacing: RillSpacing.controls) {
                             Button("Connect") { connect() }
                                 .buttonStyle(RillButtonStyle(emphasis: .primary))
                                 .disabled(running || busy)
@@ -136,7 +136,8 @@ struct MQTTAMQPWorkbenchView: View {
                                 Divider()
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                    }.rillToolPanel()
+                    }.defaultScrollAnchor(timeline.isEmpty ? .center : .topLeading, for: .alignment)
+                        .rillToolPanel()
                     Text("\(timeline.count) events · \(retainedBytes) bytes retained").font(
                         .caption
                     ).foregroundStyle(.secondary)

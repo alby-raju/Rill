@@ -20,7 +20,7 @@ struct WorkspaceFolderView: View {
                         "Choose a dedicated folder on this Mac or in storage you already sync. Rill checks and transfers only when asked. Wait for the other device to finish syncing before continuing.",
                     icon: "folder"
                 ) {
-                    HStack {
+                    HStack(spacing: RillSpacing.controls) {
                         Button("Choose folder…") { choose() }
                         Text(folder?.path ?? "No folder selected").lineLimit(1).truncationMode(
                             .middle
@@ -46,7 +46,7 @@ struct WorkspaceFolderView: View {
                     }
                 }
                 SyncSelection(selection: $selection)
-                HStack {
+                HStack(spacing: RillSpacing.controls) {
                     Button("Review status", systemImage: "arrow.triangle.2.circlepath") { check() }
                         .disabled(folder == nil)
                     if busy { ProgressView().controlSize(.small) }

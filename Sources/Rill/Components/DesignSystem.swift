@@ -15,6 +15,12 @@ enum RillPalette {
                 ? NSColor(srgbRed: 0.60, green: 0.73, blue: 0.98, alpha: 1)
                 : NSColor(srgbRed: 0.21, green: 0.35, blue: 0.64, alpha: 1)
         })
+    static let destructive = Color(
+        nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 1, green: 0.64, blue: 0.56, alpha: 1)
+                : NSColor(srgbRed: 0.65, green: 0.20, blue: 0.14, alpha: 1)
+        })
     static let canvas = Color(nsColor: .textBackgroundColor)
     static let surface = Color(nsColor: .controlBackgroundColor)
     static let line = Color.primary.opacity(0.10)
@@ -25,6 +31,21 @@ enum RillPalette {
                 ? NSColor(srgbRed: 0.12, green: 0.12, blue: 0.12, alpha: 1)
                 : NSColor.white
         })
+}
+
+/// Keep edges on the pixel grid without changing the control's hit area or layout.
+struct RillOutline<Shape: InsettableShape>: View {
+    let shape: Shape
+    @SwiftUI.Environment(\.displayScale) private var scale
+    @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let strong = contrast == .increased
+        shape.strokeBorder(
+            strong ? Color.primary.opacity(0.4) : RillPalette.line,
+            lineWidth: strong ? 1 : 1 / max(1, scale)
+        ).allowsHitTesting(false)
+    }
 }
 
 /// Keep the content canvas solid. Use glass for floating surfaces and actions.
@@ -81,6 +102,9 @@ struct RillGlassSurface: ViewModifier {
             } else if role == .control {
                 content.background {
                     Color.clear.glassEffect(.clear.interactive(interactive), in: shape)
+                        .overlay {
+                            if scheme == .light { RillOutline(shape: shape) }
+                        }
                         .scaleEffect(pressed && interactive ? 0.95 : 1)
                 }
             } else {
@@ -96,7 +120,7 @@ struct RillGlassSurface: ViewModifier {
                 )
                 .overlay {
                     if (role == .floating || role == .menu) && scheme == .light {
-                        shape.strokeBorder(RillPalette.line).allowsHitTesting(false)
+                        RillOutline(shape: shape)
                     }
                 }
             }
@@ -104,7 +128,7 @@ struct RillGlassSurface: ViewModifier {
             content.background {
                 shape.fill(.regularMaterial)
                     .overlay(shape.fill(fallbackTint))
-                    .overlay(shape.strokeBorder(RillPalette.line))
+                    .overlay { RillOutline(shape: shape) }
             }
         }
     }
@@ -198,6 +222,26 @@ enum RillSpacing {
     static let sheet: CGFloat = 24
 }
 
+/// Keep the action readable in either appearance and reserve the warning color for its symbol.
+private struct DestructiveLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) {
+            configuration.icon.foregroundStyle(RillPalette.destructive).accessibilityHidden(true)
+            configuration.title.foregroundStyle(Color.primary)
+        }
+    }
+}
+
+extension View {
+    @ViewBuilder func rillActionLabel(destructive: Bool) -> some View {
+        if destructive {
+            labelStyle(DestructiveLabelStyle())
+        } else {
+            self
+        }
+    }
+}
+
 struct RillButtonStyle: ButtonStyle {
     enum Emphasis { case primary, secondary, quiet }
     var emphasis: Emphasis = .secondary
@@ -207,7 +251,9 @@ struct RillButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         let radius: CGFloat = size == .row ? 12 : size.height / 2
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
+        let destructive = configuration.role == .destructive
         configuration.label
+            .rillActionLabel(destructive: destructive && !size.isIcon)
             .font(
                 size == .send
                     ? .headline : size.isIcon ? .body.weight(.medium) : .callout.weight(.semibold)
@@ -218,16 +264,24 @@ struct RillButtonStyle: ButtonStyle {
             .frame(width: size.isIcon ? size.height : nil)
             .modifier(
                 RillButtonResponse(
-                    pressed: configuration.isPressed, role: surfaceRole, radius: radius)
+                    pressed: configuration.isPressed, role: destructive ? .control : surfaceRole,
+                    radius: radius, destructive: destructive)
             )
             .foregroundStyle(
-                configuration.role == .destructive
-                    ? Color.red
+                destructive
+                    ? (size.isIcon ? RillPalette.destructive : Color.primary)
                     : emphasis == .primary
                         ? (scheme == .dark ? Color.black : .white) : Color.primary
             )
             .opacity(enabled ? 1 : 0.42)
             .contentShape(shape)
+            #if DEBUG
+                .background {
+                    if RillPreview.checkingButtons && size != .row {
+                        ControlProbe(name: "height.\(Int(size.height))")
+                    }
+                }
+            #endif
     }
     private var surfaceRole: RillGlassSurface.Role {
         switch emphasis {
@@ -261,6 +315,7 @@ private struct RillButtonResponse: ViewModifier {
     var pressed: Bool
     var role: RillGlassSurface.Role
     var radius: CGFloat
+    var destructive = false
     @ViewState private var hovered = false
     @SwiftUI.Environment(\.isEnabled) private var enabled
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -272,7 +327,11 @@ private struct RillButtonResponse: ViewModifier {
         content
             .modifier(RillGlassSurface(role: role, cornerRadius: radius, pressed: pressed))
             .background {
-                if role == .quiet && engaged {
+                if destructive {
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .fill(
+                            RillPalette.destructive.opacity(pressed ? 0.24 : engaged ? 0.16 : 0.07))
+                } else if role == .quiet && engaged {
                     Color.clear.modifier(
                         RillGlassSurface(role: .control, cornerRadius: radius, pressed: pressed)
                     )
@@ -290,6 +349,7 @@ private struct RillButtonResponse: ViewModifier {
 
 extension EnvironmentValues {
     @Entry var rillExpanded = false
+    @Entry var rillFooterSpacing: CGFloat = 12
 }
 
 /// Dropdown arrows track the open state without changing the trigger's measured bounds.
@@ -308,7 +368,6 @@ struct RillChevron: View {
 struct RillFieldSurface: ViewModifier {
     var focused: Bool
     var radius: CGFloat = 11
-    @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -316,12 +375,10 @@ struct RillFieldSurface: ViewModifier {
         content
             .background(Color.primary.opacity(focused ? 0.075 : 0.05), in: shape)
             .overlay {
-                if focused || contrast == .increased {
-                    shape.strokeBorder(
-                        focused ? RillPalette.accent : Color.primary.opacity(0.4),
-                        lineWidth: focused ? 1.5 : 1
-                    )
-                    .allowsHitTesting(false)
+                if focused {
+                    shape.strokeBorder(RillPalette.accent, lineWidth: 1.5).allowsHitTesting(false)
+                } else {
+                    RillOutline(shape: shape)
                 }
             }
             .animation(RillMotion.transition(reduceMotion), value: focused)
@@ -459,7 +516,7 @@ struct RillTabs: View {
                 ).id(title)
                     #if DEBUG
                         .background {
-                            if RillPreview.checkingControls {
+                            if RillPreview.checkingControls || RillPreview.checkingTools {
                                 ControlProbe(name: "tab." + title, selected: selection == title)
                             }
                         }
@@ -470,6 +527,55 @@ struct RillTabs: View {
     }
 }
 
+private struct ToolIcon: View {
+    let icon: String
+    var prominent = false
+
+    var body: some View {
+        let side: CGFloat = prominent ? 64 : 44
+        Image(systemName: icon)
+            .font(.system(size: prominent ? 27 : 18, weight: .medium))
+            .foregroundStyle(prominent ? RillPalette.accent : RillPalette.info)
+            .frame(width: side, height: side)
+            .modifier(RillGlassSurface(cornerRadius: side * 0.32))
+            .accessibilityHidden(true)
+    }
+}
+
+struct RillToolStart<Actions: View>: View {
+    let title: String
+    let detail: String
+    let icon: String
+    @ViewBuilder var actions: () -> Actions
+
+    var body: some View {
+        VStack(spacing: 18) {
+            ToolIcon(icon: icon, prominent: true)
+            VStack(spacing: 8) {
+                Text(title).font(.title.weight(.semibold)).accessibilityAddTraits(.isHeader)
+                Text(detail).foregroundStyle(.secondary).lineSpacing(3)
+                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 395)
+            }.multilineTextAlignment(.center)
+            HStack(spacing: RillSpacing.controls, content: actions)
+        }
+        .padding(RillSpacing.sheet)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// One baseline for actions shared by a tool's sidebar and detail pane.
+struct RillToolFooter<Actions: View>: View {
+    @SwiftUI.Environment(\.rillFooterSpacing) private var spacing
+    @ViewBuilder var actions: () -> Actions
+
+    var body: some View {
+        VStack(spacing: spacing) {
+            Divider()
+            HStack(spacing: RillSpacing.controls, content: actions).rillControls()
+        }
+    }
+}
+
 struct RillToolHeading: View {
     let title: String
     let subtitle: String
@@ -477,14 +583,7 @@ struct RillToolHeading: View {
 
     var body: some View {
         HStack(spacing: 13) {
-            Image(systemName: icon)
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(RillPalette.info)
-                .frame(width: 44, height: 44)
-                .background(
-                    RillPalette.info.opacity(0.10), in: RoundedRectangle(cornerRadius: 12)
-                )
-                .accessibilityHidden(true)
+            ToolIcon(icon: icon)
             VStack(alignment: .leading, spacing: 4) {
                 Text(title).font(.title2.weight(.semibold)).accessibilityAddTraits(.isHeader)
                 Text(subtitle).font(.callout).foregroundStyle(.secondary)
@@ -531,7 +630,7 @@ extension View {
         #if DEBUG
             background {
                 if RillPreview.checkingControls || RillPreview.checkingLayout
-                    || RillPreview.checkingClipboard
+                    || RillPreview.checkingClipboard || RillPreview.checkingTools
                 {
                     ControlProbe(name: name)
                 }
@@ -542,12 +641,14 @@ extension View {
     }
 
     func rillToolPanel() -> some View {
-        background(
-            Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return background(Color.primary.opacity(0.04), in: shape)
+            .overlay { RillOutline(shape: shape) }
     }
 
     func rillControls(size: RillControlSize = .standard) -> some View {
         controlSize(size == .compact ? .small : .regular)
+            .rillMenu(size: size)
             .textFieldStyle(RillTextFieldStyle(size: size))
             .buttonStyle(RillButtonStyle(size: size))
             .toggleStyle(RillCheckboxStyle())
@@ -555,7 +656,14 @@ extension View {
     }
 
     func rillToolControls() -> some View {
-        rillControls().background(RillPalette.canvas)
+        rillControls().background { RillGlassBackdrop() }
+    }
+
+    /// Start with room for a single decision. Let the sheet grow with its editor.
+    func rillToolSheet(empty: Bool, width: CGFloat, height: CGFloat) -> some View {
+        padding(RillSpacing.sheet)
+            .rillSheetFrame(width: empty ? 660 : width, height: empty ? 420 : height)
+            .rillToolControls()
     }
 }
 

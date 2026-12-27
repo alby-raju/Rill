@@ -45,9 +45,13 @@ struct InteractivePageView: View {
                     Text(target.url.absoluteString).font(.system(.body, design: .monospaced))
                         .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 }.padding(12).rillToolPanel()
-                Text("Main page limited to \(target.origin)").font(.caption).textSelection(.enabled)
-                Button("Open live page") { approved = target }
-                    .buttonStyle(RillButtonStyle(emphasis: .primary))
+                RillToolFooter {
+                    Text("Main page limited to \(target.origin)").font(.caption).textSelection(
+                        .enabled)
+                    Spacer()
+                    Button("Open live page", systemImage: "globe") { approved = target }
+                        .buttonStyle(RillButtonStyle(emphasis: .primary)).fixedSize()
+                }
             } else {
                 Text("A live session requires a valid HTTPS or numeric loopback URL.")
             }

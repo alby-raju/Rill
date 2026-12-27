@@ -91,20 +91,17 @@ struct CodeEditor: View {
             .accessibilityLabel(label)
             if graphQLSchema != nil, let hint, hint.source.utf8.elementsEqual(text.utf8) {
                 ScrollView(.horizontal) {
-                    HStack {
+                    HStack(spacing: RillSpacing.controls) {
                         ForEach(hint.candidates, id: \.self) { item in
                             Button(item) { hint.insert(item) }
                                 .accessibilityLabel("Complete with \(item)")
                         }
-                    }.padding(.horizontal, 6)
-                }.frame(height: 30)
+                    }.rillControls(size: .compact).padding(.horizontal, RillSpacing.controls)
+                }.frame(height: RillControlSize.compact.height + 4)
             }
         }.background(RillPalette.canvas)
             .clipShape(RoundedRectangle(cornerRadius: 12))
-            .overlay {
-                RoundedRectangle(cornerRadius: 12).strokeBorder(RillPalette.line)
-                    .allowsHitTesting(false)
-            }
+            .overlay { RillOutline(shape: RoundedRectangle(cornerRadius: 12)) }
             .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
     }
 }

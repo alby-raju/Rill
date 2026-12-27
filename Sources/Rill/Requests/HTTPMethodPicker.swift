@@ -35,6 +35,7 @@ struct HTTPMethodPicker: View {
     @Binding var method: HTTPMethod
     @State private var editing = false
     @State private var token = ""
+    @FocusState private var tokenFocused: Bool
 
     var body: some View {
         let methods = HTTPMethod.allCases
@@ -63,14 +64,30 @@ struct HTTPMethodPicker: View {
         .accessibilityLabel("HTTP method")
         .accessibilityValue(method.rawValue)
         .help(method.rawValue)
-        .alert("Custom HTTP method", isPresented: $editing) {
-            TextField("PROPFIND", text: $token)
-            Button("Cancel", role: .cancel) {}
-            Button("Apply") {
-                if let value = HTTPMethod(rawValue: token) { method = value }
-            }.disabled(HTTPMethod(rawValue: token) == nil)
-        } message: {
-            Text("Enter an HTTP token of up to 64 ASCII characters. Case is preserved.")
+        .sheet(isPresented: $editing) {
+            VStack(alignment: .leading, spacing: RillSpacing.section) {
+                RillToolHeading(
+                    title: "Custom HTTP method",
+                    subtitle:
+                        "Enter an HTTP token of up to 64 ASCII characters. Case is preserved.",
+                    icon: "textformat")
+                TextField("PROPFIND", text: $token).accessibilityLabel("HTTP method")
+                    .focused($tokenFocused)
+                    .onAppear { tokenFocused = true }
+                RillToolFooter {
+                    Spacer()
+                    Button("Cancel", role: .cancel) { editing = false }
+                        .keyboardShortcut(.cancelAction)
+                    Button("Apply", systemImage: "checkmark") {
+                        guard let value = HTTPMethod(rawValue: token) else { return }
+                        method = value
+                        editing = false
+                    }
+                    .disabled(HTTPMethod(rawValue: token) == nil)
+                    .buttonStyle(RillButtonStyle(emphasis: .primary))
+                    .keyboardShortcut(.defaultAction)
+                }
+            }.rillDialogFrame()
         }
     }
 }

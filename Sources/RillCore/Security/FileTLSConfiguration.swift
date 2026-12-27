@@ -1,9 +1,55 @@
 import Foundation
 import Security
+import Synchronization
 
 public enum FileTLSError: Error {
     case invalidOptions, invalidCertificate, invalidIdentity, invalidPassphrase, invalidOrigin
     case duplicateOrigin, unsupportedKeyEncryption, missingKeyPassphrase, unexpectedKeyPassphrase
+}
+
+/// A desktop confirmation refers to the peer that actually failed validation.
+/// Never retain the failing URL, which can contain credentials or query values.
+public final class TLSRetryTarget: Sendable {
+    private let origin: HTTPSOrigin
+    private let unused = Mutex(true)
+    public let displayOrigin: String
+
+    public init?(error: Error) {
+        guard let failure = error as? URLError else { return nil }
+        switch failure.code {
+        case .serverCertificateUntrusted, .serverCertificateHasUnknownRoot,
+            .serverCertificateHasBadDate, .serverCertificateNotYetValid:
+            break
+        default: return nil
+        }
+        guard let url = failure.failingURL, let origin = HTTPSOrigin(url: url),
+            origin.host.utf8.count <= 255,
+            origin.host.allSatisfy({
+                $0.isASCII && ($0.isLetter || $0.isNumber || ".:-_".contains($0))
+            })
+        else { return nil }
+        self.origin = origin
+        let host = origin.host.contains(":") ? "[\(origin.host)]" : origin.host
+        displayOrigin = "https://" + host + (origin.port == 443 ? "" : ":\(origin.port)")
+    }
+
+    /// Call only after the user explicitly approves this origin.
+    public func configuration() throws -> FileTLSConfiguration {
+        try FileTLSConfiguration(retryTarget: self)
+    }
+
+    func permits(_ url: URL?) -> Bool {
+        guard let url else { return false }
+        return HTTPSOrigin(url: url) == origin
+    }
+
+    func consume(for url: URL?) throws {
+        try unused.withLock { available in
+            guard available else { throw FileTLSError.invalidOptions }
+            available = false
+            guard permits(url) else { throw FileTLSError.invalidOrigin }
+        }
+    }
 }
 
 /// Immutable Security objects are retained only in this process. No Keychain imports or lookups.
@@ -14,6 +60,14 @@ public final class FileTLSConfiguration: @unchecked Sendable {
     public var hasClientIdentity: Bool { !identities.isEmpty }
     private typealias ClientIdentity = (SecIdentity, [SecCertificate])
     private let identities: [HTTPSOrigin: ClientIdentity]
+    let retryTarget: TLSRetryTarget?
+
+    fileprivate init(retryTarget: TLSRetryTarget) throws {
+        profile = try FileTLSConfiguration(insecure: true).profile
+        overridesTrust = true
+        identities = [:]
+        self.retryTarget = retryTarget
+    }
 
     public static func validateClientOrigins(_ values: [String]) throws {
         let origins = try values.map(HTTPSOrigin.init)
@@ -21,7 +75,7 @@ public final class FileTLSConfiguration: @unchecked Sendable {
     }
 
     public init(trust: FileTLSConfiguration, clientIdentities: [FileTLSConfiguration]) throws {
-        guard !trust.hasClientIdentity,
+        guard trust.retryTarget == nil, !trust.hasClientIdentity,
             (1...Self.maximumClientIdentities).contains(clientIdentities.count)
         else { throw FileTLSError.invalidOptions }
         var identities: [HTTPSOrigin: ClientIdentity] = [:]
@@ -35,6 +89,7 @@ public final class FileTLSConfiguration: @unchecked Sendable {
             }
         }
         profile = trust.profile
+        retryTarget = nil
         overridesTrust = trust.overridesTrust
         self.identities = identities
     }
@@ -68,6 +123,7 @@ public final class FileTLSConfiguration: @unchecked Sendable {
             profile.mode = .insecure
         }
         self.profile = profile
+        retryTarget = nil
         overridesTrust = caCertificates != nil || insecure
         let origin = try clientOrigin.map(HTTPSOrigin.init)
         let credential: ClientIdentity?

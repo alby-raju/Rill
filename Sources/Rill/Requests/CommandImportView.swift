@@ -128,9 +128,11 @@ struct CommandImportView: View {
                 Button("Select replacement file…") { choose(needed) }
             }
             if !files.isEmpty {
-                HStack {
+                HStack(spacing: RillSpacing.controls) {
                     Text("Reviewed file inputs: " + String(files.count)).font(.caption)
-                    Button("Clear file inputs") { reset() }
+                    Button("Clear file inputs", systemImage: "trash", role: .destructive) {
+                        reset()
+                    }
                 }
             }
             if har && !entries.isEmpty {
@@ -173,10 +175,10 @@ struct CommandImportView: View {
                     }.frame(maxWidth: .infinity, alignment: .leading)
                         .padding(RillSpacing.section)
                 }.frame(maxHeight: 190).rillToolPanel()
-                HStack {
+                RillToolFooter {
                     Spacer()
                     Button("Open as unsaved draft") { openDraft(preview) }.disabled(store.running)
-                    Button("Apply Import") {
+                    Button("Apply import", systemImage: "checkmark") {
                         Task { if await store.importCommand(preview) { dismiss() } }
                     }.buttonStyle(RillButtonStyle(emphasis: .primary)).keyboardShortcut(
                         .defaultAction)

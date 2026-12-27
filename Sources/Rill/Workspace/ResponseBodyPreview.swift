@@ -23,7 +23,7 @@ struct ResponseBodyPreview: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
+            HStack(spacing: RillSpacing.controls) {
                 Text(render ? "Offline HTML" : kind?.rawValue ?? "Preparing preview…")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)

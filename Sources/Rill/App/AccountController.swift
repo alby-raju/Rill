@@ -19,6 +19,7 @@ import SwiftUI
     @Published private(set) var preview = ""
     @Published private(set) var destination = ""
     @Published var newKey = ""
+    var connectionID: UUID? { settings?.id }
     var connected: Bool { settings != nil }
     var link: FolderSyncLink? { settings?.link }
     var automatic: Bool { settings?.automatic == true }

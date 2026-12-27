@@ -78,7 +78,12 @@ struct WorkflowEditor: View {
                     jsonHint
                 }
             }
-            .padding(12).frame(maxWidth: .infinity, alignment: .leading).rillToolPanel()
+            .padding(12)
+            .frame(
+                maxWidth: .infinity, maxHeight: columns ? .infinity : nil, alignment: .topLeading
+            )
+            .rillToolPanel()
+            .rillControlProbe("workflow.assertions")
             VStack(alignment: .leading, spacing: 10) {
                 ruleHeader(
                     "Capture variables", icon: "arrow.down.doc",
@@ -104,8 +109,15 @@ struct WorkflowEditor: View {
                     )
                 }
             }
-            .padding(12).frame(maxWidth: .infinity, alignment: .leading).rillToolPanel()
+            .padding(12)
+            .frame(
+                maxWidth: .infinity, maxHeight: columns ? .infinity : nil, alignment: .topLeading
+            )
+            .rillToolPanel()
+            .rillControlProbe("workflow.extractions")
         }
+        // Match the taller card in the scroll view, even as rules and guidance change.
+        .fixedSize(horizontal: false, vertical: columns)
     }
 
     private func ruleHeader(
@@ -122,6 +134,7 @@ struct WorkflowEditor: View {
                     Label("Add", systemImage: "plus").fixedSize()
                 }
             }.accessibilityLabel(actionTitle).help(actionTitle).disabled(count >= 128)
+                .rillControlProbe(actionTitle)
         }
     }
 
