@@ -96,8 +96,7 @@ struct CollectionEditor: View {
                 #endif
             }
         }
-        .padding(RillSpacing.sheet).frame(width: 476)
-        .rillToolControls()
+        .rillDialogFrame()
     }
 
     private func choice<Label: View>(

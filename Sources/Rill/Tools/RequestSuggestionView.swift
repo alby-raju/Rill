@@ -150,17 +150,19 @@ struct RequestSuggestionView: View {
             model = RillPreview.preferences.string(forKey: Self.key + "Model") ?? ""
         }
         .onDisappear { cancel() }
-        .alert("Replace this tab’s request?", isPresented: $confirmReplacement) {
-            Button("Cancel", role: .cancel) {}
-            Button("Replace Draft", role: .destructive) { save(replacing: true) }
-        } message: {
-            Text(
-                "This replaces the current draft, including unsaved changes, auth, headers, files, hooks and checks. The request stays in its collection. No request is sent. Any saved version stays unchanged until you save."
-            )
-        }
-        .confirmationDialog("Replace your edited suggestion?", isPresented: $confirm) {
-            Button("Replace on success", role: .destructive) { generate() }
-        }
+        .rillConfirmationDialog(
+            "Replace this tab’s request?",
+            message:
+                "This replaces the current draft, including unsaved changes, auth, headers, files, hooks and checks. The request stays in its collection. No request is sent. Any saved version stays unchanged until you save.",
+            icon: "arrow.triangle.2.circlepath", isPresented: $confirmReplacement,
+            actionTitle: "Replace draft", role: .destructive
+        ) { save(replacing: true) }
+        .rillConfirmationDialog(
+            "Replace your edited suggestion?",
+            message: "Your edits will be replaced only if a new suggestion is generated.",
+            icon: "sparkles", isPresented: $confirm, actionTitle: "Replace on success",
+            role: .destructive
+        ) { generate() }
     }
 
     private func cancel() {

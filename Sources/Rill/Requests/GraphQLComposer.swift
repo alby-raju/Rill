@@ -248,7 +248,7 @@ struct GraphQLComposer: View {
                 }.padding(RillSpacing.section)
             }
             .rillToolPanel()
-        }.padding(RillSpacing.sheet).frame(width: 510, height: 390).rillToolControls()
+        }.rillDialogFrame(height: 390)
     }
     private func binding<T>(_ key: WritableKeyPath<GraphQLConfiguration, T>) -> Binding<T> {
         Binding(

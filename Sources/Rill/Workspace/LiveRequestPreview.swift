@@ -381,7 +381,7 @@ struct VariableNavigator: View {
                         expanded = false
                     }
                 }
-            }.padding(RillSpacing.sheet).frame(width: 500, height: 488).rillToolControls()
+            }.rillDialogFrame(height: 488)
         }
     }
 

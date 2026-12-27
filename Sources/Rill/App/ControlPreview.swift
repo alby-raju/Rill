@@ -185,6 +185,21 @@
                 guard store.selected?.method == .DELETE else { throw fail("method selection") }
                 try await click("picker.HTTP method", in: window)
                 panel = try dropdown(title, in: window)
+                try await key("\u{f72b}", 119, in: panel)  // End selects the custom method entry.
+                try await key("\r", 36, in: panel)
+                try await Task.sleep(for: .milliseconds(500))
+                guard let dialog = window.attachedSheet,
+                    (dialog.firstResponder as? NSTextView)?.isFieldEditor == true
+                else { throw fail("custom method field was not focused") }
+                try verifyDialog(dialog)
+                try await key("x", 7, in: dialog)
+                try await key("\u{1b}", 53, in: dialog)
+                try await Task.sleep(for: .milliseconds(350))
+                guard window.attachedSheet == nil, store.selected?.method == .DELETE else {
+                    throw fail("cancel custom method")
+                }
+                try await click("picker.HTTP method", in: window)
+                panel = try dropdown(title, in: window)
                 guard find("choice.DELETE", in: panel.contentView)?.selected == true,
                     find("choice.GET", in: panel.contentView)?.selected == false
                 else { throw fail("method row selection") }

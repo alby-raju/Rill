@@ -80,9 +80,7 @@ struct NewRequestSheet: View {
                     #endif
             }
         }
-        .padding(RillSpacing.sheet)
-        .frame(width: 540)
-        .rillControls().background(RillGlassBackdrop())
+        .rillDialogFrame()
     }
 
     private func template(

@@ -95,15 +95,16 @@ struct AccountSyncView: View {
                 }
             }
         }
-        .confirmationDialog(
-            "Transfer the reviewed selection? Rill backs up replaced data. Review ordinary fields and bodies for secrets before publishing.",
-            isPresented: $confirmTransfer, titleVisibility: .visible
+        .rillConfirmationDialog(
+            "Transfer the reviewed selection?",
+            message:
+                "Rill backs up replaced data. Review ordinary fields and bodies for secrets before publishing.",
+            icon: "arrow.triangle.2.circlepath", isPresented: $confirmTransfer,
+            actionTitle: "Transfer"
         ) {
-            Button("Transfer") {
-                Task {
-                    await controller.apply(store)
-                    selection = controller.link?.selection ?? selection
-                }
+            Task {
+                await controller.apply(store)
+                selection = controller.link?.selection ?? selection
             }
         }
     }

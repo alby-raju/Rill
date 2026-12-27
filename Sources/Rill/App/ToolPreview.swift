@@ -148,13 +148,38 @@
             }
         }
 
+        static func verifyDialog(_ window: NSWindow) throws {
+            guard let view = window.contentView else { throw fail("missing dialog content") }
+            view.layoutSubtreeIfNeeded()
+            let size = view.bounds.size
+            guard abs(size.width - RillDialogLayout.width) <= 1,
+                size.height >= RillDialogLayout.minimumHeight - 1
+            else { throw fail("unexpected dialog size \(size)") }
+            func bounds(_ name: String) -> NSRect? {
+                guard let mark = find("confirmation." + name, in: view) else { return nil }
+                return mark.convert(mark.bounds, to: view)
+            }
+            if let text = bounds("text") {
+                guard let footer = bounds("footer"), abs(text.minX - footer.minX) <= 1,
+                    abs(footer.maxX - (size.width - RillDialogLayout.inset)) <= 1
+                else { throw fail("misaligned confirmation content") }
+            }
+            if let cancel = bounds("cancel") {
+                guard let accept = bounds("accept"), abs(cancel.midY - accept.midY) <= 1,
+                    abs(cancel.height - accept.height) <= 1,
+                    accept.minX - cancel.maxX >= RillSpacing.controls - 1,
+                    abs(accept.maxX - (size.width - RillDialogLayout.inset)) <= 1
+                else { throw fail("misaligned confirmation actions") }
+            }
+            print("Dialog size \(size)")
+        }
+
         static func verifyTool(_ state: String, store: WorkbenchStore, in window: NSWindow)
             async throws
         {
             switch state {
             case "preview-save", "save-retry", "save-notice", "delete-request", "delete-selection",
-                "delete-collection",
-                "close-drafts":
+                "delete-collection", "delete-saved", "delete-long", "close-drafts":
                 try await verifyEdits(state, store: store, in: window)
             case "environment-first", "tls-first", "mock-first":
                 let button: String
@@ -196,7 +221,8 @@
                 try await click(prefix + ".delete", in: sheet)
                 try await Task.sleep(for: .milliseconds(500))
                 guard let prompt = sheet.attachedSheet else { throw fail("missing deletion sheet") }
-                try await click("delete.cancel", in: prompt)
+                try verifyDialog(prompt)
+                try await click("confirmation.cancel", in: prompt)
                 try await Task.sleep(for: .milliseconds(300))
                 try verifyFooter(prefix, in: sheet)
             case "mock-project", "mock-routes", "mock-json", "mock-calls":
@@ -255,7 +281,8 @@
                 request.bodyMode = RequestBodyMode.none
                 request.body = ""
                 store.update(request)
-                for action in ["tls.retry.cancel", "tls.retry.send", "tls.retry.cancel"] {
+                for action in ["confirmation.cancel", "confirmation.accept", "confirmation.cancel"]
+                {
                     store.send()
                     for _ in 0..<100 where window.attachedSheet == nil {
                         try await Task.sleep(for: .milliseconds(50))
@@ -266,12 +293,13 @@
                         throw fail("missing certificate confirmation")
                     }
                     try await Task.sleep(for: .milliseconds(350))
+                    try verifyDialog(sheet)
                     try await click(action, in: sheet)
                     for _ in 0..<100 where store.running || window.attachedSheet != nil {
                         try await Task.sleep(for: .milliseconds(50))
                     }
                     guard store.certificateRetry == nil, store.selected == request,
-                        store.response?.status == (action == "tls.retry.send" ? 200 : nil)
+                        store.response?.status == (action == "confirmation.accept" ? 200 : nil)
                     else { throw fail(action) }
                 }
             default: return
@@ -290,15 +318,32 @@
                 store.workspace.requests[0].collectionID = collection.id
                 request.collectionID = collection.id
             }
-            request.name = "Create a customer record"
-            store.update(request)
+            if state == "delete-saved" {
+                store.workspace.requests[0].name = "Inspect a response"
+            } else {
+                request.name =
+                    state == "delete-long"
+                    ? "Inspect a response for a customer with multiple active subscriptions "
+                        + "and an outstanding invoice in the staging environment"
+                    : "Create a customer record"
+                store.update(request)
+            }
             try await Task.sleep(for: .milliseconds(200))
             func sheet() async throws -> NSWindow {
                 try await Task.sleep(for: .milliseconds(850))
                 guard let sheet = window.attachedSheet else { throw fail("missing \(state) sheet") }
+                try verifyDialog(sheet)
                 return sheet
             }
             switch state {
+            case "delete-saved", "delete-long":
+                store.deleteRequests([request.id])
+                let dialog = try await sheet()
+                let wrapped = state == "delete-long"
+                guard store.deletion?.drafts.count == (wrapped ? 1 : 0),
+                    let height = dialog.contentView?.bounds.height,
+                    (height > RillDialogLayout.minimumHeight + 1) == wrapped
+                else { throw fail("dialog did not fit the deletion message") }
             case "delete-request", "delete-selection", "delete-collection":
                 if state == "delete-selection" {
                     var other = RequestDraft()
@@ -314,14 +359,14 @@
                     }
                 }
                 present()
-                try await click("delete.cancel", in: sheet())
+                try await click("confirmation.cancel", in: sheet())
                 try await Task.sleep(for: .milliseconds(250))
                 guard store.deletion == nil, store.selected == request, store.dirtyCount == 1
                 else { throw fail("cancel discarded edits") }
                 let original = store.workspace
                 try await Task.sleep(for: .milliseconds(350))
                 present()
-                try await click("delete.confirm", in: sheet())
+                try await click("confirmation.accept", in: sheet())
                 try await Task.sleep(for: .milliseconds(250))
                 guard store.workspace.requests.isEmpty, store.workspace.collections.isEmpty,
                     store.dirtyCount == 0, store.editor.openTabs.isEmpty, store.error == nil

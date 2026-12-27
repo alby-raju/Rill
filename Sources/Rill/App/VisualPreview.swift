@@ -50,8 +50,7 @@ import SwiftUI
             capturing
                 && [
                     "preview-save", "save-retry", "save-notice", "delete-request",
-                    "delete-selection",
-                    "delete-collection",
+                    "delete-saved", "delete-long", "delete-selection", "delete-collection",
                     "close-drafts",
                     "workflow", "environment-first", "tls-retry-local", "runner-matrix",
                     "runner-load", "tls-first", "mock-first",
@@ -591,7 +590,7 @@ import SwiftUI
                                 transfer: RequestTransfer(
                                     requestIDs: [request.id], copy: state == "copy-request")
                             ).environmentObject(store).preferredColorScheme(scheme))
-                        showSurface(host, size: NSSize(width: 510, height: 510))
+                        showSurface(host, size: host.fittingSize)
                         view = host
                     }
                 }
