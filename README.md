@@ -2,7 +2,7 @@
 
 **An API workbench for Mac and Terminal.** Build a request, inspect a response and run a collection from the same local workspace. Try a mock API on your Mac without an account.
 
-[First request](docs/wiki/Workbench-Quick-Start.md) · [CLI walkthrough](docs/CLI.md) · [Ask Rill](docs/ASK-RILL.md) · [What's new](CHANGELOG.md) · [Wiki](https://github.com/alby-raju/Rill/wiki)
+[First request](docs/wiki/Workbench-Quick-Start.md) · [CLI walkthrough](docs/CLI.md) · [Ask Rill](docs/ASK-RILL.md) · [What's new](CHANGELOG.md) · [Wiki](https://github.com/alby-raju/Rill/wiki) · [Feedback](#feedback-and-support)
 
 ## Download Rill 1.0.0
 
@@ -56,4 +56,14 @@ Remove `--dry-run` when the destination and selection are correct. Watch progres
 | Automate a test or troubleshoot a failure | [Command reference](docs/CLI-REFERENCE.md) · [Troubleshooting](docs/CLI.md#troubleshooting) |
 | Explore the rest of Rill | [Features and limits](docs/FEATURES.md) · [Wiki](https://github.com/alby-raju/Rill/wiki) |
 
-[Support](SUPPORT.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md) · [Roadmap](ROADMAP.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.txt)
+## Feedback and support
+
+**[Report a bug](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml)** · **[Request an enhancement](https://github.com/alby-raju/Rill/issues/new?template=feature_request.yml)** · [Ask a question](https://github.com/alby-raju/Rill/discussions/categories/q-a)
+
+Everyone can report problems and suggest improvements. Rill is independently maintained, and only invited collaborators can open pull requests. See [how to contribute](CONTRIBUTING.md) for examples.
+
+Issues are public. Use sample data and [report security vulnerabilities privately](https://github.com/alby-raju/Rill/security/advisories/new).
+
+---
+
+[Support](SUPPORT.md) · [Security](SECURITY.md) · [Roadmap](ROADMAP.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.txt)

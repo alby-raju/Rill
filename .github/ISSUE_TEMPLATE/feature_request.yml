@@ -1,16 +1,32 @@
-name: Feature request
-description: Propose a concrete workflow improvement.
+name: Request an enhancement
+description: Describe a task Rill could make easier and what success would look like.
+labels: ["enhancement"]
 body:
+  - type: markdown
+    attributes:
+      value: |
+        [Search existing requests](https://github.com/alby-raju/Rill/issues?q=is%3Aissue%20label%3Aenhancement) · [Check the roadmap](https://github.com/alby-raju/Rill/blob/main/ROADMAP.md) · [Discuss an early idea](https://github.com/alby-raju/Rill/discussions/categories/ideas)
+
+        **This request is public.** Use sample data and leave out credentials, private URLs and personal details. [Report vulnerabilities privately](https://github.com/alby-raju/Rill/security/advisories/new).
   - type: textarea
     id: problem
     attributes:
-      label: What workflow is difficult or missing?
+      label: What are you trying to do?
+      description: Tell us where you use Rill and which part of the task is difficult today.
+      placeholder: I test the same request against two environments. I keep switching tabs to find differences in long JSON responses.
     validations:
       required: true
   - type: textarea
     id: outcome
     attributes:
-      label: What outcome would help?
-      description: Include an example, relevant protocol/format and any expected limits.
+      label: What would make that easier?
+      description: Describe the result you want. You can leave the implementation to us.
+      placeholder: I'd like to see which fields changed without copying either response into another tool.
     validations:
       required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else we should consider?
+      description: A workaround, a sample workflow or an accessibility need can help explain the impact.
+      placeholder: I use a small screen, so a list of changed fields would be easier to read than two full responses.

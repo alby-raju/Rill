@@ -1,13 +1,16 @@
-name: Request a private maintainer contact channel
-description: Request contact without posting sensitive details publicly.
+name: Ask for a private contact channel
+description: Arrange a conversation with a maintainer about a sensitive community matter.
 body:
   - type: markdown
     attributes:
-      value: "This request will be public. Do not include names, allegations, personal information, screenshots or vulnerability details. For vulnerabilities use Security > Report a vulnerability. For abuse use GitHub's Report content tools. This form is only a request to arrange maintainer contact; no response-time guarantee is offered."
+      value: |
+        **This request is public.** Use a neutral title such as “Contact request”. Leave out names, allegations, screenshots and personal details.
+
+        For a software vulnerability, [send a private security report](https://github.com/alby-raju/Rill/security/advisories/new). For abuse, use [GitHub’s reporting tools](https://docs.github.com/en/communities/maintaining-your-safety-on-github/reporting-abuse-or-spam).
   - type: dropdown
     id: topic
     attributes:
-      label: Contact category
+      label: What kind of contact do you need?
       options:
         - Community moderation
         - Other private project matter
@@ -16,7 +19,7 @@ body:
   - type: checkboxes
     id: privacy
     attributes:
-      label: Keep this request non-sensitive
+      label: Before you submit
       options:
-        - label: I am requesting a private channel and have not included sensitive details.
+        - label: I have left sensitive details out of this public request.
           required: true
