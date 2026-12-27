@@ -19,14 +19,19 @@
 
     extension RillPreview {
         static let checkingClipboard =
-            isRendering && CommandLine.arguments.contains("response-copy")
+            capturing && CommandLine.arguments.contains("response-copy")
 
         static func verifyClipboard(in window: NSWindow, store: WorkbenchStore) async throws {
             guard checkingClipboard, var exchange = store.response else {
                 throw fail("missing response")
             }
+            func confirmed(_ name: String, beside: Bool = false) -> Bool {
+                guard let button = find(name, in: window.contentView) else { return false }
+                return CopyFeedback.visible(near: button, beside: beside)
+            }
             let board = MessageClipboard.previewBoard
             defer { board.releaseGlobally() }
+            let sample = exchange
             exchange.headers = [
                 Field(name: "X-Tag", value: "one"), Field(name: "X-Tag", value: "two"),
             ]
@@ -40,18 +45,46 @@
             else { throw fail("copy response bytes") }
             guard board.string(forType: .string) == exchange.text
             else { throw fail("copy UTF-8 text") }
-            guard CopyFeedback.visible(in: window) else { throw fail("copy response feedback") }
+            guard confirmed("copy.body") else { throw fail("copy response feedback") }
             responseSections.send("Headers")
             try await Task.sleep(for: .milliseconds(270))
             try await click("copy.value", in: window)
             guard let value = board.string(forType: .string), ["one", "two"].contains(value),
-                CopyFeedback.visible(in: window)
+                confirmed("copy.value", beside: true)
             else { throw fail("copy one header value") }
             try await click("copy.headers", in: window)
             guard board.string(forType: .string) == "X-Tag: one\r\nX-Tag: two",
-                CopyFeedback.visible(in: window)
+                confirmed("copy.headers")
             else { throw fail("copy repeated headers") }
-            print("RILL_CLIPBOARD_OK bytes=1 value=1 headers=2")
+            try await click("copy.menu", in: window)
+            guard
+                let menu = window.childWindows?.first(where: { $0.isVisible })
+                    ?? window.attachedSheet
+            else {
+                throw fail("missing copy menu")
+            }
+            try await key("\u{f729}", 115, in: menu)
+            try await key("\r", 36, in: menu)
+            guard board.string(forType: .string) == String(exchange.status), confirmed("copy.menu")
+            else { throw fail("copy status from keyboard menu") }
+            // A competing pasteboard write should show a local failure, never stale success.
+            guard let all = find("copy.headers", in: window.contentView) else {
+                throw fail("missing header button")
+            }
+            CopyFeedback.$source.withValue(CopyFeedback(all)) {
+                MessageClipboard.copyBytes { Data("late write".utf8) }
+            }
+            board.clearContents()
+            board.setString("newer", forType: .string)
+            try await Task.sleep(for: .milliseconds(270))
+            guard board.string(forType: .string) == "newer",
+                CopyFeedback.visible(near: all, success: false)
+            else { throw fail("intervening clipboard write") }
+            store.response = sample
+            try await Task.sleep(for: .milliseconds(270))
+            try await click("copy.value", in: window)
+            guard confirmed("copy.value", beside: true) else { throw fail("replace failure") }
+            print("RILL_CLIPBOARD_OK bytes=1 value=1 headers=2 anchors=4 conflict=1")
         }
 
         static let checkingControls =
@@ -59,7 +92,7 @@
             && CommandLine.arguments.contains(
                 where: [
                     "control-clicks", "collection-actions", "method-colors", "tls-dropdown",
-                    "dropdown-edge", "checks-preview",
+                    "dropdown-edge", "checks-preview", "preview-format",
                 ]
                 .contains)
 
@@ -134,6 +167,7 @@
             async throws -> NSWindow
         {
             window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
             try await Task.sleep(for: .milliseconds(270))
             try await click("picker." + title, in: window)
             var panel = try dropdown(title, in: window)
@@ -186,8 +220,16 @@
             try await key("\r", 36, in: fallback)
             try await Task.sleep(for: .milliseconds(300))
             guard choice == 23, window.attachedSheet == nil else { throw fail("nested selection") }
+            // Sheet dismissal can return focus to the owner on a later run-loop turn.
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            for _ in 0..<30 {
+                if window.isKeyWindow && NSApp.isActive { break }
+                try await Task.sleep(for: .milliseconds(25))
+            }
             host.setFrameOrigin(
                 NSPoint(x: root.bounds.midX, y: root.isFlipped ? root.bounds.height - 138 : 104))
+            host.layoutSubtreeIfNeeded()
             try await click("edge", in: window)
             let panel = try dropdown("edge", in: window, actions: true)
             print("RILL_DROPDOWN_EDGE_OK nested=1 sheet=1")
@@ -216,11 +258,14 @@
             try await key("\r", 36, in: panel)
             guard store.selected?.contentType == "text/plain" else { throw fail("arrow selection") }
             try await Task.sleep(for: .milliseconds(220))
+            guard !panel.isVisible else { throw fail("Content type remained after Return") }
             try await click("picker.Content type", in: window)
-            try await click("choice.JSON", in: dropdown("Content type", in: window), trailing: true)
+            let contentType = try dropdown("Content type", in: window)
+            try await click("choice.JSON", in: contentType, trailing: true)
             guard store.selected?.contentType == "application/json" else {
                 throw fail("row padding")
             }
+            guard !contentType.isVisible else { throw fail("Content type remained after click") }
             try await click("picker.Preview format", in: window)
             let preview = try dropdown("Preview format", in: window)
             guard find("choice.Summary", in: preview.contentView)?.selected == true else {
@@ -229,11 +274,17 @@
             // Move past the first screen of choices and confirm the new selection on re-open.
             try await key("r", 15, in: preview)
             try await key("u", 32, in: preview)
+            // Allow the lazy list to realize the newly scrolled row on a busy desktop.
+            for _ in 0..<20 {
+                if find("choice.Rust reqwest", in: preview.contentView) != nil { break }
+                try await Task.sleep(for: .milliseconds(25))
+            }
             guard find("choice.Rust reqwest", in: preview.contentView) != nil else {
                 throw fail("type to select below the fold")
             }
             try await key("\r", 36, in: preview)
             try await Task.sleep(for: .milliseconds(220))
+            guard !preview.isVisible else { throw fail("Preview format remained after Return") }
             try await click("picker.Preview format", in: window)
             let reopened = try dropdown("Preview format", in: window)
             guard find("choice.Rust reqwest", in: reopened.contentView)?.selected == true else {
@@ -242,6 +293,26 @@
             try await key("\u{1b}", 53, in: reopened)
             try await Task.sleep(for: .milliseconds(220))
             guard !reopened.isVisible else { throw fail("Escape") }
+            // Keep the actual panels. A detached window can still draw over another tab.
+            let draft = store.selected?.body
+            try await click("picker.Body type", in: window)
+            let first = try dropdown("Body type", in: window)
+            try await click("choice.None", in: first)
+            guard store.selected?.bodyMode == RequestBodyMode.none, !first.isVisible else {
+                throw fail("Body type did not dismiss after choosing None")
+            }
+            try await click("picker.Body type", in: window)
+            let second = try dropdown("Body type", in: window)
+            try await click("choice.Raw text", in: second)
+            guard store.selected?.bodyMode == .text, store.selected?.body == draft else {
+                throw fail("restore raw text draft")
+            }
+            try await click("tab.Parameters", in: window)
+            guard find("tab.Parameters", in: window.contentView)?.selected == true,
+                !first.isVisible, !second.isVisible
+            else { throw fail("Body type remained over Parameters") }
+            try await click("tab.Body", in: window)
+            print("RILL_DROPDOWN_DISMISSAL_OK return=2 pointer=3 tab=1")
             print("RILL_DROPDOWN_OK arrow=1 pointer=1 optional=1 typeahead=1 scroll=1 escape=1")
             try await click("picker.Body type", in: window)
             return try dropdown("Body type", in: window)

@@ -139,7 +139,7 @@ private struct MessageTools: View {
                     nextOffset = nil
                     index = 0
                 }.disabled((!hasEdits && input.path.isEmpty) || replacing)
-                Button("Copy match") {
+                CopyButton("Copy match") {
                     if let result, let selection {
                         MessageClipboard.copy((result.text as NSString).substring(with: selection))
                     }
@@ -149,7 +149,7 @@ private struct MessageTools: View {
                         MessageClipboard.export("result.txt") { Data(result.text.utf8) }
                     }
                 }.disabled(!ready || result == nil)
-                Button("Copy result") {
+                CopyButton("Copy result") {
                     if let result { MessageClipboard.copy(result.text) }
                 }.disabled(!ready || result == nil)
             }
@@ -323,15 +323,11 @@ private struct MessageTools: View {
     #endif
     private static var pasteboard: NSPasteboard {
         #if DEBUG
-            if RillPreview.isRendering { return previewBoard }
+            if RillPreview.capturing { return previewBoard }
         #endif
         return .general
     }
     private static var pending: Task<Void, Never>?
-    private static var activeWindow: NSWindow? {
-        NSApp.keyWindow ?? NSApp.mainWindow
-            ?? NSApp.windows.first { $0.isVisible && $0.canBecomeMain }
-    }
 
     static func export(_ name: String, bytes: @escaping @Sendable () -> Data) {
         let panel = NSSavePanel()
@@ -350,9 +346,9 @@ private struct MessageTools: View {
     static func copyBytes(_ bytes: @escaping @Sendable () -> Data) {
         // A slow formatter must not overwrite a subsequent Copy action.
         pending?.cancel()
-        let window = activeWindow
+        let feedback = CopyFeedback.source ?? CopyFeedback()
         let revision = pasteboard.changeCount
-        pending = Task { [weak window] in
+        pending = Task {
             let (data, text) = await Task.detached(priority: .userInitiated) {
                 let data = bytes()
                 return (data, String(data: data, encoding: .utf8))
@@ -363,11 +359,11 @@ private struct MessageTools: View {
                 item.setData(data, forType: NSPasteboard.PasteboardType("public.data")),
                 text.map({ item.setString($0, forType: .string) }) ?? true
             else {
-                CopyFeedback.show(false, in: window)
+                feedback.show(false)
                 return
             }
             pasteboard.clearContents()
-            CopyFeedback.show(pasteboard.writeObjects([item]), in: window)
+            feedback.show(pasteboard.writeObjects([item]))
         }
     }
 
@@ -375,7 +371,7 @@ private struct MessageTools: View {
         pending?.cancel()
         pasteboard.clearContents()
         let success = pasteboard.setString(text, forType: .string)
-        CopyFeedback.show(success, in: activeWindow)
+        (CopyFeedback.source ?? CopyFeedback()).show(success)
         return success
     }
 }

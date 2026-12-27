@@ -74,8 +74,10 @@ struct WelcomeView: View {
                             "\(store.workspace.collections.count) collections",
                             systemImage: "folder")
                         Spacer()
-                        Button("Explore the guide") { store.showHelp = true }.buttonStyle(.plain)
-                            .foregroundStyle(RillPalette.accent)
+                        Button("Explore the guide") { store.showHelp = true }.buttonStyle(
+                            RillInlineButtonStyle()
+                        )
+                        .foregroundStyle(RillPalette.accent)
                     }.font(.system(size: 11)).foregroundStyle(.secondary)
                 }.frame(maxWidth: 710, alignment: .leading).padding(40)
                     .frame(maxWidth: .infinity, minHeight: geometry.size.height, alignment: .center)

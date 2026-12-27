@@ -106,7 +106,7 @@ struct CommandExportView: View {
                     "Clients embed bodies up to 1 MiB and disable redirects. CLI binary bodies keep file references; unsupported CLI forms and TLS profiles fail explicitly."
                 ).font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("Copy", systemImage: "doc.on.doc") {
+                CopyButton("Copy", systemImage: "doc.on.doc") {
                     MessageClipboard.copy(output)
                 }.disabled(output.isEmpty)
             }

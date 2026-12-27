@@ -54,14 +54,11 @@ struct HTTPMethodPicker: View {
                 Text(method.rawValue).font(.system(.body, design: .monospaced).bold())
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.down").font(.caption2.bold())
+                RillChevron().font(.caption2.bold())
             }
-            .padding(.horizontal, RillControlSize.standard.inset)
-            .frame(minHeight: RillControlSize.standard.height)
-            .contentShape(Capsule())
             .foregroundStyle(methodColor(method))
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RillButtonStyle())
         .background(methodColor(method).opacity(0.12), in: Capsule())
         .accessibilityLabel("HTTP method")
         .accessibilityValue(method.rawValue)

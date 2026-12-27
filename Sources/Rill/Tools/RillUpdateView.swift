@@ -185,7 +185,7 @@ struct RillUpdateView: View {
                         .textSelection(.enabled)
                 }
             }
-            Button("Copy installed version", systemImage: "doc.on.doc") {
+            CopyButton("Copy installed version", systemImage: "doc.on.doc") {
                 MessageClipboard.copy(RillUpdates.currentTag + " (" + RillVersion.build + ")")
             }.buttonStyle(RillButtonStyle(size: .compact))
             Toggle("Check automatically once a day", isOn: $discovery.automatic)

@@ -16,7 +16,7 @@ struct RillSelect<Value: Hashable>: View {
                 Text(value).font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle)
                     .foregroundStyle(optionColor?(selection) ?? .primary)
                 Spacer(minLength: 0)
-                Image(systemName: "chevron.down")
+                RillChevron()
                     .font(.caption.bold()).foregroundStyle(.secondary)
                     .accessibilityHidden(true)
             }
@@ -43,6 +43,7 @@ struct RillChoiceButton<Value: Hashable, Label: View>: View {
         } label: {
             label()
         }
+        .environment(\.rillExpanded, showing)
         .accessibilityLabel(title)
         .accessibilityHint("Show choices")
         #if DEBUG
@@ -67,7 +68,9 @@ struct RillChoiceList<Value: Hashable>: View {
     var extra: (title: String, action: () -> Void)?
     let maxHeight: CGFloat
     let close: () -> Void
+    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var cursor: Int?
+    @ViewState private var position = ScrollPosition(idType: Int.self)
     @ViewState private var hovered: Int?
     @ViewState private var prefix = ""
     @ViewState private var lastTyped = Date.distantPast
@@ -91,24 +94,24 @@ struct RillChoiceList<Value: Hashable>: View {
             if count == 0 {
                 Text("No options available").foregroundStyle(.secondary).padding(10)
             } else {
-                ScrollViewReader { reader in
-                    RillScrollView {
-                        LazyVStack(spacing: 0) {
-                            ForEach(0..<count, id: \.self) { index in
-                                row(index).id(index)
-                            }
+                // Keyboard navigation and scrollbar dragging share one position. A
+                // type-ahead jump can target a row before the lazy stack creates it.
+                RillScrollView(position: $position) {
+                    LazyVStack(spacing: 0) {
+                        ForEach(0..<count, id: \.self) { index in
+                            row(index)
                         }
                     }
-                    .frame(height: listHeight)
-
-                    .onAppear {
-                        if let selected = options.firstIndex(where: { $0.0 == selection }) {
-                            reader.scrollTo(selected, anchor: .center)
-                        }
+                    .scrollTargetLayout()
+                }
+                .frame(height: listHeight)
+                .onAppear {
+                    if let index = options.firstIndex(where: { $0.0 == selection }) {
+                        position.scrollTo(id: index, anchor: .center)
                     }
-                    .onChange(of: cursor) { _, index in
-                        if let index { reader.scrollTo(index) }
-                    }
+                }
+                .onChange(of: cursor) { _, index in
+                    if let index { position.scrollTo(id: index) }
                 }
             }
         }
@@ -159,8 +162,9 @@ struct RillChoiceList<Value: Hashable>: View {
                 in: RoundedRectangle(cornerRadius: 9)
             )
             .contentShape(Rectangle())
+            .animation(RillMotion.transition(reduceMotion), value: (cursor ?? hovered) == index)
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RillInlineButtonStyle(showsGlass: false))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .onHover { over in
             if over { hovered = index } else if hovered == index { hovered = nil }
@@ -247,7 +251,7 @@ struct RillCheckboxStyle: ToggleStyle {
             .frame(minWidth: 22, minHeight: 22)
             .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RillInlineButtonStyle(showsGlass: false))
         .onHover { hovered = $0 }
         .accessibilityRepresentation { Toggle(configuration).toggleStyle(.checkbox) }
     }
@@ -257,10 +261,8 @@ struct RillSegments<Value: Hashable>: View {
     let title: String
     @Binding var selection: Value
     let options: [(Value, String)]
-    @Namespace private var indicator
     @FocusState private var focused: Value?
     @SwiftUI.Environment(\.layoutDirection) private var direction
-    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         HStack(spacing: 0) {
@@ -272,18 +274,11 @@ struct RillSegments<Value: Hashable>: View {
                         .padding(.horizontal, 8)
                         .frame(maxWidth: .infinity, minHeight: RillControlSize.compact.height)
                         .foregroundStyle(selection == value ? Color.primary : Color.secondary)
-                        .background {
-                            if selection == value {
-                                Color.clear.modifier(
-                                    RillGlassSurface(role: .selection, cornerRadius: 14)
-                                )
-                                .matchedGeometryEffect(id: "segment", in: indicator)
-                            }
-                        }
+                        .rillSelection(selection == value)
                         .padding(.horizontal, 1).padding(.vertical, 3)
                         .contentShape(Rectangle())
                 }
-                .buttonStyle(.plain)
+                .buttonStyle(RillInlineButtonStyle(showsGlass: false))
                 .focused($focused, equals: value)
                 .onMoveCommand { move in
                     guard move == .left || move == .right,
@@ -296,8 +291,9 @@ struct RillSegments<Value: Hashable>: View {
                 }
             }
         }
-        .padding(.horizontal, 2).background(Color.primary.opacity(0.055), in: Capsule())
-        .animation(RillMotion.transition(reduceMotion), value: selection)
+        .padding(.horizontal, 2)
+        .modifier(GlassSelectionGroup(selection: selection))
+        .background { SelectionTrack() }
         .accessibilityRepresentation {
             Picker(title, selection: $selection) {
                 ForEach(options, id: \.0) { value, label in Text(label).tag(value) }

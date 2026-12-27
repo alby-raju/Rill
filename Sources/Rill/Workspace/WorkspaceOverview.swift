@@ -47,7 +47,7 @@ struct WorkspaceOverview: View {
                                         Text("\(counts[group.id]?.count ?? 0) saved")
                                             .foregroundStyle(.secondary).monospacedDigit()
                                     }.contentShape(Rectangle())
-                                }.buttonStyle(.plain)
+                                }.buttonStyle(RillInlineButtonStyle())
                                 RillMenu("Settings") {
                                     CollectionSettingsMenu(store: store, collection: group)
                                 }.rillMenu(size: .compact).fixedSize().disabled(!store.canEdit)
@@ -190,7 +190,7 @@ private struct OverviewRequestRow: View {
                     }
                     Spacer()
                 }.contentShape(Rectangle())
-            }.buttonStyle(.plain)
+            }.buttonStyle(RillInlineButtonStyle())
             RillMenu {
                 Button("Duplicate as draft") { store.duplicateDrafts([request.id]) }
                 Button("Duplicate request") { store.duplicateRequests([request.id]) }

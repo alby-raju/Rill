@@ -19,10 +19,7 @@ typealias ViewState<Value> = SwiftUI.State<Value>
         WindowGroup {
             WorkbenchView().environmentObject(store).environmentObject(spaces)
                 .id(ObjectIdentifier(store)).defaultAppStorage(RillPreview.preferences)
-                // Full screen exposes the window backing beside the sidebar's toolbar.
-                .containerBackground(RillPalette.chrome, for: .window)
-                .toolbarBackground(RillPalette.chrome, for: .windowToolbar)
-                .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
+                .rillWindowChrome()
                 .onAppear {
                     delegate.store = store
                     delegate.updates = discovery
