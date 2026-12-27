@@ -814,6 +814,8 @@ import SwiftUI
                 }
                 if checkingControls, let store = previewStore {
                     switch argument("--ui-state") {
+                    case "rail-actions":
+                        try await verifyRail(in: window, store: store)
                     case "checks-preview":
                         try await verifyChecksAndPreview(in: window, store: store)
                     case "dropdown-edge":

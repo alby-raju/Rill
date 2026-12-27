@@ -1,6 +1,17 @@
 import AppKit
 import SwiftUI
 
+/// Size the host from the pane in one direction only. Autoresizing-mask constraints
+/// from a newly inserted editor must not resize the split or the outer sidebar.
+private final class RequestPaneContainer: NSView {
+    override func layout() {
+        super.layout()
+        if let host = subviews.first, host.frame != bounds {
+            host.frame = bounds
+        }
+    }
+}
+
 /// Fixed native hosting boundaries keep tab-specific intrinsic sizes out of divider layout.
 struct RequestSplitView<Leading: View, Trailing: View>: NSViewControllerRepresentable {
     let vertical: Bool
@@ -12,6 +23,13 @@ struct RequestSplitView<Leading: View, Trailing: View>: NSViewControllerRepresen
 
     func makeNSViewController(context: Context) -> Controller {
         Controller(vertical: vertical, size: size, leading: leading, trailing: trailing)
+    }
+    // The editor's GeometryReader owns this viewport. Otherwise the split's
+    // preferred size can survive a window expansion and leave a blank margin.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsViewController: Controller, context: Context)
+        -> CGSize?
+    {
+        size
     }
     func updateNSViewController(_ controller: Controller, context: Context) {
         controller.leadingHost.rootView = leading
@@ -29,6 +47,9 @@ struct RequestSplitView<Leading: View, Trailing: View>: NSViewControllerRepresen
             trailingHost = NSHostingView(rootView: trailing)
             super.init(nibName: nil, bundle: nil)
             splitView.isVertical = vertical
+            #if DEBUG
+                splitView.identifier = NSUserInterfaceItemIdentifier("rill.request.split")
+            #endif
             splitView.dividerStyle = .thin
             // Seed both hosts before AppKit distributes space or restores a saved divider.
             // preferredThicknessFraction alone doesn't position a newly opened split.
@@ -46,8 +67,9 @@ struct RequestSplitView<Leading: View, Trailing: View>: NSViewControllerRepresen
                         : CGSize(width: size.width, height: half))
                 // Keep Auto Layout inside the hosting view. A tab inserting a native
                 // control must never contribute constraints to the split item itself.
-                let container = NSView(frame: host.frame)
-                host.autoresizingMask = [.width, .height]
+                let container = RequestPaneContainer(frame: host.frame)
+                container.autoresizesSubviews = false
+                host.translatesAutoresizingMaskIntoConstraints = false
                 container.addSubview(host)
                 let child = NSViewController()
                 child.view = container

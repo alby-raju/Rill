@@ -2,7 +2,9 @@
 
 A **request** is a message you send to a server. Its **method** describes the action, its **URL** gives the destination and its **body** holds any data you send. A **response** includes a status code, headers and usually a body.
 
-The home screen fills the area beside the sidebar when all tabs are closed. Open **Library** to return to your requests, **Response history** to compare results or **Environments** to manage variables. **Browse all** opens the full tools list.
+Choose the wave logo at the top left to go Home and keep your tabs open. The grid below it opens **Workspace tools**. The clock opens **Response history**, the play button opens the collection runner and the tray opens **Cookie Manager**. These shortcuts stay visible when you hide Collections. Help and Settings are at the bottom left.
+
+On Home, open **Library** to return to your requests, **Response history** to compare results or **Environments** to manage variables. **Browse all** opens the full tools list.
 
 ![Home screen with request actions, Ask Rill and workspace shortcuts](images/welcome-light.png)
 

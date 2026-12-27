@@ -24,6 +24,33 @@ def load(name):
 
 
 class RepositoryChecks(unittest.TestCase):
+    def test_window_launch_requires_fresh_snapshot_and_interaction_results(self):
+        preview = load("preview_app")
+        with tempfile.TemporaryDirectory() as temporary, patch("sys.stdout", new=io.StringIO()):
+            app = Path(temporary) / "Rill.app"
+            expected = ["CONTAINED", "INTERACTIONS_OK"]
+            captures = []
+
+            def launch(command, check, timeout):
+                self.assertTrue(check)
+                self.assertGreater(timeout, 0)
+                output = command[command.index("--stdout") + 1]
+                snapshot = command[command.index("--ui-snapshot") + 1]
+                self.assertFalse(snapshot.exists())
+                captures.append(snapshot)
+                if len(captures) != 2:
+                    snapshot.write_bytes(b"p" * 1200)
+                output.write_text("CONTAINED" if len(captures) == 3 else " ".join(expected))
+
+            with patch.object(preview.subprocess, "run", side_effect=launch):
+                log, png = preview.capture(app, "selector-layout", [], expected)
+                self.assertIn("INTERACTIONS_OK", log)
+                self.assertEqual(len(png), 1200)
+                for _ in range(2):
+                    with self.assertRaisesRegex(RuntimeError, "Missing interaction"):
+                        preview.capture(app, "selector-layout", [], expected)
+            self.assertEqual(len(set(captures)), 3)
+
     def test_docs_check_excludes_installed_dependencies_but_still_checks_first_party_links(self):
         checker = load("check-docs")
         with tempfile.TemporaryDirectory() as temporary:

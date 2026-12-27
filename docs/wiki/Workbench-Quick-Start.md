@@ -4,7 +4,7 @@ A request tells a server what to do. A response contains its answer. You'll crea
 
 ## Create a local API
 
-1. In Rill's sidebar open **Workspace tools → Sessions and testing → Local Mocks**.
+1. Choose the grid below the Rill logo to open **Workspace tools → Sessions and testing → Local Mocks**.
 2. Choose **New project**. Leave **Port** at `0` so Rill picks an available port.
 3. Under **Routes**, choose **Add route**. Keep **GET**, replace the path with `/health` and set **Status** to `200`. In the **Response** body, enter `{"ok":true}`.
 4. Choose **Start**. When you see **Listening**, choose **Copy URL**, then **Done**. The server keeps running.

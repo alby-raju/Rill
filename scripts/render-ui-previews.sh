@@ -43,6 +43,8 @@ states = [
     ("tls-profiles", "light", 1050),
     ("control-sizes", "light", 1050),
     ("control-clicks", "dark", 1440),
+    ("rail-actions", "dark", 1440),
+    ("rail-actions", "light", 1050),
     ("checks-preview", "dark", 1440),
     ("checks-preview", "light", 1050),
     ("response-copy", "dark", 1440),
@@ -119,7 +121,23 @@ elif mode == "--services":
         ("environment-editor", "light", 1050),
     ]
 elif mode == "--selectors":
-    states = [state for state in states if state[0].startswith("selector-")]
+    sys.path.insert(0, str(root / "scripts"))
+    from preview_app import capture, preview_app
+
+    # A bare executable can start with activation prohibited on hosted Macs.
+    # Use the same app launch path as the split-pane checks for keyboard focus.
+    with preview_app(executable) as app:
+        for state, theme, width in states:
+            if not state.startswith("selector-"):
+                continue
+            log, png = capture(
+                app, state,
+                ["--ui-appearance", theme, "--ui-width", str(width), "--ui-height", "700"],
+                [f"RILL_SELECTOR_CONTAINED state={state} ", f"RILL_SELECTOR_INTERACTIONS_OK state={state}\n"],
+            )
+            (destination / f"{state}-{theme}.png").write_bytes(png)
+            print(log)
+    sys.exit(0)
 for state, theme, width in states:
     name = (
         {"response-passed": "workbench-dark", "empty": "welcome-light"}[state]
@@ -142,7 +160,7 @@ for state, theme, width in states:
             "700" if state.startswith("selector-") else "750" if mode == "--services" else "920",
             *(["--ui-layout", "horizontal"] if state == "form" else []),
             *(["--ui-layout", "vertical"] if state in ("control-clicks","auth-collection") else []),
-            *(["--ui-layout", "horizontal" if width == 1050 else "vertical"] if state == "checks-preview" else []),
+            *(["--ui-layout", "horizontal" if width == 1050 else "vertical"] if state in ("checks-preview", "rail-actions") else []),
             *(
                 ["--ui-window-preview", "yes"]
                 if mode in ("--screenshots", "--services")

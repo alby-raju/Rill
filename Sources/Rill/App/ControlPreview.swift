@@ -92,9 +92,75 @@
             && CommandLine.arguments.contains(
                 where: [
                     "control-clicks", "collection-actions", "method-colors", "tls-dropdown",
-                    "dropdown-edge", "checks-preview", "preview-format",
+                    "dropdown-edge", "checks-preview", "preview-format", "rail-actions",
                 ]
                 .contains)
+
+        static func verifyRail(in window: NSWindow, store: WorkbenchStore) async throws {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            try await Task.sleep(for: .milliseconds(300))
+            guard let request = store.selected else { throw fail("missing test request") }
+            guard let root = window.contentView else { throw fail("missing window") }
+            func editorSplit(_ view: NSView) -> NSSplitView? {
+                if view.identifier?.rawValue == "rill.request.split" { return view as? NSSplitView }
+                for child in view.subviews {
+                    if let match = editorSplit(child) { return match }
+                }
+                return nil
+            }
+            let original = root.bounds.size
+            for size in [
+                CGSize(width: 1050, height: 700), CGSize(width: 1440, height: 920), original,
+            ] {
+                window.setContentSize(size)
+                try await Task.sleep(for: .milliseconds(350))
+                root.layoutSubtreeIfNeeded()
+                guard let split = editorSplit(root), let last = split.arrangedSubviews.last else {
+                    throw fail("missing editor split")
+                }
+                for pane in split.arrangedSubviews {
+                    guard pane.subviews.first?.frame == pane.bounds else {
+                        throw fail("editor content did not follow the resized pane")
+                    }
+                }
+                let frame = last.convert(last.bounds, to: root)
+                let footer = root.isFlipped ? root.bounds.maxY - frame.maxY : frame.minY
+                guard abs(frame.maxX - root.bounds.maxX) <= 2, (24...52).contains(footer) else {
+                    throw fail("response frame \(frame) in \(root.bounds.size) window")
+                }
+            }
+            print("RILL_RAIL_RESIZE_OK")
+            let tabs = store.editor.openTabs
+            try await click("rail.home", in: window)
+            guard store.selection == nil, store.editor.openTabs == tabs else {
+                throw fail("Home must keep the open tabs")
+            }
+            store.selection = request.id
+            try await Task.sleep(for: .milliseconds(300))
+            let sheets: [(String, ReferenceWritableKeyPath<WorkbenchStore, Bool>)] = [
+                ("tools", \.showToolBrowser), ("history", \.showHistory), ("runner", \.showRunner),
+                ("cookies", \.showCookies), ("help", \.showHelp),
+            ]
+            for (name, flag) in sheets {
+                try await click("rail." + name, in: window)
+                guard store[keyPath: flag], window.attachedSheet != nil else {
+                    throw fail("rail did not open " + name)
+                }
+                store[keyPath: flag] = false
+                for _ in 0..<50 where window.attachedSheet != nil {
+                    try await Task.sleep(for: .milliseconds(40))
+                }
+                guard window.attachedSheet == nil else { throw fail("sheet remained open") }
+            }
+            try await click("rail.settings", in: window)
+            guard store.settingsSection == .general else { throw fail("rail Settings") }
+            store.closeSettings()
+            guard store.selected == request, store.editor.openTabs == tabs else {
+                throw fail("rail changed the current request")
+            }
+            print("RILL_RAIL_OK home tools history runner cookies help settings retained-tabs")
+        }
 
         static func find(_ name: String, in root: NSView?) -> ControlProbe.Marker? {
             guard let root else { return nil }
