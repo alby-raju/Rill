@@ -185,9 +185,13 @@ struct ChatHistoryView: View {
     private var controls: some View {
         VStack(alignment: .leading, spacing: 7) {
             HStack {
-                Toggle("Save chats", isOn: Binding(get: { library.saving }, set: library.setSaving))
-                    .toggleStyle(.switch).controlSize(.small)
-                    .rillControlProbe("history.chat.toggle")
+                // Swift 6.2 can crash compiling a direct actor-isolated setter reference.
+                Toggle(
+                    "Save chats",
+                    isOn: Binding(get: { library.saving }, set: { library.setSaving($0) })
+                )
+                .toggleStyle(.switch).controlSize(.small)
+                .rillControlProbe("history.chat.toggle")
                 Spacer()
                 Button("Clear history…", systemImage: "trash") { clearing = true }
                     .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
