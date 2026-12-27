@@ -225,7 +225,7 @@ struct LiveRequestPreview: View {
                     Button("Export…", systemImage: "square.and.arrow.up") {
                         MessageClipboard.export("preview.txt") { Data(content.text.utf8) }
                     }
-                    Button("Copy", systemImage: "doc.on.doc") {
+                    CopyButton("Copy", systemImage: "doc.on.doc") {
                         MessageClipboard.copy(content.text)
                     }.disabled(content.text.isEmpty)
                 }

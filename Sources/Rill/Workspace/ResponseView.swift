@@ -27,7 +27,11 @@ struct ResponseView: View {
                     Text("Following the request…").font(.callout).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let exchange {
-                if !compact { validationBanner(exchange) }
+                if !compact {
+                    validationBanner(exchange)
+                        .padding(.top, workbench ? 12 : 8)
+                        .padding(.bottom, workbench ? 12 : 4)
+                }
                 HStack(spacing: 0) {
                     RillTabs(
                         titles: ["Body", "Headers", "Checks", "Request", "Timeline"]
@@ -133,6 +137,13 @@ struct ResponseView: View {
             }
         }
         #if DEBUG
+            .onAppear {
+                if RillPreview.layoutReview && workbench {
+                    section = "Preview"
+                } else if RillPreview.interactive && workbench {
+                    section = RillPreview.glassReview ? "Preview" : "Headers"
+                }
+            }
             .onReceive(RillPreview.responseSections) { section = $0 }
             .onReceive(RillPreview.responseFormatting) { pretty = $0 }
         #endif
@@ -151,7 +162,7 @@ struct ResponseView: View {
                         section = "Checks"
                     } label: {
                         validationBanner(exchange, compact: true)
-                    }.buttonStyle(.plain).layoutPriority(1).help("Review checks")
+                    }.buttonStyle(RillInlineButtonStyle()).layoutPriority(1).help("Review checks")
                 } else {
                     validationBanner(exchange, compact: true).layoutPriority(1)
                 }
@@ -202,7 +213,7 @@ struct ResponseView: View {
             if let link = MessageLink.find(in: field.value, baseURL: exchange.url).first {
                 linkButton(link.url, exchange)
             }
-            Button {
+            CopyButton(beside: true) {
                 MessageClipboard.copy(field.value)
             } label: {
                 Image(systemName: "doc.on.doc")
@@ -270,7 +281,7 @@ struct ResponseView: View {
                 store.responseLinkMenu($0, for: exchange)
             }
             if copyHeaders {
-                Button("Copy all", systemImage: "doc.on.doc") {
+                CopyButton("Copy all", systemImage: "doc.on.doc") {
                     MessageClipboard.copy(exchange.responseHeaderFieldsText)
                 }
                 .buttonStyle(RillButtonStyle(size: .compact))
@@ -324,6 +335,7 @@ struct ResponseView: View {
         } label: {
             Image(systemName: "ellipsis.circle")
         }.rillMenu(size: .compactIcon)
+            .rillControlProbe("copy.menu")
             .help("Copy or export message details including response values").accessibilityLabel(
                 "Copy request or response")
     }
@@ -338,7 +350,7 @@ struct ResponseView: View {
                 Image(systemName: "magnifyingglass")
             }.keyboardShortcut("f", modifiers: [.command, .option]).help("Find in response (⌥⌘F)")
                 .accessibilityLabel("Find in response")
-            Button {
+            CopyButton {
                 copyBody(exchange, formatted: pretty)
             } label: {
                 Label("Copy", systemImage: "doc.on.doc")
@@ -391,8 +403,7 @@ struct ResponseView: View {
         )
         .padding(.horizontal, 10).padding(.vertical, compact ? 4 : 6)
         .background(color.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
-        .padding(.horizontal, compact ? 0 : 16).padding(.top, compact ? 0 : 8).padding(
-            .bottom, compact ? 0 : 4)
+        .padding(.horizontal, compact ? 0 : RillSpacing.section)
     }
 
     private func copyBody(_ exchange: Exchange, formatted: Bool) {

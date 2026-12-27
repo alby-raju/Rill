@@ -8,9 +8,27 @@ import SwiftUI
 
 /// Debug-only, synthetic visual QA. Release builds never interpret preview arguments.
 @MainActor enum RillPreview {
+    #if DEBUG
+        // Finder launches this separate review bundle without snapshot arguments.
+        // Keep it on the synthetic store even when relaunched or opened in a new window.
+        static let layoutReview =
+            capturing
+            ? argument("--ui-state") == "response-layout"
+            : Bundle.main.bundleIdentifier == "app.rill.workbench.preview.layout"
+        static let glassReview =
+            Bundle.main.bundleIdentifier == "app.rill.workbench.preview.glass"
+            || Bundle.main.bundleIdentifier == "app.rill.workbench.preview.menus"
+        static let interactive =
+            (layoutReview || glassReview
+                || Bundle.main.bundleIdentifier == "app.rill.workbench.preview")
+            && !capturing
+        static var capturing: Bool {
+            argument("--ui-state") != nil && argument("--ui-snapshot") != nil
+        }
+    #endif
     static var isRendering: Bool {
         #if DEBUG
-            return argument("--ui-state") != nil && argument("--ui-snapshot") != nil
+            return interactive || capturing
         #else
             return false
         #endif
@@ -38,7 +56,24 @@ import SwiftUI
     static func makeStore() -> WorkbenchStore {
         if InstallationCheck.enabled { return InstallationCheck.makeStore() }
         #if DEBUG
-            if let state = argument("--ui-state"), argument("--ui-snapshot") != nil {
+            if interactive || layoutReview || checkingClipboard {
+                let store = WorkbenchStore(preview: "response-passed", preferences: preferences)
+                previewStore = store
+                if capturing, let layout = argument("--ui-layout") {
+                    preferences.set(layout, forKey: "requestLayout")
+                }
+                store.workspace.name = "Preview"
+                store.response?.headers = [
+                    Field(name: "Content-Type", value: "application/json"),
+                    Field(name: "Cache-Control", value: "public, max-age=30"),
+                    Field(name: "Content-Encoding", value: "br"),
+                    Field(name: "X-Request-Id", value: "rill-demo-42"),
+                    Field(name: "Vary", value: "Accept-Encoding"),
+                    Field(name: "Vary", value: "Origin"),
+                ]
+                return store
+            }
+            if let state = argument("--ui-state"), capturing {
                 let store = WorkbenchStore(
                     preview: ["blank", "intro"].contains(state) ? "empty" : state,
                     preferences: preferences)
@@ -125,6 +160,7 @@ import SwiftUI
     }
     static var section: String {
         #if DEBUG
+            if layoutReview { return "Checks" }
             if argument("--ui-snapshot") != nil {
                 switch argument("--ui-state") {
                 case "response-failed", "response-passed", "response-unchecked", "checks-preview":
@@ -165,6 +201,14 @@ import SwiftUI
                 let previewHeight = argument("--ui-height").flatMap(Double.init) ?? 920
                 window.setContentSize(
                     NSSize(width: max(1050, compact), height: max(700, previewHeight)))
+                if argument("--ui-state") == "glass-transition"
+                    || argument("--ui-state") == "tabs-menu-close"
+                    || layoutReview
+                {
+                    window.makeKeyAndOrderFront(nil)
+                    NSApplication.shared.activate(ignoringOtherApps: true)
+                    try await Task.sleep(for: .milliseconds(250))
+                }
                 if argument("--ui-state") == "fullscreen" {
                     window.makeKeyAndOrderFront(nil)
                     NSApplication.shared.activate(ignoringOtherApps: true)
@@ -598,6 +642,9 @@ import SwiftUI
                         captureWindow = try await verifyEdge(in: window)
                     case "collection-actions":
                         captureWindow = try await verifyCollectionActions(in: window, store: store)
+                    case "preview-format":
+                        captureWindow = try await verifyDropdown(
+                            "Preview format", in: window, store: store)
                     case "method-colors", "tls-dropdown":
                         let method = argument("--ui-state") == "method-colors"
                         captureWindow = try await verifyDropdown(
@@ -638,6 +685,10 @@ import SwiftUI
                     config.height = Int(own.frame.height)
                     config.showsCursor = false
                     config.ignoreShadowsSingleWindow = true
+                    if argument("--ui-state") == "glass-transition" {
+                        requestSections.send("Body")
+                        try await Task.sleep(for: .milliseconds(95))
+                    }
                     let captured = try await SCScreenshotManager.captureImage(
                         contentFilter: SCContentFilter(desktopIndependentWindow: own),
                         configuration: config)
@@ -847,6 +898,11 @@ import SwiftUI
             let minimum: CGFloat = vertical ? 350 : min(140, extent * 0.35)
             let responseMinimum: CGFloat = vertical ? 350 : min(180, extent * 0.4)
             let maximum = extent - split.dividerThickness - responseMinimum
+            let midpoint = (extent - split.dividerThickness) / 2
+            guard abs(position() - midpoint) <= 2 else {
+                fputs("Uneven default split: \(position()) vs \(midpoint)\n", stderr)
+                throw CocoaError(.coderInvalidValue)
+            }
             guard maximum - minimum >= 10 else {
                 fputs("Resize fixture viewport too small: \(split.bounds.size)\n", stderr)
                 throw CocoaError(.coderInvalidValue)
@@ -855,7 +911,9 @@ import SwiftUI
                 minimum + (maximum - minimum) * 0.3,
                 minimum + (maximum - minimum) * 0.7,
             ]
-            print("RILL_TAB_RESIZE_VIEWPORT size=\(split.bounds.size) targets=\(targets)")
+            print(
+                "RILL_TAB_RESIZE_VIEWPORT size=\(split.bounds.size) initial=\(position()) targets=\(targets)"
+            )
             var count = 0
             guard let store = previewStore, let request = store.selected else {
                 throw CocoaError(.coderInvalidValue)

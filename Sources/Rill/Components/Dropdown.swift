@@ -44,9 +44,11 @@ private struct DropdownAnchor<Panel: View>: NSViewRepresentable {
             let surface = DropdownWindow()
             let close: () -> Void = { [weak anchor] in anchor?.dismiss() }
             let content = panel(maxHeight, close)
+                .environment(\.menuOrigin, CopyFeedback(anchor))
                 .foregroundStyle(Color.primary)
                 .tint(RillPalette.accent)
-                .modifier(RillGlassSurface(cornerRadius: 16))
+                .modifier(RillGlassSurface(role: .menu, cornerRadius: 16))
+                .modifier(DropdownReveal(motion: surface.motion, sheet: useSheet))
                 .onExitCommand { close() }
             surface.appearance = owner.effectiveAppearance
             let host = NSHostingController(rootView: content)
@@ -57,6 +59,9 @@ private struct DropdownAnchor<Panel: View>: NSViewRepresentable {
             let origin = NSPoint(
                 x: max(visible.minX, min(trigger.minX, visible.maxX - width)),
                 y: max(visible.minY, top - height))
+            // The right edge of the screen can push the list left of the button.
+            surface.motion.pivot = UnitPoint(
+                x: min(1, max(0, (trigger.midX - origin.x) / max(width, 1))), y: 0)
             surface.contentViewController = host
             surface.setFrame(
                 NSRect(origin: origin, size: NSSize(width: width, height: height)), display: false)
@@ -68,6 +73,7 @@ private struct DropdownAnchor<Panel: View>: NSViewRepresentable {
             } else {
                 owner.addChildWindow(surface, ordered: .above)
                 surface.makeKeyAndOrderFront(nil)
+                surface.reveal()
             }
             anchor.observe(owner)
         }
@@ -118,7 +124,12 @@ private struct DropdownAnchor<Panel: View>: NSViewRepresentable {
                 return trigger && event.type == .leftMouseDown ? nil : event
             }
         }
-        func windowDidResignKey(_ notification: Notification) { dismiss() }
+        func windowDidResignKey(_ notification: Notification) {
+            // AppKit can temporarily resign a sheet while attaching it or switching apps.
+            // Only transient child panels should disappear on loss of key status.
+            guard panel?.sheetParent == nil else { return }
+            dismiss()
+        }
         @objc private func ownerChanged(_ notification: Notification) { dismiss() }
         func dismiss() {
             guard let panel else { return }
@@ -134,6 +145,8 @@ private struct DropdownAnchor<Panel: View>: NSViewRepresentable {
                 let owner = panel.parent
                 let restore = panel.isKeyWindow
                 owner?.removeChildWindow(panel)
+                // The action can replace the trigger's entire view hierarchy. A detached
+                // panel must be offscreen before that happens, even if animations stop.
                 panel.orderOut(nil)
                 if restore { owner?.makeKey() }
             }
@@ -143,16 +156,48 @@ private struct DropdownAnchor<Panel: View>: NSViewRepresentable {
     }
 }
 
+/// Transform the live glass and its contents together. The native window and
+/// scroll viewport keep their final size throughout the transition.
+@Observable @MainActor private final class DropdownMotion {
+    var pivot = UnitPoint.top
+    var expanded = false
+}
+
+private struct DropdownReveal: ViewModifier {
+    let motion: DropdownMotion
+    let sheet: Bool
+    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        let open = sheet || !RillMotion.enabled(reduceMotion) || motion.expanded
+        content
+            .scaleEffect(x: open ? 1 : 0.82, y: open ? 1 : 0.68, anchor: motion.pivot)
+            // A zero-opacity control cannot receive focus when the panel first opens.
+            .opacity(open ? 1 : 0.08)
+    }
+}
+
 private final class DropdownWindow: NSPanel {
+    let motion = DropdownMotion()
+
     init() {
         super.init(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
         isReleasedWhenClosed = false
         isOpaque = false
         backgroundColor = .clear
-        hasShadow = true
+        // The standard borderless panel shadow draws a square outside the glass.
+        if #available(macOS 26.0, *) { hasShadow = false } else { hasShadow = true }
         animationBehavior = .none
         worksWhenModal = true
     }
     override var canBecomeKey: Bool { true }
+
+    func reveal() {
+        // Commit the collapsed state before animating the first visible frame.
+        DispatchQueue.main.async { [weak self] in
+            guard let self, self.parent != nil else { return }
+            withAnimation(.spring(duration: 0.24, bounce: 0.04)) { self.motion.expanded = true }
+        }
+    }
 
 }

@@ -10,42 +10,52 @@ struct ResponseChecksEditor: View {
 
     var body: some View {
         GeometryReader { viewport in
+            // Keep one set of bound fields as the divider moves. A short, wide pane
+            // can still fit the checks inline when there isn't room for two rows.
             let wide = viewport.size.width >= 640
+            let inline = wide && viewport.size.height < 228
+            let regular = viewport.size.height >= (wide ? 160 : 284)
+            let roomy = regular && viewport.size.height >= 248
+            let spacing: CGFloat = roomy ? RillSpacing.section : 12
+            let size: RillControlSize = regular ? .standard : .compact
             let layout =
-                wide
-                ? AnyLayout(HStackLayout(alignment: .bottom, spacing: 12))
-                : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
+                inline
+                ? AnyLayout(HStackLayout(alignment: .bottom, spacing: spacing))
+                : AnyLayout(VStackLayout(alignment: .leading, spacing: spacing))
             ViewThatFits(in: .vertical) {
-                VStack(alignment: .leading, spacing: 12) {
-                    if !wide || viewport.size.height >= 140 {
-                        HStack(spacing: RillSpacing.controls) {
+                VStack(alignment: .leading, spacing: spacing) {
+                    if !inline || viewport.size.height >= 140 {
+                        HStack(alignment: .firstTextBaseline, spacing: RillSpacing.controls) {
                             Image(systemName: "checkmark.seal")
                                 .foregroundStyle(RillPalette.info).accessibilityHidden(true)
-                            Text("Response checks").font(.headline)
-                                .accessibilityAddTraits(.isHeader)
-                            if wide { hint }
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text("Response checks").font(.headline)
+                                    .accessibilityAddTraits(.isHeader)
+                                if regular { hint }
+                            }
+                            if inline && !regular { hint }
                         }
                     }
                     layout {
-                        numbers.frame(width: wide ? 268 : nil)
+                        numbers.frame(width: inline ? 268 : nil)
                         HStack(alignment: .bottom, spacing: RillSpacing.controls) {
                             VStack(alignment: .leading, spacing: 6) {
                                 fieldTitle("Response body contains")
-                                matchField.rillControlProbe("checks.match")
+                                matchField(size: size).rillControlProbe("checks.match")
                             }
                             expandButton("Expand…")
                         }
                     }
-                    if !wide { hint }
+                    if !regular && !inline { hint }
                 }
-                .padding(12).frame(maxWidth: .infinity, alignment: .leading).rillToolPanel()
+                .padding(spacing).frame(maxWidth: .infinity, alignment: .leading).rillToolPanel()
 
                 // A very short pane still offers the full editor without moving the divider.
                 expandButton("Edit response checks…")
             }
-            .padding(.horizontal, RillSpacing.section).padding(.vertical, 10)
+            .padding(.horizontal, RillSpacing.section).padding(.vertical, roomy ? 14 : 10)
+            .rillControls(size: size)
         }
-        .rillControls(size: .compact)
         .sheet(isPresented: $expanded) { editor }
     }
 
@@ -58,7 +68,7 @@ struct ResponseChecksEditor: View {
         Text(title).font(.callout.weight(.medium))
     }
 
-    @ViewBuilder private var matchField: some View {
+    @ViewBuilder private func matchField(size: RillControlSize) -> some View {
         // A single-line field would conceal everything after the first line break.
         if let newline = request.bodyContains.firstIndex(where: \.isNewline) {
             Button {
@@ -71,12 +81,12 @@ struct ResponseChecksEditor: View {
                     Label("Multiline", systemImage: "text.alignleft")
                         .font(.caption).foregroundStyle(.secondary).fixedSize()
                 }
-                .padding(.horizontal, RillControlSize.compact.inset)
-                .frame(minHeight: RillControlSize.compact.height)
+                .padding(.horizontal, size.inset)
+                .frame(minHeight: size.height)
                 .modifier(RillFieldSurface(focused: false))
                 .contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(RillInlineButtonStyle())
             .accessibilityLabel("Edit multiline response body match")
         } else {
             TextField("Text to match", text: $request.bodyContains)

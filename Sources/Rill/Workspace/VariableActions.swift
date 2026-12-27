@@ -34,7 +34,7 @@ struct VariableActions: View {
                 .help("Back")
             Text("{{\(name)}}").font(.headline).lineLimit(1)
             Spacer()
-            Button("Copy reference") {
+            CopyButton("Copy reference") {
                 MessageClipboard.copy("{{" + name + "}}")
             }
         }

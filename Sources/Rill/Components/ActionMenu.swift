@@ -1,5 +1,9 @@
 import SwiftUI
 
+extension EnvironmentValues {
+    @Entry var menuOrigin: CopyFeedback?
+}
+
 private extension EnvironmentValues {
     @Entry var rillMenuSize = RillControlSize.standard
     @Entry var menuPages: Binding<[AnyView]>?
@@ -39,12 +43,12 @@ struct RillMenu<Content: View, Label: View>: View {
                 HStack(spacing: 6) {
                     label()
                     if !size.isIcon {
-                        Image(systemName: "chevron.down").font(.caption.bold())
-                            .foregroundStyle(.secondary).accessibilityHidden(true)
+                        RillChevron().font(.caption.bold()).foregroundStyle(.secondary)
                     }
                 }
             }
             .buttonStyle(RillButtonStyle(emphasis: size.isIcon ? .quiet : .secondary, size: size))
+            .environment(\.rillExpanded, showing)
             .accessibilityHint("Show actions")
             .rillDropdown(isPresented: $showing) { limit, close in
                 ActionList(limit: limit, close: close, content: content)
@@ -149,14 +153,17 @@ private struct MenuRowStyle: PrimitiveButtonStyle {
     var submenu = false
     @Namespace private var id
     @SwiftUI.Environment(\.isEnabled) private var enabled
+    @SwiftUI.Environment(\.menuOrigin) private var origin
     @SwiftUI.Environment(\.menuCursor) private var cursor
+    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var hovered = false
 
     func makeBody(configuration: Configuration) -> some View {
         let action = MenuAction(id: id, submenu: submenu) {
             close?()
-            configuration.trigger()
+            CopyFeedback.$source.withValue(origin) { configuration.trigger() }
         }
+        let highlighted = enabled && (hovered || cursor == id)
         return Button(action: action.perform) {
             configuration.label
                 .font(.body.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading)
@@ -166,13 +173,15 @@ private struct MenuRowStyle: PrimitiveButtonStyle {
                     maxWidth: .infinity, minHeight: RillControlSize.standard.height,
                     alignment: .leading
                 )
-                .background(
-                    Color.primary.opacity(enabled && (hovered || cursor == id) ? 0.09 : 0),
-                    in: RoundedRectangle(cornerRadius: 9)
-                )
+                .background {
+                    RoundedRectangle(cornerRadius: 9)
+                        .fill(Color.primary.opacity(highlighted ? 0.12 : 0))
+                        .scaleEffect(x: highlighted ? 1 : 0.96, y: highlighted ? 1 : 0.8)
+                        .animation(RillMotion.transition(reduceMotion), value: highlighted)
+                }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RillInlineButtonStyle(showsGlass: false))
         .onHover { hovered = $0 }
         .preference(key: MenuActionsKey.self, value: enabled ? [action] : [])
         .id(id)

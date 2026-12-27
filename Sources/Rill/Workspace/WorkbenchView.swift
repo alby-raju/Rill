@@ -44,8 +44,11 @@ struct WorkbenchView: View {
                 .background(SplitAutosave(name: "rill.sidebar", vertical: true))
         } detail: {
             VStack(spacing: 0) {
-                topbar
-                if !store.editor.openTabs.isEmpty { tabbar }
+                VStack(spacing: 0) {
+                    topbar
+                    if !store.editor.openTabs.isEmpty { tabbar }
+                }
+                .background { NavigationBackdrop().ignoresSafeArea(edges: .top) }
                 Divider()
                 if let request = store.selected {
                     RequestEditor(
@@ -96,10 +99,10 @@ struct WorkbenchView: View {
                                 reduceMotion
                                     ? .identity
                                     : .opacity.combined(
-                                        with: .scale(scale: 0.98, anchor: .topTrailing)))
+                                        with: .scale(scale: 0.84, anchor: .topTrailing)))
                         }
                     }
-                    .animation(reduceMotion ? nil : .smooth(duration: 0.18), value: selector)
+                    .animation(RillMotion.selection(reduceMotion), value: selector)
                 }
         }
         #if DEBUG
@@ -108,7 +111,6 @@ struct WorkbenchView: View {
         #endif
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .rillControls()
-        .background(RillPalette.chrome.ignoresSafeArea(edges: .top))
         .disabled(store.loading || store.importing || store.closing)
         .overlay {
             if showingLaunch {
@@ -205,7 +207,7 @@ struct WorkbenchView: View {
                     } label: {
                         Image(systemName: "xmark.circle.fill")
                     }
-                    .buttonStyle(.plain).accessibilityLabel("Clear search")
+                    .buttonStyle(RillInlineButtonStyle()).accessibilityLabel("Clear search")
                 }
             }
             .font(.callout).padding(.horizontal, RillControlSize.standard.inset)
@@ -305,7 +307,12 @@ struct WorkbenchView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }.buttonStyle(RillButtonStyle(emphasis: .quiet))
             }.padding(12)
-        }.background(Color(nsColor: .windowBackgroundColor), ignoresSafeAreaEdges: [])
+        }
+        .background {
+            if #unavailable(macOS 26.0) {
+                Color(nsColor: .windowBackgroundColor).ignoresSafeArea(.container, edges: [])
+            }
+        }
     }
     private func openPendingTool() {
         guard let tool = pendingTool else { return }
@@ -501,7 +508,7 @@ struct WorkbenchView: View {
                                 .padding(.trailing, store.editor.pinnedTabs.contains(id) ? 12 : 8)
                                 .frame(minHeight: 36)
                                 .contentShape(Rectangle())
-                            }.buttonStyle(.plain)
+                            }.buttonStyle(RillInlineButtonStyle(showsGlass: false))
                             if !store.editor.pinnedTabs.contains(id) {
                                 Button {
                                     store.closeTab(id)
@@ -513,11 +520,7 @@ struct WorkbenchView: View {
                             }
                         }.font(.callout.weight(.medium))
                             .padding(.trailing, store.editor.pinnedTabs.contains(id) ? 0 : 4)
-                            .background {
-                                if store.selection == id {
-                                    Color.clear.modifier(RillGlassSurface(role: .selection))
-                                }
-                            }
+                            .rillSelection(store.selection == id)
                             .overlay(
                                 RequestTabMenu(
                                     request: store.editor.request(id, in: store.workspace) != nil,
@@ -541,6 +544,7 @@ struct WorkbenchView: View {
                                 store.selection == id ? .isSelected : [])
                     }
                 }.padding(.horizontal, 16).padding(.bottom, 6)
+                    .modifier(GlassSelectionGroup(selection: store.selection, radius: 18))
             }.onChange(of: store.selection, initial: true) { _, id in
                 if let id { proxy.scrollTo(id, anchor: nil) }
             }
@@ -548,7 +552,6 @@ struct WorkbenchView: View {
         // A horizontal lazy stack otherwise competes with the editor for vertical
         // space. Reserve one compact control, 4 pt above and below, and a 6 pt gap.
         .frame(height: RillControlSize.compact.height + 14)
-        .background(RillPalette.chrome, ignoresSafeAreaEdges: [])
     }
     private var topbar: some View {
         HStack {
@@ -577,7 +580,9 @@ struct WorkbenchView: View {
             .help("Cookie Manager").accessibilityLabel("Cookie Manager")
             Divider().frame(height: 20)
             EnvironmentSwitcher { selector = selector == .environment ? nil : .environment }
+                .environment(\.rillExpanded, selector == .environment)
             RequestLayoutSelector { selector = selector == .layout ? nil : .layout }
+                .environment(\.rillExpanded, selector == .layout)
                 .focusable()
                 .focused($layoutFocused)
                 .onChange(of: selector) { previous, current in
@@ -593,7 +598,6 @@ struct WorkbenchView: View {
             }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .icon)).help("Find request (⌘K)")
                 .accessibilityLabel("Find request")
         }.padding(.horizontal, 20).padding(.vertical, 9)
-            .background(RillPalette.chrome, ignoresSafeAreaEdges: [])
     }
 }
 private struct SidebarCollectionRow: View {
@@ -611,7 +615,7 @@ private struct SidebarCollectionRow: View {
                     .font(.system(size: 10, weight: .semibold))
                     .frame(width: 20, height: 28).contentShape(Rectangle())
             }
-            .buttonStyle(.plain)
+            .buttonStyle(RillInlineButtonStyle())
             .accessibilityLabel((expanded ? "Collapse " : "Expand ") + collection.name)
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             HStack(spacing: 8) {
@@ -860,6 +864,7 @@ struct RequestEditor: View {
                     || (requestLayout == "automatic" && geometry.size.width >= 1050)
                 RequestSplitView(
                     vertical: horizontal,
+                    size: geometry.size,
                     leadingMinimum: horizontal ? 350 : min(140, geometry.size.height * 0.35),
                     trailingMinimum: horizontal ? 350 : min(180, geometry.size.height * 0.4),
                     leading: paneStyle(boundedPane { composition }),

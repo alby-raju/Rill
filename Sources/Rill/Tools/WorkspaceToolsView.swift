@@ -143,7 +143,7 @@ struct WorkspaceToolsView: View {
                             self.error = error.localizedDescription
                         }
                     }.disabled(!shareURL.isEmpty)
-                    Button("Copy token", systemImage: "doc.on.doc") {
+                    CopyButton("Copy token", systemImage: "doc.on.doc") {
                         MessageClipboard.copy(token)
                     }.disabled(token.isEmpty)
                     Spacer()

@@ -118,7 +118,7 @@ struct CollectionEditor: View {
                 }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(.plain)
+        .buttonStyle(RillInlineButtonStyle())
         .accessibilityLabel(title.capitalized)
         .accessibilityAddTraits(selected ? .isSelected : [])
         .help(title.capitalized)

@@ -11,13 +11,16 @@ struct SelectionRow: View {
     var action: () -> Void
     @FocusState private var focused: Bool
     @ViewState private var hovered = false
+    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
                 Image(systemName: icon).foregroundStyle(RillPalette.accent).frame(width: 22)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.system(size: 14, weight: .medium)).lineLimit(2)
-                    if !detail.isEmpty { Text(detail).font(.callout).foregroundStyle(.secondary) }
+                    if !detail.isEmpty {
+                        Text(detail).font(.callout).foregroundStyle(.primary.opacity(0.86))
+                    }
                 }
                 Spacer(minLength: 10)
                 if selected {
@@ -34,16 +37,19 @@ struct SelectionRow: View {
                     in: RoundedRectangle(cornerRadius: 8)
                 )
                 .contentShape(Rectangle())
-        }.buttonStyle(.plain).focusEffectDisabled().focused($focused)
-            .onAppear { if focusOnAppear { focused = true } }
-            .overlay(
-                RoundedRectangle(cornerRadius: 8).strokeBorder(
-                    focused ? RillPalette.accent : .clear, lineWidth: 1.5
-                )
-                .allowsHitTesting(false)
+        }.buttonStyle(RillInlineButtonStyle(showsGlass: false)).focusEffectDisabled().focused(
+            $focused
+        )
+        .onAppear { if focusOnAppear { focused = true } }
+        .overlay(
+            RoundedRectangle(cornerRadius: 8).strokeBorder(
+                focused ? RillPalette.accent : .clear, lineWidth: 1.5
             )
-            .onHover { hovered = $0 }.help(title).accessibilityAddTraits(
-                selected ? [.isSelected] : [])
+            .allowsHitTesting(false)
+        )
+        .animation(RillMotion.transition(reduceMotion), value: hovered)
+        .onHover { hovered = $0 }.help(title).accessibilityAddTraits(
+            selected ? [.isSelected] : [])
     }
 }
 
@@ -61,7 +67,7 @@ struct EnvironmentSwitcher: View {
                 Image(systemName: "square.stack.3d.up")
                 Text(name).font(.body.weight(.medium)).lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 4)
-                Image(systemName: "chevron.down").font(.caption.bold()).foregroundStyle(.secondary)
+                RillChevron().font(.caption.bold()).foregroundStyle(.secondary)
             }
         }.buttonStyle(RillButtonStyle()).accessibilityLabel("Choose environment")
             .frame(width: RillControlWidth.search).accessibilityValue(name).help(name)
@@ -208,7 +214,7 @@ struct ContainedWorkbenchSelector<Content: View>: View {
                 }
                 .frame(width: width, height: height)
                 .onPreferenceChange(SelectorHeightKey.self) { contentHeight = $0 }
-                .modifier(RillGlassSurface())
+                .modifier(RillGlassSurface(role: .menu))
                 .overlay(alignment: .topTrailing) {
                     Button(action: dismiss) { Image(systemName: "xmark") }
                         .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .icon))

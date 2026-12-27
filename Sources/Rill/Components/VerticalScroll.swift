@@ -3,12 +3,20 @@ import SwiftUI
 /// Keep scrolling discoverable when a form is taller than its split pane.
 /// Respect permanent native scroll bars and provide a persistent overlay otherwise.
 struct RillScrollView<Content: View>: View {
+    var position: Binding<ScrollPosition>?
+    @ViewState private var localPosition = ScrollPosition()
     @ViewBuilder var content: () -> Content
     var body: some View {
         if NSScroller.preferredScrollerStyle == .legacy {
-            ScrollView(content: content).scrollIndicators(.visible, axes: .vertical)
+            if let position {
+                ScrollView(content: content).scrollPosition(position)
+                    .scrollIndicators(.visible, axes: .vertical)
+            } else {
+                ScrollView(content: content).scrollIndicators(.visible, axes: .vertical)
+            }
         } else {
-            ScrollView(content: content).modifier(RillVerticalScroll())
+            ScrollView(content: content)
+                .modifier(RillVerticalScroll(position: position ?? $localPosition))
         }
     }
 }
@@ -21,7 +29,7 @@ private struct RillVerticalScroll: ViewModifier {
     }
 
     @ViewState private var metrics = Metrics()
-    @ViewState private var position = ScrollPosition()
+    @Binding var position: ScrollPosition
     @ViewState private var start: CGFloat?
     @ViewState private var hovering = false
     @SwiftUI.Environment(\.colorSchemeContrast) private var contrast

@@ -58,7 +58,7 @@ struct RillSettingsView: View {
             )
             .overlay { if selected { shape.strokeBorder(RillPalette.accent.opacity(0.6)) } }
             .contentShape(shape)
-        }.buttonStyle(.plain).accessibilityAddTraits(selected ? .isSelected : [])
+        }.buttonStyle(RillInlineButtonStyle()).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 

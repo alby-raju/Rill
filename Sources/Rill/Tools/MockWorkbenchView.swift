@@ -154,7 +154,7 @@ struct MockWorkbenchContent: View {
                 HStack {
                     Text(url.absoluteString).font(.system(.caption, design: .monospaced))
                         .textSelection(.enabled)
-                    Button("Copy URL", systemImage: "doc.on.doc") {
+                    CopyButton("Copy URL", systemImage: "doc.on.doc") {
                         MessageClipboard.copy(url.absoluteString)
                     }
                     .buttonStyle(RillButtonStyle(size: .compact))
@@ -363,7 +363,7 @@ struct MockWorkbenchContent: View {
                     ).font(.caption).textSelection(.enabled)
                 }
                 HStack {
-                    Button("Copy cURL") {
+                    CopyButton("Copy cURL") {
                         do {
                             if let base = session?.baseURL {
                                 MessageClipboard.copy(

@@ -458,6 +458,9 @@ import UniformTypeIdentifiers
         return true
     }
     var saveStatus: String {
+        #if DEBUG
+            if RillPreview.interactive { return "Sample workspace · Changes reset on quit" }
+        #endif
         if checkpointFailed { return "Draft checkpoint failed · edits retained in memory" }
         if dirtyCount > 0 {
             return
