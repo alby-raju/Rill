@@ -26,6 +26,7 @@ states = [
     ("selector-environment", "dark", 1050),
     ("selector-environment", "light", 1440),
     ("account-sync", "light", 1050),
+    ("agent-results", "light", 1160),
     ("request-suggestion", "dark", 1050),
     ("workspace-tools", "dark", 1050),
     ("authentication-profiles", "light", 1050),
@@ -96,7 +97,7 @@ states = [
 if mode == "--screenshots":
     states = [("response-passed", "dark", 1440), ("empty", "light", 1050)]
 elif mode == "--services":
-    states = [("account-sync","light",1050), ("request-suggestion","dark",1050), ("environment-editor","light",1050)]
+    states = [("agent-chat","dark",1160), ("account-sync","light",1050), ("request-suggestion","dark",1050), ("environment-editor","light",1050)]
 elif mode == "--selectors":
     states = [state for state in states if state[0].startswith("selector-")]
 for state, theme, width in states:

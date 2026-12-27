@@ -122,7 +122,7 @@ typealias ViewState<Value> = SwiftUI.State<Value>
                 Button("Send Request") { store.send() }.keyboardShortcut(
                     .return, modifiers: .command
                 ).disabled(
-                    store.running || !store.canEdit || store.selected == nil
+                    store.showAgentChat || store.running || !store.canEdit || store.selected == nil
                         || store.composingDescription != nil)
                 Button("Cancel Request") { store.cancel() }.keyboardShortcut(".")
                     .disabled(!store.running)

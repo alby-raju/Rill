@@ -199,6 +199,7 @@ struct WorkbenchView: View {
         .sheet(isPresented: $store.showLiveStreams) { LiveStreamsView().environmentObject(store) }
         .sheet(isPresented: $store.showMocks) { MockWorkbenchView().environmentObject(store) }
         .sheet(isPresented: $store.showAPITools) { APIToolsView().environmentObject(store) }
+        .sheet(isPresented: $store.showAgentChat) { AgentChatView().environmentObject(store) }
         .sheet(isPresented: $store.showRunner) { RunnerView().environmentObject(store) }
         .sheet(isPresented: $store.showCommandExport) {
             CommandExportView().environmentObject(store)
@@ -628,6 +629,7 @@ struct WorkbenchView: View {
                 .rillControlProbe("save.review")
             }
             Spacer()
+            AskRillButton { store.showAgentChat = true }
             Button {
                 store.showHistory = true
             } label: {

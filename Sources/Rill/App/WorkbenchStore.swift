@@ -171,6 +171,7 @@ import UniformTypeIdentifiers
         didSet { preferences.set(defaultRequestScheme, forKey: "defaultRequestScheme") }
     }
     @Published var showCommandExport = false
+    @Published var showAgentChat = false
     @Published var showRunner = false
     @Published var showAPITools = false
     @Published var showMocks = false
@@ -1021,7 +1022,8 @@ import UniformTypeIdentifiers
     }
 
     private func send(retry: TLSRetryTarget?) {
-        guard canEdit, !running, composingDescription == nil, var draft = selected else { return }
+        guard !showAgentChat, canEdit, !running, composingDescription == nil, var draft = selected
+        else { return }
         certificateRetry = nil
         do {
             let address = try CommandImporter.desktopAddress(

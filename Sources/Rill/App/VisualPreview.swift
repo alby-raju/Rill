@@ -548,6 +548,17 @@ import SwiftUI
                                 .environmentObject(store).preferredColorScheme(scheme))
                         showSurface(host, size: NSSize(width: 740, height: 580))
                         view = host
+                    } else if state == "agent-chat" || state == "agent-results" {
+                        let session = AgentChat()
+                        if state == "agent-results" {
+                            try await verifyChat(session, store: store)
+                        }
+                        let host = NSHostingView(
+                            rootView: AgentChatView(session: session).environmentObject(store)
+                                .preferredColorScheme(
+                                    scheme))
+                        showSurface(host, size: NSSize(width: 940, height: 680))
+                        view = host
                     } else if state == "request-suggestion" {
                         let host = NSHostingView(
                             rootView: RequestSuggestionView()
@@ -769,6 +780,48 @@ import SwiftUI
         #endif
     }
     #if DEBUG
+        /// Exercise the same session, review action and receipt the sheet uses.
+        private static func verifyChat(_ session: AgentChat, store: WorkbenchStore) async throws {
+            func settle() async throws {
+                for _ in 0..<300 {
+                    if !session.busy { return }
+                    try await Task.sleep(for: .milliseconds(20))
+                }
+                throw CocoaError(.coderInvalidValue)
+            }
+            var route = MockRoute()
+            route.path = "/health"
+            let server = MockServer()
+            let origin = try await server.start(routes: [route]).absoluteString
+            do {
+                session.prompt = "Run \(origin)/health"
+                session.submit(store)
+                try await settle()
+                guard session.plan?.total == 1, await server.requestCount() == 0 else {
+                    throw CocoaError(.coderInvalidValue)
+                }
+                session.edit()
+                session.prompt = "Load test 20 requests with concurrency 2"
+                session.submit(store)
+                try await settle()
+                guard session.plan?.total == 20, await server.requestCount() == 0 else {
+                    throw CocoaError(.coderInvalidValue)
+                }
+                session.approve()
+                session.approve()
+                try await settle()
+                guard await server.requestCount() == 20, !session.locked,
+                    let result = session.messages.last?.receipt, result.passed == 20,
+                    result.failed == 0, result.statuses == [200: 20], !result.cancelled
+                else { throw CocoaError(.coderInvalidValue) }
+                print("RILL_AGENT_OK review edit approve receipt")
+            } catch {
+                await server.stop()
+                throw error
+            }
+            await server.stop()
+        }
+
         private static func verifyControlSizes() throws {
             var count = 0
             func measure<Content: View>(_ control: Content) -> NSSize {
