@@ -250,7 +250,7 @@
             case "sharing": try await click("tab.Read-only sharing", in: window)
             case "extensions": try await click("tab.Local extensions", in: window)
             case "workflow":
-                func cards() throws -> (NSRect, NSRect) {
+                func verifySections() throws {
                     func rect(_ name: String) throws -> NSRect {
                         guard let view = find("workflow." + name, in: window.contentView) else {
                             throw fail(name)
@@ -258,24 +258,36 @@
                         return view.convert(view.bounds, to: nil)
                     }
                     window.contentView?.layoutSubtreeIfNeeded()
-                    return try (rect("assertions"), rect("extractions"))
+                    let a = try rect("assertions")
+                    let b = try rect("extractions")
+                    guard abs(a.minX - b.minX) < 1, abs(a.width - b.width) < 1, a.minY >= b.maxY
+                    else { throw fail("workflow sections are not aligned and stacked") }
                 }
-                let (left, right) = try cards()
-                guard left.maxX <= right.minX, let original = store.selected else { return }
-                guard left.minY == right.minY, left.height == right.height else {
-                    throw fail("uneven workflow cards")
-                }
-                for action in ["Add extraction", "Add assertion"] {
-                    try await click(action, in: window)
-                    let (a, b) = try cards()
-                    guard a.minY == b.minY, a.height == b.height, a.height > left.height else {
-                        throw fail("uneven workflow cards after \(action)")
-                    }
-                }
+                guard let original = store.selected, let response = store.response,
+                    original.assertions?.isEmpty != false, original.extractions?.isEmpty != false
+                else { throw fail("workflow suggestions changed the draft") }
+                try verifySections()
+                try await click("Capture variable", in: window)
+                guard let capture = store.selected?.extractions?.first, capture.kind == .json,
+                    capture.selector == "$.ok", capture.variable == "isHealthy",
+                    store.selected?.assertions == original.assertions
+                else { throw fail("unexpected suggested capture") }
+                try await click("Add assertion", in: window)
+                guard let assertion = store.selected?.assertions?.first,
+                    assertion.kind == .jsonEquals, assertion.selector == "$.ok",
+                    assertion.expected == "true", store.selected?.extractions == [capture]
+                else { throw fail("lost companion assertion after accepting capture") }
+                try verifySections()
+                try await click("Capture variable", in: window)
+                try await click("Add assertion", in: window)
                 guard store.selected?.extractions?.count == 2,
                     store.selected?.assertions?.count == 2
                 else { throw fail("workflow rows") }
                 store.update(original)
+                store.response = response
+                try await Task.sleep(for: .milliseconds(250))
+                try verifySections()
+                print("RILL_WORKFLOW_SUGGESTIONS_OK")
             case "runner-matrix", "runner-load":
                 try await click(
                     state == "runner-matrix" ? "tab.Environment matrix" : "tab.Load test",

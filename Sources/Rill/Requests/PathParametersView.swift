@@ -19,8 +19,13 @@ struct PathParameterFields: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(spacing: 4))
         VStack(alignment: .leading, spacing: RillSpacing.controls) {
-            heading("Path parameters", icon: "point.topleft.down.to.point.bottomright.curvepath")
+            RequestFieldHeading(
+                title: "Path parameters", icon: "point.topleft.down.to.point.bottomright.curvepath")
             if let fields = request.pathParameters, !fields.isEmpty {
+                if !narrow {
+                    RequestFieldColumns(key: "Segment", keyWidth: keyColumn)
+                }
+                let variables = InputSuggestions.variables(in: store.environment)
                 LazyVStack(spacing: RillSpacing.controls) {
                     ForEach(fields) { field in
                         let row = Binding<Field>(
@@ -54,30 +59,105 @@ struct PathParameterFields: View {
                                 )
                                 .frame(width: narrow ? nil : keyColumn)
                             }
-                            TextField("Value or {{variable}}", text: row.value)
-                                .padding(.leading, narrow ? 26 : 0)
-                        }.font(.system(.callout, design: .monospaced))
+                            HStack(spacing: 4) {
+                                if !narrow { Divider().frame(height: 18).padding(.trailing, 6) }
+                                TextField("Value or {{variable}}", text: row.value)
+                                FieldSuggestions(
+                                    title: "Insert variable", icon: "curlybraces",
+                                    selection: row.value, items: variables
+                                ).help("Insert variable")
+                            }.padding(.leading, narrow ? 26 : 0)
+                        }.modifier(RequestFieldRow(grouped: true, enabled: field.enabled))
                     }
                 }
             } else {
-                Text(
-                    #"Add `/:name` to the URL path to create a field here. Use `/\:` for a literal colon."#
-                )
-                .font(.callout).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.leading, 26)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 4) {
+                        Text("Add")
+                        Button("/:name", action: appendPathSegment)
+                            .buttonStyle(RillInlineButtonStyle(radius: 5))
+                            .font(.system(.callout, design: .monospaced))
+                            .foregroundStyle(RillPalette.info).padding(.horizontal, 5).padding(
+                                .vertical, 2
+                            )
+                            .background(
+                                RillPalette.info.opacity(0.1), in: RoundedRectangle(cornerRadius: 5)
+                            )
+                            .help("Add a path segment").accessibilityLabel("Add a path segment")
+                        Text(
+                            #"to the URL path to create a field here. Use `/\:` for a literal colon."#
+                        )
+                    }.fixedSize()
+                    VStack(alignment: .leading, spacing: 4) {
+                        Button("Add /:name to the URL path", action: appendPathSegment)
+                            .buttonStyle(RillInlineButtonStyle()).foregroundStyle(RillPalette.info)
+                        Text(#"Use `/\:` for a literal colon."#)
+                    }
+                }.font(.callout).foregroundStyle(.secondary).padding(.leading, 26)
             }
             Divider().padding(.vertical, RillSpacing.controls)
-            heading("Query parameters", icon: "list.bullet")
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func heading(_ title: String, icon: String) -> some View {
+    private func appendPathSegment() {
+        var edited = request
+        let url = edited.url
+        let end = url.firstIndex { $0 == "?" || $0 == "#" } ?? url.endIndex
+        let base = url[..<end]
+        guard !base.hasSuffix("://") else {
+            store.error = "Enter a host before adding a path parameter."
+            return
+        }
+        edited.url = String(base) + (base.hasSuffix("/") ? ":name" : "/:name") + url[end...]
+        RequestPathParameters.synchronize(&edited)
+        request = edited
+    }
+}
+
+struct RequestFieldHeading: View {
+    let title: String
+    let icon: String
+
+    var body: some View {
         HStack(spacing: 4) {
             Image(systemName: icon).foregroundStyle(RillPalette.info).frame(width: 22)
                 .accessibilityHidden(true)
             Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+        }.fixedSize()
+    }
+}
+
+struct RequestFieldColumns: View {
+    let key: String
+    let keyWidth: CGFloat
+
+    var body: some View {
+        HStack(spacing: 15) {
+            Text(key).frame(width: keyWidth, alignment: .leading)
+            Text("Value")
+        }
+        .font(.caption.weight(.medium)).foregroundStyle(.secondary).padding(.leading, 34)
+    }
+}
+
+struct RequestFieldRow: ViewModifier {
+    let grouped: Bool
+    let enabled: Bool
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        if grouped {
+            content.textFieldStyle(.plain)
+                .font(.system(.callout, design: .monospaced))
+                .padding(.horizontal, 8).padding(.vertical, 5)
+                .frame(minHeight: 38)
+                .focused($focused)
+                .modifier(RillFieldSurface(focused: focused, radius: 9))
+                .opacity(enabled ? 1 : 0.68)
+        } else {
+            content.textFieldStyle(RillTextFieldStyle()).font(
+                .system(size: 12, design: .monospaced))
         }
     }
 }

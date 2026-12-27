@@ -6,6 +6,29 @@ enum RillDialogLayout {
     static let inset: CGFloat = 32
 }
 
+/// A quiet tint near the heading, with a neutral canvas for the working area.
+struct RillToolBackdrop: View {
+    @SwiftUI.Environment(\.accessibilityReduceTransparency) private var opaque
+    @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        RillPalette.canvas.overlay(alignment: .top) {
+            if !opaque && contrast != .increased {
+                LinearGradient(
+                    colors: [RillPalette.info, RillPalette.accent, RillPalette.info],
+                    startPoint: .topLeading, endPoint: .trailing
+                )
+                .opacity(0.09)
+                .mask(
+                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                )
+                .frame(maxHeight: 210)
+            }
+        }
+        .accessibilityHidden(true).allowsHitTesting(false)
+    }
+}
+
 extension View {
     /// Compact dialogs grow with their text. Only scrolling editors need a set height.
     func rillDialogFrame(height: CGFloat? = nil) -> some View {

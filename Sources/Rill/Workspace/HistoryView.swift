@@ -34,15 +34,10 @@ struct HistoryView: View {
                     subtitle: "Inspect captured responses and compare JSON snapshots.",
                     icon: "clock.arrow.circlepath")
                 Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
-            }
-            HStack {
-                Text(store.historyStatus).font(.caption).foregroundStyle(.secondary)
-                Spacer()
                 if let selected = store.workspace.history.first(where: {
                     $0.id == store.inspectedHistoryID
                 }) {
-                    RillMenu(comparing ? "Comparing…" : "Compare JSON with…") {
+                    RillMenu {
                         ForEach(store.workspace.history.filter { $0.id != selected.id }) { other in
                             Button(
                                 other.requestName + " · "
@@ -66,53 +61,52 @@ struct HistoryView: View {
                                             comparison = error.localizedDescription
                                         }
                                     }
-                                    comparing = false
+                                    if !Task.isCancelled { comparing = false }
                                 }
                             }
                         }
-                    }.rillMenu(size: .compact)
-                        .disabled(comparing || store.workspace.history.count < 2)
+                    } label: {
+                        Label(
+                            comparing ? "Comparing…" : "Compare JSON with…",
+                            systemImage: "arrow.left.arrow.right")
+                    }.disabled(comparing || store.workspace.history.count < 2)
                 }
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
-            HSplitView {
-                List(selection: $store.inspectedHistoryID) {
-                    ForEach(store.workspace.history) { exchange in
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text(exchange.requestName).font(.body.weight(.medium)).lineLimit(2)
-                            HStack {
-                                Text("HTTP \(exchange.status)").fontWeight(.semibold)
-                                    .foregroundStyle(
-                                        exchange.status < 400 ? RillPalette.accent : Color.orange)
-                                Text(exchange.date.formatted(date: .omitted, time: .standard))
-                                    .foregroundStyle(.secondary)
-                            }.font(.caption.monospacedDigit())
-                        }.tag(exchange.id).padding(.vertical, 5)
+            if store.workspace.history.isEmpty {
+                RillToolEmpty(
+                    title: "No responses captured",
+                    detail: "Send a request in the Workbench to start your response history.",
+                    icon: "clock.arrow.circlepath"
+                ).rillToolPanel()
+            } else {
+                HSplitView {
+                    List(selection: $store.inspectedHistoryID) {
+                        ForEach(store.workspace.history) { exchange in
+                            historyRow(exchange).tag(exchange.id)
+                        }
                     }
-                }
-                .listStyle(.plain).scrollContentBackground(.hidden)
-                .frame(minWidth: 200, idealWidth: 250, maxWidth: 320)
-                if store.workspace.history.isEmpty {
-                    RillToolEmpty(
-                        title: "No responses captured",
-                        detail: "Send a request in the Workbench to start your response history.",
-                        icon: "clock"
-                    ).frame(minWidth: 500)
-                } else {
+                    .listStyle(.plain).scrollContentBackground(.hidden)
+                    .padding(6).frame(minWidth: 224, idealWidth: 260, maxWidth: 320)
+                    .rillToolPanel().padding(.trailing, 12)
                     ResponseView(
                         exchange: store.workspace.history.first {
                             $0.id == store.inspectedHistoryID
                         },
                         running: false
-                    ).id(store.inspectedHistoryID).frame(minWidth: 500)
+                    ).id(store.inspectedHistoryID).frame(minWidth: 500).padding(.leading, 12)
                 }
             }
             RillToolFooter {
+                Label(store.historyStatus, systemImage: "archivebox")
+                    .font(.callout).foregroundStyle(.secondary)
                 Spacer()
                 ClearHistoryButton()
             }
         }.padding(RillSpacing.sheet).rillSheetFrame(width: 1000, height: 600).rillToolControls()
+            .onChange(of: store.inspectedHistoryID) { resetComparison() }
             .onDisappear {
-                comparisonTask?.cancel()
+                resetComparison()
                 store.inspectedHistoryID = nil
             }
             .sheet(
@@ -121,8 +115,10 @@ struct HistoryView: View {
             ) {
                 VStack {
                     HStack {
-                        Label("Semantic JSON comparison", systemImage: "arrow.left.arrow.right")
-                            .font(.title2.weight(.semibold))
+                        RillToolHeading(
+                            title: "Semantic JSON comparison",
+                            subtitle: "Compare values across two response snapshots.",
+                            icon: "arrow.left.arrow.right")
                         Spacer()
                         Button("Done") { comparison = nil }.keyboardShortcut(.defaultAction)
                     }
@@ -134,5 +130,36 @@ struct HistoryView: View {
                         .rillToolPanel()
                 }.padding(RillSpacing.sheet).frame(width: 750, height: 550).rillToolControls()
             }
+    }
+
+    private func resetComparison() {
+        comparisonTask?.cancel()
+        comparisonTask = nil
+        comparing = false
+        comparison = nil
+    }
+
+    private func historyRow(_ exchange: Exchange) -> some View {
+        let selected = store.inspectedHistoryID == exchange.id
+        let status = exchange.status < 400 ? RillPalette.accent : RillPalette.destructive
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 7) {
+                Text(exchange.method.rawValue)
+                    .font(.system(.caption, design: .monospaced).bold())
+                    .foregroundStyle(selected ? Color.primary : methodColor(exchange.method))
+                    .lineLimit(1).truncationMode(.middle).frame(maxWidth: 62, alignment: .leading)
+                    .layoutPriority(1)
+                Text(exchange.requestName).font(.body.weight(.medium)).lineLimit(2)
+            }
+            HStack(spacing: 7) {
+                Text("HTTP \(exchange.status)")
+                    .font(.system(.caption, design: .monospaced).weight(.semibold))
+                    .foregroundStyle(selected ? Color.primary : status)
+                Text(String(format: "%.0f ms", exchange.duration * 1000))
+                Spacer(minLength: 0)
+                Text(exchange.date.formatted(date: .omitted, time: .standard))
+                    .help(exchange.date.formatted(date: .long, time: .standard))
+            }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+        }.padding(.vertical, 7).accessibilityElement(children: .combine)
     }
 }

@@ -9,86 +9,42 @@ private struct GraphQLHint {
 }
 
 struct CodeEditor: View {
+    struct RequestHeader {
+        let title: String
+        let icon: String
+        var format: (title: String, action: () -> Void)?
+    }
     @Binding var text: String
     var contentType: String
     var completions: [String]
     var baseURL: String?
     var label = "Request body editor"
     var graphQLSchema: GraphQLSchema?
+    var requestHeader: RequestHeader?
+    var focusOnAppear = false
     @ViewState<GraphQLHint?> private var hint: GraphQLHint?
     @AppStorage("editorFontSize") private var fontSize = 12.0
     @AppStorage("editorWrap") private var wrap = true
     @ViewState<String> private var query = ""
     @ViewState<Int> private var searchStep = 0
     @FocusState private var finding: Bool
+    @ViewState private var showSearch = false
+    @ViewState private var editStep = 0
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 4) {
-                HStack(spacing: 6) {
-                    Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                        .accessibilityHidden(true)
-                    TextField("Find", text: $query)
-                        .textFieldStyle(.plain).focused($finding)
-                        .accessibilityLabel("Find in \(label)")
-                        .onSubmit { searchStep += 1 }
-                }
-                .padding(.horizontal, RillControlSize.compact.inset)
-                .frame(
-                    minWidth: 84, maxWidth: RillControlWidth.search,
-                    minHeight: RillControlSize.compact.height
-                )
-                .modifier(RillFieldSurface(focused: finding, radius: 9))
-                Button {
-                    searchStep += 1
-                } label: {
-                    Image(systemName: "chevron.down")
-                }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
-                    .help("Find next").accessibilityLabel("Find next match")
-                MessageToolsButton(
-                    text: $text,
-                    kind: contentType.contains("xml")
-                        ? .xml : contentType.contains("html") ? .html : .json,
-                    baseURL: baseURL)
-                Spacer(minLength: 0)
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: RillSpacing.controls) {
-                        Toggle("Wrap", isOn: $wrap)
-                        HStack(spacing: 2) {
-                            Button("A−") { fontSize = max(10, fontSize - 1) }
-                                .help("Decrease editor text size").disabled(fontSize <= 10)
-                                .accessibilityLabel("Decrease editor text size")
-                            Text(fontSize, format: .number).font(.caption.monospacedDigit())
-                                .foregroundStyle(.secondary)
-                            Button("A+") { fontSize = min(26, fontSize + 1) }
-                                .help("Increase editor text size").disabled(fontSize >= 26)
-                                .accessibilityLabel("Increase editor text size")
-                        }
-                        .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
-                        .background(Color.primary.opacity(0.05), in: Capsule())
-                    }.fixedSize()
-                    RillMenu {
-                        Button(
-                            wrap ? "Disable wrapping" : "Enable wrapping", systemImage: "text.wrap"
-                        ) { wrap.toggle() }
-                        Divider()
-                        Button("Decrease editor text size") { fontSize = max(10, fontSize - 1) }
-                            .disabled(fontSize <= 10)
-                        Button("Increase editor text size") { fontSize = min(26, fontSize + 1) }
-                            .disabled(fontSize >= 26)
-                    } label: {
-                        Image(systemName: "textformat.size")
-                    }.rillMenu(size: .compactIcon)
-                        .accessibilityLabel("Editor font size and wrapping")
-                        .help("Editor font size and wrapping")
-                }
-            }.font(.callout).padding(RillSpacing.controls).background(Color.primary.opacity(0.025))
+            if let requestHeader, !showSearch {
+                compactHeader(requestHeader)
+            } else {
+                searchBar
+            }
             Divider()
             NativeCodeEditor(
                 text: $text, contentType: contentType, fontSize: fontSize, wrap: wrap, query: query,
                 searchStep: searchStep, completions: completions, baseURL: baseURL,
-                graphQLSchema: graphQLSchema, hint: $hint
+                graphQLSchema: graphQLSchema, hint: $hint, focusStep: editStep
             )
             .accessibilityLabel(label)
+            .onAppear { if focusOnAppear { editStep += 1 } }
             if graphQLSchema != nil, let hint, hint.source.utf8.elementsEqual(text.utf8) {
                 ScrollView(.horizontal) {
                     HStack(spacing: RillSpacing.controls) {
@@ -104,6 +60,103 @@ struct CodeEditor: View {
             .overlay { RillOutline(shape: RoundedRectangle(cornerRadius: 12)) }
             .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
     }
+
+    private func compactHeader(_ header: RequestHeader) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: header.icon).foregroundStyle(RillPalette.info).accessibilityHidden(
+                true)
+            Text(header.title).font(.callout.weight(.semibold)).lineLimit(1)
+                .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            if let format = header.format {
+                Button(format.title, systemImage: "text.alignleft", action: format.action)
+                    .labelStyle(.iconOnly).help(format.title)
+            } else {
+                Toggle("Wrap", isOn: $wrap).font(.callout).fixedSize()
+            }
+            Button("Find in \(label)", systemImage: "magnifyingglass") {
+                showSearch = true
+            }.labelStyle(.iconOnly).help("Search and editor options")
+            Button("Edit \(header.title)", systemImage: "pencil") {
+                editStep += 1
+            }.labelStyle(.iconOnly).help("Edit \(header.title)")
+        }
+        .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
+        .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 3)
+        .background(Color.primary.opacity(0.035))
+    }
+
+    private var searchBar: some View {
+        HStack(spacing: 4) {
+            HStack(spacing: 6) {
+                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+                TextField("Find", text: $query)
+                    .textFieldStyle(.plain).focused($finding)
+                    .accessibilityLabel("Find in \(label)")
+                    .onSubmit { searchStep += 1 }
+            }
+            .padding(.horizontal, RillControlSize.compact.inset)
+            .frame(
+                minWidth: 84, maxWidth: RillControlWidth.search,
+                minHeight: RillControlSize.compact.height
+            )
+            .modifier(RillFieldSurface(focused: finding, radius: 9))
+            Button {
+                searchStep += 1
+            } label: {
+                Image(systemName: "chevron.down")
+            }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
+                .help("Find next").accessibilityLabel("Find next match")
+            MessageToolsButton(
+                text: $text,
+                kind: contentType.contains("xml")
+                    ? .xml : contentType.contains("html") ? .html : .json,
+                baseURL: baseURL)
+            Spacer(minLength: 0)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: RillSpacing.controls) {
+                    Toggle("Wrap", isOn: $wrap)
+                    HStack(spacing: 2) {
+                        Button("A−") { fontSize = max(10, fontSize - 1) }
+                            .help("Decrease editor text size").disabled(fontSize <= 10)
+                            .accessibilityLabel("Decrease editor text size")
+                        Text(fontSize, format: .number).font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        Button("A+") { fontSize = min(26, fontSize + 1) }
+                            .help("Increase editor text size").disabled(fontSize >= 26)
+                            .accessibilityLabel("Increase editor text size")
+                    }
+                    .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
+                    .background(Color.primary.opacity(0.05), in: Capsule())
+                }.fixedSize()
+                RillMenu {
+                    Button(
+                        wrap ? "Disable wrapping" : "Enable wrapping", systemImage: "text.wrap"
+                    ) { wrap.toggle() }
+                    Divider()
+                    Button("Decrease editor text size") { fontSize = max(10, fontSize - 1) }
+                        .disabled(fontSize <= 10)
+                    Button("Increase editor text size") { fontSize = min(26, fontSize + 1) }
+                        .disabled(fontSize >= 26)
+                } label: {
+                    Image(systemName: "textformat.size")
+                }.rillMenu(size: .compactIcon)
+                    .accessibilityLabel("Editor font size and wrapping")
+                    .help("Editor font size and wrapping")
+            }
+            if requestHeader != nil {
+                Button("Close search", systemImage: "xmark") {
+                    showSearch = false
+                    editStep += 1
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
+                .help("Close search")
+            }
+        }.font(.callout).padding(RillSpacing.controls).background(Color.primary.opacity(0.025))
+            .onAppear { if showSearch { finding = true } }
+    }
 }
 
 private struct NativeCodeEditor: NSViewRepresentable {
@@ -117,6 +170,7 @@ private struct NativeCodeEditor: NSViewRepresentable {
     let baseURL: String?
     let graphQLSchema: GraphQLSchema?
     @Binding var hint: GraphQLHint?
+    let focusStep: Int
     func makeCoordinator() -> Coordinator { Coordinator(self) }
     func makeNSView(context: Context) -> NSScrollView {
         let scroll = NSScrollView()
@@ -155,17 +209,29 @@ private struct NativeCodeEditor: NSViewRepresentable {
     }
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         let coordinator = context.coordinator
+        let focus = coordinator.parent.focusStep != focusStep
+        let syntaxChanged =
+            coordinator.parent.contentType != contentType
+            || coordinator.parent.baseURL != baseURL || coordinator.parent.fontSize != fontSize
         coordinator.parent = self
         guard let view = coordinator.view else { return }
+        if focus {
+            Task { @MainActor [weak view] in
+                guard let view else { return }
+                view.window?.makeFirstResponder(view)
+            }
+        }
         (view as? MessageTextView)?.baseURL = baseURL
-        if !view.string.utf8.elementsEqual(text.utf8) {
+        let replaced = !view.string.utf8.elementsEqual(text.utf8)
+        if replaced {
             coordinator.applying = true
             let range = NSRange(location: 0, length: (view.string as NSString).length)
             view.insertText(text, replacementRange: range)
             coordinator.applying = false
         }
-        view.font = .monospacedSystemFont(ofSize: fontSize, weight: .regular)
-        view.typingAttributes = [.font: view.font!, .foregroundColor: NSColor.textColor]
+        let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
+        if view.font != font { view.font = font }
+        view.typingAttributes = [.font: font, .foregroundColor: NSColor.textColor]
         view.isHorizontallyResizable = !wrap
         view.textContainer?.widthTracksTextView = wrap
         view.textContainer?.containerSize = NSSize(
@@ -178,7 +244,9 @@ private struct NativeCodeEditor: NSViewRepresentable {
                     width: max(100, scroll.contentSize.width),
                     height: max(scroll.contentSize.height, view.frame.height)))
         }
-        coordinator.highlight()
+        // textDidChange already painted local edits. Autosave notifications and
+        // divider drags should not reparse the payload.
+        if replaced || syntaxChanged { coordinator.highlight() }
         if coordinator.lastSearch != searchStep {
             coordinator.lastSearch = searchStep
             let string = view.string as NSString
@@ -278,29 +346,25 @@ private struct NativeCodeEditor: NSViewRepresentable {
                 }
                 var rules: [(String, NSColor)] = []
                 if parent.contentType.contains("json") {
-                    rules = [
-                        (#"\"(?:\\.|[^\"\\])*\""#, .systemGreen),
-                        (
-                            #"\b(?:true|false|null|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)\b"#,
-                            .systemOrange
-                        ),
-                    ]
+                    RillSyntax.highlightJSON(view.string, limit: 32_768) { color, location in
+                        storage.addAttribute(.foregroundColor, value: color, range: location)
+                    }
                 } else if parent.contentType.contains("graphql") {
                     rules = [
                         (
                             #"\b(?:query|mutation|subscription|fragment|on|true|false|null)\b"#,
-                            .systemPurple
+                            RillSyntax.violet
                         ),
-                        (#"[$@][_A-Za-z][_A-Za-z0-9]*"#, .systemOrange),
-                        (#"\"(?:\\.|[^\"\\\r\n])*+\""#, .systemGreen),
+                        (#"[$@][_A-Za-z][_A-Za-z0-9]*"#, RillSyntax.amber),
+                        (#"\"(?:\\.|[^\"\\\r\n])*+\""#, RillSyntax.value),
                         (#"#[^\r\n]*"#, .secondaryLabelColor),
                     ]
                 } else if parent.contentType.contains("xml") {
-                    rules = [(#"</?[^>]+>"#, .systemBlue), (#"\"[^\"]*\""#, .systemGreen)]
+                    rules = [(#"</?[^>]+>"#, RillSyntax.key), (#"\"[^\"]*\""#, RillSyntax.value)]
                 } else if parent.contentType.contains("form") {
-                    rules = [(#"(?:^|&)[^=&]+(?==)"#, .systemBlue)]
+                    rules = [(#"(?:^|&)[^=&]+(?==)"#, RillSyntax.key)]
                 }
-                rules.append((#"\{\{[^{}]+\}\}"#, .systemTeal))
+                rules.append((#"\{\{[^{}]+\}\}"#, RillSyntax.rose))
                 for (pattern, color) in rules {
                     if let regex = try? NSRegularExpression(pattern: pattern) {
                         for match in regex.matches(in: view.string, range: range) {

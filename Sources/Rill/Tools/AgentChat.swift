@@ -66,6 +66,9 @@ private enum AgentChatError: LocalizedError {
 /// A single conversation. Changing attachments invalidates the previous destination.
 @MainActor
 final class AgentChat: ObservableObject {
+    let library: ChatLibrary
+    init(library: ChatLibrary) { self.library = library }
+
     struct Message: Identifiable {
         let id = UUID()
         let text: String
@@ -126,9 +129,28 @@ final class AgentChat: ObservableObject {
     private func append(_ message: Message) {
         messages = Array(messages.suffix(19)) + [message]
         scrollID = UUID()
+        guard !message.fromUser else { return }
+        guard !message.error else {
+            library.discardPending()
+            return
+        }
+        if let result = message.receipt {
+            // The live receipt includes the private destination and step names.
+            let codes = result.statuses.keys.sorted().prefix(12).map {
+                "HTTP \($0) × \(result.statuses[$0] ?? 0)"
+            }
+            let outcome = result.cancelled ? "Stopped" : "Completed"
+            library.complete(
+                "\(outcome) · \(result.passed) passed, \(result.failed) failed. "
+                    + "\(result.failedChecks) of \(result.checkCount) checks failed.\n"
+                    + codes.joined(separator: " · "))
+        } else {
+            library.complete(message.text)
+        }
     }
 
     func reset() {
+        library.startChat()
         generation = UUID()
         task?.cancel()
         task = nil
@@ -150,6 +172,7 @@ final class AgentChat: ObservableObject {
 
     func edit() {
         guard !busy else { return }
+        library.discardPending()
         plan = nil
         runTarget = nil
         if messages.last?.fromUser == true { messages.removeLast() }
@@ -159,6 +182,8 @@ final class AgentChat: ObservableObject {
 
     func stop() {
         guard busy else { return }
+        // Keep the stop notice in the live chat without archiving an unfinished exchange.
+        library.discardPending()
         status = "Stopping…"
         task?.cancel()
     }
@@ -260,6 +285,7 @@ final class AgentChat: ObservableObject {
             append(.init(text: "Message not sent. " + issue, error: true))
             return
         }
+        library.begin(turn, provider: model)
         if resumed == nil { usage = nil }
         status = "Thinking with \(model.displayName)…"
         task = Task {

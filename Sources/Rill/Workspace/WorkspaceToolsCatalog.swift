@@ -149,6 +149,7 @@ struct WorkspaceToolsBrowser: View {
     }
 
     var body: some View {
+        let matches = groups
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 RillToolHeading(
@@ -158,12 +159,10 @@ struct WorkspaceToolsBrowser: View {
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            TextField("Find a workspace tool", text: $filter)
-                .accessibilityLabel("Find a workspace tool")
-                .focused($searchFocused)
+            search(resultCount: matches.reduce(0) { $0 + $1.tools.count })
             RillTabs(
                 titles: ["All"] + WorkspaceTool.groups.map(\.title), selection: $category)
-            if groups.isEmpty {
+            if matches.isEmpty {
                 RillToolEmpty(
                     title: "No matching tools",
                     detail: "Try another search or choose All to search every category.",
@@ -171,32 +170,20 @@ struct WorkspaceToolsBrowser: View {
             } else {
                 RillScrollView {
                     LazyVStack(alignment: .leading, spacing: 16) {
-                        ForEach(groups) { group in
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(group.title).font(.headline)
+                        ForEach(matches) { group in
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(group.title).font(.headline).padding(.leading, 4)
                                     .accessibilityAddTraits(.isHeader)
-                                    .padding(.horizontal, 12).padding(.top, 8)
-                                ForEach(group.tools) { tool in
-                                    Button {
-                                        select(tool)
-                                    } label: {
-                                        HStack(alignment: .top, spacing: 12) {
-                                            Image(systemName: tool.icon).frame(width: 20)
-                                                .foregroundStyle(RillPalette.accent)
-                                            VStack(alignment: .leading, spacing: 4) {
-                                                Text(tool.title).font(.callout.weight(.semibold))
-                                                Text(tool.detail).font(.caption)
-                                                    .foregroundStyle(.secondary)
-                                                    .fixedSize(horizontal: false, vertical: true)
-                                            }
-                                            Spacer()
-                                            Image(systemName: "chevron.right").font(.caption)
-                                                .foregroundStyle(.tertiary)
-                                        }.contentShape(Rectangle())
-                                    }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .row))
-                                        .disabled(!tool.isAvailable(in: store))
+                                VStack(spacing: 0) {
+                                    ForEach(group.tools) { tool in
+                                        if tool.id != group.tools.first?.id {
+                                            Divider().padding(.leading, 49).padding(.trailing, 10)
+                                        }
+                                        toolRow(tool)
+                                    }
                                 }
-                            }.padding(6).rillToolPanel()
+                                .padding(5).rillToolPanel()
+                            }
                         }
                     }.padding(.trailing, 4)
                 }.id(category)
@@ -207,5 +194,56 @@ struct WorkspaceToolsBrowser: View {
                 category = "All"
                 filter = ""
             }
+    }
+
+    private func search(resultCount: Int) -> some View {
+        HStack(spacing: RillSpacing.controls) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            TextField("Find a workspace tool", text: $filter)
+                .textFieldStyle(.plain).focused($searchFocused)
+                .accessibilityLabel("Find a workspace tool")
+            if !filter.isEmpty {
+                Text(resultCount == 1 ? "1 result" : "\(resultCount) results")
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Button("Clear search", systemImage: "xmark.circle.fill") {
+                    filter = ""
+                    searchFocused = true
+                }.labelStyle(.iconOnly)
+                    .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
+                    .help("Clear search")
+            }
+        }
+        .padding(.leading, 12).padding(.trailing, 4)
+        .frame(minHeight: RillControlSize.standard.height)
+        .modifier(RillFieldSurface(focused: searchFocused))
+    }
+
+    private func toolRow(_ tool: WorkspaceTool) -> some View {
+        let needsRequest = tool.requiresRequest && store.selected == nil
+        return Button {
+            select(tool)
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: tool.icon).font(.system(size: 16, weight: .medium))
+                    .foregroundStyle(RillPalette.accent).frame(width: 28)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(tool.title).font(.body.weight(.medium))
+                    Text(needsRequest ? "Select a request in the Workbench first." : tool.detail)
+                        .font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+                if let shortcut = tool.shortcut, shortcut.modifiers == [.command, .shift] {
+                    Text("⇧⌘" + String(shortcut.key.character).uppercased())
+                        .font(.callout.monospaced()).foregroundStyle(.secondary)
+                }
+                Image(systemName: "chevron.right").font(.caption)
+                    .foregroundStyle(.tertiary).accessibilityHidden(true)
+            }.contentShape(Rectangle())
+        }
+        .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .row))
+        .disabled(!tool.isAvailable(in: store))
     }
 }

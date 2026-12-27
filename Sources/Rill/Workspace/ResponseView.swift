@@ -60,9 +60,7 @@ struct ResponseView: View {
                             }
                             ResponseBodyPreview(
                                 exchange: exchange, pretty: pretty, fontSize: fontSize,
-                                findTrigger: findTrigger
-                            ).id(
-                                exchange.id)
+                                findTrigger: findTrigger)
                         } else if section == "Preview" && workbench {
                             LiveRequestPreview(showsOfflineStatus: true)
                         } else if section == "Headers" {
@@ -127,7 +125,7 @@ struct ResponseView: View {
 
             } else {
                 if workbench {
-                    LiveRequestPreview()
+                    LiveRequestPreview().id(store.selection)
                 } else {
                     RillToolEmpty(
                         title: "Select a response",
@@ -138,9 +136,10 @@ struct ResponseView: View {
         }
         #if DEBUG
             .onAppear {
-                if RillPreview.layoutReview && workbench {
+                guard workbench, let exchange, exchange.id == store.sampleResponseID else { return }
+                if RillPreview.layoutReview {
                     section = "Preview"
-                } else if RillPreview.interactive && workbench {
+                } else if RillPreview.interactive {
                     section = RillPreview.glassReview ? "Preview" : "Headers"
                 }
             }

@@ -2,7 +2,9 @@ import RillCore
 import SwiftUI
 
 struct WorkflowEditor: View {
+    @EnvironmentObject private var store: WorkbenchStore
     @Binding var request: RequestDraft
+    @ViewState private var suggestions = ResponseRuleSuggestions(response: nil)
     @ViewState<String> private var stage = "Rules"
     var body: some View {
         GeometryReader { viewport in
@@ -17,12 +19,12 @@ struct WorkflowEditor: View {
                         RillSegments(
                             title: "Workflow stage", selection: $stage,
                             options: [
-                                ("Rules", available < 400 ? "Rules" : "Rules & extraction"),
+                                ("Rules", available < 424 ? "Rules" : "Rules & extraction"),
                                 ("Pre", "Pre-request"),
                                 ("Post", "Post-response"),
                             ]
                         )
-                        .frame(maxWidth: 460)
+                        .frame(maxWidth: 428)
                         if let link = request.apiLink {
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
@@ -49,92 +51,155 @@ struct WorkflowEditor: View {
             }
 
         }.rillControls(size: .compact)
+            // A rule edit invalidates the displayed exchange. Keep only the safe suggestions
+            // in this editor so that the companion action is still available after that edit.
+            .onChange(of: store.response?.id, initial: true) { _, id in
+                guard id != nil, let response = store.response, response.requestID == request.id
+                else { return }
+                suggestions = ResponseRuleSuggestions(response: response)
+            }
+            .onChange(of: request) { previous, updated in
+                var original = previous
+                original.assertions = updated.assertions
+                original.extractions = updated.extractions
+                if original != updated { suggestions = ResponseRuleSuggestions(response: nil) }
+            }
+            .onChange(of: store.workspace.selectedEnvironmentID) {
+                suggestions = ResponseRuleSuggestions(response: nil)
+            }
+            .onChange(of: store.secretRevision) {
+                suggestions = ResponseRuleSuggestions(response: nil)
+            }
     }
 
-    private func rules(width: CGFloat) -> some View {
-        let columns = width >= 680
-        let panelWidth = columns ? (width - 12) / 2 : width
-        let layout =
-            columns
-            ? AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-            : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
-        return layout {
-            VStack(alignment: .leading, spacing: 10) {
-                ruleHeader(
-                    "Assertions", icon: "checkmark.seal", count: request.assertions?.count ?? 0,
-                    actionTitle: "Add assertion"
-                ) {
-                    if request.assertions == nil { request.assertions = [] }
-                    request.assertions?.append(ResponseAssertion())
-                }
-                if (request.assertions ?? []).isEmpty {
-                    hint("Check the response status, headers, body or a JSON value.")
-                }
-                ForEach(Array((request.assertions ?? []).enumerated()), id: \.element.id) {
-                    index, rule in
-                    assertionRow(index, kind: rule.kind, width: panelWidth)
-                }
-                if request.assertions?.contains(where: { $0.kind == .jsonEquals }) == true {
-                    jsonHint
+    @ViewBuilder private func rules(width: CGFloat) -> some View {
+        let assertions = request.assertions ?? []
+        let captures = request.extractions ?? []
+        VStack(alignment: .leading, spacing: 8) {
+            ruleHeader(
+                "Assertions", icon: "checkmark.seal", count: assertions.count,
+                actionTitle: "Add assertion", width: width
+            ) {
+                var rule =
+                    assertions.isEmpty
+                    ? suggestions.assertion ?? ResponseAssertion() : ResponseAssertion()
+                rule.id = UUID()
+                request.assertions = assertions + [rule]
+            } expression: {
+                if let rule = suggestions.assertion {
+                    expression(
+                        rule.kind == .status ? "HTTP status" : rule.selector, equals: rule.expected)
+                } else {
+                    Text("Check a status, header, body or JSON value").foregroundStyle(.secondary)
                 }
             }
-            .padding(12)
-            .frame(
-                maxWidth: .infinity, maxHeight: columns ? .infinity : nil, alignment: .topLeading
-            )
-            .rillToolPanel()
-            .rillControlProbe("workflow.assertions")
-            VStack(alignment: .leading, spacing: 10) {
-                ruleHeader(
-                    "Capture variables", icon: "arrow.down.doc",
-                    count: request.extractions?.count ?? 0,
-                    actionTitle: "Add extraction"
-                ) {
-                    if request.extractions == nil { request.extractions = [] }
-                    request.extractions?.append(ResponseExtraction())
-                }
-                if (request.extractions ?? []).isEmpty {
-                    hint("Reuse a header or JSON value in later steps of this run.")
-                }
-                ForEach(Array((request.extractions ?? []).enumerated()), id: \.element.id) {
-                    index, rule in
-                    extractionRow(index, kind: rule.kind, width: panelWidth)
-                }
-                if request.extractions?.contains(where: { $0.kind == .json }) == true {
-                    jsonHint
-                }
-                if request.extractions?.isEmpty == false {
-                    hint(
-                        "Missing or invalid values fail the step. Captures apply only after a successful step and leave saved environments unchanged."
-                    )
-                }
+            ForEach(Array(assertions.enumerated()), id: \.element.id) { index, rule in
+                assertionRow(index, kind: rule.kind, width: width)
             }
-            .padding(12)
-            .frame(
-                maxWidth: .infinity, maxHeight: columns ? .infinity : nil, alignment: .topLeading
-            )
-            .rillToolPanel()
-            .rillControlProbe("workflow.extractions")
+            if assertions.contains(where: { $0.kind == .jsonEquals }) { jsonHint }
         }
-        // Match the taller card in the scroll view, even as rules and guidance change.
-        .fixedSize(horizontal: false, vertical: columns)
+        .rillControlProbe("workflow.assertions")
+        Divider()
+        VStack(alignment: .leading, spacing: 8) {
+            ruleHeader(
+                "Capture variables", icon: "arrow.down.to.line", count: captures.count,
+                actionTitle: "Capture variable", width: width
+            ) {
+                var rule =
+                    captures.isEmpty
+                    ? suggestions.extraction ?? ResponseExtraction() : ResponseExtraction()
+                rule.id = UUID()
+                request.extractions = captures + [rule]
+            } expression: {
+                if let rule = suggestions.extraction {
+                    expression(rule.selector, capture: rule.variable)
+                } else {
+                    Text("Reuse a response header or JSON value later in this run").foregroundStyle(
+                        .secondary)
+                }
+            }
+            ForEach(Array(captures.enumerated()), id: \.element.id) { index, rule in
+                extractionRow(index, kind: rule.kind, width: width)
+            }
+            if captures.contains(where: { $0.kind == .json }) { jsonHint }
+            if !captures.isEmpty {
+                hint(
+                    "Missing or invalid values fail the step. Captures apply only after a successful step and leave saved environments unchanged."
+                )
+            }
+        }
+        .rillControlProbe("workflow.extractions")
     }
 
-    private func ruleHeader(
-        _ title: String, icon: String, count: Int, actionTitle: String, add: @escaping () -> Void
+    private func expression(_ source: String, equals: String? = nil, capture: String? = nil)
+        -> some View
+    {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 14) {
+                Text("Suggested").foregroundStyle(.secondary)
+                Divider().frame(height: 16)
+                ruleTokens(source, equals: equals, capture: capture)
+            }.fixedSize()
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Suggested").font(.caption).foregroundStyle(.secondary)
+                ruleTokens(source, equals: equals, capture: capture)
+            }.fixedSize()
+        }
+    }
+
+    private func ruleTokens(_ source: String, equals: String?, capture: String?) -> some View {
+        HStack(spacing: 10) {
+            Text(source).foregroundStyle(RillPalette.info)
+            if let equals {
+                Text("equals").font(.callout).foregroundStyle(.secondary)
+                Text(equals).foregroundStyle(Color(nsColor: RillSyntax.amber))
+            } else if let capture {
+                Image(systemName: "arrow.right").foregroundStyle(.secondary).accessibilityLabel(
+                    "as")
+                Text("{{\(capture)}}").foregroundStyle(RillPalette.accent)
+            }
+        }.font(.system(.body, design: .monospaced).weight(.medium))
+    }
+
+    @ViewBuilder private func ruleHeader<Expression: View>(
+        _ title: String, icon: String, count: Int, actionTitle: String, width: CGFloat,
+        add: @escaping () -> Void, @ViewBuilder expression: () -> Expression
     ) -> some View {
-        HStack(spacing: 6) {
-            Image(systemName: icon).foregroundStyle(RillPalette.accent).accessibilityHidden(true)
+        let action = Label(actionTitle, systemImage: "plus")
+            .font(.callout.weight(.medium)).frame(
+                minWidth: 138, minHeight: RillControlSize.compact.height
+            )
+            .background(Color.primary.opacity(0.065), in: Capsule()).overlay {
+                RillOutline(shape: Capsule())
+            }
+        HStack(spacing: 8) {
+            Image(systemName: icon).foregroundStyle(RillPalette.info).accessibilityHidden(true)
             Text(title).font(.headline).accessibilityAddTraits(.isHeader)
-            if count > 0 { countBadge(count) }
             Spacer(minLength: 0)
+            if count > 0 {
+                Button(action: add) { action }
+                    .buttonStyle(RillInlineButtonStyle(radius: 14)).disabled(count >= 128)
+                    .rillControlProbe(actionTitle)
+            }
+        }
+        if count == 0 {
+            let layout =
+                width < 400
+                ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
+                : AnyLayout(HStackLayout(spacing: 12))
             Button(action: add) {
-                ViewThatFits(in: .horizontal) {
-                    Label(actionTitle, systemImage: "plus").fixedSize()
-                    Label("Add", systemImage: "plus").fixedSize()
+                layout {
+                    expression().frame(maxWidth: .infinity, alignment: .leading)
+                    action
                 }
-            }.accessibilityLabel(actionTitle).help(actionTitle).disabled(count >= 128)
-                .rillControlProbe(actionTitle)
+                .font(.callout)
+                .padding(.leading, 14).padding(.trailing, 8).padding(.vertical, 7)
+                .background(RillPalette.info.opacity(0.06), in: RoundedRectangle(cornerRadius: 10))
+                .overlay { RillOutline(shape: RoundedRectangle(cornerRadius: 10)) }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(RillInlineButtonStyle())
+            .rillControlProbe(actionTitle)
         }
     }
 
@@ -144,7 +209,7 @@ struct WorkflowEditor: View {
             stacked: width < 510 && (kind == .headerContains || kind == .jsonEquals),
             remove: { request.assertions?.remove(at: index) }
         ) {
-            RillSelect(
+            RequestChoice(
                 title: "Assertion kind", value: kind.optionTitle,
                 selection: assertion(index, \.kind), size: .compact,
                 options: AssertionKind.allCases.map { ($0, $0.optionTitle) })
@@ -163,6 +228,8 @@ struct WorkflowEditor: View {
                 TextField("Text to match", text: assertion(index, \.expected))
             case .jsonEquals:
                 TextField("JSON path", text: assertion(index, \.selector))
+                Image(systemName: "equal").foregroundStyle(RillPalette.info).accessibilityHidden(
+                    true)
                 TextField("Expected JSON", text: assertion(index, \.expected))
             }
         }
@@ -173,13 +240,15 @@ struct WorkflowEditor: View {
             "extraction", enabled: extraction(index, \.enabled), stacked: width < 510,
             remove: { request.extractions?.remove(at: index) }
         ) {
-            RillSelect(
+            RequestChoice(
                 title: "Extraction kind", value: kind.optionTitle,
                 selection: extraction(index, \.kind), size: .compact,
                 options: ExtractionKind.allCases.map { ($0, $0.optionTitle) })
         } fields: {
             TextField(
                 kind == .header ? "Header name" : "JSON path", text: extraction(index, \.selector))
+            Image(systemName: "arrow.right").foregroundStyle(RillPalette.info).accessibilityLabel(
+                "as")
             TextField("Variable name", text: extraction(index, \.variable))
         }
     }
@@ -193,20 +262,20 @@ struct WorkflowEditor: View {
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 6))
             : AnyLayout(HStackLayout(spacing: 6))
         let removeButton = Button(action: remove) {
-            Image(systemName: "minus.circle")
+            Image(systemName: "xmark")
         }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
             .help("Remove \(name)").accessibilityLabel("Remove \(name)")
         return layout {
             HStack(spacing: 6) {
                 Toggle("Enable \(name)", isOn: enabled).toggleStyle(
                     RillCheckboxStyle(iconOnly: true))
-                choice().frame(width: stacked ? nil : 136)
+                choice().frame(width: stacked ? nil : 162)
                 if stacked { removeButton }
             }
             HStack(spacing: 6) {
                 fields()
                 if !stacked { removeButton }
-            }
+            }.font(.system(.callout, design: .monospaced)).textFieldStyle(RillTextFieldStyle())
         }
     }
 
@@ -219,25 +288,27 @@ struct WorkflowEditor: View {
             .fixedSize(horizontal: false, vertical: true)
     }
 
-    private func countBadge(_ count: Int) -> some View {
-        Text("\(count)").font(.caption.monospacedDigit().weight(.medium))
-            .foregroundStyle(.secondary).padding(.horizontal, 6).padding(.vertical, 2)
-            .background(.secondary.opacity(0.1), in: Capsule())
-    }
-
     private var hook: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Toggle(
-                "Enable this reviewed native hook",
-                isOn: Binding(
-                    get: { currentHook.enabled },
-                    set: {
-                        var hook = currentHook
-                        hook.enabled = $0
-                        setHook(hook)
-                    }))
+        let title = stage == "Pre" ? "Pre-request" : "Post-response"
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Image(systemName: "curlybraces").foregroundStyle(RillPalette.info)
+                Text("Native hook").font(.headline)
+                Toggle(
+                    "Enable this reviewed native hook",
+                    isOn: Binding(
+                        get: { currentHook.enabled },
+                        set: {
+                            var hook = currentHook
+                            hook.enabled = $0
+                            setHook(hook)
+                        })
+                ).toggleStyle(.switch).labelsHidden()
+                Spacer()
+                Text("json-operations-v1").font(.caption.monospaced()).foregroundStyle(.secondary)
+            }
             Text(
-                "json-operations-v1: finite JSON operations; JavaScript is unsupported. Hooks run only when enabled. Sources are plain text and may contain secrets. Imported hooks start disabled."
+                "Only finite JSON operations are supported. JavaScript is unavailable. Hooks run only when enabled. Sources are plain text and may contain secrets. Imported hooks start disabled."
             ).font(.caption).foregroundStyle(.secondary)
             CodeEditor(
                 text: Binding(
@@ -247,11 +318,22 @@ struct WorkflowEditor: View {
                         hook.source = $0
                         setHook(hook)
                     }), contentType: "application/json", completions: [],
-                label: stage == "Pre" ? "Pre-request hook" : "Post-response hook"
-            ).frame(minHeight: 180, maxHeight: .infinity)
+                label: "\(title) hook",
+                requestHeader: .init(
+                    title: title, icon: "chevron.left.forwardslash.chevron.right",
+                    format: ("Format JSON", formatHook))
+            ).id(stage).frame(minHeight: 180, maxHeight: .infinity)
             Text(
                 #"Example: [{"op":"uuid","name":"nonce"},{"op":"header","name":"X-Nonce","value":"{{nonce}}"}]"#
             ).font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+        }
+    }
+    private func formatHook() {
+        store.attempt {
+            var hook = currentHook
+            hook.source = try JSONTextFormatter.pretty(hook.source)
+            try HookRuntime.validateStorage(hook)
+            setHook(hook)
         }
     }
     private var currentHook: RequestHook {

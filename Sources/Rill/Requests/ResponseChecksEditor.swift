@@ -2,70 +2,95 @@ import RillCore
 import SwiftUI
 
 struct ResponseChecksEditor: View {
+    @EnvironmentObject private var store: WorkbenchStore
     @Binding var request: RequestDraft
+    let showWorkflow: () -> Void
     @ViewState private var expanded = false
-
-    private let guidance =
-        "Leave a check blank to skip it. Use Workflow for JSON and header rules."
 
     var body: some View {
         GeometryReader { viewport in
-            // Keep one set of bound fields as the divider moves. A short, wide pane
-            // can still fit the checks inline when there isn't room for two rows.
+            // Keep one set of bound fields as the divider moves.
             let wide = viewport.size.width >= 640
-            let inline = wide && viewport.size.height < 228
-            let regular = viewport.size.height >= (wide ? 160 : 284)
-            let roomy = regular && viewport.size.height >= 248
-            let spacing: CGFloat = roomy ? RillSpacing.section : 12
+            let regular = viewport.size.height >= (wide ? 160 : 220)
+            let spacing: CGFloat = regular ? 12 : 8
+            let short = wide && viewport.size.height < 132
             let size: RillControlSize = regular ? .standard : .compact
             let layout =
-                inline
-                ? AnyLayout(HStackLayout(alignment: .bottom, spacing: spacing))
-                : AnyLayout(VStackLayout(alignment: .leading, spacing: spacing))
+                wide
+                ? AnyLayout(HStackLayout(alignment: .bottom, spacing: 12))
+                : AnyLayout(VStackLayout(alignment: .leading, spacing: 12))
             ViewThatFits(in: .vertical) {
                 VStack(alignment: .leading, spacing: spacing) {
-                    if !inline || viewport.size.height >= 140 {
-                        HStack(alignment: .firstTextBaseline, spacing: RillSpacing.controls) {
+                    if !short {
+                        HStack(spacing: 4) {
                             Image(systemName: "checkmark.seal")
-                                .foregroundStyle(RillPalette.info).accessibilityHidden(true)
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("Response checks").font(.headline)
-                                    .accessibilityAddTraits(.isHeader)
-                                if regular { hint }
-                            }
-                            if inline && !regular { hint }
+                                .foregroundStyle(RillPalette.info).frame(width: 22)
+                                .accessibilityHidden(true)
+                            Text("Response checks").font(.headline).accessibilityAddTraits(
+                                .isHeader)
+                            Spacer(minLength: 0)
+                            expandButton("Expand…")
+                                .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
                         }
                     }
                     layout {
-                        numbers.frame(width: inline ? 268 : nil)
-                        HStack(alignment: .bottom, spacing: RillSpacing.controls) {
-                            VStack(alignment: .leading, spacing: 6) {
-                                fieldTitle("Response body contains")
-                                matchField(size: size).rillControlProbe("checks.match")
-                            }
-                            expandButton("Expand…")
+                        numbers(size: size)
+                            .frame(width: wide ? max(268, viewport.size.width * 0.4) : nil)
+                        VStack(alignment: .leading, spacing: 6) {
+                            RequestFieldTitle(title: "Body contains", icon: "text.magnifyingglass")
+                            matchField(size: size).rillControlProbe("checks.match")
                         }
                     }
-                    if !regular && !inline { hint }
+                    ViewThatFits(in: .horizontal) {
+                        HStack {
+                            if short {
+                                expandButton("Expand…")
+                            } else {
+                                hint.fixedSize()
+                            }
+                            Spacer()
+                            workflowLink
+                        }
+                        VStack(alignment: .leading, spacing: 4) {
+                            hint
+                            workflowLink
+                        }
+                    }
                 }
-                .padding(spacing).frame(maxWidth: .infinity, alignment: .leading).rillToolPanel()
+                .frame(maxWidth: .infinity, alignment: .leading)
 
-                // A very short pane still offers the full editor without moving the divider.
-                expandButton("Edit response checks…")
+                // Very short panes still offer the full editor without moving the divider.
+                HStack {
+                    expandButton("Edit response checks…")
+                    if wide {
+                        Spacer()
+                        workflowLink
+                    }
+                }
             }
-            .padding(.horizontal, RillSpacing.section).padding(.vertical, roomy ? 14 : 10)
+            .padding(.horizontal, RillSpacing.section).padding(.vertical, spacing)
             .rillControls(size: size)
         }
         .sheet(isPresented: $expanded) { editor }
     }
 
     private var hint: some View {
-        Text(guidance).font(.callout).foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+        Text("Leave a check blank to skip it.").font(.callout).foregroundStyle(.secondary)
     }
 
-    private func fieldTitle(_ title: String) -> some View {
-        Text(title).font(.callout.weight(.medium))
+    private var workflowLink: some View {
+        Button(action: showWorkflow) {
+            HStack(spacing: 6) {
+                Text("JSON and header rules")
+                Image(systemName: "chevron.right").font(.caption2).accessibilityHidden(true)
+            }
+            .font(.callout.weight(.semibold)).foregroundStyle(RillPalette.accent)
+            .padding(.horizontal, 6).frame(minHeight: RillControlSize.compact.height)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RillInlineButtonStyle())
+        .accessibilityHint("Open the Workflow tab")
+        .fixedSize()
     }
 
     @ViewBuilder private func matchField(size: RillControlSize) -> some View {
@@ -89,30 +114,57 @@ struct ResponseChecksEditor: View {
             .buttonStyle(RillInlineButtonStyle())
             .accessibilityLabel("Edit multiline response body match")
         } else {
-            TextField("Text to match", text: $request.bodyContains)
-                .accessibilityLabel("Response body contains")
+            RequestInput(size: size, trailing: 3) {
+                TextField("Text to match", text: $request.bodyContains)
+                    .accessibilityLabel("Response body contains")
+            } accessory: {
+                Button {
+                    expanded = true
+                } label: {
+                    Image(systemName: "text.alignleft").foregroundStyle(.secondary)
+                }
+                .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
+                .accessibilityLabel("Edit multiline response body match")
+                .help("Edit a multiline body match")
+            }
         }
     }
 
-    private var numbers: some View {
+    private func numbers(size: RillControlSize) -> some View {
         HStack(alignment: .bottom, spacing: 12) {
             VStack(alignment: .leading, spacing: 6) {
-                fieldTitle("Expected status")
-                TextField("e.g. 200", text: $request.expectedStatus)
-                    .accessibilityLabel("Expected status")
-                    .rillControlProbe("checks.status")
+                RequestFieldTitle(title: "Expected status", icon: "waveform.path.ecg")
+                RequestInput(size: size) {
+                    TextField("e.g. 200", text: $request.expectedStatus)
+                        .accessibilityLabel("Expected status")
+                } accessory: {
+                    if !request.expectedStatus.isEmpty, let response = store.response,
+                        response.requestID == request.id
+                    {
+                        let matches = Int(request.expectedStatus) == response.status
+                        let result = matches ? "Matches" : "Does not match"
+                        Image(systemName: matches ? "checkmark.circle" : "xmark.circle")
+                            .foregroundStyle(matches ? RillPalette.accent : RillPalette.destructive)
+                            .accessibilityLabel("\(result) last response, HTTP \(response.status)")
+                            .help("\(result) last response, HTTP \(response.status)")
+                    }
+                }.rillControlProbe("checks.status")
             }
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 5) {
-                    fieldTitle("Timeout")
-                    Text("1–300 s").font(.caption)
-                        .foregroundStyle(
-                            (1...300).contains(request.timeout) ? Color.secondary : .red)
+                    RequestFieldTitle(title: "Timeout", icon: "timer")
+                    if !(1...300).contains(request.timeout) {
+                        Text("1–300 s").font(.caption).foregroundStyle(RillPalette.destructive)
+                    }
                 }
-                TextField("Seconds", value: $request.timeout, format: .number)
-                    .accessibilityLabel("Timeout in seconds")
-                    .accessibilityHint("Enter a value from 1 to 300.")
-                    .rillControlProbe("checks.timeout")
+                RequestInput(size: size) {
+                    TextField("Seconds", value: $request.timeout, format: .number)
+                        .accessibilityLabel("Timeout in seconds")
+                        .accessibilityHint("Enter a value from 1 to 300.")
+                        .help("Enter a timeout from 1 to 300 seconds.")
+                } accessory: {
+                    Text("s").font(.callout).foregroundStyle(.secondary).accessibilityHidden(true)
+                }.rillControlProbe("checks.timeout")
             }
         }
     }
@@ -128,15 +180,18 @@ struct ResponseChecksEditor: View {
         VStack(alignment: .leading, spacing: RillSpacing.section) {
             HStack {
                 RillToolHeading(
-                    title: "Response checks", subtitle: guidance, icon: "checkmark.seal")
+                    title: "Response checks",
+                    subtitle:
+                        "Leave a check blank to skip it. Use Workflow for JSON and header rules.",
+                    icon: "checkmark.seal")
                 Spacer()
                 Button("Done") { expanded = false }
                     .keyboardShortcut(.cancelAction)
                     .rillControlProbe("checks.close")
             }
-            numbers
+            numbers(size: .standard)
             VStack(alignment: .leading, spacing: RillSpacing.controls) {
-                fieldTitle("Response body contains")
+                RequestFieldTitle(title: "Response body contains", icon: "text.magnifyingglass")
                 TextEditor(text: $request.bodyContains)
                     .font(.system(.body, design: .monospaced))
                     .autocorrectionDisabled()

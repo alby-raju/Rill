@@ -15,7 +15,7 @@ struct AgentSettingsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Ask Rill").font(.title2.weight(.semibold)).accessibilityAddTraits(
                         .isHeader)
-                    Text("Choose an AI for all workspaces on this Mac.")
+                    Text("Choose where Ask Rill processes messages for all workspaces.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -24,19 +24,21 @@ struct AgentSettingsView: View {
             HStack(spacing: 12) {
                 choice(.device, "On this Mac · no model fees", "apple.logo")
                     .rillControlProbe("device.tab")
-                choice(.bob, "Bob Shell · IBM account", "terminal")
+                choice(.bob, "IBM cloud via Bob Shell", "terminal")
                     .rillControlProbe("bob.tab")
             }
             switch shown {
             case .bob:
                 bob
                 privacy(
-                    "When you use Bob, IBM receives your messages, recent chat and summaries of API structure and results. Rill excludes request URLs, raw bodies and attachments. Keep secrets out of chat. Your IBM account terms apply."
+                    "network",
+                    "IBM receives messages, recent chat and API summaries. Rill omits raw request URLs, bodies and attachments from automatic context. Keep secrets out of chat. IBM account terms apply."
                 )
             case .device:
                 device
                 privacy(
-                    "Apple Intelligence processes your chat on this Mac. Rill asks before applying edits or sending API requests."
+                    "lock.shield",
+                    "The Apple model processes messages on this Mac. Rill asks before applying edits or sending API requests. Approved requests can send data to the endpoint. Keep secrets out of chat."
                 )
             }
         }
@@ -68,10 +70,12 @@ struct AgentSettingsView: View {
         }
     }
 
-    private func privacy(_ text: String) -> some View {
-        Label(text, systemImage: "lock.shield")
-            .font(.callout).foregroundStyle(.secondary)
-            .fixedSize(horizontal: false, vertical: true)
+    private func privacy(_ icon: String, _ text: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 9) {
+            Image(systemName: icon).foregroundStyle(RillPalette.info).accessibilityHidden(true)
+            Text(text).font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }.padding(.horizontal, 4)
     }
 
     private var device: some View {
@@ -81,8 +85,12 @@ struct AgentSettingsView: View {
     private var bob: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack(spacing: 18) {
-                Text(settings.provider == .bob ? "IBM Bob" : "Set up IBM Bob")
-                    .font(.headline).accessibilityAddTraits(.isHeader)
+                Label {
+                    Text(settings.provider == .bob ? "IBM Bob" : "Set up IBM Bob")
+                        .font(.headline).accessibilityAddTraits(.isHeader)
+                } icon: {
+                    Image(systemName: "terminal").foregroundStyle(RillPalette.info)
+                }
                 Spacer()
                 guide("Install Bob Shell", "getting-started/install-and-setup")
                 guide("Get an API key", "account/api-keys")

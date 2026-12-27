@@ -16,8 +16,10 @@ struct RequestSplitView<Leading: View, Trailing: View>: NSViewControllerRepresen
     func updateNSViewController(_ controller: Controller, context: Context) {
         controller.leadingHost.rootView = leading
         controller.trailingHost.rootView = trailing
-        controller.splitViewItems[0].minimumThickness = leadingMinimum
-        controller.splitViewItems[1].minimumThickness = trailingMinimum
+        for (item, minimum) in zip(controller.splitViewItems, [leadingMinimum, trailingMinimum])
+        where item.minimumThickness != minimum {
+            item.minimumThickness = minimum
+        }
     }
     final class Controller: NSSplitViewController {
         let leadingHost: NSHostingView<Leading>
@@ -42,9 +44,16 @@ struct RequestSplitView<Leading: View, Trailing: View>: NSViewControllerRepresen
                     vertical
                         ? CGSize(width: half, height: size.height)
                         : CGSize(width: size.width, height: half))
+                // Keep Auto Layout inside the hosting view. A tab inserting a native
+                // control must never contribute constraints to the split item itself.
+                let container = NSView(frame: host.frame)
+                host.autoresizingMask = [.width, .height]
+                container.addSubview(host)
                 let child = NSViewController()
-                child.view = host
+                child.view = container
                 let item = NSSplitViewItem(viewController: child)
+                // Outrank content hugging while leaving AppKit's divider drag in control.
+                item.holdingPriority = NSLayoutConstraint.Priority(rawValue: 489)
                 item.preferredThicknessFraction = 0.5
                 addSplitViewItem(item)
             }

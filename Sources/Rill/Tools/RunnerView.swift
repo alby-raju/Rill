@@ -20,6 +20,22 @@ struct RunnerView: View {
     @ViewState<String?> private var error: String?
     @ViewState<Task<Void, Never>?> private var task: Task<Void, Never>?
     @ViewState<UUID> private var generation = UUID()
+    // Keep the last report available when returning to its targets, without showing
+    // or exporting another mode's results as if they belonged to this selection.
+    private enum Target: Equatable {
+        case collection(UUID?), matrix(UUID?, Set<UUID>), load(UUID?, UUID?)
+    }
+    @ViewState private var lastTarget: Target?
+    private var target: Target {
+        switch mode {
+        case "Load test": .load(collectionID, requestID)
+        case "Environment matrix": .matrix(collectionID, environmentIDs)
+        default: .collection(collectionID)
+        }
+    }
+    private var hasResults: Bool {
+        lastTarget == target && (report != nil || matrix != nil || load != nil)
+    }
     private var requests: [RequestDraft] {
         store.workspace.requests.filter { collectionID == nil || $0.collectionID == collectionID }
     }
@@ -87,7 +103,7 @@ struct RunnerView: View {
                 Label("Results", systemImage: "list.bullet.rectangle")
                     .font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
-                if report != nil || matrix != nil || load != nil {
+                if hasResults {
                     RillMenu("Export results") {
                         if report != nil || matrix != nil {
                             ForEach(RunReportFormat.allCases, id: \.self) { format in
@@ -104,6 +120,10 @@ struct RunnerView: View {
                 collectionID = store.focusedCollectionID
                 environmentIDs = Set(store.workspace.selectedEnvironmentID.map { [$0] } ?? [])
             }
+            .onChange(of: collectionID) {
+                if !requests.contains(where: { $0.id == requestID }) { requestID = nil }
+            }
+            .onChange(of: target) { error = nil }
             .onDisappear {
                 generation = UUID()
                 task?.cancel()
@@ -187,7 +207,7 @@ struct RunnerView: View {
                 ProgressView().controlSize(.small)
                 Text(mode == "Collection" ? "\(completed) completed attempts" : "Running…")
             }
-        } else if report == nil && matrix == nil && load == nil && error == nil {
+        } else if !hasResults && error == nil {
             RillToolEmpty(
                 title: "No run results",
                 detail: requests.isEmpty
@@ -198,8 +218,8 @@ struct RunnerView: View {
             RillScrollView {
                 LazyVStack(alignment: .leading, spacing: RillSpacing.controls) {
                     if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
-                    if let report { results(report) }
-                    if let matrix {
+                    if hasResults, let report { results(report) }
+                    if hasResults, let matrix {
                         Text(matrix.passed ? "Matrix passed" : "Matrix unsuccessful").font(
                             .headline)
                         ForEach(matrix.runs, id: \.environmentID) { run in
@@ -212,7 +232,7 @@ struct RunnerView: View {
                             ).font(.caption)
                         }
                     }
-                    if let load {
+                    if hasResults, let load {
                         Text(load.passed ? "Load run passed" : "Load run unsuccessful").font(
                             .headline)
                         Text(
@@ -274,6 +294,7 @@ struct RunnerView: View {
         task?.cancel()
         generation = UUID()
         let id = generation
+        lastTarget = target
         reproduction = RunReproduction(
             target: .collection(collectionID), configuration: config,
             environmentID: snapshot.selectedEnvironmentID, savedRequests: snapshot.requests)
