@@ -136,10 +136,14 @@ enum AgentDeviceModel {
         try Task.checkCancellation()
         let session = LanguageModelSession(
             model: SystemLanguageModel.default, instructions: instructions)
-        let stream = session.streamResponse(
-            to: prompt, generating: type,
-            options: .init(samplingMode: .greedy, maximumResponseTokens: 512)
-        )
+        // The macOS 27 SDK renamed the sampling argument. Keep the same decoding
+        // strategy and response budget when building with the macOS 26 SDK.
+        #if compiler(>=6.4)
+            let options = GenerationOptions(samplingMode: .greedy, maximumResponseTokens: 512)
+        #else
+            let options = GenerationOptions(sampling: .greedy, maximumResponseTokens: 512)
+        #endif
+        let stream = session.streamResponse(to: prompt, generating: type, options: options)
         return try await DeviceTokenUsage.collect(
             stream, session: session, purpose: purpose, observer: usage)
     }
