@@ -1,6 +1,6 @@
 journey,area,action,expected,result,rill_version,macos_cpu,notes_evidence
 A01,Workspace,Import native kit,4 collections / 19 requests; prior data preserved,,,,
-A01,Workspace,"Rename, duplicate, move, reorder, tabs/pins and restart; Close All/Left/Right with dirty tabs","Saved identities/settings/order/layout survive; Cancel preserves every tab, saved requests never deleted",,,,
+A01,Workspace,"Rename, duplicate, move, reorder and pin. Edit then close one or multiple tabs and quit immediately.","Edits, identities, settings, order and layout survive restart. Successful saves need no prompt. Closing tabs keeps requests.",,,,
 A02,Environments,Select Verification local; override base_url in child environment,Correct inherited/overridden value; no unresolved URL,,,,
 A02,Environments,Missing/cyclic variable and named-secret failure,Clear failure before send; no secret leakage,,,,
 A03,UX,"Launch, empty state, light/dark, compact/wide, keyboard-only",Full layout; visible focus; no clipped essential actions,,,,
@@ -25,7 +25,7 @@ A11,Inspection,Passive checks / explicit bounded active probes on local fixtures
 A12,Live,GraphQL query/variables/introspection/errors/disabled,Data/variable echo and visible error handling,,,,
 A12,Live,Subscription/no-ack; WS echo/ping; SSE/bad/stall,Expected events/errors; Cancel/view closure stops sessions,,,,
 A13,Privacy,Reports/effective-request/export with dummy headers and token,Documented masking; portable reports omit payload/credential values,,,,
-A14,Recovery,"Unsaved edits, checkpoint, backup/restore on disposable data",Recovery retains saved copy; invalid restore preserves workspace,,,,
+A14,Recovery,"Failed save and retry, legacy draft recovery, backup and restore on disposable data","Failures retain edits. Retry persists changes. Conflicting recovered drafts become copies. Invalid restore preserves the workspace.",,,,
 A14,Recovery,Import malformed JSON / duplicate IDs,Reject without mutating existing data,,,,
 A15,gRPC,Optional unary/server/client/bidi using echo.proto,1 echo / 3 echoes / last message / per-message echo,,,,
 A15,Messaging,Synthetic MQTT QoS0/1/2 and AMQP existing/missing/reject,Ack/event/error visible; bounded timeline; disconnect clean,,,,

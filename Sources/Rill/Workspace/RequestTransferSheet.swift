@@ -66,8 +66,8 @@ struct RequestTransferSheet: View {
             .font(.caption.weight(.semibold)).lineLimit(2)
             Text(
                 transfer.copy
-                    ? "Copies the current settings, including unsaved edits."
-                    : "Keeps request identities, history and unsaved edits."
+                    ? "Creates a new copy with the current request settings."
+                    : "Keeps each request’s ID and history."
             )
             .font(.caption).foregroundStyle(.secondary)
             if let failure { Text(failure).font(.caption).foregroundStyle(.red) }

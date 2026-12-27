@@ -14,7 +14,7 @@ A request tells a server what to do. A response contains its answer. You'll crea
 1. Choose **New request**. If a collection picker appears, choose **Unfiled**. Choose **Blank request**.
 2. Leave the method at **GET**. Paste the copied address and append `/health`. Keep the `http://` prefix and the port number.
 3. Choose **Send** (⌘Return). You should see **200** and `{"ok":true}`. Open **Headers** to inspect the response details.
-4. In **Checks**, set the expected status to `200` and send again. Confirm the check passes. Press **⌘S** to save the request.
+4. In **Checks**, set the expected status to `200` and send again. Confirm the check passes. Rill saves your changes automatically in the local workspace.
 
 Try changing the path to `/missing` and sending again. A **404** means the server answered but no route matched. The check should fail. Restore `/health` and send again.
 
@@ -26,7 +26,7 @@ If the connection fails, check **Listening**, the port and the `http://` prefix.
 
 ## Next steps
 
-- Create a **File → New Collection** to group related requests. See [saving and running a collection](https://github.com/alby-raju/Rill/blob/main/docs/WORKBENCH-TOOLS.md#run-a-saved-collection).
+- Create a **File → New Collection** to group related requests. See [running a collection](https://github.com/alby-raju/Rill/blob/main/docs/WORKBENCH-TOOLS.md#run-a-saved-collection).
 - Open **Workspace tools → Request setup** for [environments, credentials and private certificates](https://github.com/alby-raju/Rill/blob/main/docs/DESKTOP-EXCHANGE.md).
 - Open **Sessions and testing → Cookie Manager** under **Workspace tools** to inspect or clear sign-in cookies. They clear on quit. The CLI and collection runner have separate sessions.
 - Try [more mock responses](https://github.com/alby-raju/Rill/wiki/Local-Mocks) or [run a collection in Terminal](https://github.com/alby-raju/Rill/wiki/CLI-Quick-Start).

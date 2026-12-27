@@ -103,7 +103,7 @@ struct HistoryView: View {
                             $0.id == store.inspectedHistoryID
                         },
                         running: false
-                    ).frame(minWidth: 500)
+                    ).id(store.inspectedHistoryID).frame(minWidth: 500)
                 }
             }
             RillToolFooter {
@@ -111,7 +111,10 @@ struct HistoryView: View {
                 ClearHistoryButton()
             }
         }.padding(RillSpacing.sheet).rillSheetFrame(width: 1000, height: 600).rillToolControls()
-            .onDisappear { comparisonTask?.cancel() }
+            .onDisappear {
+                comparisonTask?.cancel()
+                store.inspectedHistoryID = nil
+            }
             .sheet(
                 isPresented: Binding(
                     get: { comparison != nil }, set: { if !$0 { comparison = nil } })

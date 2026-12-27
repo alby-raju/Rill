@@ -1,6 +1,6 @@
 # Welcome to Rill
 
-Rill lets you send a request to an API, inspect the reply and save the request to run again. You can try the Mac app and the command-line tool without an account or a live API.
+Rill lets you send a request to an API and inspect the reply. The Mac app saves request edits automatically on your Mac. You can try the app and the command-line tool without an account or a live API.
 
 ## Install the Mac app
 
@@ -13,7 +13,7 @@ Rill lets you send a request to an API, inspect the reply and save the request t
 | I want to… | Start here |
 | --- | --- |
 | Send my first request entirely on this Mac | [Workbench quick start](https://github.com/alby-raju/Rill/wiki/Workbench-Quick-Start) |
-| Describe a test in chat | [Ask Rill and IBM Bob](https://github.com/alby-raju/Rill/blob/main/docs/ASK-RILL.md) |
+| Understand a request or plan a test in chat | [Ask Rill with Apple Intelligence or IBM Bob](https://github.com/alby-raju/Rill/blob/main/docs/ASK-RILL.md) |
 | Run one request or a JSON collection in Terminal | [CLI quick start](https://github.com/alby-raju/Rill/wiki/CLI-Quick-Start) |
 | Simulate replies while the real API is unavailable | [Local mocks](https://github.com/alby-raju/Rill/wiki/Local-Mocks) |
 | Import Postman, HTTPie, Insomnia, Bruno or cURL | [Import and organize requests](https://github.com/alby-raju/Rill/blob/main/docs/DESKTOP-EXCHANGE.md) |

@@ -49,7 +49,7 @@ struct WorkbenchView: View {
                     topbar
                     if !store.editor.openTabs.isEmpty { tabbar }
                 }
-                .background { NavigationBackdrop().ignoresSafeArea(edges: .top) }
+                .background { RillPalette.chrome.ignoresSafeArea(edges: .top) }
                 Divider()
                 if let request = store.selected {
                     RequestEditor(
@@ -135,20 +135,18 @@ struct WorkbenchView: View {
         .sheet(isPresented: $store.showSaveFailure) {
             if let failure = store.failedSave {
                 RillConfirmation(
-                    title: failure.draftIDs.isEmpty
-                        ? "Couldn’t save the workspace" : "Couldn’t save request changes",
+                    title: "Couldn’t save changes",
                     message: "Your edits are still in memory. " + failure.message,
                     icon: "exclamationmark.triangle"
                 ) {
-                    Spacer()
-                    Button("Keep editing", role: .cancel) { store.showSaveFailure = false }
-                        .keyboardShortcut(.cancelAction)
-                        .rillControlProbe("save.cancel")
-                    Button("Retry saving", systemImage: "arrow.clockwise") { store.retrySaving() }
-                        .buttonStyle(RillButtonStyle(emphasis: .primary))
-                        .disabled(!store.canEdit || store.persistenceHealth != .failed)
-                        .keyboardShortcut(.defaultAction)
-                        .rillControlProbe("save.retry")
+                    RillConfirmationButton(title: "Keep Editing", kind: .cancel) {
+                        store.showSaveFailure = false
+                    }.rillControlProbe("save.cancel")
+                    RillConfirmationButton(title: "Retry Saving", kind: .save) {
+                        store.retrySaving()
+                    }
+                    .disabled(!store.canEdit || store.persistenceHealth != .failed)
+                    .rillControlProbe("save.retry")
                 }
             }
         }
@@ -156,30 +154,6 @@ struct WorkbenchView: View {
             RillDeleteConfirmation(
                 title: item.title, message: item.message, actionTitle: item.actionTitle
             ) { store.confirmDeletion(item) }
-        }
-        .sheet(item: $store.pendingClose) { item in
-            let count = item.dirty.count
-            RillConfirmation(
-                title: "Save changes before closing?",
-                message: count == 1
-                    ? "One request has unsaved changes."
-                    : "\(count) requests have unsaved changes.",
-                icon: "doc.badge.ellipsis"
-            ) {
-                Button("Discard", systemImage: "trash", role: .destructive) {
-                    store.resolveClose(item, save: false)
-                }.rillControlProbe("close.discard")
-                Spacer()
-                Button("Cancel", role: .cancel) { store.pendingClose = nil }
-                    .keyboardShortcut(.cancelAction)
-                Button(count == 1 ? "Save" : "Save all", systemImage: "checkmark") {
-                    store.resolveClose(item, save: true)
-                }
-                .buttonStyle(RillButtonStyle(emphasis: .primary))
-                .keyboardShortcut(.defaultAction)
-                .disabled(!store.persistenceAvailable)
-                .rillControlProbe("close.save")
-            }
         }
         .sheet(item: $requestTransfer) {
             RequestTransferSheet(transfer: $0).environmentObject(store)
@@ -199,7 +173,11 @@ struct WorkbenchView: View {
         .sheet(isPresented: $store.showLiveStreams) { LiveStreamsView().environmentObject(store) }
         .sheet(isPresented: $store.showMocks) { MockWorkbenchView().environmentObject(store) }
         .sheet(isPresented: $store.showAPITools) { APIToolsView().environmentObject(store) }
-        .sheet(isPresented: $store.showAgentChat) { AgentChatView().environmentObject(store) }
+        .overlay {
+            if store.agentChatVisible {
+                AgentChatOverlay(chat: store.agentChat)
+            }
+        }
         .sheet(isPresented: $store.showRunner) { RunnerView().environmentObject(store) }
         .sheet(isPresented: $store.showCommandExport) {
             CommandExportView().environmentObject(store)
@@ -362,11 +340,7 @@ struct WorkbenchView: View {
                 }.buttonStyle(RillButtonStyle(emphasis: .quiet))
             }.padding(12)
         }
-        .background {
-            if #unavailable(macOS 26.0) {
-                Color(nsColor: .windowBackgroundColor).ignoresSafeArea(.container, edges: [])
-            }
-        }
+        .background { RillPalette.chrome.ignoresSafeArea(edges: .top) }
     }
     private func openPendingTool() {
         guard let tool = pendingTool else { return }
@@ -449,11 +423,12 @@ struct WorkbenchView: View {
 
     @ViewBuilder private func requestActions(_ ids: [UUID]) -> some View {
         if !ids.isEmpty {
+            if ids.count == 1, let id = ids.first {
+                Button("Test in Ask Rill", systemImage: "sparkles") { store.testInChat(id) }
+                Divider()
+            }
             Button(ids.count == 1 ? "Duplicate request" : "Duplicate requests") {
                 store.duplicateRequests(ids)
-            }
-            Button(ids.count == 1 ? "Duplicate as draft" : "Duplicate as drafts") {
-                store.duplicateDrafts(ids)
             }
             Button("Copy to collection…") {
                 requestTransfer = RequestTransfer(requestIDs: ids, copy: true)
@@ -493,17 +468,12 @@ struct WorkbenchView: View {
     private func filtered(_ collection: UUID?) -> [RequestDraft] {
         store.sidebarGroups[collection] ?? []
     }
-    private func requestRow(_ saved: RequestDraft) -> some View {
-        let draft = store.editor.drafts.first { $0.id == saved.id }
-        let request = draft ?? saved
-        return HStack(spacing: 10) {
+    private func requestRow(_ request: RequestDraft) -> some View {
+        HStack(spacing: 10) {
             Text(request.method.rawValue).font(.system(size: 9, weight: .bold, design: .monospaced))
                 .foregroundStyle(methodColor(request.method)).lineLimit(1)
                 .frame(width: 42, alignment: .leading).help(request.method.rawValue)
             Text(request.name).font(.system(size: 12)).lineLimit(1)
-            if let draft, draft != saved {
-                Circle().frame(width: 5, height: 5).accessibilityLabel("Unsaved draft")
-            }
         }.frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
             .padding(.vertical, 5).contentShape(Rectangle()).tag(SidebarItem.request(request.id))
             .draggable(request.id.uuidString)
@@ -541,10 +511,6 @@ struct WorkbenchView: View {
                                                     status < 400 ? RillPalette.accent : .orange
                                                 )
                                                 .accessibilityLabel("Last HTTP status \(status)")
-                                        }
-                                        if store.editor.isDirty(id, in: store.workspace) {
-                                            Circle().frame(width: 5, height: 5).accessibilityLabel(
-                                                "Unsaved draft")
                                         }
                                     } else if id == store.editor.spaceTabID {
                                         Label(
@@ -593,8 +559,8 @@ struct WorkbenchView: View {
                                     case .left: store.closeTabs(.left, relativeTo: id)
                                     case .right: store.closeTabs(.right, relativeTo: id)
                                     case .all: store.closeTabs(.all)
+                                    case .askRill: store.testInChat(id)
                                     case .duplicate: store.duplicateRequests([id])
-                                    case .duplicateDraft: store.duplicateDrafts([id])
                                     }
                                 }
                             ).id(id).accessibilityAddTraits(
@@ -629,7 +595,7 @@ struct WorkbenchView: View {
                 .rillControlProbe("save.review")
             }
             Spacer()
-            AskRillButton { store.showAgentChat = true }
+            AskRillButton { store.openAgentChat() }
             Button {
                 store.showHistory = true
             } label: {
@@ -809,9 +775,7 @@ struct RequestEditor: View {
                     .rillControlProbe("request.name")
                 }
                 Spacer()
-                Button("Save", systemImage: "checkmark") { store.saveSelected() }
-                    .disabled(!store.canSaveSelected)
-                    .rillControlProbe("request.save")
+                TestWithAIButton() { store.testInChat(request.id) }
                 RillSelect(
                     title: "Collection",
                     value: store.workspace.collections.first(where: {
@@ -903,7 +867,10 @@ struct RequestEditor: View {
                 if prompting {
                     Button("Review…") { submitAddress() }
                         .buttonStyle(RillButtonStyle(emphasis: .primary, size: .send))
-                        .keyboardShortcut(.return, modifiers: .command)
+                        .keyboardShortcut(
+                            store.agentChatVisible
+                                ? nil : KeyboardShortcut(.return, modifiers: .command)
+                        )
                         .disabled(
                             prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                 || !store.canEdit)
@@ -920,7 +887,8 @@ struct RequestEditor: View {
                         Label("Send", systemImage: "arrow.up.right")
                     }.buttonStyle(RillButtonStyle(emphasis: .primary, size: .send))
                         .keyboardShortcut(
-                            .return, modifiers: .command
+                            store.agentChatVisible
+                                ? nil : KeyboardShortcut(.return, modifiers: .command)
                         ).disabled(
                             request.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                 || !store.canEdit

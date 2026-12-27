@@ -152,23 +152,28 @@
             guard let view = window.contentView else { throw fail("missing dialog content") }
             view.layoutSubtreeIfNeeded()
             let size = view.bounds.size
-            guard abs(size.width - RillDialogLayout.width) <= 1,
-                size.height >= RillDialogLayout.minimumHeight - 1
-            else { throw fail("unexpected dialog size \(size)") }
             func bounds(_ name: String) -> NSRect? {
                 guard let mark = find("confirmation." + name, in: view) else { return nil }
                 return mark.convert(mark.bounds, to: view)
             }
-            if let text = bounds("text") {
+            let text = bounds("text")
+            let width = text == nil ? RillDialogLayout.width : RillConfirmationLayout.width
+            let minimumHeight =
+                text == nil
+                ? RillDialogLayout.minimumHeight : RillConfirmationLayout.minimumHeight
+            let inset = text == nil ? RillDialogLayout.inset : RillConfirmationLayout.inset
+            guard abs(size.width - width) <= 1, size.height >= minimumHeight - 1
+            else { throw fail("unexpected dialog size \(size)") }
+            if let text {
                 guard let footer = bounds("footer"), abs(text.minX - footer.minX) <= 1,
-                    abs(footer.maxX - (size.width - RillDialogLayout.inset)) <= 1
+                    abs(footer.maxX - (size.width - inset)) <= 1
                 else { throw fail("misaligned confirmation content") }
             }
             if let cancel = bounds("cancel") {
                 guard let accept = bounds("accept"), abs(cancel.midY - accept.midY) <= 1,
                     abs(cancel.height - accept.height) <= 1,
-                    accept.minX - cancel.maxX >= RillSpacing.controls - 1,
-                    abs(accept.maxX - (size.width - RillDialogLayout.inset)) <= 1
+                    abs(accept.minX - cancel.maxX - RillSpacing.controls) <= 1,
+                    abs(accept.maxX - (size.width - inset)) <= 1
                 else { throw fail("misaligned confirmation actions") }
             }
             print("Dialog size \(size)")
@@ -178,6 +183,8 @@
             async throws
         {
             switch state {
+            case "request-autosave":
+                try await verifyAutosave()
             case "preview-save", "save-retry", "save-notice", "delete-request", "delete-selection",
                 "delete-collection", "delete-saved", "delete-long", "close-drafts":
                 try await verifyEdits(state, store: store, in: window)
@@ -318,6 +325,7 @@
                 store.workspace.requests[0].collectionID = collection.id
                 request.collectionID = collection.id
             }
+            if state == "save-retry" || state == "save-notice" { store.failNextSampleSave = true }
             if state == "delete-saved" {
                 store.workspace.requests[0].name = "Inspect a response"
             } else {
@@ -340,9 +348,9 @@
                 store.deleteRequests([request.id])
                 let dialog = try await sheet()
                 let wrapped = state == "delete-long"
-                guard store.deletion?.drafts.count == (wrapped ? 1 : 0),
+                guard store.deletion?.requestIDs == [request.id],
                     let height = dialog.contentView?.bounds.height,
-                    (height > RillDialogLayout.minimumHeight + 1) == wrapped
+                    (height > RillConfirmationLayout.minimumHeight + 1) == wrapped
                 else { throw fail("dialog did not fit the deletion message") }
             case "delete-request", "delete-selection", "delete-collection":
                 if state == "delete-selection" {
@@ -361,7 +369,8 @@
                 present()
                 try await click("confirmation.cancel", in: sheet())
                 try await Task.sleep(for: .milliseconds(250))
-                guard store.deletion == nil, store.selected == request, store.dirtyCount == 1
+                guard store.deletion == nil, store.selected == request,
+                    store.workspace.requests.contains(request)
                 else { throw fail("cancel discarded edits") }
                 let original = store.workspace
                 try await Task.sleep(for: .milliseconds(350))
@@ -381,69 +390,65 @@
                 present()
                 _ = try await sheet()
             case "close-drafts":
-                store.closeTab(request.id)
-                try await click("close.discard", in: sheet())
-                try await Task.sleep(for: .milliseconds(250))
-                guard store.dirtyCount == 0, store.workspace.requests.first != request,
-                    store.editor.openTabs.isEmpty
-                else {
-                    throw fail(
-                        "discard on close, remaining tabs \(store.editor.openTabs.count), drafts \(store.dirtyCount), pending \(store.pendingClose != nil)"
-                    )
-                }
-                store.reopenTab()
+                request.url = "partly-typed.example"
                 store.update(request)
+                try await click("request.name", in: window)
+                guard let field = window.firstResponder as? NSTextView, field.isFieldEditor,
+                    field.string == request.name
+                else { throw fail("request title editing") }
+                request.name = "Latest customer request"
+                field.insertText(
+                    request.name,
+                    replacementRange: NSRange(location: 0, length: field.string.utf16.count))
+                try await Task.sleep(for: .milliseconds(300))
+                guard window.firstResponder === field, store.selected == request,
+                    !store.hasUnsavedChanges
+                else {
+                    throw fail("autosave changed the URL or interrupted typing")
+                }
+                field.insertText(
+                    "!", replacementRange: NSRange(location: field.string.utf16.count, length: 0))
+                request.name += "!"
+                store.closeTab(request.id)
+                try await Task.sleep(for: .milliseconds(350))
+                guard window.attachedSheet == nil, store.editor.openTabs.isEmpty,
+                    store.workspace.requests.contains(request), !store.hasUnsavedChanges
+                else { throw fail("automatic save on close") }
+                store.reopenTab()
+                guard store.selected == request else { throw fail("reopen after close") }
                 store.newRequest()
                 guard var other = store.selected else { throw fail("new request") }
-                other.name = "Second draft"
+                other.name = "Second request"
                 store.update(other)
                 store.closeTabs(.all)
-                try await click("close.save", in: sheet())
-                try await Task.sleep(for: .milliseconds(250))
-                guard store.editor.openTabs.isEmpty, store.dirtyCount == 0,
+                try await Task.sleep(for: .milliseconds(350))
+                guard window.attachedSheet == nil, store.editor.openTabs.isEmpty,
                     store.workspace.requests.contains(request),
-                    store.workspace.requests.contains(where: { $0.name == other.name })
-                else { throw fail("save all on close") }
-                store.selection = request.id
-                request.name = "One more edit"
-                store.update(request)
-                store.closeTab(request.id)
-                _ = try await sheet()
+                    store.workspace.requests.contains(other),
+                    !store.hasUnsavedChanges, await store.flushPendingChanges()
+                else { throw fail("automatic save on close all") }
+                store.reopenTab()
+                guard store.selected == other else { throw fail("reopen after close all") }
             default:
-                let retry = state == "save-retry" || state == "save-notice"
-                store.failNextSampleSave = retry
-                try await click("request.save", in: window)
-                if retry {
-                    guard store.failedSave?.draftIDs == [request.id], store.dirtyCount == 1,
-                        store.workspace.requests.first != request, store.error == nil
-                    else { throw fail("failed save lost its draft") }
+                try await Task.sleep(for: .milliseconds(400))
+                if state == "save-retry" || state == "save-notice" {
+                    guard store.failedSave != nil, store.hasUnsavedChanges,
+                        store.workspace.requests.contains(request), store.error == nil,
+                        window.attachedSheet == nil
+                    else { throw fail("failed autosave lost edits or interrupted typing") }
+                    try await click("save.review", in: window)
                     let failed = try await sheet()
                     if state == "save-notice" { return }
                     try await click("save.cancel", in: failed)
-                    try await Task.sleep(for: .milliseconds(300))
-                    store.newRequest()
-                    guard var other = store.selected else { throw fail("unrelated request") }
-                    other.name = "Keep this draft"
-                    store.update(other)
-                    try await Task.sleep(for: .milliseconds(550))
-                    guard store.persistenceHealth == .failed, store.canEdit else {
-                        throw fail("retry disabled")
-                    }
+                    try await Task.sleep(for: .milliseconds(350))
                     try await click("save.review", in: window)
                     try await click("save.retry", in: sheet())
-                    try await Task.sleep(for: .milliseconds(300))
-                    guard store.editor.isDirty(other.id, in: store.workspace),
-                        !store.workspace.requests.contains(other)
-                    else { throw fail("retry saved a different draft") }
+                    try await Task.sleep(for: .milliseconds(350))
                 }
                 guard store.workspace.requests.contains(request), store.failedSave == nil,
-                    !store.editor.isDirty(request.id, in: store.workspace),
-                    await store.checkpoint(), !store.checkpointFailed, store.error == nil
-                else {
-                    throw fail(
-                        "sample save or checkpoint, status \(store.persistenceHealth), retained draft \(store.editor.isDirty(request.id, in: store.workspace)), error \(store.error != nil), checkpoint \(store.checkpointFailed)"
-                    )
-                }
+                    !store.hasUnsavedChanges, await store.checkpoint(), !store.checkpointFailed,
+                    store.error == nil, window.attachedSheet == nil
+                else { throw fail("sample autosave or checkpoint") }
                 store.closeTab(request.id)
                 store.reopenTab()
                 guard store.selected == request else { throw fail("reopen after saving") }

@@ -26,21 +26,21 @@ struct RunnerView: View {
     private var targets: some View {
         HStack(spacing: RillSpacing.section) {
             HStack {
-                Text("Saved collection").font(.callout.weight(.medium)).fixedSize()
+                Text("Collection").font(.callout.weight(.medium)).fixedSize()
                 RillSelect(
-                    title: "Saved collection",
+                    title: "Collection",
                     value: store.workspace.collections.first { $0.id == collectionID }?.name
-                        ?? "All saved requests",
+                        ?? "All requests",
                     selection: $collectionID,
-                    options: [(nil, "All saved requests")]
+                    options: [(nil, "All requests")]
                         + store.workspace.collections.map { (Optional($0.id), $0.name) }
                 )
             }
             if mode == "Load test" {
                 HStack {
-                    Text("Saved request").font(.callout.weight(.medium)).fixedSize()
+                    Text("Request").font(.callout.weight(.medium)).fixedSize()
                     RillSelect(
-                        title: "Saved request",
+                        title: "Request",
                         value: requests.first { $0.id == requestID }?.name ?? "Choose request",
                         selection: $requestID,
                         options: [(nil, "Choose request")]
@@ -57,7 +57,7 @@ struct RunnerView: View {
                 RillToolHeading(
                     title: "Run and compare",
                     subtitle:
-                        "Runs send real requests using a snapshot of your saved data. Save drafts first.",
+                        "Runs send real requests using a snapshot of the current workspace.",
                     icon: "play.rectangle")
                 Spacer()
                 Button("Done") {
@@ -191,8 +191,8 @@ struct RunnerView: View {
             RillToolEmpty(
                 title: "No run results",
                 detail: requests.isEmpty
-                    ? "Save a request in this collection to run it."
-                    : "Select saved targets and run them to inspect outcomes.",
+                    ? "Add a request or choose another collection."
+                    : "Select your targets and run them to see results.",
                 icon: "checklist")
         } else {
             RillScrollView {
@@ -256,7 +256,7 @@ struct RunnerView: View {
         let parallel = matrixConcurrency
         let targetID = requestID
         if selectedMode == "Load test" && !selectedRequests.contains(where: { $0.id == targetID }) {
-            error = "Choose one saved request."
+            error = "Choose one request."
             return
         }
         let insecure = (snapshot.tlsProfiles ?? []).contains(where: { profile in

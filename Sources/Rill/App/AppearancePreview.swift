@@ -33,7 +33,6 @@
                 view.location = location
                 view.scheme = context.environment.colorScheme
                 view.selection = selection
-                if location == .workbench { view.openSettings = context.environment.openSettings }
             }
         }
     }
@@ -42,7 +41,6 @@
         static let all = NSHashTable<AppearanceSample>.weakObjects()
         var location = AppearanceProbe.Location.pane
         var scheme: ColorScheme?
-        var openSettings: OpenSettingsAction?
         var selection: Binding<String>?
     }
 
@@ -52,11 +50,8 @@
             && scheme == nil && CommandLine.arguments.contains("appearance-switch")
             && preferences !== UserDefaults.standard
 
-        static func verifyAppearance(in window: NSWindow) async throws {
-            guard checkingAppearance, NSApp.appearance == nil,
-                let open = AppearanceSample.all.allObjects.first(where: {
-                    $0.window === window && $0.location == .workbench
-                })?.openSettings
+        static func verifyAppearance(in window: NSWindow, store: WorkbenchStore) async throws {
+            guard checkingAppearance, NSApp.appearance == nil
             else { throw CocoaError(.coderInvalidValue) }
 
             func wait(_ stage: String, until ready: () -> Bool) async throws {
@@ -71,7 +66,7 @@
                 appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? .dark : .light
             }
             let system = style(NSApp.effectiveAppearance)
-            open()
+            store.settingsSection = .general
             try await wait("opening Settings") {
                 AppearanceSample.all.allObjects.contains {
                     $0.location == .settings && $0.window?.isVisible == true
@@ -81,7 +76,7 @@
                 let settings = AppearanceSample.all.allObjects.first(where: {
                     $0.location == .settings
                 }),
-                let choice = settings.selection, let panel = settings.window, panel !== window
+                let choice = settings.selection, let panel = settings.window, panel === window
             else { throw CocoaError(.coderInvalidValue) }
 
             // Use the same binding as the appearance buttons. Keep General open throughout.
@@ -105,7 +100,7 @@
                         }
                 }
             }
-            print("RILL_APPEARANCE_OK steps=5 scenes=2 panes=2")
+            print("RILL_APPEARANCE_OK steps=5 scenes=1 panes=2 settings=overlay")
         }
     }
 #endif

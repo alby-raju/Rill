@@ -4,13 +4,13 @@ import XCTest
 @testable import RillCore
 
 final class AgentPlannerTests: XCTestCase, @unchecked Sendable {
-    func testQuickCommandsKeepCountsAndServerPlaceholders() async throws {
+    func testTrafficValidationKeepCountsAndServerPlaceholders() async throws {
         for command in [
             "Run this collection", "Execute this JSON against the selected server",
             "Run this request", "Send the selected server",
             "Run this collection against the selected server.", "Please run it once!",
         ] {
-            let intent = try await AgentPlanner.plan(command, provider: .local)
+            let intent = try AgentPlanner.traffic(command)
             XCTAssertEqual(intent, AgentIntent(kind: .run), command)
         }
         for command in [
@@ -19,26 +19,126 @@ final class AgentPlannerTests: XCTestCase, @unchecked Sendable {
             "Load test the selected server 20 times, 2 in parallel",
             "Run a load-test against the selected server with 20 requests at concurrency 2",
         ] {
-            let intent = try await AgentPlanner.plan(command, provider: .local)
+            let intent = try AgentPlanner.traffic(command)
             XCTAssertEqual(intent, AgentIntent(kind: .load, count: 20, concurrency: 2), command)
         }
-        let simple = try await AgentPlanner.plan("load test", provider: .local)
+        let simple = try AgentPlanner.traffic("load test")
         XCTAssertEqual(simple, AgentIntent(kind: .load, count: 10))
-        let maximum = try await AgentPlanner.plan(
-            "Load test 500 requests with concurrency 10", provider: .local)
+        let maximum = try AgentPlanner.traffic(
+            "Load test 500 requests with concurrency 10")
         XCTAssertEqual(maximum, AgentIntent(kind: .load, count: 500, concurrency: 10))
     }
 
-    func testQuickCommandsRejectAmbiguityAndOutOfRangeCounts() async {
+    func testSingleRunAndPerformanceLimits() async throws {
+        for prompt in [
+            "Hey, let's run this particular request", "Run request", "run this attached JSON file",
+            "Could you please send my current request again?", "Hi Rill, let’s try this API",
+            "I’d like to execute the attached Postman collection", "run it again",
+            "GET the selected server", "Could you check if the service is up?",
+            "Can you see whether my API responds?",
+        ] {
+            let intent = try AgentPlanner.traffic(prompt)
+            XCTAssertEqual(intent, AgentIntent(kind: .run), prompt)
+        }
+        for prompt in [
+            "Load test this", "Performance test this", "Do a performance test of this API",
+            "Please run a perf test on this particular endpoint",
+            "Let's benchmark this request again",
+        ] {
+            let intent = try AgentPlanner.traffic(prompt)
+            XCTAssertEqual(intent, AgentIntent(kind: .load, count: 10), prompt)
+        }
+    }
+
+    func testQuantitiesByRoleInsteadOfPosition() async throws {
+        let expected = AgentIntent(kind: .load, count: 20, concurrency: 2)
+        let json = #"{"action":"load","count":20,"concurrency":2}"#
+        for prompt in [
+            "With concurrency 2 run 20 iterations", "With concurrency two, run twenty iterations",
+            "Perf test this with 20 reqs, 2 in parallel", "Run 20 iters with conc 2",
+            "Two at a time, run this twenty times", "Please run this 20x with two workers",
+            "Use two concurrent requests to load test this API for twenty iterations",
+            "Please run a load-test with a concurrency of two and twenty requests",
+            "Run twenty requests in groups of two",
+            "Do a performance test of this API 20 times with 2 at once",
+        ] {
+            let intent = try AgentPlanner.traffic(prompt)
+            XCTAssertEqual(intent, expected, prompt)
+            XCTAssertEqual(try AgentPlanner.proposal(json, for: prompt), expected, prompt)
+        }
+        let parallel = try AgentPlanner.traffic(
+            "Please test this 3 times in parallel")
+        XCTAssertEqual(parallel, AgentIntent(kind: .load, count: 3, concurrency: 3))
+        for (prompt, count) in [
+            ("Run this request 20 times", 20), ("Run this request twice", 2),
+            ("Repeat this twenty-five times", 25),
+            ("Load test this one hundred and twenty three times", 123),
+            ("Run five hundred iterations", 500),
+        ] {
+            let intent = try AgentPlanner.traffic(prompt)
+            XCTAssertEqual(intent, AgentIntent(kind: .load, count: count), prompt)
+        }
+    }
+
+    func testFlexibleProviderWordingCannotChangeRequestedTraffic() throws {
+        let prompt =
+            "Could you see whether the service responds by calling it five times, two at a time?"
+        let valid = #"{"action":"load","count":5,"concurrency":2}"#
+        XCTAssertEqual(
+            try AgentPlanner.proposal(valid, for: prompt),
+            AgentIntent(kind: .load, count: 5, concurrency: 2))
+        for response in [
+            #"{"action":"load","count":5,"concurrency":1}"#,
+            #"{"action":"load","count":6,"concurrency":2}"#,
+            #"{"action":"run","count":1,"concurrency":1}"#,
+        ] {
+            XCTAssertThrowsError(try AgentPlanner.proposal(response, for: prompt))
+        }
+        let single = #"{"action":"run","count":1,"concurrency":1}"#
+        let load = #"{"action":"load","count":10,"concurrency":1}"#
+        XCTAssertThrowsError(
+            try AgentPlanner.proposal(load, for: "Can you see if this API is reachable?"))
+        XCTAssertThrowsError(try AgentPlanner.proposal(single, for: "Performance test this"))
+        XCTAssertThrowsError(try AgentPlanner.proposal(single, for: "Tell me a joke"))
+        let natural = "Could you give the active endpoint a quick spin for me?"
+        XCTAssertEqual(try AgentPlanner.proposal(single, for: natural), AgentIntent(kind: .run))
+        XCTAssertThrowsError(try AgentPlanner.proposal(load, for: natural))
+    }
+
+    func testNoGuessingOnNegativesConflictsOrUnsupportedScheduling() async {
+        for prompt in [
+            "Don't run this", "Skip this request", "Would you mind NOT running it?",
+            "Please never send it", "Can you not load test this?",
+            "No, run it", "Run this or that", "Explain how to run this request",
+            "Run this twice or three times", "run this once and then run it again",
+            "Run this every two seconds", "Performance test this for two minutes",
+            "Run 2 iterations with concurrency three", "Run 3 iterations with concurrency 0",
+            "Load test six hundred times", "Load test five hundred and one requests",
+            "run twenty times with eleven workers", "load test this with zero workers",
+            "Run this with concurrency 2", "Run this with two or three workers",
+            "load test this for twenty requests with concurrency two and concurrency three",
+            "test this with concurrency", "run this -2 times", "Run this 1.5 times",
+        ] {
+            do {
+                _ = try AgentPlanner.traffic(prompt)
+                XCTFail("Accepted \(prompt)")
+            } catch {}
+            XCTAssertThrowsError(
+                try AgentPlanner.proposal(
+                    #"{"action":"run","count":1,"concurrency":1}"#, for: prompt), prompt)
+        }
+    }
+
+    func testTrafficValidationRejectAmbiguityAndOutOfRangeCounts() async {
         for command in [
-            "Do not run", "Run this request 20 times", "load test 501 requests",
+            "Do not run", "Run this request 20", "load test 501 requests",
             "load test 0 requests", "load test 2 requests with concurrency 3",
             "load test 60 requests with concurrency 11", "load test 1,000 requests",
             "load test 10000000000000000000000000 times", "load test 1.5 requests",
             "load test 20 requests with concurrency 0", "run and delete the collection",
         ] {
             do {
-                _ = try await AgentPlanner.plan(command, provider: .local)
+                _ = try AgentPlanner.traffic(command)
                 XCTFail(command)
             } catch {}
         }
@@ -72,21 +172,6 @@ final class AgentPlannerTests: XCTestCase, @unchecked Sendable {
         }
     }
 
-    func testOllamaUsesIsolatedLocalGenerateRequest() throws {
-        let request = try AgentPlanner.ollamaRequest("run this request", model: "demo:1")
-        XCTAssertEqual(request.url?.absoluteString, "http://127.0.0.1:11434/api/generate")
-        XCTAssertFalse(request.httpShouldHandleCookies)
-        XCTAssertNil(request.value(forHTTPHeaderField: "Authorization"))
-        XCTAssertEqual(request.httpMethod, "POST")
-        let body = try XCTUnwrap(
-            JSONSerialization.jsonObject(with: XCTUnwrap(request.httpBody)) as? [String: Any])
-        XCTAssertEqual(Set(body.keys), ["system", "model", "prompt", "format", "stream"])
-        XCTAssertEqual(body["prompt"] as? String, "run this request")
-        XCTAssertEqual(body["format"] as? String, "json")
-        XCTAssertEqual(body["stream"] as? Bool, false)
-        XCTAssertThrowsError(try AgentPlanner.ollamaRequest("run this request", model: ""))
-    }
-
     private func fixture(_ body: String) throws -> URL {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
             "Agent fixture " + UUID().uuidString)
@@ -116,7 +201,7 @@ final class AgentPlannerTests: XCTestCase, @unchecked Sendable {
             [ -z "${NODE_OPTIONS-}" ]
             text=$(/bin/cat)
             case "$text" in
-              *'User text: load test 20 requests with concurrency 2') ;;
+              *'Conversation data: load test 20 requests with concurrency 2') ;;
               *) exit 7 ;;
             esac
             printf '%s' "$PWD" > "$HOME/cwd"
@@ -134,23 +219,40 @@ final class AgentPlannerTests: XCTestCase, @unchecked Sendable {
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory))
     }
 
-    func testFileReferencesShellSyntaxAndURLsNeverReachBob() async throws {
-        let bob = try fixture("touch \"$0.invoked\"")
-        for input in [
-            "@private.txt", "Run @/etc/private", "/command", "Run $(whoami)",
-            "Run | cat", "run\n/command", "Run https://example.test",
-            "Run this; exit", "run --trust", "run {{secret:test}}", "Bearer hidden",
-            String(repeating: "a", count: 1025),
-        ] {
-            do {
-                _ = try await AgentPlanner.plan(
-                    input, provider: .bob, executable: bob, bobKey: "demo-private-key")
-                XCTFail("Unsafe input reached Bob")
-            } catch {
-                XCTAssertTrue(error.localizedDescription.contains("short instruction"))
-            }
+    func testBobConversesWithoutATargetThenUsesSanitizedContextForAnEdit() async throws {
+        let program = try fixture(
+            #"""
+            text=$(/bin/cat)
+            case "$text" in
+              *hidden.test*|*hidden-key*|*@*) exit 8 ;;
+              *'Can you draft one'*'Which payload'*|*'Which payload'*'Can you draft one'*)
+                printf '%s\n' '{"type":"result","status":"success","stats":{"tool_calls":0},"last_message":"{\"action\":\"edit\",\"edit\":{\"kind\":\"json\",\"value\":\"{}\"}}"}' ;;
+              *'What can you do?'*)
+                printf '%s\n' '{"type":"result","status":"success","stats":{"tool_calls":0},"last_message":"{\"action\":\"answer\",\"message\":\"I can help with APIs. Which payload do you need?\"}"}' ;;
+              *) exit 7 ;;
+            esac
+            """#)
+        func ask(_ turn: AgentConversation) async throws -> AgentReply {
+            let answer = try await AgentPlanner.bob(
+                turn.input(for: .bob), executable: program, key: "demo", team: "",
+                home: program.deletingLastPathComponent())
+            return try turn.interpret(answer)
         }
-        XCTAssertFalse(FileManager.default.fileExists(atPath: bob.path + ".invoked"))
+        let first = try AgentConversation(message: "Hey! What can you do?")
+        let reply = try await ask(first)
+        XCTAssertEqual(reply, .answer("I can help with APIs. Which payload do you need?"))
+        var history = AgentConversation.History()
+        history.record(first, reply: reply)
+        var draft = RequestDraft()
+        draft.credential = "hidden-key"
+        draft.url = "https://hidden.test/data"
+        let second = try AgentConversation(
+            message: "Can you draft one for me?", history: history, current: draft)
+        guard case .edit(let proposal) = try await ask(second) else {
+            return XCTFail("Expected an unsent draft proposal")
+        }
+        XCTAssertEqual(try proposal.applying(to: draft).body, "{}")
+        XCTAssertEqual(draft.body, "")
     }
 
     func testBobRefusesHooksAndInvalidSettingsBeforeStarting() async throws {

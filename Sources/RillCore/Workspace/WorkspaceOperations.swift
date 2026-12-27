@@ -9,7 +9,7 @@ public enum EditingError: LocalizedError, Equatable {
         case .invalidName: "Enter a nonempty name."
         case .invalidParent:
             "Environment inheritance has a missing parent, a cycle or more than 64 levels."
-        case .unsavedChanges: "Save or discard this draft before closing."
+        case .unsavedChanges: "Wait for Rill to finish saving changes and try again."
         case .invalidSession: "The editor session is invalid or exceeds its limits."
         case .expansionLimit: "Variable expansion exceeds its depth or size limit."
         case .variableCycle(let name): "Variable references form a cycle at {{\(name)}}."

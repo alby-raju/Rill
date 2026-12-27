@@ -2,10 +2,9 @@ import Foundation
 import FoundationModels
 
 public enum SuggestionError: LocalizedError {
-    case endpoint, prompt, provider, suggestion, model, unavailable
+    case endpoint, prompt, provider, suggestion, unavailable
     public var errorDescription: String? {
         switch self {
-        case .model: "Enter the name of an installed Ollama model."
         case .unavailable:
             "The on-device language model is unavailable. Check Apple Intelligence availability or configure a local provider."
         case .endpoint:
@@ -24,7 +23,6 @@ public enum SuggestionError: LocalizedError {
 public enum RequestSuggestion {
     public enum Provider: String, CaseIterable, Sendable {
         case custom = "Custom endpoint"
-        case ollama = "Ollama"
         case device = "Apple Intelligence"
     }
     private static let instructions = """
@@ -89,7 +87,7 @@ public enum RequestSuggestion {
     }
 
     static func providerRequest(
-        endpoint address: String, prompt: String, provider: Provider = .custom, model: String = ""
+        endpoint address: String, prompt: String, provider: Provider = .custom
     ) throws -> URLRequest {
         try validate(prompt)
         guard provider != .device else { throw SuggestionError.endpoint }
@@ -98,24 +96,13 @@ public enum RequestSuggestion {
         request.httpShouldHandleCookies = false
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
-        if provider == .ollama {
-            guard (1...256).contains(model.utf8.count),
-                !model.unicodeScalars.contains(where: {
-                    CharacterSet.whitespacesAndNewlines.union(.controlCharacters).contains($0)
-                })
-            else { throw SuggestionError.model }
-            request.httpBody = try JSONSerialization.data(withJSONObject: [
-                "model": model, "system": instructions, "prompt": prompt, "stream": false,
-                "format": "json",
-            ])
-        } else {
-            request.httpBody = try JSONEncoder().encode(["prompt": prompt])
-        }
+        request.httpBody = try JSONEncoder().encode(["prompt": prompt])
         return request
     }
 
     public static func generate(
-        endpoint: String, prompt: String, provider: Provider = .custom, model: String = ""
+        endpoint: String, prompt: String, provider: Provider = .custom,
+        usage: DeviceTokenUsage.Observer? = nil
     ) async throws -> String {
         try Task.checkCancellation()
         if provider == .device {
@@ -123,13 +110,16 @@ public enum RequestSuggestion {
             guard #available(macOS 26.0, *),
                 case .available = SystemLanguageModel.default.availability
             else { throw SuggestionError.unavailable }
-            let session = LanguageModelSession(instructions: instructions)
-            let response = try await session.respond(to: prompt)
+            let session = LanguageModelSession(
+                model: SystemLanguageModel.default, instructions: instructions)
+            let response = try await DeviceTokenUsage.collect(
+                session.streamResponse(to: prompt), session: session, purpose: .draft,
+                observer: usage)
             try Task.checkCancellation()
-            return try editable(Data(response.content.utf8))
+            return try editable(Data(response.utf8))
         }
         let request = try providerRequest(
-            endpoint: endpoint, prompt: prompt, provider: provider, model: model)
+            endpoint: endpoint, prompt: prompt, provider: provider)
         do {
             let data = try await IsolatedService.read(request, limit: limit, loopbackOnly: true)
             try Task.checkCancellation()

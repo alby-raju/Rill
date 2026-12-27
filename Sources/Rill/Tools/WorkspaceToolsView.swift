@@ -96,7 +96,7 @@ struct WorkspaceToolsView: View {
                             result = try await WorkspaceGit.status(URL(fileURLWithPath: repository))
                         }
                     }
-                    Button("Export saved workspace", systemImage: "square.and.arrow.up") {
+                    Button("Export current workspace", systemImage: "square.and.arrow.up") {
                         let workspace = store.workspace
                         let directory = URL(fileURLWithPath: repository)
                         perform {

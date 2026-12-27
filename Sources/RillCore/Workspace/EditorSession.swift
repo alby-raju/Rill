@@ -214,6 +214,37 @@ public struct EditorSessionState: Codable, Equatable, Sendable {
         return copies
     }
 
+    /// Adopt a reviewed legacy checkpoint without replacing requests from a newer
+    /// workspace. Preserve the selected tab and pin when an edit becomes a copy.
+    public mutating func adoptDrafts(in workspace: inout Workspace, replacingExisting: Bool) throws
+    {
+        guard !drafts.isEmpty else { return }
+        var session = self
+        var document = workspace
+        for var request in drafts {
+            if let index = document.requests.firstIndex(where: { $0.id == request.id }) {
+                if document.requests[index] == request { continue }
+                if replacingExisting {
+                    document.requests[index] = request
+                    continue
+                }
+                let original = request.id
+                request.id = UUID()
+                request.name += " (recovered)"
+                session.openTabs = session.openTabs.map { $0 == original ? request.id : $0 }
+                if session.pinnedTabs.remove(original) != nil {
+                    session.pinnedTabs.insert(request.id)
+                }
+                if session.activeID == original { session.activeID = request.id }
+            }
+            document.requests.append(request)
+        }
+        session.drafts.removeAll()
+        try session.reconcile(with: document)
+        workspace = document
+        self = session
+    }
+
     public mutating func reconcile(with workspace: Workspace) throws {
         let collections = Set(workspace.collections.map(\.id))
         let parents = Dictionary(

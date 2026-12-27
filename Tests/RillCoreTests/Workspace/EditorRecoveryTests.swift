@@ -15,6 +15,56 @@ import XCTest
         return draft
     }
 
+    func testReviewedCheckpointBecomesClosableRequests() throws {
+        var workspace = Workspace()
+        let original = request("Orders")
+        workspace.requests = [original]
+        var edited = original
+        edited.body = "latest edit"
+        edited.url = "unfinished."
+        var session = EditorSessionState()
+        try session.update(edited, savedIn: workspace)
+        let extra = request("New tab")
+        try session.update(extra, savedIn: workspace)
+        try session.adoptDrafts(in: &workspace, replacingExisting: true)
+        XCTAssertEqual(workspace.requests, [edited, extra])
+        XCTAssertTrue(session.drafts.isEmpty)
+        try session.closeTabs(session.openTabs, in: workspace)
+        XCTAssertTrue(session.openTabs.isEmpty)
+        try session.reopen(in: workspace)
+        XCTAssertEqual(session.request(session.activeID, in: workspace), extra)
+        try session.reopen(in: workspace)
+        XCTAssertEqual(session.request(session.activeID, in: workspace), edited)
+    }
+
+    func testStaleCheckpointPreservesBothVersionsAndPin() throws {
+        var workspace = Workspace()
+        let original = request("Orders")
+        workspace.requests = [original]
+        var pending = original
+        pending.body = "recovered edit"
+        pending.credential = "local-only"
+        var session = EditorSessionState()
+        try session.update(pending, savedIn: workspace)
+        session.pinnedTabs = [original.id]
+        workspace.requests[0].body = "someone else's change"
+        try session.adoptDrafts(in: &workspace, replacingExisting: false)
+        let copy = try XCTUnwrap(session.request(session.activeID, in: workspace))
+        XCTAssertEqual(workspace.requests.count, 2)
+        XCTAssertEqual(workspace.requests[0].body, "someone else's change")
+        XCTAssertEqual(workspace.requests[0].credential, "")
+        XCTAssertNotEqual(copy.id, original.id)
+        XCTAssertEqual(copy.body, pending.body)
+        XCTAssertEqual(copy.credential, pending.credential)
+        XCTAssertEqual(session.openTabs, [copy.id])
+        XCTAssertEqual(session.pinnedTabs, [copy.id])
+        XCTAssertTrue(session.drafts.isEmpty)
+        // If the workspace committed before its checkpoint, don't duplicate identical edits.
+        session.drafts = [copy]
+        try session.adoptDrafts(in: &workspace, replacingExisting: false)
+        XCTAssertEqual(workspace.requests.count, 2)
+    }
+
     func testBulkMovePreservesIdentityOrderAndDrafts() throws {
         let source = RequestCollection(name: "Source")
         let destination = RequestCollection(name: "Destination")

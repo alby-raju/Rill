@@ -5,45 +5,66 @@ struct AgentReviewView: View {
     let run: AgentRun
     let edit: () -> Void
     let approve: () -> Void
+    private var heading: String {
+        if run.intent.kind == .load { return "Review load test" }
+        return run.total == 1 ? "Review request" : "Review \(run.total) requests"
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Label(
-                run.intent.kind == .load ? "Review load test" : "Review requests",
-                systemImage: "checkmark.shield"
-            )
-            .font(.headline).foregroundStyle(RillPalette.accent)
-            Text(run.origin).font(.system(.title3, design: .monospaced)).bold()
-                .textSelection(.enabled)
-            Text(
-                "\(run.total) total · \(run.intent.count) per step · up to \(run.intent.concurrency) at once"
-            )
-            .monospacedDigit()
+        VStack(alignment: .leading, spacing: 13) {
+            VStack(alignment: .leading, spacing: 5) {
+                Label(heading, systemImage: "checkmark.shield")
+                    .font(.headline).foregroundStyle(RillPalette.accent)
+                if run.intent.kind == .load {
+                    Text(
+                        "\(run.total) total · \(run.intent.count) per step · up to \(run.intent.concurrency) at once"
+                    )
+                    .font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                }
+            }
+            Text(run.origin).font(.system(.title3, design: .monospaced)).fontWeight(.semibold)
+                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 7) {
+                LazyVStack(alignment: .leading, spacing: 0) {
                     ForEach(run.steps.indices, id: \.self) { index in
-                        Text("\(index + 1)   \(run.steps[index])")
-                            .font(.system(.callout, design: .monospaced))
+                        let step = run.steps[index].components(separatedBy: "  ")
+                        HStack(spacing: 12) {
+                            Text("\(index + 1)").font(.caption.monospacedDigit()).foregroundStyle(
+                                .secondary
+                            )
+                            .frame(minWidth: 16, alignment: .trailing)
+                            Text(step.first ?? "HTTP")
+                                .font(.caption.monospaced().bold()).foregroundStyle(
+                                    RillPalette.accent
+                                )
+                                .padding(.horizontal, 8).padding(.vertical, 3)
+                                .background(RillPalette.accent.opacity(0.12), in: Capsule())
+                            Text(step.dropFirst().joined(separator: "   ")).lineLimit(1)
+                                .truncationMode(.middle).textSelection(.enabled)
+                                .help(run.steps[index])
+                        }.frame(height: 31)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
-            }.frame(height: min(104, CGFloat(run.steps.count) * 23))
-            Divider()
+            }.frame(height: min(124, CGFloat(run.steps.count) * 31))
+                .padding(8).background(
+                    RillPalette.canvas.opacity(0.7), in: RoundedRectangle(cornerRadius: 12))
             Text(
                 run.usesCredentials
                     ? "Credentials detected. Confirm this server may receive them and all request data."
-                    : "Check this destination is authorized to receive all headers, parameters and bodies. Requests can change data."
+                    : "Confirm this server can receive the request data. Requests can change data."
             )
             .font(.callout).foregroundStyle(
                 run.usesCredentials ? RillPalette.destructive : Color.secondary)
-            HStack {
-                Button("Edit", action: edit)
+            HStack(spacing: 10) {
                 Spacer()
+                Button("Edit", systemImage: "pencil", action: edit)
+                    .buttonStyle(RillButtonStyle())
                 Button("Approve & Run", systemImage: "play.fill", action: approve)
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(RillButtonStyle(emphasis: .primary))
             }
-        }.padding(18).background(
-            RillPalette.accent.opacity(0.06), in: RoundedRectangle(cornerRadius: 16)
-        )
-        .overlay(RoundedRectangle(cornerRadius: 16).stroke(RillPalette.accent.opacity(0.34)))
+        }.padding(19)
+            .background(RillPalette.accent.opacity(0.045), in: RoundedRectangle(cornerRadius: 19))
+            .overlay(RoundedRectangle(cornerRadius: 19).stroke(RillPalette.accent.opacity(0.3)))
     }
 }
 
@@ -54,17 +75,27 @@ struct AgentMessageView: View {
         HStack(alignment: .top, spacing: 10) {
             if message.fromUser {
                 Spacer(minLength: 48)
-                Text(message.text).padding(12)
-                    .background(
-                        RillPalette.info.opacity(0.14), in: RoundedRectangle(cornerRadius: 14))
+                VStack(alignment: .trailing, spacing: 7) {
+                    if !message.files.isEmpty {
+                        Label(message.files.joined(separator: "  ·  "), systemImage: "paperclip")
+                            .font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(
+                                .middle)
+                    }
+                    Text(message.text).padding(12)
+                        .background(
+                            RillPalette.info.opacity(0.14), in: RoundedRectangle(cornerRadius: 14))
+                }
             } else {
                 Image(systemName: message.error ? "exclamationmark.circle" : "sparkles")
                     .foregroundStyle(message.error ? RillPalette.destructive : RillPalette.accent)
                 if let receipt = message.receipt {
                     results(receipt)
                 } else {
-                    Text(message.text)
-                    Spacer()
+                    Text(verbatim: message.text)
+                        .lineSpacing(3)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    Spacer(minLength: 0)
                 }
             }
         }.textSelection(.enabled)
@@ -75,6 +106,11 @@ struct AgentMessageView: View {
         let status =
             receipt.cancelled
             ? "Run stopped" : issues ? "Run completed with failures" : "All requests passed"
+        let checks = receipt.checkCount == 1 ? "1 check" : "\(receipt.checkCount) checks"
+        let elapsed =
+            receipt.duration < 1
+            ? String(format: "%.1f ms", receipt.duration * 1000)
+            : String(format: "%.2f s", receipt.duration)
         let codes = receipt.statuses.keys.sorted().map {
             "HTTP \($0) × \(receipt.statuses[$0] ?? 0)"
         }
@@ -87,11 +123,11 @@ struct AgentMessageView: View {
                 stat(
                     "Failed", String(receipt.failed),
                     receipt.failed > 0 ? RillPalette.destructive : .primary)
-                stat("Elapsed", String(format: "%.2f s", receipt.duration))
+                stat("Elapsed", elapsed)
                 stat("p95 latency", receipt.p95.map { String(format: "%.1f ms", $0 * 1000) } ?? "—")
             }
             Text(
-                "\(receipt.passed + receipt.failed) of \(receipt.total) completed · \(receipt.checkCount) checks · \(receipt.failedChecks) failed"
+                "\(receipt.passed + receipt.failed) of \(receipt.total) completed · \(checks) · \(receipt.failedChecks) failed"
             )
             if !codes.isEmpty {
                 Text(codes.joined(separator: "   ·   ")).font(.callout.monospaced())

@@ -1,20 +1,63 @@
 import RillCore
 import SwiftUI
 
+enum RillSettingsSection: String, CaseIterable {
+    case general = "General"
+    case agents = "AI agents"
+    case limits = "Response limits"
+    case snapshots = "Snapshots"
+}
+
 struct RillSettingsView: View {
-    @Binding var section: String
+    @EnvironmentObject private var store: WorkbenchStore
     @Binding var appearance: String
+    @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: RillSpacing.section) {
-            RillToolHeading(
-                title: "Settings", subtitle: "Customize Rill on this Mac.", icon: "gearshape")
+        let shape = RoundedRectangle(cornerRadius: 22, style: .continuous)
+        ZStack {
+            Color.black.opacity(RillPalette.settingsDimming)
+                .ignoresSafeArea().onTapGesture { store.closeSettings() }
+            panel
+                .background(RillPalette.chrome, in: shape)
+                .clipShape(shape)
+                .overlay { RillOutline(shape: shape) }
+                .shadow(color: .black.opacity(0.22), radius: 24, y: 12)
+                .accessibilityAddTraits(.isModal)
+                .onExitCommand { store.closeSettings() }
+                .onAppear { focused = true }
+                .rillControlProbe("settings.panel")
+                #if DEBUG
+                    .background(AppearanceProbe(.settings, selection: $appearance))
+                #endif
+        }
+    }
+
+    private var panel: some View {
+        let section = store.settingsSection ?? .general
+        let selection = Binding(
+            get: { store.settingsSection ?? .general }, set: { store.settingsSection = $0 })
+        return VStack(alignment: .leading, spacing: RillSpacing.section) {
+            HStack {
+                RillToolHeading(
+                    title: "Settings", subtitle: "Customize Rill on this Mac.", icon: "gearshape")
+                Spacer()
+                Button("Done") { store.closeSettings() }
+                    .keyboardShortcut(.cancelAction)
+                    .focused($focused)
+                    .rillControlProbe("settings.done")
+            }
             RillSegments(
-                title: "Settings section", selection: $section,
-                options: ["General", "Response limits", "Snapshots"].map { ($0, $0) })
+                title: "Settings section", selection: selection,
+                options: RillSettingsSection.allCases.map { ($0, $0.rawValue) },
+                icons: [
+                    .general: "slider.horizontal.3", .agents: "sparkles",
+                    .limits: "gauge.with.dots.needle.50percent",
+                    .snapshots: "clock.arrow.circlepath",
+                ])
             RillScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    if section == "General" {
+                    if section == .general {
                         RillSection(
                             title: "Appearance", subtitle: "Choose a theme or follow macOS.",
                             icon: "circle.lefthalf.filled"
@@ -31,12 +74,14 @@ struct RillSettingsView: View {
                         }
                         RillSection(title: "Local data", subtitle: "", icon: "lock") {
                             Text(
-                                "Rill stores authentication tokens and passwords in macOS Keychain. It saves headers, bodies, URLs and environment values locally as entered. Enable snapshots to keep response history across sessions."
+                                "Rill stores saved request credentials in macOS Keychain. The IBM Bob key you enter clears when you quit. Headers, bodies, URLs and environment values are saved locally as entered. Enable snapshots to keep response history across sessions."
                             ).font(.callout).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
+                    } else if section == .agents {
+                        AgentSettingsView()
                     } else {
-                        ResponseSettingsView(snapshots: section == "Snapshots")
+                        ResponseSettingsView(snapshots: section == .snapshots)
                     }
                 }
             }.id(section)

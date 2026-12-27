@@ -40,7 +40,7 @@ HTTP, collection, matrix, load and CLI commands share RillCore preparation and w
 
 ## Persistence and credentials
 
-`WorkspaceSession` coordinates revision-aware metadata and Keychain operations. `WorkspaceFile` validates portable documents and uses atomic writes; stale revisions must fail without overwriting newer data. Editor checkpoints are separate from saved requests, with an explicit recovery window and Save/Discard/Cancel flow. Imports preview and regenerate identities before applying.
+`WorkspaceSession` coordinates revision-aware metadata and Keychain operations. `WorkspaceFile` validates portable documents and uses atomic writes. Stale revisions must fail without overwriting newer data. Workbench applies each edit to the in-memory request immediately. A single writer groups edits over 150 ms, starts a flush on tab close and drains pending changes before a workspace switch or quit. A completed write acknowledges only its own revision. Failures keep edits available for recovery. Editor checkpoints stay separate from the workspace. Legacy drafts require review, and conflicting recovered changes become copies. Imports still require preview and explicit application with regenerated identities.
 
 URLSession handles the shared HTTP workflow except for payload-bearing GET and HEAD, which use a bounded HTTP/1.1 connection through Network.framework. Both paths use the same frozen request, trust profiles, cookie scope, contract checks, response limits and atomic download writer. The dedicated path requests identity response coding and rejects ambiguous framing. The [terminal sender](TERMINAL-INTEGRATION.md) remains separate.
 

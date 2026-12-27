@@ -87,9 +87,9 @@ extension WorkbenchStore {
                     self?.openResponseLink(url, source: source, destination: action)
                 })
         }
-        add("Create New Draft", .newDraft)
+        add("Create New Request", .newDraft)
         if let request = editor.request(source, in: workspace) {
-            add("Duplicate as Draft…", .duplicateDraft)
+            add("Duplicate as Unfiled Request…", .duplicateDraft)
             if request.collectionID != nil,
                 workspace.requests.contains(where: { $0.id == request.id })
             {
@@ -119,7 +119,8 @@ extension WorkbenchStore {
             var session = editor
             let id = try destination.apply(
                 url, source: source, session: &session, workspace: &document)
-            if destination == .duplicateInCollection { workspace = document }
+            try session.adoptDrafts(in: &document, replacingExisting: false)
+            workspace = document
             editor = session
             selection = id
             showHistory = false

@@ -62,29 +62,3 @@ struct SelectionTrack: View {
         }
     }
 }
-
-/// Behind-window blending gives the navigation controls a backdrop while leaving
-/// request data on the solid, high-contrast editor canvas.
-struct NavigationBackdrop: View {
-    @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
-    @SwiftUI.Environment(\.accessibilityReduceTransparency) private var opaque
-
-    var body: some View {
-        if #available(macOS 26.0, *), !opaque, contrast != .increased {
-            Backdrop().allowsHitTesting(false).accessibilityHidden(true)
-        } else {
-            RillPalette.chrome
-        }
-    }
-
-    private struct Backdrop: NSViewRepresentable {
-        func makeNSView(context: Context) -> NSVisualEffectView {
-            let view = NSVisualEffectView()
-            view.blendingMode = .behindWindow
-            view.material = .sidebar
-            view.state = .followsWindowActiveState
-            return view
-        }
-        func updateNSView(_ view: NSVisualEffectView, context: Context) {}
-    }
-}
