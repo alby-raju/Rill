@@ -220,7 +220,13 @@ def sign_package(mode, identity, team, profile):
         info["RillSourceRevision"] = commit
     elif info.get("RillReleaseTag") != "v" + version or info.get("RillSourceRevision") != commit:
         raise ValueError("Use the stable release workflow to prepare the exact tagged build.")
-    arch = platform.machine()
+    arch = (
+        platform.machine()
+        if preview
+        else output("/usr/bin/lipo", "-archs", source / "Contents/MacOS/Rill")
+    )
+    if arch not in ("x86_64", "arm64"):
+        raise ValueError("Expected a single supported Mac architecture.")
     name = f"Rill-{version}-{arch}" + ("-preview" if preview else "") + ".dmg"
     target = DIST / "developer-id" / commit[:12] if preview else DIST
     if (preview and target.exists()) or os.path.lexists(target / name):

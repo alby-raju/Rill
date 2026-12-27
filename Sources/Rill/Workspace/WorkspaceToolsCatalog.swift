@@ -60,6 +60,12 @@ struct WorkspaceTool: Identifiable {
                     icon: "server.rack"
                 ) { $0.showMocks = true },
                 WorkspaceTool(
+                    title: "Ask Rill",
+                    detail: "Plan a request, collection run or load test in chat.",
+                    icon: "sparkles",
+                    shortcut: KeyboardShortcut("j", modifiers: [.command, .shift])
+                ) { $0.showAgentChat = true },
+                WorkspaceTool(
                     title: "Collection Runner",
                     detail: "Run collections, environment matrices and load tests.",
                     icon: "play.rectangle"

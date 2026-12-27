@@ -12,7 +12,17 @@ swift build
 swift run Rill
 ```
 
-Alternatively open `Package.swift` in Xcode. `swift build --product RillCLI` builds the CLI; `swift build --show-bin-path` reports its output directory. Do not assume a fixed `.build` subdirectory across toolchains.
+Alternatively open `Package.swift` in Xcode. To work on the CLI, use SwiftPM's reported output directory so the commands work across toolchains.
+
+```sh
+swift build --product RillCLI
+products="$(swift build --show-bin-path)"
+"$products/RillCLI" doctor --json
+RILL_BIN="$products/RillCLI" bash scripts/demo-cli.sh
+python3 scripts/verify-cli-team.py --cli "$products/RillCLI"
+```
+
+The [demo](scripts/demo-cli.sh) ends with a deliberate authentication failure. The [team workflow checks](scripts/verify-cli-team.py) use temporary files and a local test server to exercise selection, retargeting, credentials, progress and installation. Keep [CLI examples](docs/CLI.md), built-in help and option validation in sync.
 
 Read [architecture](docs/ARCHITECTURE.md), [features and limits](docs/FEATURES.md) and [testing](docs/TESTING.md) before changing a shared engine or protocol adapter.
 
@@ -52,7 +62,11 @@ python3 scripts/check-docs.py
 python3 scripts/collect-dependency-notices.py --check
 ```
 
-Use the fixture wrapper for a complete test run. A bare `swift test` can skip endpoint-dependent cases and is not a replacement for CI. See [testing](docs/TESTING.md) for focused tests, the manual kit, generated-client checks and visual diagnostics. Run packaging for changes that affect resources, native dependencies or distribution.
+Use the fixture wrapper for a complete test run. A bare `swift test` can skip endpoint-dependent cases and is not a replacement for CI. See [testing](docs/TESTING.md) for focused tests, the manual kit, generated-client checks and visual diagnostics. Run `bash scripts/release-artifacts.sh` for changes that affect resources, native dependencies or distribution. Test both the app helper and the [standalone ZIP](docs/TESTING.md#verify-the-standalone-release) after relocation.
+
+## Release preparation
+
+Use `python3 scripts/stable-release.py plan v1.0.0` for an offline plan. The [release guide](docs/RELEASE.md#stable-distribution-for-the-updater) covers approval, checks on the exact main revision, both Mac architectures, Developer ID and Apple notarization. Keep signing credentials on the signing Mac. Review the draft, app images, standalone CLI archives, verification kit and digests before publication. Published assets are immutable.
 
 ## Source, dependency and security policy
 

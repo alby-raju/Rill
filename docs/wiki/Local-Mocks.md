@@ -1,63 +1,71 @@
 # Local mock servers
 
-The 0.4.6 preview provides **Workspace tools → Sessions and testing → Local Mocks**. The Mocks tab inside API Definitions and Tools uses the same workbench.
+A mock server returns replies you choose. You can test a successful request, a failure or a slow connection without using a real service. Rill listens on this Mac only.
 
-Create a project, add routes and choose **Start**. Port 0 selects an available loopback port. Copy its base URL or a route's cURL example. Servers keep running when their editor closes; **Stop**, project deletion or app termination stops them. Nothing starts automatically on launch or import. Up to four listeners can run concurrently. A changed route or port requires **Restart**; the running listener continues serving its previous snapshot until then.
+## Make a working example
 
-Projects and unapplied JSON drafts save with the workspace. The route forms cover method/path, required query/header predicates, an optional exact UTF-8 body, response headers/body/status, delay and disconnect faults. Routes are evaluated in displayed order, so put specific cases before a general fallback. Use **Move up/down** to change precedence. `{parameter}` matches one nonempty path segment. Unmatched requests return 404.
-
-A scenario has a name, required state and optional next state. Its initial state is `start`; a match advances it before response delay. **Calls → Reset scenarios and calls** restores deterministic initial state. Calls retain at most 1,000 metadata entries in memory; query strings, headers and payloads are omitted. Paths may contain identifiers. Stopping/restarting discards the session journal.
-
-The JSON editor accepts the route-array format below. Its unapplied draft persists until **Apply JSON** or **Discard draft**. Applying a valid draft replaces applied routes; it does not restart a listener. Project export contains applied routes, never draft text or runtime state. Configuration is plain text; review payloads before sharing.
-
-Generate fixtures from supported OpenAPI examples using **API Definitions and Tools → Definitions → Generate editable mock routes**. **From response…** makes a structural template of the selected response: all JSON scalar values are replaced, original headers/URL are omitted, and the route uses `/recorded-response`. JSON key names remain and require review. Non-JSON payloads become a placeholder. Both workflows record source provenance; neither proves schema conformance.
-
-## Same configuration in the CLI
-
-Export a project from the workbench or generate one offline from a local OpenAPI or Swagger JSON/YAML file:
-
-```sh
-rill mock-generate ./openapi.yaml --output ./mock-project.json --seed 42
-rill mock-serve --project ./mock-project.json --port 0 --json
-```
-
-`mock-generate` uses the same response selection as the workbench and writes a version 1 project that **Import project…** can open. The definition bytes and seed determine the portable output, including its source provenance. Explicit examples, defaults and constants take precedence. Seeded fallbacks select enum members and generate booleans, UUIDs, `example.test` emails, unconstrained strings and integers with supported bounds. Other schemas keep the existing sample behavior. The seed applies at generation time. The listener serves the saved response bytes across requests and restarts.
-
-The generator does not fetch references, contact endpoints or start a listener. It requires a supported explicit 2xx response and a separate output file. Use `--overwrite` to replace an existing project. Explicit examples can contain sensitive data, so review the project before sharing it.
-
-Readiness is one compact JSON line with `schemaVersion: 1`, `state: "ready"`, `baseURL` and `routeCount`. Ctrl+C or SIGTERM stops the listener and exits 130. A port override takes precedence over the saved port. Invalid configuration or an occupied port fails; no LAN bind option exists.
-
-For CI, `--control-stdin` enables newline-terminated `status`, `reset` and `stop` commands. Each command is limited to 64 bytes; invalid commands fail closed. `status` emits a compact count record; `reset` clears scenario state and calls and acknowledges reset. EOF or `stop` tears down normally. Control stays on the explicitly supplied pipe, without an HTTP administration endpoint.
-
-Legacy route arrays still work:
-
-```sh
-rill mock-serve --routes ./verification/materials/mock-routes.json --port 18995
-```
-
-A version 1 project uses `kind`, `version`, `name`, `port` and `routes`:
+For a walkthrough with the app's form editor, see [your first request](https://github.com/alby-raju/Rill/wiki/Workbench-Quick-Start). To use a file instead, save this as `health.json` in a plain-text editor.
 
 ```json
 {
   "kind": "rill.mock-project",
   "version": 1,
-  "name": "Synthetic checkout",
+  "name": "Local health check",
   "port": 0,
   "routes": [{
-    "method": "POST",
-    "path": "/orders/{id}",
-    "query": [{"name": "mode", "value": "test"}],
-    "requestHeaders": [{"name": "X-Fixture", "value": "yes"}],
-    "requestBody": "{}",
-    "status": 201,
+    "method": "GET",
+    "path": "/health",
+    "status": 200,
     "headers": {"Content-Type": "application/json"},
-    "body": "{\"created\":true}",
-    "delayMilliseconds": 30,
-    "scenario": {"name": "checkout", "requiredState": "start", "nextState": "created"}
+    "body": "{\"ok\":true}"
   }]
 }
 ```
 
-Optional `fault: "disconnect"` closes without a response. Query names/values and body bytes are exact; header names are case-insensitive and values exact. Extra parameters/headers are allowed. Repeated query predicates require presence, not multiplicity. Duplicate match signatures reject; overlapping patterns use first match. Response status is 200–599; delays are 0–10,000 ms. HEAD omits payload bytes, and 204/304 responses omit bodies.
+1. Open **Workspace tools → Sessions and testing → Local Mocks**.
+2. Choose **Import → Import project…**, select the file and click **Start**. Port `0` asks for a free port.
+3. Choose **Copy URL**, then **Done**. Create a blank GET request, paste the URL and append `/health`. **Send** should return **200** and `{"ok":true}`.
+4. Back in **Local Mocks**, open **Calls** to see the request. **Stop** shuts down that server. Closing the editor leaves it running until you stop it, delete the project or quit Rill.
 
-Limits: 16 saved projects, 1,000 total routes, 2 MiB portable files, 4 MiB total unapplied JSON, 16 MiB response-body storage, 1 MiB per body, 100 fields per group, 32 active connections per listener, 16 KiB request headers, 1 MiB request bodies and five-second read/write deadlines. Payload delay is bounded separately. No route scripts, TLS listener, proxy recording or arbitrary network replay is provided. See the [roadmap acceptance](https://github.com/alby-raju/Rill/blob/main/ROADMAP.md#3-first-class-mock-workbench) and [features and limits](https://github.com/alby-raju/Rill/blob/main/docs/FEATURES.md).
+The **JSON** tab edits only the array inside `routes`. **Apply JSON** replaces the routes. **Restart** applies route or port changes to a running server. Copy the address again after restarting. Rill saves unapplied drafts locally. **Export project…** includes only applied settings. Servers never start automatically.
+
+## Test a failure
+
+- Change **Status** to `503` to simulate an unavailable service. **Restart** and send again. Change it back when finished.
+- Set **Delay (ms)** to simulate a slow server or enable **Disconnect without a response** to test a dropped connection.
+- For a sequence, put two routes in the same named scenario. Require `start` on the first and advance to `created`. Require `created` on the second. State advances before the response delay. **Calls → Reset scenarios and calls** starts over.
+
+Routes match in order. Put specific cases before a fallback. `/orders/{id}` matches one nonempty segment after `/orders/`. Required query values, header values and UTF-8 body bytes match exactly. Header names ignore case. Extra headers and query parameters are allowed. A missed match returns **404**.
+
+## Use an existing example
+
+| Source | Where to start | Review before sharing |
+| --- | --- | --- |
+| Current response | **Import → From response…** | Creates `/recorded-response` without the original URL or headers. JSON keys remain, scalar values change. |
+| Browser recording | **Import → From HAR…** | Converts supported HAR 1.2 entries to paths such as `/recordings/1`. JSON keys and values change. Methods, status codes and structure can still reveal details. |
+| OpenAPI or Swagger | **API Definitions and Tools → Definitions → Generate editable mock routes** | Examples may contain real values. Inspect them before export. |
+
+Keep the original recordings private. Non-JSON recordings use placeholder content. Exported projects are plain text.
+
+## Run the same project in Terminal
+
+With the [CLI installed](https://github.com/alby-raju/Rill/wiki/CLI-Quick-Start), run this from the folder containing `health.json`.
+
+```sh
+rill mock-serve --project ./health.json --port 0 --json
+```
+
+Find `baseURL` in the ready message. Leave that Terminal open while sending requests to the address plus `/health`. Press Control-C to stop. To generate a project offline from your own files, use one of these commands.
+
+```sh
+rill mock-generate ./openapi.yaml --output ./api-project.json --seed 42
+rill mock-generate ./session.har --from-har --output ./recording-project.json
+```
+
+The seed makes generated fallback values repeatable. The generator reads local input without fetching references or starting a server. For automation, route arrays and `--control-stdin`, see the [CLI guide](https://github.com/alby-raju/Rill/blob/main/docs/CLI.md).
+
+## Limits and privacy
+
+Rill supports 16 projects, 1,000 routes in total and four running servers. Project files can be up to 2 MiB. Each listener allows 32 active connections, 16 KiB of request headers and 1 MiB per body. Status codes range from 200 to 599 and delays from 0 to 10 seconds. HEAD, 204 and 304 omit response bodies.
+
+The in-memory journal keeps up to 1,000 calls. It omits query strings, headers and payloads. Paths can still contain identifiers. Stopping or restarting clears the journal and scenario state. There is no TLS listener, proxy recording or route scripting.

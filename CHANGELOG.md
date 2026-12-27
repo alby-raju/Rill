@@ -1,26 +1,36 @@
 # Changelog
 
-## Unreleased
+## 1.0.0
 
+These notes describe Rill 1.0.0 for macOS 15 and later. Check [GitHub Releases](https://github.com/alby-raju/Rill/releases) for published downloads and their checksums.
+
+### Terminal and team workflows
+
+- [Get started on Mac](docs/CLI.md) using the app's bundled CLI or the standalone ZIP for Apple silicon or Intel. Try one request, a JSON collection or a saved workspace against a local practice server.
 - Watch [collection progress](docs/CLI.md#terminal-run-experience) and retry results live in the terminal. Review failures, check counts and response times in the final summary. Try the local demo included with the standalone CLI.
 - [Run one Postman request](docs/CLI-SELECTION.md), bind process secrets, preview destination origins and retarget file or saved runs. Unchecked saved responses now require HTTP 2xx. Unsupported saved-run options fail before traffic.
 - Install a personal CLI link, [acquire and renew OAuth client credentials](docs/CLI-OAUTH.md) in memory and investigate [TLS failures](docs/CLI-TLS-DIAGNOSTICS.md) with redacted guidance.
+- Correct HTTPie request targeting, session and proxy behavior, output selection, formatting, option validation and process exit codes.
 
+### Workbench and web
+
+- Use [Ask Rill](docs/ASK-RILL.md) to plan a test for a URL, the current request or a JSON collection. Quick commands work offline. Optional providers include IBM Bob, Ollama and Apple Intelligence on supported Macs. Approve the destination and request count before execution. Load tests support GET and HEAD with up to 500 requests in total and 10 running at once.
 - Keep the request name unselected when switching layouts. Use quieter tab highlights and blue accents for guidance while retaining the HTTP method colors and mint Send button.
 - Fit Checks and the live request summary to their panes. Open a larger editor for multiline checks or expand the preview to inspect long requests.
 - Show confirmation when copying from the workbench. Copy one response header value or choose **Copy all** for every header in order.
 - Add [Rill Web](docs/WEB.md) with an offline workspace, browser requests, an optional allowlisted sender and shared Mac conversion tools. Encrypt account snapshots and notify listening clients after writes.
-- Correct HTTPie request targeting, session and proxy behavior, output selection, formatting, option validation and process exit codes.
 - Preserve alternate forms, GraphQL connection state, shared masks, collection and space tabs, draft imports and path parameters. Review interactive pages separately from offline response snapshots.
 - Update a request from a description and signal required sync upgrades.
 - Choose a blank request or template and a destination from **New request**. Rename and edit collections from the sidebar, or drag to reorder them.
 - Open dropdowns below their controls and show each HTTP method in its own color. Refine Liquid Glass controls, spacing and scrolling across the workbench and tools.
-- Support [Developer ID signing and notarization](docs/RELEASE.md) for stable release preparation. The published preview and CI development builds remain ad hoc. Signing, Gatekeeper and upgrade checks on release artifacts are still pending.
-
 - Select a unique environment search result with Return. Preserve the compact editor height while scrolling many open tabs.
+
+### Compatibility, reports and distribution
+
+- Prepare [Developer ID signed and notarized releases](docs/RELEASE.md) with separate app disk images and CLI ZIPs for each architecture. The release process checks provenance and upload digests before publication.
 - Preserve supported repeated list headers in generated clients, fix generated HTTPie option order and resolve absolute temporary paths when compiling protobuf sources.
 - Add optional independent tests for the installed gRPC CLI and native MQTT, AMQP and Kafka clients.
-- Reproduce file, saved, desktop and contract runs from offline HTML. Commands preserve selection and safe settings while keeping paths, overrides and credentials local.
+- [Reproduce file, saved, desktop and contract runs](docs/RUN-INVESTIGATION.md) from offline HTML. Commands preserve selection and safe settings while keeping paths, overrides and credentials local.
 - Inspect and compare HTTPie, HAR, Insomnia and Postman variable files. Import literal component URLs from the Postman SDK and preserve text multipart bodies and collection grouping in HTTPie exchange.
 - Correct unsupported-call coordinates and preserve complete calls before a lexer failure. Check 74 statement positions and compare 16 recorded Newman workflows.
 - Resolve the bundled Protobuf compiler through installation symlinks, render visible request tabs lazily and write CLI Allure files one at a time.
@@ -28,7 +38,7 @@
 
 ## 0.4.6 development preview — 2026-11-16
 
-[Release and installers](https://github.com/alby-raju/Rill/releases/tag/v0.4.6-dev.1)
+Tag `v0.4.6-dev.1`
 
 - Compose ad-hoc requests with inferred methods, localhost shortcuts, file-backed headers, stdin and nested JSON. Inspect prepared requests offline.
 - Select response headers, format JSON or XML, color terminal output and stream response bytes to stdout.
@@ -53,7 +63,7 @@
 
 ## 0.4.5 development preview — 2026-11-05
 
-[Release and installers](https://github.com/alby-raju/Rill/releases/tag/v0.4.5-dev.1)
+Tag `v0.4.5-dev.1`
 
 - Add a searchable Workspace tools browser and organize the macOS Workspace, Request, and File menus by task. Standardize control sizing and use a continuous title-bar surface.
 - Select multiple sidebar requests and duplicate, copy, move, or delete them together. Moves retain identities, pinned tabs, and unsaved edits. Delete confirms the selection and affected drafts.

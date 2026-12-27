@@ -6,11 +6,14 @@ import json
 import os
 import plistlib
 import re
+import sys
 import tempfile
 import unittest
+import zipfile
+from contextlib import nullcontext
 from pathlib import Path
 from types import SimpleNamespace
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 
 def load(name):
@@ -231,6 +234,116 @@ class StableReleaseTests(unittest.TestCase):
                     self.assertEqual(path.read_text(), data)
                 with self.assertRaises(ValueError):
                     release.build(self.args, images)
+
+    def test_intel_input_must_pass_before_stamping_and_signing_on_apple_silicon(self):
+        root = self.args.assets
+        (root / "dist").mkdir()
+        for name in release.SUPPORT:
+            (root / name).write_text("synthetic")
+        images = self.plan["images"]
+        image = root / "dist" / images["x86_64"]
+        self.args.intel_run = 123
+        stage = Mock(side_effect=ValueError("Invalid input"))
+        steps = []
+
+        def simulate(*cmd, **kwargs):
+            self.assertNotIn("scripts/package.sh", cmd)
+            if cmd[0] == "/usr/bin/plutil":
+                steps.append((cmd[2], cmd[4]))
+            elif cmd[1] == "scripts/sign-and-notarize.sh":
+                image.write_bytes(b"intel")
+                steps.append("sign")
+
+        with (
+            patch.object(release, "ROOT", root),
+            patch.object(release, "plan", return_value=self.plan),
+            patch("platform.machine", return_value="arm64"),
+            patch.dict(os.environ, RILL_SIGN_IDENTITY="test", RILL_NOTARY_PROFILE="test"),
+            patch.dict(sys.modules, stage_intel=SimpleNamespace(stage_intel=stage)),
+            patch.object(release, "run", side_effect=simulate),
+            patch.object(release, "gate"),
+            patch.object(release, "inspect_image") as inspect,
+            patch("sys.stdout", new=io.StringIO()),
+        ):
+            with self.assertRaisesRegex(ValueError, "Invalid input"):
+                release.build(self.args, images)
+            self.assertEqual(steps, [])
+            stage.assert_called_once_with(
+                123, SHA, TAG[1:], self.plan["build"], root / "dist/Rill.app"
+            )
+            stage.side_effect = None
+            release.build(self.args, images)
+            self.assertEqual(steps, [("RillReleaseTag", TAG), ("RillSourceRevision", SHA), "sign"])
+            inspect.assert_called_once_with(image, self.args, "x86_64")
+            self.assertEqual((root / "dist/stable" / TAG / image.name).read_bytes(), b"intel")
+
+    def test_standalone_clis_use_matching_image_bytes_and_only_run_native_code(self):
+        layout = load("cli_layout")
+        images = self.plan["images"]
+        root = self.args.assets
+        for arch, name in images.items():
+            (root / name).write_text(arch)
+            for file in ("Helpers/rill", "Resources/protoc", "Frameworks/Test.dylib"):
+                binary = root / arch / "Contents" / file
+                binary.parent.mkdir(parents=True)
+                binary.write_text(arch)
+        native = root / "arm64/Contents/Helpers/rill"
+
+        def complete(command, **kwargs):
+            self.assertEqual(command[:2], [native, "completion"])
+            return command[2].encode()
+
+        def execute(binary, *args):
+            self.assertEqual(binary.read_text(), "arm64")
+            return TAG[1:] if args == ("--version",) else '{"passed":true}'
+
+        def tools(*args):
+            if args[:2] == ("/usr/bin/ditto", "-c"):
+                folder, archive = args[-2:]
+                with zipfile.ZipFile(archive, "x") as package:
+                    for file in folder.rglob("*"):
+                        if file.is_file():
+                            package.write(file, file.relative_to(folder.parent))
+            elif args[:2] == ("/usr/bin/ditto", "-x"):
+                with zipfile.ZipFile(args[-2]) as package:
+                    package.extractall(args[-1])
+            elif "scripts/verify-cli-team.py" in args:
+                self.assertEqual(args[-1].read_text(), "arm64")
+            else:
+                self.assertIn(args[0], ("/usr/bin/codesign", "/usr/bin/lipo"))
+
+        notarize = Mock(return_value="accepted-id")
+        with (
+            patch.dict(sys.modules, cli_layout=layout),
+            patch.dict(os.environ, RILL_NOTARY_PROFILE="test"),
+            patch("platform.machine", return_value="arm64"),
+            patch.object(layout.subprocess, "check_output", side_effect=complete),
+            patch.object(release.runpy, "run_path", return_value={"notarize": notarize}),
+            patch.object(
+                release,
+                "mounted_app",
+                side_effect=lambda image, args, arch: nullcontext(root / arch),
+            ),
+            patch.object(release, "output", side_effect=execute),
+            patch.object(release, "run", side_effect=tools),
+        ):
+            files = release.standalone_archives(self.args, images)
+        self.assertEqual(notarize.call_count, 2)
+        self.assertEqual(len(files), 6)
+        for arch, image in images.items():
+            archive = root / f"RillCLI-{TAG[1:]}-{arch}.zip"
+            self.assertIn(archive, files)
+            record = json.loads(archive.with_suffix(".provenance.json").read_text())
+            self.assertEqual(record["sha256"], release.digest(archive))
+            self.assertEqual(record["sourceImageSHA256"], release.digest(root / image))
+            self.assertEqual(record["notarization"], "accepted-id")
+            self.assertEqual(record["sourceCommit"], SHA)
+            with zipfile.ZipFile(archive) as package:
+                for file in ("bin/rill", "Resources/protoc", "Frameworks/Test.dylib"):
+                    self.assertEqual(package.read(f"{archive.stem}/{file}"), arch.encode())
+                self.assertEqual(package.read(f"{archive.stem}/completions/_rill"), b"zsh")
+                for file in ("demo-cli.sh", "CLI.md", "CLI-REFERENCE.md", "CLI-COLLECTIONS.md"):
+                    self.assertIn(f"{archive.stem}/{file}", package.namelist())
 
     def test_creates_only_unpublished_draft_at_exact_sha_and_checks_every_digest(self):
         image = self.args.assets / "test.dmg"

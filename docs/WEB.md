@@ -1,52 +1,71 @@
-# Rill Web
+# Use Rill in a browser
 
-Use a desktop or mobile browser to work in a private space. The editor runs without an account. [Account sync](ACCOUNT-SYNC.md), sharing data with the Mac conversion helper, sending through the server and model access are separate choices.
+Rill Web is a private web app for desktop and mobile browsers. Open the HTTPS address your team provides, or [start a temporary copy](#start-a-private-instance) on your own computer. There is no public Rill server to sign up for. You can edit and send requests without an account.
 
-![A synthetic request and response in Rill Web](images/rill-web.png)
+## Try a first request
 
-[View the same request at a mobile width](images/rill-web-narrow.png)
+1. Open **New request**. On a small screen, tap **☰** to show the library.
+2. Select **GET**. Copy the address of this Rill Web page up to and including the first slash after the host and port. Paste it into the request URL. This requests the app's own home page.
+3. Choose **Preview** to inspect the request locally. Leave authentication empty and use the default direct connection.
+4. Choose **Send**. On the included server, expect **200**, a `Content-Type` containing `text/html` and the page source in the body. **Cancel** stops waiting for a reply.
+5. Choose **Save**. Give the request a name and leave it unfiled or select a collection. Find it again in the library.
 
-## Start a private instance
+![Example request and response in Rill Web](images/rill-web.png)
 
-From the source checkout on a Mac with full Xcode and Python 3, build the shared converter once. There are no runtime npm dependencies.
+[See the phone layout](images/rill-web-narrow.png)
 
-```sh
-export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-swift build -c release --product RillCLI
-umask 077
-directory="$(mktemp -d)"
-export RILL_SYNC_INVITE="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
-printf '%s\n' "$RILL_SYNC_INVITE"
-python3 scripts/sync_service.py --database "$directory/accounts.sqlite" --port 18765 \
-  --tools "$(swift build -c release --show-bin-path)/RillCLI"
-```
+## Work with your API
 
-Open <http://127.0.0.1:18765/> on that Mac. The invitation printed in the terminal creates accounts. Keep it private. Stop with Control-C and unset `RILL_SYNC_INVITE`. Keep the same database and origin to reuse server and local storage. A browser on a phone needs its own trusted HTTPS connection to the service. Loopback on the phone refers to the phone.
+| Task | What to do |
+| --- | --- |
+| Change servers | In the space tab, create an environment with a `base` variable. Use `{{base}}/health` in a URL. Choose **No environment** to disable substitution. |
+| Add parameters or credentials | Use **Params**, **Path** for placeholders such as `:id`, **Headers** and **Auth**. Use dedicated authentication controls for secrets. |
+| Send data | In **Body**, choose text, form fields, multipart, binary or GraphQL. Reselect files or credentials after the browser forgets them. Schema fetch consent applies to the current session and settings. |
+| Inspect the result | Review status, duration, size and headers. Download the original body or search and replace in a copy. **Review live page** makes a fresh GET in an ordinary browser tab that can use browser cookies. Check the destination and query first. |
+| Organize work | Use the space tab to manage drafts, closed tabs and environments. Duplicate a space or move a saved collection between spaces. |
+| Use shortcuts | Use Command on Mac or Ctrl elsewhere with Enter to send, J for a new request, K to search, S to save or I for a description. Some browsers reserve shortcuts. |
 
-Serve the app at the root of a dedicated, private HTTPS origin. Keep the service loopback-only behind a TLS reverse proxy. Forward only the [listed assets and routes](../scripts/sync_service.py), preserve origin, fetch metadata, authorization, build and conditional headers, allow 12-second event waits, disable caching and request logging, and restrict access and request rates. Keep the database, tools and repository outside the document root. Run as an unprivileged user. Back up the database separately. This is a single-process service with 64 connection slots and four concurrent conversion or relay slots. Installing or operating a public deployment is a separate decision.
+**Preview** masks recognized credentials and masked variables. Ordinary fields remain visible. **Complete request…** reads local values and selected files for a single snapshot. Treat copies and downloads as confidential. The snapshot limit is 16 MiB, with shell snippets up to 1 MiB. Browser-added headers and multipart boundaries may differ on send.
 
-## Work locally
+## Protect local work
 
-- Choose **New request**. Edit the verb, URL, query, path placeholders such as `/:id`, headers and authentication. **Save** files the request in a collection or leaves it unfiled. The space tab manages drafts, closed tabs and environments. You can duplicate a space or move a collection and its saved requests between spaces.
-- Enter `{{name}}` to complete a variable reference. A local environment can inherit from another environment. The mask applies to the name across environments. Choose **No environment** to stop resolving values. Review a reference before inlining a value.
-- Switch among text, form fields, multipart uploads, binary files and GraphQL. Consent to schema fetch applies to the current session and connection settings. Rebind stored schemas after reopening. A local file or credential needs reselection when the browser no longer holds it.
-- **Preview** masks recognized fields. **Complete request** explicitly reads local values and uploads into one snapshot, with whole-message and body downloads. A snapshot can contain secrets. The limit is 16 MiB, with shell commands up to 1 MiB. Browser-added headers and the boundary of a later send may differ.
-- Click **Send** or press Command-Enter or Ctrl-Enter. **Cancel** aborts the client wait. Inspect time, status, size, headers, links and body. Download the original body, or edit a copy with regular expression search and replacement. A rendered HTML copy runs inside a sandbox. **Review live page** starts a fresh GET in an ordinary tab which can use browser cookies. Review the destination and optional query first.
-- **Settings** controls layout, appearance, request routing and updates. Use Command or Ctrl with J for a request, K for library search, S to save or I for a description. Some browsers reserve shortcuts. The same actions are available through buttons.
-- Set a numeric loopback model endpoint with an explicit port. Enable CORS for this origin on your model server. Set an Ollama model or use the [custom contract](WORKBENCH-TOOLS.md#draft-from-a-description). Review a description in the address bar or choose AI. Edit, regenerate and create a draft or update the current tab. Generation never submits the suggested request.
+After the first online visit and service worker installation, the editor can reopen offline. Saved data, drafts, masked values and recovery copies live in this browser profile at this site's address. A different browser, port or device has separate storage. Responses, selected files, the account key and dedicated authentication secrets stay in memory.
 
-After the first online load and worker installation, the static editor reopens offline. IndexedDB stores ordinary workspace data, including drafts, masked text and local recovery copies, in the browser profile. Clearing site data loses unsynced work. Save a private **Local backup** first. A second tab cannot overwrite a newer local revision. If storage fills or a save conflicts, export your edits before reloading. Responses, selected files, the account key and dedicated authentication secrets stay in memory. A URL, request body or hand-entered header can contain plaintext. Site storage and unencrypted exports need protection.
+Choose **Export → Local backup** before clearing site data. Keep the file private. URLs, headers, bodies and masked values can contain plain text. If a newer tab saved first or storage fills up, export pending edits before reloading.
 
 ## Choose the network path
 
-Direct sends use Fetch, omit browser cookies and enforce normal TLS, CORS, browser-managed headers, mixed-content and method restrictions. Browsers prohibit GET and HEAD payloads. Optional redirects apply to simple, bodyless reads without custom headers or query strings. Use the Mac client for custom trust, client identities or native network access.
+**Direct sending** uses the browser's connection. It omits browser cookies and enforces normal certificate checks, browser-controlled headers and cross-origin access rules (CORS). Browsers block GET and HEAD bodies. Redirect support is limited to simple, bodyless reads without custom headers or query strings.
 
-An operator can add repeated `--allow-origin https://api.example.test` options for exact destinations. An explicit numeric IPv4 loopback origin with a port is supported for tests. Nothing is enabled by default. Signed-in users select **Use server sending** in Settings and confirm each transfer. The operator sees the entire outgoing request, including credentials and files. This path uses the server's network and trust roots, blocks redirects, transport headers and cookie forwarding, and never forwards the account key. Response bodies and relay uploads are limited to 8 MiB. Cancellation cannot undo work an origin has already received.
+If a request fails in the browser, check whether the API allows this web origin and whether an HTTPS page is calling an HTTP API. The [Mac app](DESKTOP-EXCHANGE.md#test-an-internal-https-server) supports private certificate authorities and client certificates.
 
-## Conversion and exchange
+**Server sending** requires a signed-in account and an operator-approved destination. In **Settings**, enable **Use server sending** and review each transfer. The operator receives the outgoing request, including credentials and files. The relay uses its own network and trust settings, blocks redirects, transport headers and cookies, and keeps your account key separate. Uploads and replies are limited to 8 MiB. Canceling cannot undo a request the API already received.
 
-Use `--tools` with a trusted RillCLI for command paste, Postman and Insomnia files and ZIP member selection, selective HTTPie JSON import and export, GraphQL tooling, additional language snippets, JSONPath and XPath. Review data before **Apply**. [Exchange limits](DESKTOP-EXCHANGE.md) apply. The converter receives the selected input on this server after per-tab approval. Files or pasted text may contain sensitive data. The fixed helper reads JSON on standard input, never executes a pasted command and never follows local attachment paths. Omit `--tools` to disable these operations. Local backups and local previews remain available. Offline editing does not provide a disconnected server converter.
+## Choose optional services
 
-## Share saved work
+- **Convert files.** If the operator enables `--tools`, approve transfer of the selected data to the server for command paste, Postman, Insomnia, ZIP selection, HTTPie exchange, GraphQL tools, client snippets, JSONPath or XPath. Review the [conversion limits](DESKTOP-EXCHANGE.md) and preview before **Apply**. The helper reads JSON on standard input. It never executes pasted commands or opens attachment paths. Local backup and preview work without it.
+- **Draft with a model.** In **Settings**, configure an Ollama model or [custom provider](WORKBENCH-TOOLS.md#draft-from-a-description) on numeric loopback with an explicit port. Allow this origin on the model server. Choose **AI**, enter a description without secrets and review the generated draft. Sending is a separate step.
+- **Share saved work.** In **Sync**, use an invitation or account key. Review the local and remote spaces before publishing or receiving. **Keep both** puts the incoming copy in a separate space. Drafts, local-only environments, dedicated credentials and file bytes stay local. Check ordinary text for secrets. Automatic transfer requires opt-in after review. Re-enter the key after reloading or switching spaces. See [account sync](ACCOUNT-SYNC.md).
 
-Use **Sync** to create an account or sign in. Store the one-time key safely. Choose a remote space, review both selections and choose which to publish or receive. **Keep both** places the remote snapshot in its own local space. Restoring a recovery copy also creates a new space. The browser publishes saved collections, unfiled requests and shareable environments in the active space. Drafts, local-only environments, credentials and attachment bytes stay local. Inspect ordinary fields before sharing. Automatic transfer must be explicitly enabled after review. Conflicts and sensitive local settings require a fresh review. Re-enter the account key after reloading or switching spaces. The Mac can migrate legacy snapshots. See [account storage and updates](ACCOUNT-SYNC.md) and [browser regression tests](TESTING.md#browser-workbench).
+## Start a private instance
+
+For a temporary trial, install Python 3 and open Terminal in the [source checkout](../README.md). Use a private terminal because these commands display an invitation that can create accounts. The editor itself requires no invitation. The included server uses the Python standard library and SQLite.
+
+```sh
+umask 077
+directory="$(mktemp -d)"
+export RILL_SYNC_INVITE="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
+printf 'Private invitation: %s\n' "$RILL_SYNC_INVITE"
+python3 scripts/sync_service.py --database "$directory/accounts.sqlite" --port 0
+```
+
+Open the exact address printed after **Listening on** on the same computer. Port `0` picks a free port. On a phone, `127.0.0.1` refers to the phone itself. Other devices need a trusted HTTPS address. Press Control-C to stop and run `unset RILL_SYNC_INVITE` when finished. For reuse, keep a private permanent database and a stable site address.
+
+## Operator checklist
+
+- To enable conversion on a Mac with the app installed, append `--tools /Applications/Rill.app/Contents/Helpers/rill` to the Python command. Use a trusted executable from the matching release.
+- To enable server sending, append `--allow-origin https://api.example.test` with your actual destination. Repeat for each exact origin. Numeric IPv4 loopback with a port is available for tests. The default allows none.
+- Keep the [service](../scripts/sync_service.py) on loopback as an unprivileged user. For a team, use a dedicated private HTTPS origin and reverse proxy at the site root. Forward only the listed assets and routes. Preserve origin, fetch metadata, authorization, build and conditional headers. Allow 12-second event waits.
+- Restrict access and request rates. Disable caching and request logging. Keep the repository, tools and database outside the document root. Back up the database separately. The service has 64 connection slots and four shared conversion or relay slots.
+
+See the [browser tests](TESTING.md#browser-workbench) for coverage and limitations.

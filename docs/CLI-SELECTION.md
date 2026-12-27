@@ -5,7 +5,7 @@ Use `--request` with the full path from the collection root. For example, if the
 the collection name. A top-level request named **Health** uses `/Health`.
 
 The first two commands check the selection offline. The last one sends it.
-These examples assume the request URL uses `{{baseUrl}}` and a development
+These examples assume the request URL uses `{{baseUrl}}` and a local
 server is listening on port 8080.
 
 ```sh
@@ -21,7 +21,7 @@ The request keeps its collection variables, inherited authentication and
 ancestor settings. Siblings are excluded, including earlier login or token
 extraction requests. Supply any required values for the selected request or
 use `--folder /Accounts` to run the full subtree. The [CLI reference](CLI.md)
-covers environments, TLS, authentication and [file attachments](CLI.md#bind-postman-file-attachments).
+covers environments, TLS, authentication and [file attachments](CLI-COLLECTIONS.md#bind-postman-file-attachments).
 
 ## Choose an exact request
 
@@ -47,7 +47,7 @@ Attachment slots, diagnostics and request IDs use original positions. HTML
 replay commands use `--request-pointer` so a private name stays out of the report.
 
 Choose one of `--request`, `--request-pointer`, `--folder` or `--folder-pointer`.
-A command-line selector overrides the selector in a [run configuration](RUN-INVESTIGATION.md).
+A command-line selector overrides the selector in a [run configuration](https://github.com/alby-raju/Rill/blob/main/docs/RUN-INVESTIGATION.md).
 For example, save this as `profile-config.json`.
 
 ```json
@@ -69,7 +69,7 @@ rill run ./collection.json --config ./profile-config.json --dry-run --detail
 
 The default is one attempt. Explicit retries, iterations and data rows can
 repeat it. Foreign scripts block execution by default. With
-[`--translate-scripts`](SCRIPT-SUBSET.md), Rill checks the selected request
+[`--translate-scripts`](https://github.com/alby-raju/Rill/blob/main/docs/SCRIPT-SUBSET.md), Rill checks the selected request
 and all inherited blocks. A non-null next-request target, including a reference
 back to the same request, fails before traffic with `script.singleRequestBranch`.
 Skip and stop operations remain available. Select a folder or the full

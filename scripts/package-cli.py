@@ -12,6 +12,8 @@ import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
+from cli_layout import assemble
+
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
 APP = DIST / "Rill.app" / "Contents"
@@ -38,35 +40,7 @@ def main() -> None:
     with tempfile.TemporaryDirectory(prefix=".rill-cli.", dir=DIST) as temporary:
         stage = Path(temporary)
         installation = stage / name
-        binary = installation / "bin" / "rill"
-        binary.parent.mkdir(parents=True)
-        shutil.copy2(APP / "Helpers" / "rill", binary)
-        for directory in ("Resources", "Frameworks"):
-            shutil.copytree(APP / directory, installation / directory)
-        for file in ("LICENSE", "THIRD_PARTY_NOTICES.txt", "Package.resolved"):
-            shutil.copy2(ROOT / file, installation / file)
-        for guide in (
-            "CLI.md",
-            "CLI-OAUTH.md",
-            "CLI-SELECTION.md",
-            "CLI-TLS-DIAGNOSTICS.md",
-            "TERMINAL-INTEGRATION.md",
-        ):
-            shutil.copy2(ROOT / "docs" / guide, installation / guide)
-        shutil.copy2(ROOT / "scripts" / "demo-cli.sh", installation / "demo-cli.sh")
-        completions = installation / "completions"
-        completions.mkdir()
-        for shell, filename in (("bash", "rill.bash"), ("zsh", "_rill"), ("fish", "rill.fish")):
-            (completions / filename).write_bytes(run(str(binary), "completion", shell))
-        (installation / "README.txt").write_text(
-            "Rill CLI development preview — macOS 15+\n\n"
-            "Extract and keep this entire directory together. Add its bin directory to PATH.\n"
-            "Do not copy only bin/rill: Resources and Frameworks must remain beside bin.\n"
-            "Try bash demo-cli.sh for a live, local walkthrough with a sample collection.\n"
-            "Run bin/rill install to create a personal command, then rill doctor and rill help run. See CLI.md.\n"
-            "Ad-hoc signed; not notarized. No automatic installation or shell changes.\n",
-            encoding="utf-8",
-        )
+        assemble(ROOT, APP, installation)
         # Relocation with spaces exercises resource lookup independently of the app layout.
         relocated = stage / "relocated CLI with spaces" / name
         relocated.parent.mkdir()

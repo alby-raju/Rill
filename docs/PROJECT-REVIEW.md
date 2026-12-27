@@ -1,19 +1,47 @@
-# Review and verify an API project migration
+# Check an API project before importing
 
-Use structural inspection to locate a request or variable in a local export before conversion. Compare two revisions of the same format to see which fields changed. After conversion, inspect the native file and verify its behavior against an authorized test service.
+Use this guide to move an export into Rill without sending a request. Keep the original file private. It can contain plain-text URLs, headers, bodies and credentials.
+
+**Using the Mac app?** Create a separate workspace, choose **File → Import Requests and Collections**, select your format and preview the result. Check the destination, saved requests, drafts, warnings and missing attachments before applying. See [desktop import steps](DESKTOP-EXCHANGE.md).
+
+## Try a migration in Terminal
+
+[Install the CLI](CLI.md). Download the [sample Postman collection](../scripts/migration/sdk-collection.json) as raw JSON and open Terminal in its folder. Run the commands in the same Terminal window so the temporary directory remains available.
+
+### 1. Inspect and preview
 
 ```sh
-rill project-inspect './Shared examples.json' --json
-rill project-diff ./before.har ./after.har --json
-rill init --workspace ./review.json
-rill collection-import './Shared examples.json' --format httpie --workspace ./review.json
-# Review the source and preview before applying.
-rill collection-import './Shared examples.json' --format httpie --workspace ./review.json --apply
-rill project-inspect ./review.json
-rill run ./review.json --format native --dry-run --json
+review="$(mktemp -d)"
+rill project-inspect ./sdk-collection.json --json
+rill init --workspace "$review/workspace.json"
+rill collection-import ./sdk-collection.json --format postman --workspace "$review/workspace.json"
 ```
 
-Inspection and comparison read only the named files. They open no workspace session, evaluate no templates, access no Keychain items and send no requests. A structural match cannot establish executable compatibility. The import preview and offline plan perform additional checks. Applying a credential-bearing import can write credentials to Keychain. Review URLs, variables, bodies and ordinary headers for sensitive plaintext before sharing a file.
+Look for the Postman format and three requests. The last command previews changes without applying them. Stop here if you see unexpected items.
+
+### 2. Apply to the temporary workspace
+
+```sh
+rill collection-import ./sdk-collection.json --format postman --workspace "$review/workspace.json" --apply
+rill project-inspect "$review/workspace.json"
+rill run "$review/workspace.json" --format native --dry-run --json
+```
+
+The workspace should now contain three saved requests. The dry run checks the plan without contacting the placeholder server. Keep `--dry-run` for this sample. For your own project, select an authorized test server before a [live run](CLI-COLLECTIONS.md).
+
+`--apply` writes to the named workspace and can store imported credentials in Keychain. For HTTPie Desktop, use `--format httpie`. Drafts remain in a separate checkpoint unless you choose `--save-drafts` for both preview and Apply. Use `--space-metadata name,icon,color` to choose metadata to merge.
+
+## Compare two versions
+
+With two exports in the same format, run `rill project-diff ./before.har ./after.har --json`. Substitute your filenames.
+
+| Exit code | Meaning |
+| --- | --- |
+| `0` | Inspection succeeded or the comparison found no changes. |
+| `4` | The comparison found differences. Read the reported locations. |
+| `2` | Check file type, size and validity. Both files must use the same format. |
+
+`project-inspect` and `project-diff` read only the named files. They skip template expansion, workspace sessions, Keychain access and network traffic. Structural agreement alone cannot verify execution. Use import preview, dry run and a controlled live test for that.
 
 ## Matching and locations
 
@@ -26,31 +54,30 @@ Inspection and comparison read only the named files. They open no workspace sess
 | Insomnia v4 | `insomnia` | Resource ID, including moves and parent changes |
 | HAR 1.2 | `har` | Capture order in `log.entries`, including response and timing changes |
 
-A positional insertion can affect multiple records. For example, `/entry/collections/0/requests/1` locates the second request in the first HTTPie collection. Each location uses a one-based line and UTF-8 byte column at the start of the object. A UTF-8 BOM counts toward the first column offset. The JSON result includes both locations when a matched entry changes. Reports omit input values, IDs, custom keys and file paths. Unknown field names collapse to `other`. Object order, formatting and equivalent decimal spellings are ignored. Arrays retain order.
+In formats matched by position, inserting one item can change later rows. For example, `/entry/collections/0/requests/1` points to request two in the first HTTPie collection. Lines and UTF-8 byte columns count from one. A leading UTF-8 byte order mark counts toward the first column offset.
 
-Exit 0 means inspection succeeded or comparison found no changes. Exit 4 signals changes. Invalid, oversized and mixed-format comparisons exit 2. Each input is limited to 8 MiB, 128 levels, 100,000 JSON values, one million lines and 12,002 indexed entries. Duplicate keys and ambiguous format markers reject. HAR requires 1–1,000 entries. The structural commands accept JSON only. YAML, Bruno files and archives still use their respective import previews. Postman globals are an input to file runs through `--globals`.
+Reports include both locations for changed entries. They omit input values, IDs, custom keys and file paths. Unknown fields appear as `other`. Arrays retain order. Object order, whitespace and equivalent decimal spellings are ignored.
+
+These commands accept JSON up to 8 MiB per file, 128 levels, 100,000 values, one million lines and 12,002 indexed entries. HAR requires 1–1,000 entries. Duplicate keys and ambiguous formats are rejected. Use import preview for YAML, Bruno files and archives.
 
 ## Conversion boundaries
 
-The Postman importer accepts literal HTTP(S) URL objects without a `raw` string from the collection SDK. These use a host-label array, optional decimal port, path segments and ordered query rows. Percent escapes, repeated keys and valueless flags survive when all query rows are active. Disabled rows require key/value pairs that round-trip through Rill's component encoding. Ambiguous delimiters, user info, dot segments, unsupported components and malformed ports reject. An existing raw URL remains authoritative except for the documented disabled-query reconstruction. Both forms support `url.variable` entries for whole `:name` path segments. Insomnia `pathParameters` also support `{name}` segments. Repeated segments reuse a single editable row. Duplicate definitions and mismatches on enabled rows block conversion. File and ZIP imports use the same conversion.
-
-HTTPie Desktop exchange supports text, JSON, XML, YAML, URL-encoded forms, multipart, binary filenames, alternate bodies and GraphQL POST with variables. Whole-segment path parameters, workspace and collection icons, environment colors and inheritance, and collection auth survive supported transfers. Standalone requests carry no collection association. Workspace drafts stay unsaved in a separate checkpoint unless you explicitly select `--save-drafts` on CLI import. Use `--space-metadata name,icon,color` to choose which properties to merge into an existing space. Rill omits auth passwords and blanks recognized sensitive fields and fields matching a configured API-key name. Export rejects URLs containing user information or the configured API-key parameter. Other URLs and raw bodies can still contain confidential data.
-
-Rill can project basic, bearer and API-key profiles, system TLS without custom trust and selected GraphQL operations. OAuth, custom TLS, unsupported part types, disabled environment variables, missing parent selections and mismatched active path parameters can block conversion. Deselect unsupported items to continue. File references require local reselection. The native file runner rejects multipart and binary modes. The ad-hoc CLI accepts explicit file and multipart arguments. See [desktop exchange](DESKTOP-EXCHANGE.md) for clipboard, ZIP selection, credential handling and conversion limits.
+- **Postman.** A raw URL normally takes precedence. Literal HTTP or HTTPS URL objects can use host labels, a decimal port, path segments and ordered query rows. Repeated keys, percent escapes and valueless flags survive supported active rows. Disabled rows must round-trip through component encoding. Ambiguous delimiters, user information, dot segments and malformed ports can block conversion.
+- **Path variables.** Postman accepts whole `:name` segments. Insomnia also accepts `{name}`. Repeated segments share an editable row. Duplicate definitions and unmatched enabled rows block conversion. These checks also apply inside ZIP files.
+- **HTTPie Desktop.** Review grouping, environment parents, alternate bodies, GraphQL operations, authentication, uploads and drafts. Passwords are omitted and recognized sensitive fields blanked. Other fields can still contain private text. OAuth, custom TLS, unsupported parts and disabled variables may block export. See the [exchange table](DESKTOP-EXCHANGE.md#httpie-desktop-100).
+- **Attachments.** Select files again after importing. A native file run rejects multipart and binary modes. Use [explicit Postman attachment bindings](CLI-COLLECTIONS.md#bind-postman-file-attachments) or a [single CLI request](CLI-REQUESTS.md) for those cases.
 
 ## Reproduce the checks
+
+For contributors with the [build prerequisites](../CONTRIBUTING.md), run these commands from the source checkout.
 
 ```sh
 swift build --product RillCLI
 python3 scripts/verify-migrations.py --cli "$(swift build --show-bin-path)/RillCLI"
-# Optional live comparison with a separate HTTPie Terminal 3.2.4 installation.
-python3 scripts/verify-migrations.py --cli "$(swift build --show-bin-path)/RillCLI" --httpie "$(command -v http)"
 ```
 
-The [migration verifier](../scripts/verify-migrations.py) creates disposable workspaces under a path with spaces and Unicode. It checks seven input shapes, field-level drift, redaction, preview immutability, explicit Apply and read-only native runs. Nine loopback captures compare the migration examples, including an HTTPie `/catalog/:item` path with a space in the value. Four more compare Postman and Insomnia path values from JSON and selected ZIP members, including encoded slashes, spaces and reserved characters. Six additional captures verify omitted, explicitly empty and nonempty bodies on saved GET and HEAD requests. Five unsupported HTTPie imports, including an enabled path row without a matching segment, must fail before mutation or traffic. A 40-entry HAR preview checks that repeated identical warnings do not exhaust the preview budget. A separate browser conversion check runs `RillCLI web-tools` with these files and ZIP members. It checks selected items, credential redaction, collection authentication, draft round trips, upload placeholders and the absence of HTTP traffic. The [import regression tests](../Tests/RillCoreTests/Interchange/ForeignImportParityTests.swift) cover metadata combinations, tab limits, stale checkpoints and rollback after credential or workspace write failures.
+The [migration verifier](../scripts/verify-migrations.py) uses disposable workspaces and local captures. It checks field changes, redaction, preview behavior, imports, paths, request bodies and rejected inputs. The [import regression tests](../Tests/RillCoreTests/Interchange/ForeignImportParityTests.swift) cover metadata, tab limits, stale checkpoints and rollback.
 
-The [synthetic collection](../scripts/migration/sdk-collection.json) was serialized by Postman Collection SDK 5.3.1. Stock Newman 6.2.3 on Node 26.12.1 sent the three reference requests to a loopback observer after substituting only the ephemeral port. The verifier binds the file by SHA-256 and compares method, target, one custom header, content type and body to the recorded observations. The HTTPie, Insomnia and HAR fixtures encode corresponding examples independently. No npm installation or external service is required to replay the observations.
+The sample came from Postman Collection SDK 5.3.1. The verifier checks its digest and compares the three requests with observations recorded using Newman 6.2.3 and Node 26.12.1. This replay requires no external service or npm installation. To compare live examples with a separately installed HTTPie Terminal 3.2.4, append `--httpie "$(command -v http)"` to the Python command.
 
-The optional live check compares XML, YAML, nested JSON, repeated form fields, text multipart, a multipart file and a binary upload. JSON compares decoded values. Multipart compares ordered names, filenames and bytes across different boundaries. HTTPie includes a UTF-8 charset on URL-encoded forms and Rill sends the bare media type. The check verifies this distinction and the exact form bytes. Four conflicting or unsupported option sets must produce no traffic.
-
-On 26 December 2026, four synthetic Rill exports and the four verifier inputs passed Draft 7 validation with `jsonschema` 4.25.1 against the [HTTPie 1.0.0 schema](https://github.com/httpie/schema/blob/main/versions/1.0.0/schema.json) at Git blob `86e8d3a635d42c08e0446de221f833445204eef4`. The exported examples included a text multipart body, GraphQL variables and API-key settings. Installed Desktop import, editing and re-export remain separate manual checks. These fixtures establish behavior only for the documented examples.
+Eight sample inputs and exports passed Draft 7 validation with jsonschema 4.25.1 against the [HTTPie 1.0.0 schema](https://github.com/httpie/schema/blob/main/versions/1.0.0/schema.json) at Git blob `86e8d3a635d42c08e0446de221f833445204eef4`. Importing, editing and re-exporting in the installed Desktop app remains a separate manual check.

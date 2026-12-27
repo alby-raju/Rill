@@ -1,70 +1,68 @@
 # CLI quick start
 
-The installed macOS app includes the CLI at `/Applications/Rill.app/Contents/Helpers/rill`. The [0.4.6 preview](https://github.com/alby-raju/Rill/releases/tag/v0.4.6-dev.1) also offers a standalone macOS CLI archive for Apple Silicon and Intel.
+Use Terminal on macOS 15 or later to send requests and run collections. The [Mac walkthrough](https://github.com/alby-raju/Rill/blob/main/docs/CLI.md) includes a practice server, sample JSON and a fake token. You can complete it without a real API or user account.
 
-## Try a development build
+## Install once
 
-In an extracted development CLI directory, run `bash demo-cli.sh` to watch a sample collection pass and a failed check retry. Use `bin/rill install` for a personal command, follow its PATH guidance, then run `rill doctor`. These features arrived after the published preview.
+Open Terminal with Command-Space. If you installed Rill in Applications, run the command below.
 
 ```sh
-rill run collection.json --dry-run --show-origins --secret-env token=API_TOKEN
-rill run collection.json --request '/Accounts/Me' --secret-env token=API_TOKEN
-rill run collection.json --server https://staging.example.test --secret-env token=API_TOKEN
+/Applications/Rill.app/Contents/Helpers/rill install
 ```
 
-These examples assume the file references `{{token}}` and your shell supplies `API_TOKEN`. Review all selected destinations before overriding a server. See the [development CLI guide](https://github.com/alby-raju/Rill/blob/main/docs/CLI.md#run-your-first-collection) for OAuth renewal, private CAs and live progress controls.
-
-## Enable the preview command in every zsh terminal
-
-Run once:
+If you downloaded the standalone ZIP, keep the extracted folder intact. Type `cd` followed by a space, drag the folder into Terminal, press Return and run the next block instead.
 
 ```sh
-grep -qxF "alias rill='/Applications/Rill.app/Contents/Helpers/rill'" ~/.zshrc ||
-  echo "alias rill='/Applications/Rill.app/Contents/Helpers/rill'" >> ~/.zshrc
-source ~/.zshrc
+./bin/rill install
+bash demo-cli.sh
+```
+
+The demo runs four requests and deliberately retries one HTTP 401. Follow the printed PATH guidance to use `rill` in new tabs. See [zsh setup](https://github.com/alby-raju/Rill/blob/main/docs/CLI.md#make-the-command-available-in-every-tab) to save the setting.
+
+```sh
 rill --version
-rill --help
+rill doctor
+rill help run
 ```
 
-This alias is for interactive zsh sessions. In scripts and CI, use the explicit executable path or install a CLI binary on PATH from the standalone macOS ZIP. Adjust the app path if installed elsewhere.
+## Send a request
+
+Substitute your API address. The first command prepares a request offline. The second sends it. A normal summary omits the body. Use `--stream` to print raw bytes only in a private terminal.
+
+```sh
+rill request https://api.example.test/health --offline
+rill request https://api.example.test/health
+```
+
+## Run a collection file
+
+Change to the folder containing a Postman v2 collection. The following example assumes a `{{token}}` variable, an **Accounts** folder and a **Me** request. Replace the server address. Review all selected destinations before sending credentials.
+
+```sh
+api=https://staging.example.test
+rill preflight ./collection.json --secret-env token=API_TOKEN
+rill run ./collection.json --server "$api" --secret-env token=API_TOKEN --dry-run --show-origins
+```
+
+The preview leaves credentials unread. For the live commands, supply `API_TOKEN` through your secret store. The first sends one request. The second runs the whole collection and saves a new report.
+
+```sh
+rill run ./collection.json --server "$api" --secret-env token=API_TOKEN --request '/Accounts/Me'
+rill run ./collection.json --server "$api" --secret-env token=API_TOKEN --report ./results.json
+```
+
+For a Postman environment, use `--environment-file ./environment.json`. Set individual values with `--env-var region=local`. For an exported Rill workspace, use `rill run ./workspace.json --format native --collection Smoke`.
 
 ## Find saved collections and run one
 
 ```sh
 rill list
-rill search "Smoke"
-rill run-collection "Smoke" --detail
+rill search Smoke
+rill run-collection Smoke --detail
 ```
 
-Replace `Smoke` with a real collection name or ID. These commands send actual requests to the configured endpoints. By default the CLI uses the desktop workspace. For automation, export and use a separate native workspace file:
+Replace `Smoke` with a saved name or ID. The last command sends requests to the configured endpoints. Add `--workspace ./workspace.json` to use a separate workspace and `--environment Local` to choose a saved environment by name or ID.
 
-```sh
-rill run-collection "Smoke" \
-  --workspace ./workspace.json \
-  --environment "Local" \
-  --detail \
-  --report ./results.json --report-format json
-```
+Use Control-C to cancel. Exit codes for test runs are 0 for success, 2 for configuration errors, 3 for runtime errors, 4 for failed checks and 130 for cancellation.
 
-The environment is a saved name/ID, not an environment-file path. Report files are exclusive unless `--overwrite` is supplied. Ctrl+C cancels a run. Exit statuses include 0 success, 2 configuration/input, 3 runtime, 4 checks failed and 130 cancellation.
-
-## Run a collection file
-
-Run offline preflight first, then send requests if the file is supported.
-
-```sh
-rill preflight ./collection.json --environment-file ./environment.json --json
-rill run ./collection.json --environment-file ./environment.json \
-  --env-var region=local --report ./file-results.json --report-format json
-```
-
-Postman v2 file runs support exact nested folder selection, explicit globals, JSON/CSV iteration data, and file-based TLS. For a native workspace file, use `rill run ./workspace.json --format native --collection "Smoke"`. Native runs support saved Rill workflow checks; the Postman file path checks for HTTP 2xx and blocks foreign scripts before sending traffic. Use the [CLI reference](https://github.com/alby-raju/Rill/blob/main/docs/CLI.md) for syntax, precedence, TLS scope, and unsupported inputs.
-
-## Inspect and stream a request
-
-```sh
-rill request :8080/health --offline
-rill request :8080/events --stream
-```
-
-The offline example prepares the request without sending it. The streaming example sends a request to your local server. The [CLI reference](https://github.com/alby-raju/Rill/blob/main/docs/CLI.md#ad-hoc-http-requests-development-source) also covers proxy CA trust, redirect tracing, resumable downloads, and encrypted HTTPS sessions.
+See [all commands](https://github.com/alby-raju/Rill/blob/main/docs/CLI-REFERENCE.md), [request options](https://github.com/alby-raju/Rill/blob/main/docs/CLI-REQUESTS.md), [collection options](https://github.com/alby-raju/Rill/blob/main/docs/CLI-COLLECTIONS.md), [OAuth](https://github.com/alby-raju/Rill/blob/main/docs/CLI-OAUTH.md) and [TLS diagnostics](https://github.com/alby-raju/Rill/blob/main/docs/CLI-TLS-DIAGNOSTICS.md).

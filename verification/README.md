@@ -1,17 +1,20 @@
 # Rill manual verification kit
 
-Synthetic data and local endpoints for **your own hands-on checks**. This kit does not read or modify your normal Rill workspace, start Docker, install dependencies or change system trust automatically. Start it from a Terminal window and keep that window open. Python 3 is required (`python3 --version`).
+Use this kit to try Rill 1.0.0 on macOS 15 or later. The sample data, credentials and services are synthetic. You need Python 3 (`python3 --version`). The basic server and self-check need no extra packages, Docker or system trust changes.
+
+For **CLI only**, start the server in step 1 and jump to [CLI examples](#cli-examples). For **manual app tests**, use a disposable workspace. Applying an import changes the selected workspace. Creating a named credential or importing a test identity can change your Keychain.
 
 ## Start here
 
-1. Unzip `Rill-Verification-Kit.zip` and open Terminal in the extracted folder:
+1. Unzip `Rill-Verification-Kit.zip` in Downloads. Open Terminal and run the following commands.
 
    ```sh
    cd ~/Downloads/Rill-Verification-Kit
+   mkdir -p results
    python3 server.py
    ```
 
-   In a repository checkout, use `cd verification` first. Startup must print **Rill verification kit ready**. If any port is occupied, startup fails and releases its other ports. All listeners bind to 127.0.0.1. Ctrl+C stops them.
+   In a repository checkout, replace the first line with `cd verification`. Leave this Terminal window open. Startup must print **Rill verification kit ready**. If any port is occupied, startup fails and releases its other ports. All listeners bind to 127.0.0.1. Ctrl+C stops them.
 
 2. Open Rill. Choose **Workspace tools → Files and integrations → Import Rill Workspace** and select `materials/rill-workspace.json`. **Do not select Import HTTPie Desktop JSON, Postman, or command import for this native file.** Review the preview and apply. It contains 19 requests in four clearly named `Kit — …` collections. Existing requests should remain intact. Choose the imported **Verification local** environment so `{{base_url}}` resolves.
 3. Run **Kit — Smoke**: every request should pass. Run **Kit — Workflow** in saved order: session creation returns 201; extraction makes the next authenticated profile request pass. Sending the second request alone has no run-local token and should fail before sending.
@@ -21,18 +24,27 @@ Synthetic data and local endpoints for **your own hands-on checks**. This kit do
 
 ### Quick self-check (separate from manual acceptance)
 
-Stop `server.py` first; the self-check owns the same ports and stops its services afterward:
+Stop `server.py` first. The self-check owns the same ports and stops its services afterward. Choose the first command for the server alone or the second to include the app’s CLI.
 
 ```sh
 python3 verify.py
 python3 verify.py --cli /Applications/Rill.app/Contents/Helpers/rill
 ```
 
-Use the actual installation path. From a checkout, the development CLI can be `../dist/Rill.app/Contents/Helpers/rill`. The optional CLI check writes only to a disposable temporary workspace. It does not validate the UI or automatically complete your checklist.
+Use the actual installation path. For the standalone ZIP, supply the full path to its extracted `bin/rill`. From a packaged checkout, use `../dist/Rill.app/Contents/Helpers/rill`. The optional CLI check writes only to a disposable temporary workspace. It does not validate the UI or automatically complete your checklist.
 
 ### If import says “Expected a bounded HTTPie Desktop 1.0.0 JSON …”
 
 The HTTPie Desktop importer was selected for a different file format. For the kit workspace use **Workspace tools → Files and integrations → Import Rill Workspace**. Select `materials/rill-workspace.json` and apply the preview, then select **Verification local**. Importer validation errors occur before incoming changes are applied. The welcome screen's **Import request** action is for commands/HAR, not native workspaces.
+
+## Try Ask Rill with the local server
+
+Leave `server.py` running and open [Ask Rill](https://github.com/alby-raju/Rill/blob/main/docs/ASK-RILL.md) in the app. Select **Quick commands**. These tests need no external model or account.
+
+1. Select **GET from a URL**, enter `http://127.0.0.1:18990/health` and send `Load test 4 requests with concurrency 2`. Confirm that the plan shows the local server, four requests and up to two at once. Choose **Edit** to return to the message without starting the test.
+2. Send it again, check the destination, then choose **Approve & Run**. Expect four successful HTTP 200 responses.
+3. Select **Collection JSON** and choose `materials/postman-collection.json`. Add `materials/postman-environment.json`. Set **Target server** to `http://127.0.0.1:18990` and send `Run this collection`. Review the three requests before approving. Expect three successes.
+4. Try the same load-test instruction from step 1 with the collection. The POST in **Echo JSON** must block the load test before any API traffic. Load tests accept only GET and HEAD.
 
 ## Endpoint directory
 
@@ -158,11 +170,77 @@ mkdir -p results
 python3 support/tls-fixture.py results/tls
 ```
 
-In a repository checkout replace `support/tls-fixture.py` with `../scripts/tls-fixture.py`. It generates disposable two-day certificates and serves HTTPS on **localhost:18750**, mTLS on **localhost:18751**. Stop with Ctrl+C. Default trust must reject both. Create a Rill custom-trust profile using `results/tls/ca.der` or `ca.pem`; localhost:18750 should return `{"message":"TLS fixture"}`. Using **127.0.0.1** instead must fail hostname validation. mTLS must fail without a client identity. If you choose to test Keychain import, import `client.p12` with dummy password **rill-fixture**, select it in the TLS profile, then test mTLS success. This explicitly adds a test identity to your Keychain; remove it yourself afterward. Do not add this CA to global system trust. Regenerate expired certificates.
+In a repository checkout replace `support/tls-fixture.py` with `../scripts/tls-fixture.py`. It generates disposable two-day certificates and serves HTTPS on **localhost:18750** and mutual TLS on **localhost:18751** and **localhost:18752**. Leave it running. Stop with Ctrl+C when finished. Regenerate expired certificates.
+
+From a second Terminal in the same kit folder, first check that default trust rejects the test issuer.
+
+```sh
+rill request https://localhost:18750/json
+```
+
+Now trust the fixture's certificate authority (CA) just for the command. The following two requests should return HTTP 200. The second also presents a client identity to one exact HTTPS origin.
+
+```sh
+rill request https://localhost:18750/json --ca-cert results/tls/ca.pem
+rill request https://localhost:18751/client-rsa --ca-cert results/tls/ca.pem \
+  --ssl-client-origin https://localhost:18751 \
+  --ssl-client-cert results/tls/client.pem --ssl-client-key results/tls/client.key
+```
+
+Change `localhost` to `127.0.0.1` in the first command to check hostname rejection. Try the second with just the URL and `--ca-cert results/tls/ca.pem` to confirm that a missing client identity fails. See [TLS diagnostics](https://github.com/alby-raju/Rill/blob/main/docs/CLI-TLS-DIAGNOSTICS.md).
+
+For [OAuth client credentials](https://github.com/alby-raju/Rill/blob/main/docs/CLI-OAUTH.md) use this fixture's HTTPS service. The token endpoint and API each need the test CA. The following public dummy value is only for this test. Expect HTTP 200 from the protected API.
+
+```sh
+RILL_OAUTH_SECRET_KIT=fixture-oauth-secret rill request https://localhost:18750/oauth/protected \
+  --ca-cert results/tls/ca.pem --oauth-ca-cert results/tls/ca.pem \
+  --oauth-origin https://localhost:18750 --oauth-endpoint https://localhost:18750/oauth/token \
+  --oauth-client-id fixture-oauth-client --oauth-client-secret-name kit --oauth-scope orders.read
+```
+
+In the app, create a custom-trust profile using `results/tls/ca.der` or `ca.pem`. The `/json` endpoint on port 18750 should return `{"message":"TLS fixture"}`. For the optional Keychain test, import `client.p12` with dummy password **rill-fixture**, select it in the TLS profile and test mutual TLS. Remove the test identity from Keychain afterward. Keep the private key files local. Do not add the CA to system trust.
 
 ## CLI examples
 
-Create an alias or substitute the full packaged executable path for `rill`. Use the supplied workspace explicitly so commands don't touch your normal workspace:
+Use [the CLI setup guide](https://github.com/alby-raju/Rill/blob/main/docs/CLI.md#installation-and-discovery) to make `rill` available, or replace `rill` with the full path to `/Applications/Rill.app/Contents/Helpers/rill` or the extracted standalone `bin/rill`. Keep `server.py` running in the first window. Open a second Terminal in the same kit folder. The examples explicitly select kit files and need no desktop import.
+
+### Send a request and test authentication
+
+```sh
+mkdir -p results
+api=http://127.0.0.1:18990
+rill request GET "$api/health"
+RILL_SECRET_KIT_TOKEN=rill-demo-token rill request "$api/auth/bearer" \
+  -H 'Authorization: Bearer {{secret:kit-token}}'
+```
+
+Expect HTTP 200 twice. The example sets a public dummy token for just one command. A request to `"$api/auth/bearer"` without the header should return 401 and exit 3. Use a private input method or your CI secret store for real credentials.
+
+### Run a Postman collection
+
+First check the files and preview one request. These commands do not send traffic.
+
+```sh
+collection=materials/postman-collection.json
+variables=materials/postman-environment.json
+rill preflight "$collection" --environment-file "$variables"
+rill run "$collection" --environment-file "$variables" --request '/Health' \
+  --server "$api" --dry-run --show-origins
+```
+
+Check for `http://127.0.0.1:18990`. Then send just Health, followed by the whole collection.
+
+```sh
+rill run "$collection" --environment-file "$variables" --request '/Health' --server "$api"
+rill run "$collection" --environment-file "$variables" --server "$api" \
+  --progress always --report ./results/smoke.html --report-format html
+```
+
+Expect one passing request followed by three passing requests. Open `results/smoke.html` locally to review the run. Pick a fresh filename if you repeat it. The `--server` option sends all selected requests to the chosen server, including their headers and bodies.
+
+### Run saved requests from the supplied workspace
+
+Use this workspace for the following commands. The reset request clears the local retry counter.
 
 ```sh
 rill list --workspace materials/rill-workspace.json
@@ -174,7 +252,9 @@ rill run-request 'Intentional assertion failure' --workspace materials/rill-work
 rill perf Health --workspace materials/rill-workspace.json --count 20 --concurrency 2 --detail
 ```
 
-Expected assertion exit code is 4; timeout/transport/response-limit is 3; usage errors 2; Ctrl+C 130; successful runs 0. Add `--report results/run.json`, `--report-format markdown|junit`, `--allure results/allure`, or `--json` as needed (create results first). Output files refuse overwrite unless explicit. `rill mock-serve --routes materials/mock-routes.json --port 18995` starts a separate mock endpoint. It stops with Ctrl+C.
+The intentional assertion failure should exit 4. Check with `echo $?` immediately after the command. Timeouts, transport errors and response limits exit 3, usage errors exit 2, Ctrl+C exits 130 and successful runs exit 0. Add `--report results/run.json`, `--report results/run.xml --report-format junit`, `--report results/run.md --report-format markdown`, `--allure results/allure` or `--json` to a saved test run as needed. Output files refuse overwrite unless explicit.
+
+`rill mock-serve --routes materials/mock-routes.json --port 18995` starts a separate mock endpoint. It stops with Ctrl+C.
 
 ## Disposable Git, sharing and extensions
 
@@ -188,4 +268,4 @@ Select `materials/plugins` as the extension root. The `rill-kit` extension offer
 
 Record the request name, steps, expected and actual results, app version, macOS version, CPU, screenshot or redacted report and whether the issue survives restart. Use CHECKLIST.csv as a template. **Nothing is pre-marked passed.** Fresh-machine, real-provider, format conformance and accessibility checks require separate evidence.
 
-The published preview and CI development builds use ad hoc signatures. Developer ID setup is underway. Keep A18 open until signed, notarized release artifacts pass Gatekeeper and upgrades preserve Keychain access on both architectures.
+For [release verification](https://github.com/alby-raju/Rill/blob/main/docs/RELEASE.md), record the revision and SHA-256 digests of the app disk image and standalone CLI ZIP. Check the downloaded files against `SHA256SUMS`. Test both the installed app and the extracted CLI, including their bundled resources. Keep **A18** open until the Developer ID signed, notarized release artifacts pass Gatekeeper and upgrades preserve Keychain access on Apple silicon and Intel. Ad hoc CI builds cannot establish that result.

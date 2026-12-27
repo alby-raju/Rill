@@ -1,4 +1,4 @@
-import { workspace, check, sensitive } from "./model.js";
+import { workspace, check, sensitive, rillBuild } from "./model.js";
 const encoder = new TextEncoder(),
     decoder = new TextDecoder("utf-8", { fatal: true });
 const prefix = encoder.encode("RILL2");
@@ -207,7 +207,7 @@ export async function call(
         headers: {
             ...headers,
             Authorization: "Bearer " + key,
-            "X-Rill-Build": "13",
+            "X-Rill-Build": rillBuild,
         },
         body,
         redirect: "error",

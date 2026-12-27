@@ -1,10 +1,16 @@
-## Rill
+## Start here
 
-- [Home](https://github.com/alby-raju/Rill/wiki)
-- [Workbench quick start](https://github.com/alby-raju/Rill/wiki/Workbench-Quick-Start)
-- [CLI quick start](https://github.com/alby-raju/Rill/wiki/CLI-Quick-Start)
-- [Local mocks](https://github.com/alby-raju/Rill/wiki/Local-Mocks)
+- [Home and installation](https://github.com/alby-raju/Rill/wiki)
+- [First Mac request](https://github.com/alby-raju/Rill/wiki/Workbench-Quick-Start)
+- [Ask Rill in chat](https://github.com/alby-raju/Rill/blob/main/docs/ASK-RILL.md)
+- [First CLI run](https://github.com/alby-raju/Rill/wiki/CLI-Quick-Start)
+- [Local mock servers](https://github.com/alby-raju/Rill/wiki/Local-Mocks)
+
+## Go further
+
+- [Imports and certificates](https://github.com/alby-raju/Rill/blob/main/docs/DESKTOP-EXCHANGE.md)
+- [Mac tools and shortcuts](https://github.com/alby-raju/Rill/blob/main/docs/WORKBENCH-TOOLS.md)
+- [Browser access](https://github.com/alby-raju/Rill/blob/main/docs/WEB.md)
+- [Optional account sync](https://github.com/alby-raju/Rill/blob/main/docs/ACCOUNT-SYNC.md)
 - [Roadmap](https://github.com/alby-raju/Rill/wiki/Roadmap)
-- [Contributing and support](https://github.com/alby-raju/Rill/wiki/Contributing-and-Support)
-
-[Published downloads](https://github.com/alby-raju/Rill/releases) · [Discuss](https://github.com/alby-raju/Rill/discussions)
+- [Help and contributions](https://github.com/alby-raju/Rill/wiki/Contributing-and-Support)

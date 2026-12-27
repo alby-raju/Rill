@@ -1,20 +1,22 @@
 # Welcome to Rill
 
-A local API workbench for macOS, with a native app and a CLI sharing the same execution engine. No account or hosted workspace is required.
+Rill lets you send a request to an API, inspect the reply and save the request to run again. You can try the Mac app and the command-line tool without an account or a live API.
 
-## Start here
+## Install the Mac app
 
-- [Download Rill 0.4.6-dev.1](https://github.com/alby-raju/Rill/releases/tag/v0.4.6-dev.1). Requires macOS 15+, Apple Silicon or Intel. Builds are ad-hoc signed, not Developer ID signed or notarized.
-- [Workbench quick start](https://github.com/alby-raju/Rill/wiki/Workbench-Quick-Start) covers request selection, workspace tools, and Cookie Manager.
-- [CLI quick start](https://github.com/alby-raju/Rill/wiki/CLI-Quick-Start): use the CLI included in the installed app.
-- [Local mock server](https://github.com/alby-raju/Rill/wiki/Local-Mocks): find the existing app tool and CLI command.
-- [Roadmap](https://github.com/alby-raju/Rill/wiki/Roadmap): CLI-first priorities and cross-platform plans.
-- [Contributing and support](https://github.com/alby-raju/Rill/wiki/Contributing-and-Support).
+1. Check **Apple menu → About This Mac**. Rill requires macOS 15 or later.
+2. Open [Rill 1.0.0 downloads](https://github.com/alby-raju/Rill/releases/tag/v1.0.0). Under **Assets**, choose the signed `.dmg` for your Mac. Use `arm64` for an Apple chip or `x86_64` for an Intel processor.
+3. Open the disk image, drag **Rill** to **Applications**, then open it from there. The app includes the CLI.
 
-## In the 0.4.6 preview
+## Pick a first task
 
-Build 13 includes a standalone macOS CLI archive, request streaming, proxies, resume, encrypted HTTPS header sessions, and saved local mock projects. See the [feature guide](https://github.com/alby-raju/Rill/blob/main/docs/FEATURES.md), [changelog](https://github.com/alby-raju/Rill/blob/main/CHANGELOG.md), and [roadmap](https://github.com/alby-raju/Rill/blob/main/ROADMAP.md).
+| I want to… | Start here |
+| --- | --- |
+| Send my first request entirely on this Mac | [Workbench quick start](https://github.com/alby-raju/Rill/wiki/Workbench-Quick-Start) |
+| Describe a test in chat | [Ask Rill and IBM Bob](https://github.com/alby-raju/Rill/blob/main/docs/ASK-RILL.md) |
+| Run one request or a JSON collection in Terminal | [CLI quick start](https://github.com/alby-raju/Rill/wiki/CLI-Quick-Start) |
+| Simulate replies while the real API is unavailable | [Local mocks](https://github.com/alby-raju/Rill/wiki/Local-Mocks) |
+| Import Postman, HTTPie, Insomnia, Bruno or cURL | [Import and organize requests](https://github.com/alby-raju/Rill/blob/main/docs/DESKTOP-EXCHANGE.md) |
+| Use a browser or phone | [Rill Web on a private server](https://github.com/alby-raju/Rill/blob/main/docs/WEB.md) |
 
-For synthetic endpoints and sample collections, use the [verification kit](https://github.com/alby-raju/Rill/tree/main/verification). Do not upload internal API collections, credentials or private certificate keys to public issues or discussions.
-
-This Wiki is a navigation and onboarding layer. Detailed command behavior, limitations and acceptance evidence live in the versioned repository docs.
+For installed features and limits, see the [feature guide](https://github.com/alby-raju/Rill/blob/main/docs/FEATURES.md). For future plans or help, see the [roadmap](https://github.com/alby-raju/Rill/wiki/Roadmap) and [support options](https://github.com/alby-raju/Rill/wiki/Contributing-and-Support).
