@@ -68,6 +68,8 @@ function waitForSyncServer(child) {
     });
 }
 let service;
+let finishLater;
+const delayedResponse = new Promise((resolve) => (finishLater = resolve));
 const echo = createServer(async (req, res) => {
     res.setHeader("Access-Control-Allow-Origin", "*");
     res.setHeader("Access-Control-Allow-Headers", "content-type,authorization");
@@ -79,6 +81,7 @@ const echo = createServer(async (req, res) => {
     }
     let body = "";
     for await (const chunk of req) body += chunk;
+    if (req.url === "/delayed") await delayedResponse;
     res.setHeader("Content-Type", "application/json");
     if (req.url.startsWith("/workbench-gql"))
         res.end(
@@ -216,6 +219,28 @@ try {
     await confirm(a, "Replace all");
     await a.locator("dialog").waitFor({ state: "hidden" });
     assert.match(await response.inputValue(), /changed-fixture/);
+    const responseTab = (name) => click(a.locator("#response"), name);
+    const activeTabs = () =>
+        a.locator("#editor .subtabs .active").allTextContents();
+    await responseTab("Headers");
+    await a.locator("#new").click();
+    await input(a, "Request name").fill("Delayed example");
+    await input(a, "URL or description").fill(origin + "/delayed");
+    await click(a, "Send");
+    await click(a, "Browser example");
+    assert.deepEqual(await activeTabs(), ["Body", "Body"]);
+    await responseTab("Headers");
+    finishLater();
+    await button(a, "Send").waitFor();
+    assert.deepEqual(await activeTabs(), ["Body", "Headers"]);
+    await click(a, "Delayed example");
+    assert.deepEqual(await activeTabs(), ["Body", "Body"]);
+    assert.equal(JSON.parse(await response.inputValue()).url, "/delayed");
+    await click(a, "Params");
+    await responseTab("Headers");
+    await click(a, "Close Delayed example");
+    assert.deepEqual(await activeTabs(), ["Body", "Body"]);
+    console.log("PASS tab reset and background response isolation");
     await click(a, "Body");
     await input(a, "Method").fill("POST");
     await input(a, "Body type").selectOption("Form fields");
@@ -225,6 +250,7 @@ try {
     await input(a, "Body type").selectOption("Multipart");
     assert.equal(await input(a, "Value").inputValue(), "round trip");
     await input(a, "Body type").selectOption("Form fields");
+    await responseTab("Headers");
     await click(a, "Send");
     await a.waitForFunction(() =>
         document
@@ -404,6 +430,7 @@ try {
         engine,
     );
 } finally {
+    finishLater();
     await browser?.close();
     await Promise.all(profiles.map((context) => context.close()));
     echo.close();

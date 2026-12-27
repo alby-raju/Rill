@@ -42,6 +42,7 @@ let library,
     statusTimer,
     activeAbort,
     filter = "",
+    displayedTab,
     editing = "Body",
     view = "Body",
     pending = false;
@@ -175,7 +176,6 @@ function newRequest(url = "", collectionID) {
     r.url = url;
     if (collectionID) r.collectionID = collectionID;
     s.drafts.push(r);
-    editing = "Body";
     open(r.id);
     $("url").focus();
 }
@@ -210,6 +210,7 @@ function saveRequest(r) {
     );
 }
 function clearPrivate() {
+    displayedTab = undefined;
     secrets.clear();
     files.clear();
     responses.clear();
@@ -313,6 +314,12 @@ function render() {
     }
     s.tabs = s.tabs.filter((id) => name(id) != null);
     if (!s.tabs.includes(s.active)) updateActive("space");
+    // Closing a tab, importing and restoring a workspace can all change the selection.
+    if (displayedTab !== s.active) {
+        displayedTab = s.active;
+        editing = "Body";
+        view = "Body";
+    }
     $("tabs").replaceChildren(
         ...s.tabs.map((id) =>
             el(
@@ -2184,7 +2191,7 @@ async function send(r) {
         const result = await transfer(r, controller);
         if (active === s && list(s).includes(r)) {
             responses.set(r.id, result);
-            view = "Body";
+            if (s.active === r.id) view = "Body";
         }
     } finally {
         pending = false;
