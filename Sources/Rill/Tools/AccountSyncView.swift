@@ -157,7 +157,7 @@ struct AccountSyncView: View {
                 icon: "lock.shield"
             ) {
                 Text(
-                    "Choose a server you trust. Its operator can read published URLs, fields and bodies. Local-only environments, credentials in Keychain, drafts, hooks and history stay on this Mac."
+                    "Choose a server you trust. Its operator can read published URLs, fields and bodies. Local-only environments, Keychain credentials, hooks and history stay on this Mac."
                 )
                 Text("Review the first transfer before enabling automatic sync.").foregroundStyle(
                     .secondary)
@@ -183,7 +183,7 @@ struct AccountSyncView: View {
         if let link = controller.link {
             Text("Last transfer \(link.date.formatted())")
             Toggle(
-                "Sync saved changes automatically while this workspace is open",
+                "Sync automatically while this workspace is open",
                 // Avoid Swift 6.2 IR generation for a converted isolated method reference.
                 isOn: Binding(
                     get: { controller.automatic },
@@ -196,7 +196,7 @@ struct AccountSyncView: View {
                 )
             }
             Text(
-                "Listens for server changes and checks after local saves. Changes to the linked selection, including future requests and plain text, transfer both ways. Conflicts, private local data and unsaved drafts pause automatic replacement."
+                "Rill checks for server changes and syncs after autosave. Changes to linked items transfer both ways, including new requests in linked collections and any plain text you enter. Conflicts and private local data can pause automatic replacement."
             ).font(.caption).foregroundStyle(.secondary)
         }
         SyncSelection(selection: $selection)
@@ -228,9 +228,6 @@ struct AccountSyncView: View {
                     !store.persistenceAvailable || store.dirtyCount > 0 || store.running
                         || store.hasUnsavedChanges || (plan.status.canPublish && selection.isEmpty))
             }
-        }
-        if store.dirtyCount != 0 || store.hasUnsavedChanges {
-            Text("Save or discard pending edits before syncing.")
         }
         if let plan = controller.review?.plan, plan.status.canImport {
             Text(

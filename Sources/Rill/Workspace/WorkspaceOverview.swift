@@ -26,6 +26,7 @@ struct WorkspaceOverview: View {
             } else {
                 RillScrollView {
                     LazyVStack(alignment: .leading, spacing: 12) {
+                        AskRillHero()
                         HStack {
                             Text("Collections").font(.headline)
                             Spacer()
@@ -44,7 +45,8 @@ struct WorkspaceOverview: View {
                                         WorkspaceIconView(icon: group.icon)
                                         Text(group.name).lineLimit(1)
                                         Spacer()
-                                        Text("\(counts[group.id]?.count ?? 0) saved")
+                                        let count = counts[group.id]?.count ?? 0
+                                        Text(count == 1 ? "1 request" : "\(count) requests")
                                             .foregroundStyle(.secondary).monospacedDigit()
                                     }.contentShape(Rectangle())
                                 }.buttonStyle(RillInlineButtonStyle())
@@ -62,14 +64,6 @@ struct WorkspaceOverview: View {
                             Text("Create a collection to group requests and share authentication.")
                                 .foregroundStyle(.secondary)
                         }
-                        Divider()
-                        Text("Open drafts").font(.headline)
-                        if store.editor.drafts.isEmpty {
-                            Text("No unsaved changes.").foregroundStyle(.secondary)
-                        }
-                        ForEach(store.editor.drafts) { draft in
-                            OverviewRequestRow(request: draft)
-                        }
                         if let unfiled = counts[nil], !unfiled.isEmpty {
                             Divider()
                             Text("Unfiled").font(.headline)
@@ -77,10 +71,44 @@ struct WorkspaceOverview: View {
                                 OverviewRequestRow(request: item)
                             }
                         }
+                        Divider()
+                        autosave
                     }.padding(.horizontal, 20).padding(.bottom, 20)
                 }
             }
         }.padding(.top, 20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var autosave: some View {
+        let problem =
+            !store.persistenceAvailable || store.persistenceHealth == .failed
+            || store.checkpointFailed
+        let pending = store.hasUnsavedChanges || store.loading || store.dirtyCount > 0
+        return HStack(spacing: 10) {
+            Image(
+                systemName: problem
+                    ? "exclamationmark.triangle"
+                    : pending ? "arrow.triangle.2.circlepath" : "checkmark.circle"
+            )
+            .font(.title3)
+            .foregroundStyle(
+                problem ? RillPalette.destructive : pending ? RillPalette.info : RillPalette.accent
+            )
+            .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Autosave").font(.headline)
+                Text(store.saveStatus).font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer()
+            if store.failedSave != nil, store.persistenceAvailable,
+                store.persistenceHealth == .failed
+            {
+                Button("Retry saving") { store.retrySaving() }
+                    .buttonStyle(RillButtonStyle(size: .compact)).disabled(!store.canEdit)
+            }
+        }
+        .padding(.vertical, 4)
     }
 }
 
@@ -90,12 +118,7 @@ struct CollectionOverview: View {
     @ViewState private var search = ""
 
     private var requests: [RequestDraft] {
-        let drafts = Dictionary(uniqueKeysWithValues: store.editor.drafts.map { ($0.id, $0) })
-        let saved = Set(store.workspace.requests.map(\.id))
-        let all =
-            store.workspace.requests.map { drafts[$0.id] ?? $0 }
-            + store.editor.drafts.filter { !saved.contains($0.id) }
-        return all.filter {
+        store.workspace.requests.filter {
             $0.collectionID == collection.id
                 && (search.isEmpty
                     || $0.name.localizedCaseInsensitiveContains(search)
@@ -184,15 +207,12 @@ private struct OverviewRequestRow: View {
                     .foregroundStyle(methodColor(request.method)).frame(
                         width: 82, alignment: .leading)
                     Text(request.name).lineLimit(1)
-                    if store.editor.isDirty(request.id, in: store.workspace) {
-                        Circle().fill(RillPalette.accent).frame(width: 6, height: 6)
-                            .accessibilityLabel("Unsaved draft")
-                    }
                     Spacer()
                 }.contentShape(Rectangle())
             }.buttonStyle(RillInlineButtonStyle())
+            TestWithAIButton(compact: true) { store.testInChat(request.id) }
+                .accessibilityLabel("Test \(request.name) in Ask Rill")
             RillMenu {
-                Button("Duplicate as draft") { store.duplicateDrafts([request.id]) }
                 Button("Duplicate request") { store.duplicateRequests([request.id]) }
                 Button("Delete…", systemImage: "trash", role: .destructive) {
                     store.deleteRequests([request.id])

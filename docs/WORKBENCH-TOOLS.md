@@ -7,20 +7,32 @@ A **request** is a message you send to a server. Its **method** describes the ac
 1. Start a [local health check](wiki/Workbench-Quick-Start.md#create-a-local-api) and copy its address. Everything runs on your Mac.
 2. Choose **New request → Blank request**. If prompted for a collection, choose **Unfiled**. Select **GET**, paste the address and add `/health`.
 3. Open **Preview**. Verify the address, including the port. Choose **Send** or press ⌘Return. Expect status **200** and body `{"ok":true}`.
-4. In **Checks**, enter an expected status of `200`. Send again and look for a passing check. Press ⌘S to keep the request.
+4. In **Checks**, enter an expected status of `200`. Send again and look for a passing check. Rill saves the request automatically.
 
 If the server returns **404**, compare the method and path with the mock route. If the connection fails, check that the project is **Listening** and use its latest URL. Keep the mock running for the next exercise.
 
+## Automatic saving
+
+Workbench saves new requests, including blank ones, and subsequent edits in the local workspace. Closing a tab or quitting finishes pending saves without a confirmation dialog. Reopen the request to continue editing. Saving never sends the request to its API.
+
+If a save fails, Rill keeps your edits in memory. Keep the workspace open, check **Save failed**, fix the reported issue and choose **Retry saving**. If another copy changed the workspace, saving pauses to protect the newer version. Preserve your edits privately before comparing the two versions.
+
+URLs, headers, payloads and ordinary variables can contain plain text. Use [authentication and named secrets](DESKTOP-EXCHANGE.md#add-authentication) for credentials. If you turned on [automatic account sync](ACCOUNT-SYNC.md), edits to selected items can transfer after they are saved locally.
+
 ## Plan a test in chat
 
-Open **Ask Rill** (⇧⌘J) to run a request, collection or small load test. [Choose a source, connect IBM Bob and review a plan](ASK-RILL.md). Quick commands work without an account.
+[Ask Rill](ASK-RILL.md) defaults to on-device Apple Intelligence on compatible Macs. You can [connect IBM Bob](ASK-RILL.md#connect-ibm-bob) in **Settings → AI agents**. Ask “What should I check on a health endpoint?” You can also ask for a change to the open request and review it before applying it.
+
+On the open `/health` request, choose **Test with AI**. The chat floats over Workbench. Press **Return** to send the suggested message. Check the server and path, then choose **Approve & Run**.
+
+Ask “How would I measure latency?” To try a load test, ask “Can you run that ten times, one at a time?” Review the new plan before approving it.
 
 ## Run a saved collection
 
-A collection groups requests you want to repeat together. The runner sends saved requests. Save recent changes first.
+A collection groups requests you want to repeat together. The runner uses the saved workspace. Resolve any save errors before starting.
 
 1. Choose **File → New Collection** and name it `Practice`.
-2. Choose **New request**, select **Practice** and create a **Blank request**. Set up the same GET address and expected status as above. Press ⌘S.
+2. Choose **New request**, select **Practice** and create a **Blank request**. Set up the same GET address and expected status as above.
 3. Open **Workspace tools → Sessions and testing → Collection Runner**. On **Collection**, set **Saved collection** to **Practice**. Check this carefully because **All saved requests** can include unrelated servers.
 4. Choose **Run selected targets**. Inspect the result for the health request. **Export results** saves a report. **Cancel** stops the remaining work.
 5. Return to **Local Mocks** and choose **Stop**. After restarting a project on port `0`, update saved addresses or [set a base URL variable](DESKTOP-EXCHANGE.md#variables-and-paths).
@@ -40,11 +52,11 @@ A collection groups requests you want to repeat together. The runner sends saved
 
 ## Workspace, collection and request tabs
 
-Choose **Request → Tabs → Open Workspace Tab** for collections, drafts and variables. Click a collection name to open it. The disclosure arrow hides or shows its requests. Right-click the collection to rename, move or edit its authentication.
+Choose **Request → Tabs → Open Workspace Tab** for collections, autosave status and variables. Click a collection name to open it. The disclosure arrow hides or shows its requests. Right-click the collection to rename, move or edit its authentication.
 
 Use Command-click for individual requests or Shift-click for a range. The selection menu can copy, duplicate, move or delete them. Moving keeps open edits. Deleting asks for confirmation.
 
-Control-click a tab to pin or close it. ⇧⌘T reopens a closed tab. ⌘N starts a blank request, ⌘L focuses its URL and ⇧⌘[ or ⇧⌘] switches tabs. **Duplicate Request** creates a saved copy in the same collection. **Duplicate as Draft** keeps edits outside the collection and can carry over authentication. Check the destination before sending.
+Control-click a tab to pin or close it. ⇧⌘T reopens a closed tab. ⌘N starts a blank request, ⌘L focuses its URL and ⇧⌘[ or ⇧⌘] switches tabs. **Duplicate Request** creates a copy in the same collection and can carry over authentication. Check the destination before sending.
 
 ## Request preview
 
@@ -66,7 +78,7 @@ The snapshot shows a prepared HTTP/1.1 message. A later send can change cookies,
 - **Headers** shows response metadata. **Copy all** includes repeated names and can expose cookies. The response menu exports retained bytes. See [retention and headers](FEATURES.md#response-retention-and-headers).
 - **Render** displays complete HTML up to 2 MiB offline. It removes scripts, forms, frames and remote resources. **Reader** shows text without document styles.
 - **Open live page** uses a new temporary browser session. Review the HTTPS or numeric loopback destination and optional query. The page can execute scripts and load third-party resources. Rill makes a fresh GET without your API credentials, cookies, files, TLS overrides or POST data. End the session to clear browser storage.
-- Command-click or right-click links for available actions. A fresh draft starts without credentials. Duplicates can keep authentication. Check the resolved destination first.
+- Command-click or right-click links for available actions. A new request starts without credentials. Duplicates can keep authentication. Check the resolved destination first.
 - **Search and filter** supports regular expressions, JSONPath such as `$.items[?(@.price < 10)].name` and XPath such as `//item/@id` or `//a/@href`. Use `default:` for a root XML default namespace. Filters require a complete document. JSONPath accepts up to 8 MiB, XML or HTML up to 2 MiB. External entities and extension functions are disabled.
 - In **Search, replace and filter**, use `$0` for a whole match, `$1` through `$99` for captures and `$$` for a dollar sign. Choose **Work on filtered result** to edit that copy. **Reset** restores the original. Received bytes stay unchanged. Search allows 16 MiB and 50,000 matches.
 
@@ -74,7 +86,7 @@ The snapshot shows a prepared HTTP/1.1 message. A later send can change cookies,
 
 Use `{{base}}/health` to reuse a server address. [Create the variable](DESKTOP-EXCHANGE.md#variables-and-paths), then press ⌥⌘V to visit its definition or choose an action.
 
-- **Apply rename** updates definitions and matching references across saved requests, drafts, profiles, extraction and native hooks. Review the counts. History, imported scripts and schemas stay unchanged.
+- **Apply rename** updates definitions and matching references across requests, profiles, extraction and native hooks. Review the counts. History, imported scripts and schemas stay unchanged.
 - **Inline value** writes the resolved value into ordinary text. Masked and secret-dependent values cannot be inlined.
 - **Escape reference** sends literal text. If `key` is `value`, then `{{key}}` sends `value`, `\{{key}}` sends `{{key}}`, and `\\{{key}}` sends `\value`. Escape backslashes again in JSON hook source.
 
@@ -99,10 +111,9 @@ A changed URL, environment, parameters, headers, authentication or TLS profile i
 Choose **File → Draft from Description…** (⌘I) for a new draft. In an existing tab, use the wand or type `? ` followed by a description in the URL field. Review the prompt before **Generate**. Leave out secrets because a provider can log or forward prompts. Rill includes no hosted model.
 
 - **Apple Intelligence** uses an available [on-device language model](https://developer.apple.com/documentation/foundationmodels/generating-content-and-performing-tasks-with-foundation-models) on a compatible Mac running macOS 26 or later.
-- **Ollama** uses the [generate endpoint](https://docs.ollama.com/api/generate), normally `http://127.0.0.1:11434/api/generate`. Enter the name of an installed model. Rill requests one JSON response with streaming disabled. Rill supplies instructions for the request format.
 - **Custom endpoint** accepts the prompt contract below. Enter an HTTP or HTTPS loopback address with an explicit port and path, for example `http://127.0.0.1:8080/suggest`.
 
-For network providers, only `127.0.0.1` and `[::1]` are accepted. Credentials, query strings, fragments and redirects are refused. **Remember endpoint** saves the address, provider type and model name on this Mac. **Forget** removes them.
+The custom endpoint must use `127.0.0.1` or `[::1]`. Rill refuses credentials, query strings, fragments and redirects. **Remember endpoint** saves the address and provider type on this Mac. **Forget** removes them.
 
 For a custom endpoint, **Generate** sends one JSON POST containing only your prompt. The app does not attach a workspace, cookies or credentials. A local provider may log or forward your prompt according to its configuration. Review that provider before use and omit secrets.
 
@@ -123,11 +134,11 @@ The expected response is a JSON object like this one. Rill also accepts this JSO
 
 Only `method` and `url` are required. A text payload can include `body` and `contentType`. Templates, attachments, credential headers, profiles and hooks are rejected. Prompts are limited to 16 KiB and replies to 256 KiB.
 
-Review the suggestion or choose **Regenerate**. **Save as Draft** or **Open New Draft** creates a separate draft without inherited authentication. **Update Current Tab…** replaces its contents and clears old credentials, inherited authentication, files, headers and hooks. Saving and sending remain separate actions.
+Review the suggestion or choose **Regenerate**. Adding it as a new request gives you a separate copy without inherited authentication. **Update Current Tab…** replaces the current request and clears old credentials, inherited authentication, files, headers and hooks. Workbench saves the accepted request locally. Sending requires a separate action.
 
 ## Updates and recovery
 
-Choose **Rill → Check for Updates** to compare the installed build with [GitHub releases](https://github.com/alby-raju/Rill/releases/latest). Daily checks are off by default. Save drafts and make a private workspace backup before upgrading. Restoring an app cannot restore your data or credentials.
+Choose **Rill → Check for Updates** to compare the installed build with [GitHub releases](https://github.com/alby-raju/Rill/releases/latest). Daily checks are off by default. Resolve any save errors and make a private workspace backup before upgrading. Restoring an app cannot restore your data or credentials.
 
 - For a manual upgrade, choose the disk image for your Mac and follow the [release instructions](RELEASE.md). Keep the last working copy.
 - Automatic installation needs a separate opt-in on an eligible Developer ID build. It requires a writable, user-owned `Rill.app` directly in `/Applications` or `~/Applications`. It never requests administrator privileges.

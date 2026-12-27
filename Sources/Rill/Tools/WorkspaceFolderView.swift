@@ -57,14 +57,11 @@ struct WorkspaceFolderView: View {
                             Button("Review JSON…") { showPreview = true }
                             Button(actionTitle(plan)) { confirm(plan) }
                                 .disabled(
-                                    store.dirtyCount > 0 || store.running
+                                    store.hasUnsavedChanges || store.dirtyCount > 0 || store.running
                                         || !store.persistenceAvailable
                                         || (plan.status.canPublish && selection.isEmpty))
                         }
                     }
-                }
-                if store.dirtyCount > 0 {
-                    Text("Save or discard unsaved drafts before transferring.")
                 }
                 if let plan {
                     if let incoming = plan.incoming {
@@ -202,7 +199,7 @@ struct SyncSelection: View {
         ) {
             HStack(alignment: .top, spacing: RillSpacing.section) {
                 VStack(alignment: .leading) {
-                    Text("Saved collections").font(.headline)
+                    Text("Collections").font(.headline)
                     ForEach(store.workspace.collections) { item in
                         Toggle(
                             item.name, isOn: contains(item.id, in: $selection.collections))
@@ -218,8 +215,12 @@ struct SyncSelection: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
             Text(
-                "Drafts, Keychain data, auth and TLS profiles, hooks, history, local environments, masked variables’ values and attachments stay out. URLs, ordinary fields and bodies are plain text. Review JSON for private data."
+                "Rill excludes Keychain data, auth and TLS profiles, hooks, history, local environments, masked variable values and attachments. URLs, ordinary fields and bodies are plain text. Review the JSON for private data."
             ).font(.caption).foregroundStyle(.secondary)
+            if !store.persistenceAvailable || store.hasUnsavedChanges || store.dirtyCount > 0 {
+                Label("Sync paused · \(store.saveStatus)", systemImage: "pause.circle")
+                    .font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
         }
     }
     private func contains(_ id: UUID, in items: Binding<Set<UUID>>) -> Binding<Bool> {

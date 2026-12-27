@@ -189,7 +189,7 @@ struct ResponseView: View {
                             Image(systemName: "plus.square.on.square")
                         }
                         .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
-                        .help("Create a separate test draft expecting HTTP \(exchange.status)")
+                        .help("Create a separate test request expecting HTTP \(exchange.status)")
                         .accessibilityLabel("Create test from this response")
                     }
                 }

@@ -4,16 +4,15 @@ import SwiftUI
 struct RequestSuggestionView: View {
     @EnvironmentObject private var store: WorkbenchStore
     @SwiftUI.Environment(\.dismiss) private var dismiss
-    @ViewState private var provider = RequestSuggestion.Provider.custom
-    @ViewState private var model = ""
+    @ViewState private var provider = RequestSuggestion.Provider.device
     @ViewState private var address = ""
     @ViewState private var prompt = ""
     @ViewState private var suggestion = ""
+    @ViewState private var usage: DeviceTokenUsage?
     @ViewState private var validated: (text: String, draft: RequestDraft)?
     @ViewState private var problem = ""
     @ViewState private var feedback = ""
     @ViewState private var generating: Task<Void, Never>?
-    @ViewState private var saving = false
     @ViewState private var confirm = false
     private static let key = "requestSuggestionProvider"
     private let original: RequestDraft?
@@ -34,16 +33,20 @@ struct RequestSuggestionView: View {
             RillToolHeading(
                 title: "Draft from a description",
                 subtitle:
-                    "Choose a model you trust. Rill shares your prompt without workspace data. Review and edit the request before saving it as an unsent draft.",
+                    "Rill shares only your prompt with the selected model. Review and edit the suggested request before applying it. Nothing is sent to the API.",
                 icon: "text.bubble")
             RillSegments(
                 title: "Provider", selection: $provider,
-                options: RequestSuggestion.Provider.allCases.map { ($0, $0.rawValue) }
-            ).disabled(generating != nil || saving)
+                options: [RequestSuggestion.Provider.device, .custom].map { ($0, $0.rawValue) }
+            ).disabled(generating != nil)
             if provider == .device {
-                Text(
-                    "Requires Apple Intelligence enabled on a compatible Mac running macOS 26 or later."
-                ).font(.caption).foregroundStyle(.secondary)
+                HStack {
+                    Text(
+                        AgentSettings.deviceIssue
+                            ?? "Apple Intelligence runs on this Mac at no charge.")
+                    Spacer()
+                    if let usage { DeviceTokenMeter(usage: usage) }
+                }.font(.caption).foregroundStyle(.secondary)
             } else {
                 HStack(spacing: RillSpacing.controls) {
                     TextField("Local endpoint, e.g. http://127.0.0.1:8080/suggest", text: $address)
@@ -55,7 +58,6 @@ struct RequestSuggestionView: View {
                             RillPreview.preferences.set(url.absoluteString, forKey: Self.key)
                             RillPreview.preferences.set(
                                 provider.rawValue, forKey: Self.key + "Kind")
-                            RillPreview.preferences.set(model, forKey: Self.key + "Model")
                             feedback = "Provider saved on this Mac."
                         } catch { feedback = error.localizedDescription }
                     }
@@ -63,24 +65,18 @@ struct RequestSuggestionView: View {
                         RillPreview.preferences.removeObject(forKey: Self.key)
                         RillPreview.preferences.removeObject(forKey: Self.key + "Kind")
                         RillPreview.preferences.removeObject(forKey: Self.key + "Model")
-                        model = ""
                         address = ""
                         feedback = ""
                     }
-                }.disabled(generating != nil || saving)
-                if provider == .ollama {
-                    TextField("Installed model name", text: $model).disabled(
-                        generating != nil || saving)
-                } else {
-                    Text(
-                        verbatim:
-                            #"The provider must accept POST {"prompt":"…"} and return JSON such as {"method":"GET","url":"https://example.test/items"}. Optional fields include name, headers, contentType and body."#
-                    )
-                    .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-                }
+                }.disabled(generating != nil)
+                Text(
+                    verbatim:
+                        #"The provider must accept POST {"prompt":"…"} and return JSON such as {"method":"GET","url":"https://example.test/items"}. Optional fields include name, headers, contentType and body."#
+                )
+                .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
             }
             TextField("Describe the request without secrets", text: $prompt, axis: .vertical)
-                .lineLimit(2...4).disabled(generating != nil || saving)
+                .lineLimit(2...4).disabled(generating != nil)
             HStack(spacing: RillSpacing.controls) {
                 if generating != nil {
                     ProgressView().controlSize(.small)
@@ -90,8 +86,10 @@ struct RequestSuggestionView: View {
                     {
                         if suggestion.isEmpty { generate() } else { confirm = true }
                     }.disabled(
-                        saving || (provider != .device && address.isEmpty)
-                            || (provider == .ollama && model.isEmpty) || prompt.isEmpty)
+                        prompt.isEmpty
+                            || (provider == .custom
+                                ? address.isEmpty : AgentSettings.deviceIssue != nil)
+                    )
                 }
                 Text(feedback).font(.caption).lineLimit(2).foregroundStyle(.secondary)
             }
@@ -100,7 +98,7 @@ struct RequestSuggestionView: View {
                 text: $suggestion, contentType: "application/json",
                 completions: [], label: "Suggested request JSON"
             )
-            .disabled(generating != nil || saving)
+            .disabled(generating != nil)
             .task(id: suggestion) { await validate() }
             RillToolFooter {
                 if let validated, validated.text == suggestion {
@@ -112,51 +110,46 @@ struct RequestSuggestionView: View {
                     Text(problem).font(.caption).foregroundStyle(.orange)
                 }
                 Spacer()
-                Button("Close") { dismiss() }.disabled(saving)
+                Button("Close") { dismiss() }
                 if original != nil {
                     Button("Update Current Tab…") { confirmReplacement = true }
                         .disabled(
-                            !store.canEdit || saving || generating != nil
+                            !store.canEdit || generating != nil
                                 || validated?.text != suggestion)
                 }
                 Button(
-                    original == nil ? "Save as draft" : "Open new draft",
+                    original == nil ? "Create request" : "Open as new request",
                     systemImage: original == nil ? "checkmark" : "plus"
                 ) {
-                    save(replacing: false)
+                    apply(replacing: false)
                 }
                 .buttonStyle(RillButtonStyle(emphasis: .primary))
                 .disabled(
-                    !store.canEdit || saving || generating != nil
+                    !store.canEdit || generating != nil
                         || validated?.text != suggestion)
             }
         }
         .padding(RillSpacing.sheet).frame(width: 720, height: 600).rillToolControls()
-        .onChange(of: provider) { _, choice in
-            let remembered =
-                RillPreview.preferences.string(forKey: Self.key + "Kind")
-                ?? RequestSuggestion.Provider.custom.rawValue
-            address =
-                remembered == choice.rawValue
-                ? (RillPreview.preferences.string(forKey: Self.key) ?? "")
-                : choice == .ollama ? "http://127.0.0.1:11434/api/generate" : ""
-        }
         .onAppear {
-            provider =
-                RequestSuggestion.Provider(
-                    rawValue: RillPreview.preferences.string(forKey: Self.key + "Kind") ?? "")
-                ?? .custom
-            address = RillPreview.preferences.string(forKey: Self.key) ?? ""
-            model = RillPreview.preferences.string(forKey: Self.key + "Model") ?? ""
+            let defaults = RillPreview.preferences
+            let kind = defaults.string(forKey: Self.key + "Kind")
+            // Never send a prompt to a retired provider's URL as a custom endpoint.
+            guard kind == nil || kind == RequestSuggestion.Provider.custom.rawValue else { return }
+            guard let endpoint = defaults.string(forKey: Self.key),
+                (try? RequestSuggestion.endpoint(endpoint)) != nil
+            else { return }
+            address = endpoint
+            provider = .custom
         }
+        .onChange(of: provider) { _, _ in feedback = "" }
         .onDisappear { cancel() }
         .rillConfirmationDialog(
             "Replace this tab’s request?",
             message:
-                "This replaces the current draft, including unsaved changes, auth, headers, files, hooks and checks. The request stays in its collection. No request is sent. Any saved version stays unchanged until you save.",
+                "This replaces the current request, including auth, headers, files, hooks and checks. The request stays in its collection. Rill saves the replacement automatically. Nothing is sent to the API.",
             icon: "arrow.triangle.2.circlepath", isPresented: $confirmReplacement,
-            actionTitle: "Replace draft", role: .destructive
-        ) { save(replacing: true) }
+            actionTitle: "Replace request", role: .destructive
+        ) { apply(replacing: true) }
         .rillConfirmationDialog(
             "Replace your edited suggestion?",
             message: "Your edits will be replaced only if a new suggestion is generated.",
@@ -167,21 +160,29 @@ struct RequestSuggestionView: View {
 
     private func cancel() {
         generating?.cancel()
+        if usage?.complete == false { usage = nil }
         generating = nil
     }
     private func generate() {
         let endpoint = address
         let input = prompt
         feedback = ""
+        usage = nil
         generating = Task {
             defer { if !Task.isCancelled { generating = nil } }
             do {
                 let output = try await RequestSuggestion.generate(
-                    endpoint: endpoint, prompt: input, provider: provider, model: model)
+                    endpoint: endpoint, prompt: input, provider: provider
+                ) { counts in
+                    if !Task.isCancelled { usage = counts }
+                }
                 try Task.checkCancellation()
                 suggestion = output
             } catch {
-                if !Task.isCancelled { feedback = error.localizedDescription }
+                if !Task.isCancelled {
+                    usage = nil
+                    feedback = error.localizedDescription
+                }
             }
         }
     }
@@ -204,7 +205,7 @@ struct RequestSuggestionView: View {
             if !Task.isCancelled { problem = error.localizedDescription }
         }
     }
-    private func save(replacing: Bool) {
+    private func apply(replacing: Bool) {
         guard store.canEdit, let validated, validated.text == suggestion else { return }
         do {
             if replacing, let original {
@@ -213,21 +214,10 @@ struct RequestSuggestionView: View {
                 store.update(draft)
                 guard store.selected == draft else { throw EditingError.invalidSession }
             } else {
-                try store.editor.update(validated.draft, savedIn: store.workspace)
-                store.selection = validated.draft.id
+                try store.addRequest(validated.draft)
             }
             onApplied?()
-            saving = true
-            Task {
-                let durable = await store.checkpoint()
-                saving = false
-                if durable {
-                    dismiss()
-                } else {
-                    feedback =
-                        "Draft opened in memory. Checkpoint failed. Save it from the request tab."
-                }
-            }
+            dismiss()
         } catch { feedback = error.localizedDescription }
     }
 }

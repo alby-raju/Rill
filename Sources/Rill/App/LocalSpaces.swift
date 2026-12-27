@@ -32,7 +32,10 @@ import SwiftUI
         return id
     }
     static var startupDirectory: URL? { last.map(location) }
-    @Published private(set) var store: WorkbenchStore
+    @Published private(set) var store: WorkbenchStore {
+        // A plan, its in-flight tasks and attachments must never follow a space switch.
+        willSet { store.agentChat.reset() }
+    }
     @Published private(set) var entries: [Entry] = []
     @Published private(set) var activeID: UUID?
     private var observation: AnyCancellable?

@@ -15,11 +15,11 @@ Choose a starting point based on what you have. New to APIs? [Send a local test 
 A **workspace** holds your requests, collections, environments and settings for a project. A **collection** groups saved requests within that workspace.
 
 1. Open the workspace menu in the sidebar. Create a space for the new project or switch to the right one. Finish any active send before switching.
-2. Before a large import, save drafts and choose **Workspace tools → Files and integrations → Create Backup**. Keep the backup private. It can include masked text. Credentials and response history stay out.
+2. Before a large import, resolve any save errors and choose **Workspace tools → Files and integrations → Create Backup**. Keep the backup private. It can include masked text. Credentials and response history stay out.
 3. Preview the import. Check the destination, request names, warnings and file placeholders before applying. Importing sends no requests.
-4. Select one imported request and review **Auth**, the active environment, attachments and **Preview**. Send only after you recognize the destination. Save imported drafts with ⌘S before running a collection.
+4. Select one imported request and review **Auth**, the active environment, attachments and **Preview**. Send only after you recognize the destination. Workbench [saves requests automatically](WORKBENCH-TOOLS.md#automatic-saving) once you apply the import.
 
-Each space has its own saved data, drafts, tabs, history and cookie jar. Choose **Recover Drafts** when you return to restore pending edits and pinned tabs. Restore unreadable spaces from backup first. App preferences and configured process environment providers can apply across spaces.
+Each space has its own saved data, tabs, recovery checkpoints, history and cookie jar. If a previous version left pending drafts, review them when prompted. Rill keeps conflicting recovered edits as separate copies to protect current requests. Restore unreadable spaces from backup first. App preferences and configured process environment providers can apply across spaces.
 
 ## Variables and paths
 
@@ -69,7 +69,7 @@ Open **File → Import Requests and Collections**. Select the matching source.
 
 | Source | What to do |
 | --- | --- |
-| cURL or HTTPie | Choose **cURL / HTTPie / HAR…**, paste a command such as `curl https://example.test/health`, then **Preview import → Open as unsaved draft**. This example is for preview only. |
+| cURL or HTTPie | Choose **cURL / HTTPie / HAR…**, paste a command such as `curl https://example.test/health`, then choose **Preview import**. Review the result before choosing **Open as request** to add it locally. This example is for preview only. |
 | HAR browser recording | Use **cURL / HTTPie / HAR…** to import requests. To simulate recorded responses, use [Local Mocks](wiki/Local-Mocks.md) instead. Keep the original recording private. |
 | Postman | Choose **Postman JSON / ZIP…**. Review v2 collections, environments and globals separately. |
 | Insomnia | Choose **Insomnia JSON / YAML / ZIP…** for v4 JSON or v5 YAML. |
@@ -89,7 +89,7 @@ Imported path variables remain editable. Postman binds `url.variable` to whole `
 
 1. Open **File → Import Requests and Collections → HTTPie Desktop JSON…** or **Paste from Clipboard**. Filter and select requests, empty collections and environments. Omitting every request in a populated collection also omits its authentication.
 2. Choose the current workspace or a new space. Review the name, icon, color, saved requests and drafts. Clear all content to import only workspace metadata. Apply after review.
-3. Imported drafts open as unsaved tabs. Close tabs or reduce the selection if you would exceed 100 tabs. Imported credentials stay in memory until Apply, then move into local credential storage. Supply missing credentials, select an environment and reselect uploads before sending.
+3. After **Apply**, selected drafts become requests in the workspace. Open them from the sidebar. Imported credentials stay in memory until Apply, then move into local credential storage. Supply missing credentials, select an environment and reselect uploads before sending.
 
 ### Export
 
@@ -121,7 +121,7 @@ For Terminal, use [project review](PROJECT-REVIEW.md) to preview a transfer. `--
 
 Use **Workspace → Files and integrations → Workspace Integrations → Folder sync**. Choose a dedicated folder on both Macs. Your storage provider copies `Rill Sync.json` between them. Wait for replication to finish before editing from another Mac. A local lock cannot prevent simultaneous changes on different devices.
 
-1. Save drafts on the first Mac. Select collections and environments. Turn off **Local only** for each environment you intend to share. Include its parent to transfer inherited definitions.
+1. On the first Mac, resolve any save errors. Select collections and environments. Turn off **Local only** for each environment you intend to share. Include its parent to transfer inherited definitions.
 2. Choose **Review status**, then **Review JSON**. Confirm **Publish selection** only after checking the entire selection. It replaces the previous file.
 3. On the other Mac, choose **Review status** and review the incoming JSON. Import alongside existing items. Rill creates fresh copies. Check URLs and credentials before sending.
 4. Review again before each transfer. If both sides changed or replacement would discard private settings, import alongside local items and compare. The incoming copy becomes the linked selection.

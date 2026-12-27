@@ -5,267 +5,516 @@ private let spectrum = LinearGradient(
     colors: [RillPalette.accent, .cyan, RillPalette.info, .purple],
     startPoint: .leading, endPoint: .trailing)
 
+/// The main chat launcher keeps the wave’s spark mark.
 struct AskRillButton: View {
     let open: () -> Void
+    @ViewState private var hovering = false
+    @SwiftUI.Environment(\.colorScheme) private var scheme
+    @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
+        let shape = Capsule()
+        let color = RillPalette.info
         Button(action: open) {
-            Label {
-                Text("Ask Rill").font(.callout.weight(.semibold))
-            } icon: {
-                Image(systemName: "sparkles").foregroundStyle(spectrum)
+            HStack(spacing: 7) {
+                Image(systemName: "sparkles")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(spectrum)
+                Text("Ask Rill")
+                    .font(.system(size: 13, weight: .semibold))
             }
-            .padding(.horizontal, 10).padding(.vertical, 5)
-            .background(spectrum.opacity(0.11), in: Capsule())
-            .overlay(Capsule().stroke(spectrum.opacity(0.45)))
+            .fixedSize()
+            .foregroundStyle(scheme == .dark ? Color.primary : color)
+            .padding(.horizontal, 15)
+            .frame(height: 34)
+            .background(color.opacity(hovering ? 0.23 : 0.13), in: shape)
+            .overlay(
+                shape.strokeBorder(
+                    color.opacity(
+                        contrast == .increased ? 0.95 : hovering ? 0.82 : 0.42))
+            )
+            .contentShape(shape)
         }
-        .buttonStyle(.plain)
-        .help("Plan an API test in chat (⇧⌘J)")
+        .buttonStyle(RillInlineButtonStyle(radius: 18, showsGlass: false))
+        .onHover { hovering = $0 }
+        .help("Open the AI assistant (⇧⌘J)")
+        .rillControlProbe("chat.launch")
     }
+}
+
+/// A test action belongs to the request. Its flask and mint surface distinguish it
+/// from the global conversation launcher without suggesting an immediate send.
+struct TestWithAIButton: View {
+    var compact = false
+    let open: () -> Void
+    @ViewState private var hovering = false
+    @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: compact ? 8 : 10, style: .continuous)
+        Button(action: open) {
+            HStack(spacing: 7) {
+                Image(systemName: "flask.fill")
+                    .font(.system(size: compact ? 12 : 14, weight: .medium))
+                Text("Test with AI")
+                    .font(.system(size: compact ? 12 : 13, weight: .semibold))
+            }
+            .fixedSize()
+            .foregroundStyle(RillPalette.accent)
+            .padding(.horizontal, compact ? 10 : 13)
+            .frame(height: compact ? 28 : 34)
+            .background(RillPalette.accent.opacity(hovering ? 0.22 : 0.11), in: shape)
+            .overlay(
+                shape.strokeBorder(
+                    RillPalette.accent.opacity(contrast == .increased ? 0.9 : hovering ? 0.62 : 0.3)
+                )
+            )
+            .contentShape(shape)
+        }
+        .buttonStyle(RillInlineButtonStyle(radius: compact ? 8 : 10, showsGlass: false))
+        .onHover { hovering = $0 }
+        .help("Prepare a test in Ask Rill. Review it before sending.")
+        .rillControlProbe("chat.test")
+    }
+}
+
+/// The workbench always owns the panel. An overlay can't allocate split-view space, detach
+/// into another Space or restore the dimensions of a previously enlarged window.
+struct AgentChatOverlay: View {
+    @EnvironmentObject private var store: WorkbenchStore
+    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let chat: AgentChat
+
+    var body: some View {
+        GeometryReader { proxy in
+            let large = store.agentChatExpanded
+            let available = proxy.size
+            let width = min(large ? 960 : 438, available.width - 44)
+            let height =
+                large ? min(820, available.height - 48) : min(550, max(470, available.height - 200))
+            let panel = RoundedRectangle(cornerRadius: 24, style: .continuous)
+            ZStack(alignment: .topLeading) {
+                if large {
+                    Color.black.opacity(RillPalette.chatDimming).ignoresSafeArea()
+                        .onTapGesture { store.agentChatExpanded = false }
+                }
+                AgentChatView(chat: chat)
+                    .frame(width: width, height: height)
+                    .clipShape(panel)
+                    .overlay {
+                        panel.strokeBorder(Color.primary.opacity(0.16)).allowsHitTesting(false)
+                    }
+                    .shadow(color: .black.opacity(0.24), radius: 24, y: 10)
+                    .shadow(color: .black.opacity(0.10), radius: 4, y: 1)
+                    .position(
+                        x: large ? available.width / 2 : available.width - width / 2 - 22,
+                        y: large ? available.height / 2 : available.height - height / 2 - 22)
+            }
+            .animation(reduceMotion ? nil : .easeInOut(duration: 0.2), value: large)
+        }
+    }
+}
+
+private struct ChatWindowAnchor: NSViewRepresentable {
+    let view: NSView
+    func makeNSView(context: Context) -> NSView { view }
+    func updateNSView(_ view: NSView, context: Context) {}
 }
 
 struct AgentChatView: View {
     @EnvironmentObject private var store: WorkbenchStore
-    @SwiftUI.Environment(\.dismiss) private var dismiss
-    @StateObject private var chat: AgentChat
-
-    init(session: AgentChat? = nil) {
-        _chat = StateObject(wrappedValue: session ?? AgentChat())
-    }
-    @ViewState private var settings = false
+    @ViewState private var anchor = NSView()
+    private var expanded: Bool { store.agentChatExpanded }
+    private var inset: CGFloat { expanded ? 34 : 18 }
+    @SwiftUI.Environment(\.colorScheme) private var scheme
+    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ObservedObject private var settings = AgentSettings.shared
+    @ObservedObject var chat: AgentChat
+    @ViewState private var dragging = false
     @FocusState private var composing: Bool
+
+    private var welcome: Bool { chat.messages.isEmpty && !chat.busy }
+    private var canSend: Bool { !chat.locked && !chat.empty }
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Divider()
-            HStack(spacing: 0) {
-                setup.disabled(chat.locked)
-                Divider()
-                VStack(spacing: 0) {
+            VStack(spacing: 0) {
+                if welcome {
+                    Spacer(minLength: 8)
+                    introduction
+                    Spacer(minLength: 18)
+                } else {
                     conversation
-                    composer
                 }
-                .background(RillPalette.canvas)
+                if !chat.busy && chat.plan == nil && chat.review == nil {
+                    composer
+                        .disabled(chat.attaching)
+                        .padding(.horizontal, inset)
+                    if welcome {
+                        prompts.padding(.top, 18)
+                            .opacity(chat.empty ? 1 : 0)
+                            .disabled(!chat.empty)
+                            .accessibilityHidden(!chat.empty)
+                        Spacer(minLength: 8)
+                    }
+                }
+                footer
+            }
+            .frame(maxWidth: 940, maxHeight: .infinity)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(ChatWindowAnchor(view: anchor).allowsHitTesting(false))
+        .background {
+            ZStack {
+                RillPalette.chrome
+                if welcome {
+                    RadialGradient(
+                        colors: [RillPalette.info.opacity(0.09), .clear],
+                        center: UnitPoint(x: 0.5, y: 0.32), startRadius: 0, endRadius: 310)
+                }
             }
         }
-        .background(RillPalette.chrome)
-        .rillSheetFrame(width: 940, height: 680)
-        .onDisappear {
-            chat.reset()
-            chat.key = ""
+        .overlay {
+            if dragging && !chat.locked {
+                RoundedRectangle(cornerRadius: 18)
+                    .fill(.ultraThinMaterial)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 18).strokeBorder(
+                            spectrum, style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
+                    )
+                    .overlay(
+                        Label("Drop collection or environment JSON", systemImage: "paperclip").font(
+                            .title3.bold())
+                    )
+                    .padding(16).allowsHitTesting(false)
+            }
         }
-        .interactiveDismissDisabled(chat.busy)
+        .dropDestination(for: URL.self) { urls, _ in
+            guard !chat.locked, !urls.isEmpty, urls.allSatisfy(\.isFileURL) else { return false }
+            chat.attach(urls)
+            return true
+        } isTargeted: {
+            dragging = $0
+        }
+        .task(id: store.agentChatLaunch) {
+            await Task.yield()
+            guard !Task.isCancelled else { return }
+            composing = true
+        }
+        .onAppear {
+            #if DEBUG
+                if RillPreview.capturing { RillPreview.chatAnchor = anchor }
+                if RillPreview.checkingAgentNavigation {
+                    RillPreview.toggleChatScreen = toggleSize
+                    RillPreview.showAgentSettings = openAgentSettings
+                }
+            #endif
+        }
+        .onExitCommand {
+            guard store.settingsSection == nil else {
+                store.closeSettings()
+                return
+            }
+            if expanded { toggleSize() } else { store.closeAgentChat() }
+        }
+        .onChange(of: chat.locked) { _, locked in
+            if !locked && store.settingsSection == nil { composing = true }
+        }
+    }
+
+    private func toggleSize() {
+        store.agentChatExpanded.toggle()
+    }
+
+    private func openAgentSettings() {
+        composing = false
+        store.settingsSection = .agents
     }
 
     private var header: some View {
-        HStack(spacing: 14) {
+        HStack(spacing: 5) {
             Image(systemName: "sparkles").font(.title2).foregroundStyle(spectrum)
-            Text("Ask Rill").font(.title3.bold())
-            Divider().frame(height: 18)
-            Picker("Provider", selection: $chat.provider) {
-                ForEach(AgentPlanner.Provider.allCases, id: \.self) { provider in
-                    Text(provider.rawValue).tag(provider)
+                .padding(.trailing, 3)
+            Text("Ask Rill").font(.system(size: 16, weight: .semibold))
+            Spacer(minLength: 4)
+            Button(action: openAgentSettings) {
+                HStack(spacing: 5) {
+                    Image(systemName: "gearshape")
+                    Text(settings.isConfigured ? "AI settings" : "Set up AI")
                 }
+                .fixedSize().font(.callout.weight(.medium))
+                .foregroundStyle(RillPalette.accent)
+                .padding(.horizontal, 10).frame(height: 30)
+                .background(RillPalette.accent.opacity(0.10), in: Capsule())
             }
-            .labelsHidden().fixedSize().disabled(chat.locked)
-            .onChange(of: chat.provider) { _, provider in
-                settings = provider != .local
-            }
-            Button("Provider settings", systemImage: "slider.horizontal.3") { settings.toggle() }
-                .labelStyle(.iconOnly).buttonStyle(.plain).help("Provider settings")
-                .disabled(chat.locked)
-                .popover(isPresented: $settings) { providerSettings }
-            Spacer()
-            Button("New chat", systemImage: "square.and.pencil") { chat.reset() }
-                .buttonStyle(.plain).disabled(chat.locked || chat.messages.isEmpty)
-                .help("Clear this conversation and keep your test setup")
-            Button("Done") { dismiss() }.disabled(chat.busy)
-                .keyboardShortcut(.cancelAction)
-        }.padding(.horizontal, 22).padding(.vertical, 14)
-    }
-
-    private var providerSettings: some View {
-        VStack(alignment: .leading, spacing: 13) {
-            Text(chat.provider.rawValue).font(.title3.bold())
-            switch chat.provider {
-            case .bob:
-                Text(
-                    "Use a trusted Bob Shell installation and an IBM inference key. A general key also needs a team ID. IBM usage charges and policies may apply."
-                )
-                Button("Choose bob…") {
-                    if let url = openFile(json: false) { chat.program = url }
+            .buttonStyle(RillInlineButtonStyle(radius: 15))
+            .help("Configure IBM Bob or Apple Intelligence in Settings → AI agents")
+            .rillControlProbe("chat.settings")
+            if !chat.messages.isEmpty || chat.attachments.collection != nil
+                || chat.attachments.environment != nil
+            {
+                Button("New chat", systemImage: "square.and.pencil") {
+                    chat.reset()
+                    composing = true
                 }
-                Text(chat.program?.path ?? "Bob Shell not found").font(.caption.monospaced())
-                    .foregroundStyle(.secondary).textSelection(.enabled)
-                SecureField("API key for this chat", text: $chat.key)
-                TextField("Team ID for a general key", text: $chat.team)
-                Link(
-                    "IBM installation guide",
-                    destination: URL(
-                        string: "https://bob.ibm.com/docs/shell/getting-started/install-and-setup")!
-                )
-            case .local:
-                Text(
-                    "Quick commands work offline with the example phrases. Choose IBM Bob, Apple Intelligence or Ollama to interpret other wording."
-                )
-            case .ollama:
-                Text("Start Ollama on this Mac and enter the exact name of an installed model.")
-                TextField("Model name", text: $chat.model)
-            case .device:
-                Text("Enable Apple Intelligence on a supported Mac with macOS 26 or later.")
+                .help("Clear messages and attachments").disabled(chat.busy || chat.attaching)
+                .rillControlProbe("chat.new")
             }
-            Text(
-                "Settings last until you close Ask Rill. Keep private information out of your message."
+            Button(
+                expanded ? "Collapse chat" : "Expand chat",
+                systemImage: expanded
+                    ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                action: toggleSize
             )
-            .font(.callout).foregroundStyle(.secondary)
-            HStack {
-                Spacer()
-                Button("Done") { settings = false }
-            }
-        }.fixedSize(horizontal: false, vertical: true).padding(22).frame(width: 355)
+            .help(expanded ? "Collapse chat" : "Expand chat")
+            Button("Close chat", systemImage: "xmark") { store.closeAgentChat() }
+                .help("Hide chat and keep this conversation")
+        }
+        .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
+        .labelStyle(.iconOnly)
+        .padding(.leading, inset).padding(.trailing, inset - 6).frame(height: 56)
     }
 
-    private var setup: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 13) {
-                    Text("Test setup").font(.headline)
-                    ForEach(AgentChat.Source.allCases, id: \.self) { choice in
-                        let selected = chat.source == choice
-                        Button {
-                            if chat.source != choice {
-                                chat.source = choice
-                                chat.address = ""
-                            }
-                        } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: choice.icon).frame(width: 16)
-                                Text(choice.rawValue).fontWeight(.medium)
-                                Spacer()
-                                if selected { Image(systemName: "checkmark") }
-                            }
-                            .padding(10)
-                            .foregroundStyle(selected ? RillPalette.accent : Color.primary)
-                            .background(
-                                selected ? RillPalette.accent.opacity(0.12) : Color.clear,
-                                in: RoundedRectangle(cornerRadius: 10)
-                            )
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(selected ? .isSelected : [])
-                    }
-                    context
-                    Divider().padding(.vertical, 3)
-                    Text(chat.source == .address ? "Request URL" : "Target server").fontWeight(
-                        .semibold)
-                    TextField(
-                        chat.source == .address
-                            ? "https://api.example.com/health" : "https://api.example.com",
-                        text: $chat.address, axis: .vertical
-                    )
-                    .textFieldStyle(.plain).lineLimit(1...4)
-                    .padding(10).background(
-                        RillPalette.canvas, in: RoundedRectangle(cornerRadius: 9)
-                    )
-                    .overlay(RoundedRectangle(cornerRadius: 9).stroke(RillPalette.line))
-                    .accessibilityLabel(chat.source == .address ? "Request URL" : "Target server")
-                    Text(
-                        chat.source == .address
-                            ? "Enter a full URL here or include it in your message."
-                            : "Use just the server and optional port. Rill keeps each request path."
-                    )
-                    .font(.callout).foregroundStyle(.secondary)
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(20)
-            }
-            VStack(alignment: .leading, spacing: 6) {
-                Label("Review before sending", systemImage: "checkmark.shield")
-                    .font(.callout.weight(.semibold)).foregroundStyle(RillPalette.accent)
-                Text("Rill checks the plan and waits for your approval before contacting the API.")
-                    .font(.callout).foregroundStyle(.secondary)
-            }.fixedSize(horizontal: false, vertical: true).padding(20)
-        }.frame(width: 260)
+    private var introduction: some View {
+        VStack(spacing: 9) {
+            AgentWave().frame(height: expanded ? 132 : 94)
+            Text("What would you like to test?")
+                .font(.system(size: expanded ? 31 : 23, weight: .semibold, design: .rounded))
+            Text("Ask about a request, draft a payload or run a test.")
+                .font(.system(size: expanded ? 15 : 13)).foregroundStyle(.secondary)
+        }
+        .multilineTextAlignment(.center).padding(.horizontal, inset)
     }
 
-    @ViewBuilder private var context: some View {
-        switch chat.source {
-        case .current:
-            Text(store.selected?.name ?? "Open a request in Workbench first.")
-                .fontWeight(.medium).lineLimit(2)
-            Text(store.environment?.name ?? "No active environment").foregroundStyle(.secondary)
-        case .file:
-            Button(chat.collection?.lastPathComponent ?? "Choose JSON…") {
-                if let url = openFile(json: true) {
-                    chat.collection = url
-                    chat.environment = nil
-                }
-            }.lineLimit(1).truncationMode(.middle)
-            Text("Postman v2 collection or Rill workspace").font(.callout).foregroundStyle(
-                .secondary)
-            HStack {
-                Button(chat.environment?.lastPathComponent ?? "Add Postman environment…") {
-                    if let url = openFile(json: true) { chat.environment = url }
-                }.lineLimit(1).truncationMode(.middle)
-                if chat.environment != nil {
-                    Button("Remove environment", systemImage: "xmark.circle") {
-                        chat.environment = nil
-                    }
-                    .labelStyle(.iconOnly).buttonStyle(.plain)
-                }
+    private var prompts: some View {
+        HStack(spacing: 10) {
+            if chat.attachments.collection != nil {
+                suggestion("play", "Run collection", prompt: "Run this attached collection")
+            } else if store.selected != nil {
+                suggestion(
+                    "text.alignleft", "Explain request", prompt: "Walk me through this request.")
+            } else {
+                suggestion("link", "Test a URL", prompt: "GET ")
             }
-        case .address:
-            EmptyView()
+            suggestion("sparkles", "What can you do?")
         }
     }
 
-    private func openFile(json: Bool) -> URL? {
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = false
-        panel.allowsMultipleSelection = false
-        if json { panel.allowedContentTypes = [.json] }
-        return panel.runModal() == .OK ? panel.url : nil
+    private func suggestion(_ icon: String, _ title: String, prompt: String? = nil) -> some View {
+        Button {
+            chat.prompt = prompt ?? title
+            composing = true
+        } label: {
+            HStack(spacing: 7) {
+                Image(systemName: icon).foregroundStyle(RillPalette.info)
+                Text(title).font(.callout.weight(.medium))
+                Image(systemName: "arrow.up.left").font(.caption2.bold()).foregroundStyle(
+                    .secondary)
+            }
+            .padding(.horizontal, 12).frame(height: 32)
+            .background(RillPalette.info.opacity(0.06), in: Capsule())
+            .overlay(Capsule().stroke(RillPalette.line))
+        }.buttonStyle(RillInlineButtonStyle(radius: 16))
+    }
+
+    private var footer: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "lock.shield")
+            if settings.provider == .bob {
+                Text("IBM Bob receives chat and API summaries. Omit secrets.")
+            } else if let usage = chat.usage {
+                Text("On this Mac")
+                Spacer(minLength: 4)
+                DeviceTokenMeter(usage: usage)
+            } else {
+                Text("Apple Intelligence · On this Mac. You approve every action.")
+            }
+        }.font(.caption).foregroundStyle(.secondary)
+            .multilineTextAlignment(.center)
+            .padding(.horizontal, inset).padding(.vertical, 14)
     }
 
     private var conversation: some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(spacing: 16) {
-                    if chat.messages.isEmpty { welcome }
-                    ForEach(chat.messages) { message in
-                        AgentMessageView(message: message)
+                VStack(spacing: 17) {
+                    ForEach(chat.messages) { message in AgentMessageView(message: message) }
+                    if let unsent = chat.unsent, chat.empty {
+                        HStack {
+                            Button("Edit message") {
+                                chat.prompt = unsent
+                                composing = true
+                            }
+                            if settings.isConfigured {
+                                Button("Retry") {
+                                    chat.prompt = unsent
+                                    chat.submit(store)
+                                }.rillControlProbe("chat.retry")
+                            } else {
+                                Button("AI settings", action: openAgentSettings)
+                            }
+                        }.buttonStyle(RillButtonStyle(size: .compact))
                     }
                     if let run = chat.plan {
-                        AgentReviewView(run: run, edit: chat.edit, approve: chat.approve)
+                        AgentReviewView(run: run, edit: chat.edit, approve: { chat.approve(store) })
                     }
-                    if chat.busy {
-                        VStack(spacing: 8) {
-                            HStack {
-                                if chat.total == 0 { ProgressView().controlSize(.small) }
-                                Text(chat.status).lineLimit(2)
-                                Spacer()
-                                if chat.total > 0 {
-                                    Text("\(chat.completed) of \(chat.total)").monospacedDigit()
-                                }
-                                Button("Stop", systemImage: "stop.fill") { chat.stop() }
-                            }
-                            if chat.total > 0 {
-                                ProgressView(
-                                    value: Double(chat.completed), total: Double(chat.total)
-                                )
-                                .tint(RillPalette.accent)
-                            }
-                        }
+                    if let review = chat.review {
+                        AgentEditReviewView(
+                            review: review, cancel: chat.declineEdit,
+                            apply: { chat.applyEdit(store) })
                     }
+                    if chat.busy { progress }
                     Color.clear.frame(height: 1).id("bottom")
-                }.padding(.horizontal, 30).padding(.top, 20)
+                }.padding(.horizontal, inset).padding(.vertical, 16)
             }
-            .onChange(of: chat.scrollID) { _, _ in proxy.scrollTo("bottom", anchor: .bottom) }
+            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(.bottom, for: .sizeChanges)
+            .onChange(of: chat.scrollID) { _, _ in
+                withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
+                    proxy.scrollTo("bottom", anchor: .bottom)
+                }
+            }
         }
     }
 
-    private var welcome: some View {
+    private var progress: some View {
         VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                Image(systemName: "sparkles").font(.title2).foregroundStyle(spectrum)
+                    .symbolEffect(.pulse, isActive: !reduceMotion)
+                Text(chat.status).fontWeight(.medium).lineLimit(2)
+                Spacer()
+                if chat.total > 0 {
+                    Text("\(chat.completed) of \(chat.total)").monospacedDigit()
+                }
+                Button("Stop", systemImage: "stop.fill", role: .destructive) { chat.stop() }
+                    .buttonStyle(RillButtonStyle(size: .compact))
+            }
+            if chat.total > 0 {
+                ProgressView(value: Double(chat.completed), total: Double(chat.total))
+                    .tint(RillPalette.accent)
+            }
+        }.padding(16).background(
+            RillPalette.info.opacity(0.05), in: RoundedRectangle(cornerRadius: 16))
+    }
+
+    private var composer: some View {
+        let shape = RoundedRectangle(cornerRadius: 23, style: .continuous)
+        return VStack(alignment: .leading, spacing: 12) {
+            if chat.attachments.collection != nil || chat.attachments.environment != nil {
+                HStack(spacing: 8) {
+                    if let file = chat.attachments.collection { chip(file.name, collection: true) }
+                    if let file = chat.attachments.environment {
+                        chip(file.name, collection: false)
+                    }
+                }
+            }
+            messageField
+            sendControls
+        }
+        .padding(15)
+        .background(
+            shape.fill(RillPalette.canvas).shadow(color: .black.opacity(0.08), radius: 15, y: 6)
+        )
+        .overlay(shape.strokeBorder(spectrum.opacity(composing ? 0.78 : 0.4), lineWidth: 1.2))
+        .background(
+            shape.stroke(spectrum.opacity(composing ? 0.18 : 0.07), lineWidth: 3).blur(radius: 9))
+    }
+
+    private var messageField: some View {
+        TextField(
+            chat.pending == nil ? "Ask about an API or paste a URL…" : "Paste the server address…",
+            text: $chat.prompt, axis: .vertical
+        )
+        .textFieldStyle(.plain).font(.system(size: expanded ? 16 : 14)).lineLimit(2...4)
+        .accessibilityLabel("Message Ask Rill")
+        .focused($composing).padding(.horizontal, 5)
+        .onKeyPress(keys: [.return], phases: .down) { key in
+            guard !key.modifiers.contains(.shift) else { return .ignored }
+            if canSend { chat.submit(store) }
+            return .handled
+        }
+        .onSubmit { if canSend { chat.submit(store) } }
+    }
+
+    private var sendControls: some View {
+        HStack(spacing: 10) {
+            Button {
+                let panel = NSOpenPanel()
+                panel.canChooseDirectories = false
+                panel.allowsMultipleSelection = true
+                panel.allowedContentTypes = [.json]
+                panel.prompt = "Attach"
+                panel.message =
+                    "Choose a collection or workspace and an optional Postman environment."
+                guard let owner = anchor.window else { return }
+                panel.beginSheetModal(for: owner) { response in
+                    if response == .OK { chat.attach(panel.urls) }
+                }
+            } label: {
+                Label("Attach JSON", systemImage: "paperclip")
+            }
+            .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
+            .help("Attach a collection or Postman environment")
+            if let origin = chat.lastGETOrigin, chat.pending == nil {
+                Text("GET · " + origin).font(.caption).foregroundStyle(.secondary)
+                    .lineLimit(1).truncationMode(.middle)
+                    .help("The last URL in this chat. Mention the open request to switch back.")
+            } else if let request = store.selected, chat.attachments.collection == nil,
+                chat.pending == nil
+            {
+                Divider().frame(height: 14)
+                Text(
+                    "\(request.method.rawValue) · \(request.name.isEmpty ? "Untitled request" : request.name)"
+                )
+                .lineLimit(1).truncationMode(.middle).font(.caption).foregroundStyle(.secondary)
+                .help("The open Workbench request. Paste a URL to test a different endpoint.")
+            }
+            Spacer()
+            if chat.attaching { ProgressView().controlSize(.small) }
+            if expanded && canSend {
+                Text("Return to send").font(.caption).foregroundStyle(.secondary)
+            }
+            Button {
+                chat.submit(store)
+            } label: {
+                Image(systemName: "arrow.up")
+                    .font(.system(size: 17, weight: .bold))
+                    .foregroundStyle(
+                        canSend ? (scheme == .dark ? Color.black : .white) : .secondary
+                    )
+                    .frame(width: 36, height: 36)
+                    .background(
+                        canSend ? RillPalette.accent : Color.primary.opacity(0.08), in: Circle())
+            }.buttonStyle(RillInlineButtonStyle(radius: 18))
+                .keyboardShortcut(composing ? KeyboardShortcut(.return, modifiers: .command) : nil)
+                .disabled(!canSend)
+                .accessibilityLabel("Send message").help("Send message (Return)")
+                .rillControlProbe("chat.send")
+        }
+    }
+
+    private func chip(_ name: String, collection: Bool) -> some View {
+        HStack(spacing: 7) {
+            Image(systemName: collection ? "doc.text" : "square.stack.3d.up")
+                .foregroundStyle(RillPalette.accent)
+            Text(name).lineLimit(1).truncationMode(.middle).font(.callout.weight(.medium))
+            Button("Remove \(name)", systemImage: "xmark") {
+                chat.removeAttachment(collection: collection)
+            }.labelStyle(.iconOnly).buttonStyle(
+                RillButtonStyle(emphasis: .quiet, size: .compactIcon))
+        }.padding(.leading, 10).padding(.trailing, 3).padding(.vertical, 2)
+            .background(RillPalette.accent.opacity(0.09), in: Capsule())
+            .help(collection ? "Collection · \(name)" : "Environment · \(name)")
+    }
+}
+
+struct AgentWave: View {
+    var body: some View {
+        GeometryReader { geometry in
+            let scale = min(geometry.size.height / 120, geometry.size.width / 300)
             ZStack {
                 Canvas { context, size in
                     for band in 0..<16 {
@@ -276,12 +525,12 @@ struct AgentChatView: View {
                         path.move(to: CGPoint(x: 0, y: y))
                         path.addCurve(
                             to: CGPoint(x: w * 0.5, y: y),
-                            control1: CGPoint(x: w * 0.23, y: y + 92 * (n - 0.5)),
-                            control2: CGPoint(x: w * 0.32, y: y - 106 * n))
+                            control1: CGPoint(x: w * 0.23, y: y + 92 * scale * (n - 0.5)),
+                            control2: CGPoint(x: w * 0.32, y: y - 106 * scale * n))
                         path.addCurve(
                             to: CGPoint(x: w, y: y),
-                            control1: CGPoint(x: w * 0.68, y: y + 106 * n),
-                            control2: CGPoint(x: w * 0.77, y: y - 92 * (n - 0.5)))
+                            control1: CGPoint(x: w * 0.68, y: y + 106 * scale * n),
+                            control2: CGPoint(x: w * 0.77, y: y - 92 * scale * (n - 0.5)))
                         context.stroke(
                             path,
                             with: .linearGradient(
@@ -289,70 +538,14 @@ struct AgentChatView: View {
                                 startPoint: .zero, endPoint: CGPoint(x: w, y: 0)), lineWidth: 0.8)
                     }
                 }
-                Image(systemName: "sparkles").font(.system(size: 30, weight: .medium))
+                Image(systemName: "sparkles").font(.system(size: 30 * scale, weight: .medium))
                     .foregroundStyle(spectrum)
-                    .frame(width: 68, height: 68)
+                    .frame(width: 68 * scale, height: 68 * scale)
                     .background(RillPalette.canvas, in: Circle())
                     .overlay(Circle().stroke(spectrum.opacity(0.65)))
                     .shadow(color: .cyan.opacity(0.32), radius: 20)
             }
-            .frame(height: 120).accessibilityHidden(true)
-            Text("What would you like to test?").font(
-                .system(size: 26, weight: .semibold, design: .rounded))
-            Text("Choose a source, then describe the run.").foregroundStyle(.secondary)
-            VStack(spacing: 10) {
-                example(
-                    "paperplane", chat.source == .file ? "Run this collection" : "Run this request")
-                example("waveform.path.ecg", "Load test 20 requests with concurrency 2")
-            }.frame(maxWidth: 406).padding(.top, 12)
-        }.padding(.top, 14)
-    }
+        }.accessibilityHidden(true)
 
-    private func example(_ icon: String, _ title: String) -> some View {
-        Button {
-            chat.prompt = title
-            composing = true
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: icon).frame(width: 20).foregroundStyle(RillPalette.info)
-                Text(title)
-                Spacer()
-                Image(systemName: "arrow.up.left").foregroundStyle(.secondary)
-            }.padding(14).background(
-                RillPalette.info.opacity(0.07), in: RoundedRectangle(cornerRadius: 12)
-            )
-            .overlay(RoundedRectangle(cornerRadius: 12).stroke(RillPalette.line))
-        }.buttonStyle(.plain)
-    }
-
-    private var composer: some View {
-        VStack(spacing: 10) {
-            HStack(alignment: .bottom, spacing: 14) {
-                TextField("Describe a request or load test…", text: $chat.prompt, axis: .vertical)
-                    .textFieldStyle(.plain).font(.body).lineLimit(2...4)
-                    .focused($composing)
-                Button {
-                    chat.submit(store)
-                } label: {
-                    Image(systemName: "arrow.up").font(.system(size: 16, weight: .bold))
-                        .frame(width: 34, height: 34).foregroundStyle(RillPalette.canvas)
-                        .background(chat.empty ? Color.secondary : RillPalette.accent, in: Circle())
-                }
-                .buttonStyle(.plain).keyboardShortcut(.return, modifiers: .command)
-                .help("Prepare plan (⌘Return)").accessibilityLabel("Prepare plan")
-                .disabled(chat.empty)
-            }.padding(16).background(RillPalette.chrome, in: RoundedRectangle(cornerRadius: 18))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18).stroke(
-                        spectrum.opacity(composing ? 0.9 : 0.45))
-                )
-                .disabled(chat.locked)
-            Text(
-                chat.provider == .local
-                    ? "Quick commands work offline. Choose an AI provider for more flexible wording."
-                    : "\(chat.provider.rawValue) receives your instruction. Keep secrets out of chat."
-            )
-            .font(.caption).foregroundStyle(.secondary)
-        }.padding(.horizontal, 26).padding(.bottom, 18).padding(.top, 8)
     }
 }

@@ -14,13 +14,15 @@ These notes describe Rill 1.0.0 for macOS 15 and later. Check [GitHub Releases](
 
 ### Workbench and web
 
-- Use [Ask Rill](docs/ASK-RILL.md) to plan a test for a URL, the current request or a JSON collection. Quick commands work offline. Optional providers include IBM Bob, Ollama and Apple Intelligence on supported Macs. Approve the destination and request count before execution. Load tests support GET and HEAD with up to 500 requests in total and 10 running at once.
+- Save Mac request edits automatically in the local workspace. Closing tabs and quitting finish pending saves without prompting. A failed save keeps the edits available for recovery and retry.
+- Open [Ask Rill](docs/ASK-RILL.md) over Workbench with **⇧⌘J** or **Test with AI**. Expand the chat for more room and collapse it back to a floating panel. Ask about an API, review a proposed change or discuss test results. Apple Intelligence is the default on-device provider. Open AI settings to see the current or most recent Apple model call on supported versions. IBM Bob stays inactive until you choose **Use IBM Bob** with a configured key and executable.
+- Review and approve tests of a URL, the current request or a JSON collection. Load tests support GET and HEAD with up to 500 requests in total and 10 running at once.
 - Keep the request name unselected when switching layouts. Use quieter tab highlights and blue accents for guidance while retaining the HTTP method colors and mint Send button.
 - Fit Checks and the live request summary to their panes. Open a larger editor for multiline checks or expand the preview to inspect long requests.
 - Show confirmation when copying from the workbench. Copy one response header value or choose **Copy all** for every header in order.
 - Add [Rill Web](docs/WEB.md) with an offline workspace, browser requests, an optional allowlisted sender and shared Mac conversion tools. Encrypt account snapshots and notify listening clients after writes.
 - Preserve alternate forms, GraphQL connection state, shared masks, collection and space tabs, draft imports and path parameters. Review interactive pages separately from offline response snapshots.
-- Update a request from a description and signal required sync upgrades.
+- Update a request from a description using a custom local endpoint or Apple Intelligence on Mac. Signal required sync upgrades.
 - Choose a blank request or template and a destination from **New request**. Rename and edit collections from the sidebar, or drag to reorder them.
 - Open dropdowns below their controls and show each HTTP method in its own color. Refine Liquid Glass controls, spacing and scrolling across the workbench and tools.
 - Select a unique environment search result with Return. Preserve the compact editor height while scrolling many open tabs.

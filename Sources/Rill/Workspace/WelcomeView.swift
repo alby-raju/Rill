@@ -36,11 +36,11 @@ struct WelcomeView: View {
     var body: some View {
         GeometryReader { geometry in
             RillScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    VStack(alignment: .leading, spacing: 15) {
-                        Image(systemName: "water.waves").font(.system(size: 32, weight: .medium))
+                VStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Image(systemName: "water.waves").font(.system(size: 27, weight: .medium))
                             .foregroundStyle(RillPalette.accent)
-                            .frame(width: 65, height: 65)
+                            .frame(width: 54, height: 54)
                             .modifier(RillGlassSurface())
                         Text(
                             store.workspace.requests.isEmpty
@@ -60,6 +60,7 @@ struct WelcomeView: View {
                             }.buttonStyle(RillButtonStyle())
                         }.padding(.top, 5)
                     }
+                    AskRillHero()
                     entry(
                         "Workspace tools",
                         detail:
@@ -67,11 +68,13 @@ struct WelcomeView: View {
                         icon: "square.grid.2x2"
                     ) { store.showToolBrowser = true }
                     HStack(spacing: 16) {
+                        let requests = store.workspace.requests.count
+                        let collections = store.workspace.collections.count
                         Label(
-                            "\(store.workspace.requests.count) requests",
+                            requests == 1 ? "1 request" : "\(requests) requests",
                             systemImage: "arrow.up.right")
                         Label(
-                            "\(store.workspace.collections.count) collections",
+                            collections == 1 ? "1 collection" : "\(collections) collections",
                             systemImage: "folder")
                         Spacer()
                         Button("Explore the guide") { store.showHelp = true }.buttonStyle(
@@ -79,7 +82,8 @@ struct WelcomeView: View {
                         )
                         .foregroundStyle(RillPalette.accent)
                     }.font(.system(size: 11)).foregroundStyle(.secondary)
-                }.frame(maxWidth: 710, alignment: .leading).padding(40)
+                }.frame(maxWidth: 710, alignment: .leading)
+                    .padding(.horizontal, 40).padding(.vertical, 24)
                     .frame(maxWidth: .infinity, minHeight: geometry.size.height, alignment: .center)
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity).background(RillGlassBackdrop())
@@ -88,19 +92,81 @@ struct WelcomeView: View {
         -> some View
     {
         Button(action: action) {
-            VStack(alignment: .leading, spacing: 11) {
-                HStack {
-                    Image(systemName: icon).font(.system(size: 18)).foregroundStyle(
-                        RillPalette.accent)
-                    Spacer()
-                    Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.tertiary)
+            HStack(spacing: 14) {
+                Image(systemName: icon).font(.system(size: 18)).foregroundStyle(RillPalette.accent)
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(title).font(.system(size: 13, weight: .semibold))
+                    Text(detail).font(.system(size: 12)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                Text(title).font(.system(size: 13, weight: .semibold))
-                Text(detail).font(.system(size: 12)).foregroundStyle(.secondary).fixedSize(
-                    horizontal: false, vertical: true
-                ).frame(maxWidth: .infinity, alignment: .leading)
-            }.padding(10).frame(maxWidth: .infinity, minHeight: 100, alignment: .topLeading)
+                Spacer()
+                Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.secondary)
+            }.padding(10).frame(maxWidth: .infinity, alignment: .leading)
         }.buttonStyle(RillButtonStyle(size: .row)).accessibilityLabel(title).accessibilityHint(
             detail)
+    }
+}
+
+struct AskRillHero: View {
+    @EnvironmentObject private var store: WorkbenchStore
+    @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
+
+    private let spectrum = LinearGradient(
+        colors: [.mint, .cyan, .purple], startPoint: .leading, endPoint: .trailing)
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 20, style: .continuous)
+        ZStack(alignment: .bottomLeading) {
+            Button {
+                store.openAgentChat()
+            } label: {
+                HStack(spacing: 14) {
+                    VStack(alignment: .leading, spacing: 8) {
+                        HStack(spacing: 9) {
+                            Text("Ask Rill")
+                                .font(.system(size: 26, weight: .semibold, design: .rounded))
+                            Image(systemName: "arrow.up.right")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(RillPalette.accent)
+                        }
+                        Text(
+                            "Ask AI to explain a request, draft a payload or test your API."
+                        )
+                        .font(.system(size: 13)).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: 325, alignment: .leading)
+                    .padding(.bottom, RillControlSize.standard.height + 16)
+                    AgentWave().frame(maxWidth: .infinity).frame(height: 112)
+                }
+                .padding(.horizontal, 24).padding(.vertical, 22)
+                .contentShape(shape)
+            }
+            .buttonStyle(RillInlineButtonStyle(radius: 20))
+            .accessibilityLabel("Ask Rill")
+            .accessibilityHint("Open your AI assistant for API testing.")
+            .help("Open Ask Rill (⇧⌘J)")
+
+            HStack(spacing: RillSpacing.controls) {
+                Button("Explore Ask Rill", systemImage: "sparkles") {
+                    store.openAgentChat(prompt: "What can you do?")
+                }
+                .help("Ask about API testing and editing")
+                Button("Run a load test", systemImage: "waveform.path.ecg") {
+                    store.openAgentChat(prompt: "Load test 20 requests with concurrency 2")
+                }
+                .help("Start with 20 requests and up to 2 at once")
+            }
+            .buttonStyle(RillButtonStyle())
+            .padding(.leading, 24).padding(.bottom, 20)
+        }
+        .background {
+            shape.fill(RillPalette.chrome)
+                .overlay(shape.fill(spectrum.opacity(contrast == .increased ? 0.04 : 0.1)))
+        }
+        .overlay {
+            shape.strokeBorder(spectrum.opacity(contrast == .increased ? 0.9 : 0.42))
+                .allowsHitTesting(false)
+        }
     }
 }

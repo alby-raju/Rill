@@ -39,12 +39,36 @@ The HTTPie Desktop importer was selected for a different file format. For the ki
 
 ## Try Ask Rill with the local server
 
-Leave `server.py` running and open [Ask Rill](https://github.com/alby-raju/Rill/blob/main/docs/ASK-RILL.md) in the app. Select **Quick commands**. These tests need no external model or account.
+Leave `server.py` running. These optional checks require [Ask Rill setup](https://github.com/alby-raju/Rill/blob/main/docs/ASK-RILL.md). Use synthetic chat and request data only.
 
-1. Select **GET from a URL**, enter `http://127.0.0.1:18990/health` and send `Load test 4 requests with concurrency 2`. Confirm that the plan shows the local server, four requests and up to two at once. Choose **Edit** to return to the message without starting the test.
-2. Send it again, check the destination, then choose **Approve & Run**. Expect four successful HTTP 200 responses.
-3. Select **Collection JSON** and choose `materials/postman-collection.json`. Add `materials/postman-environment.json`. Set **Target server** to `http://127.0.0.1:18990` and send `Run this collection`. Review the three requests before approving. Expect three successes.
-4. Try the same load-test instruction from step 1 with the collection. The POST in **Echo JSON** must block the load test before any API traffic. Load tests accept only GET and HEAD.
+### Settings and provider choice
+
+1. With fresh preferences, open **Rill → Settings**. Confirm **General** opens over Workbench. Choose **AI agents** and verify Apple Intelligence is selected. On a compatible Mac running macOS 26 or later, check that the on-device model is ready. If unavailable, confirm Rill explains why and keeps Apple Intelligence selected.
+2. Open **IBM Bob**. Confirm that Apple Intelligence remains selected. If Bob Shell is installed, use **Choose…** to select its executable. Enter a dummy key and confirm **Use IBM Bob** becomes available. Leave it unpressed. Choose **Clear** beside **Bob Shell**. The path should clear and the masked key should remain. Use **×** in the key field to remove the dummy key. Restore the path if needed.
+3. Choose **Done**, then reopen **Rill → Settings** in the same window. Confirm it starts on **General**. Press Escape, then repeat after relaunch. From chat, verify that **AI settings** or **Set up AI** opens **AI agents** directly.
+
+Only choose **Use IBM Bob** if you intend to connect your IBM account. IBM receives chat and limited API summaries even for local tests. Your IBM account terms apply. If you test Bob with a key entered in Settings and no `BOB_API_KEY` in Rill’s environment, quit and reopen Rill. Verify the key is gone and Apple Intelligence is selected.
+
+### Conversation and draft review
+
+1. In Workbench, create a GET request for `http://127.0.0.1:18990/json`. Open **Ask Rill** in the toolbar. Confirm the compact chat floats over Workbench and leaves its pane widths unchanged.
+2. Ask “What can you do?” and “What should I check on this request?” Press **Return** or **⌘Return** to send each message. Expect API guidance without any calls to the test server.
+3. Expand and collapse the chat. Close it and reopen it from the toolbar. Confirm the compact chat retains your conversation.
+4. Ask “Set Accept to application/json.” Check that **Cancel** leaves the request unchanged. Ask again and choose **Apply change**. Confirm the header appears on the request and no API request has run. Close and reopen the request to verify that the header was saved.
+
+With Apple Intelligence, compare the chat footer with **AI settings** after a reply. Expect the last model call’s count. **Intent** and **Answer** or **Edit** use separate calls. Compatible builds show live updates on macOS 27 or later or a final transcript count on macOS 26.4 or later. If counting is unsupported, expect no count.
+
+### Request and collection runs
+
+Choose **New chat**, then **Test with AI** on the open GET request. Expect `Run my current request` in the message field.
+
+1. Send the suggested message. Confirm one local request for `/json`. Choose **Edit** and verify the test hasn’t started. Replace the message with “Could you run my current request?”, send it and choose **Approve & Run**. Expect one HTTP 200. Ask “What does that status mean?” Check that the answer describes the result without repeating the request.
+2. Send `GET http://127.0.0.1:18990/health`. Review and approve the new plan. Expect one HTTP 200.
+3. Send `performance test this`. Confirm 10 requests to `/health`, one at a time. Approve and expect 10 HTTP 200 responses.
+4. Send `With concurrency two, run twenty iterations`. Confirm the same server, 20 requests and up to two at once. Approve and expect 20 HTTP 200 responses.
+5. Use the paperclip (**Attach JSON**) to select `materials/postman-collection.json` and `materials/postman-environment.json` together. You can also drop the collection into chat and attach the environment separately.
+6. Send `run this attached JSON file`. When asked for the server, reply `http://127.0.0.1:18990`. Review the three requests, approve and expect three passes.
+7. Send `load test this`. The POST in **Echo JSON** must block the test before any API traffic. Load tests accept only GET and HEAD.
 
 ## Endpoint directory
 
@@ -86,8 +110,10 @@ For OAuth client-credentials UI testing use token endpoint `http://127.0.0.1:189
 - XML: use `uploads/sample.xml`; choose application/xml.
 - Schema: `payload.schema.json` accepts `payload.json` and rejects `payload-invalid-schema.json` (wrong name type/negative quantity). For response validation use a schema matching `/json`, or import the OpenAPI definition.
 - Hooks: paste the contents of `pre-hook.json` / `post-hook.json` into the corresponding hook editor and enable explicitly. The pre-hook adds an `X-Request-ID` UUID. These files are Rill JSON operations, not JavaScript or Postman SDK scripts.
-- Make unsaved edits; test Save/Discard/Cancel, tabs/pins/reopen, ordering, search, resize, light/dark, keyboard and restart. Use a disposable request for delete/restore tests.
-- Right-click a request tab, or use the Request menu, for **Close All Tabs**, **Close Tabs to the Left** and **Close Tabs to the Right**. Left/right are relative to the clicked tab; the Request menu uses the active tab. Explicit bulk close includes pinned tabs. One Save All/Discard Changes/Cancel prompt covers unsaved target tabs; Cancel must keep all tabs open, and a failed save must not close them. Closing tabs must not delete saved requests. Reopen Closed Tab retains the existing last-20 history limit.
+- Create a blank request, close its tab immediately and confirm the request remains in the workspace. Reopen it, change a header and quit immediately. Relaunch and check the header. Successful saves should require no confirmation on close or quit. Verify ordering, search, resize, appearance and keyboard navigation after restart.
+- Right-click a request tab or use the Request menu for **Close All Tabs**, **Close Tabs to the Left** and **Close Tabs to the Right**. Left and right are relative to the clicked tab. The Request menu uses the active tab. Edit multiple requests, including a pinned one. Explicit bulk close should include pinned tabs, keep the latest changes and leave saved requests intact. **Reopen Closed Tab** retains the last 20 tabs.
+- If a save fails, verify that **Save failed** is visible and the edits remain available. Resolve a temporary storage error and choose **Retry saving**. Check the result after relaunch. A competing revision must block an overwrite.
+- Use disposable data for deletion and backup restoration. Check that cancelling import or restore leaves existing requests intact. When opening a workspace containing legacy draft checkpoints, verify the recovery review and confirm that conflicting recovered edits become separate copies.
 
 ## Import/export, definitions and negative files
 

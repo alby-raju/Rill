@@ -98,7 +98,7 @@ extension WorkbenchStore {
         return chooseImport(
             document.rows, title: "Choose HTTPie items",
             description:
-                "Choose requests, drafts, collections and environments. Choose the destination and space metadata next.",
+                "Choose HTTPie requests, drafts, collections and environments. Choose the destination and space metadata next.",
             canRestore: document.hasEditingData, hasMetadata: !document.availableMetadata.isEmpty
         )
     }
@@ -144,7 +144,7 @@ extension WorkbenchStore {
         let alert = NSAlert()
         alert.messageText = "Export to HTTPie Desktop"
         alert.informativeText =
-            "Show private items to select drafts, unfiled requests and local environments. Auth passwords and common credential fields are masked. URLs, bodies, custom fields and ordinary environment values may contain private data. Uploads include names only."
+            "Show private items to select unfiled requests and local environments. Auth passwords and common credential fields are masked. URLs, bodies, custom fields and ordinary environment values may contain private data. Uploads include names only."
         alert.accessoryView = NSHostingView(
             rootView: HTTPiePicker(
                 selection: selection, rows: document.rows,

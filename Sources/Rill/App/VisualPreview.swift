@@ -22,8 +22,16 @@ import SwiftUI
             Bundle.main.bundleIdentifier == "app.rill.workbench.preview.tools" && !capturing
         static let buttonsReview =
             Bundle.main.bundleIdentifier == "app.rill.workbench.preview.buttons" && !capturing
+        static let chatReview =
+            [
+                "app.rill.workbench.preview.chat", "app.rill.workbench.preview.chat-expanded",
+                "app.rill.workbench.preview.assistant", "app.rill.workbench.preview.autosave",
+                "app.rill.workbench.preview.polish", "app.rill.workbench.preview.chat-review",
+            ]
+            .contains(Bundle.main.bundleIdentifier ?? "") && !capturing
+        private static let chatServer = MockServer()
         static let interactive =
-            (layoutReview || glassReview || toolsReview || buttonsReview
+            (layoutReview || glassReview || toolsReview || buttonsReview || chatReview
                 || Bundle.main.bundleIdentifier == "app.rill.workbench.preview.review"
                 || Bundle.main.bundleIdentifier == "app.rill.workbench.preview")
             && !capturing
@@ -45,13 +53,20 @@ import SwiftUI
         : isRendering ? UserDefaults(suiteName: preferenceDomain)! : .standard
 
     #if DEBUG
+        static let checkingDeviceChat =
+            capturing && ["agent-device", "agent-typing"].contains(argument("--ui-state") ?? "")
+        static let checkingAgentNavigation =
+            capturing && argument("--ui-state") == "agent-navigation"
+        static weak var chatAnchor: NSView?
+        static var toggleChatScreen: (() -> Void)?
+        static var showAgentSettings: (() -> Void)?
         static let checkingButtons = capturing && argument("--ui-button-audit") == "yes"
         static var checkingTools: Bool {
             capturing
                 && [
                     "preview-save", "save-retry", "save-notice", "delete-request",
                     "delete-saved", "delete-long", "delete-selection", "delete-collection",
-                    "close-drafts",
+                    "close-drafts", "request-autosave", "settings-bob",
                     "workflow", "environment-first", "tls-retry-local", "runner-matrix",
                     "runner-load", "tls-first", "mock-first",
                     "mock-json", "mock-calls", "mock-project", "mock-routes",
@@ -110,6 +125,17 @@ import SwiftUI
                     preview: ["blank", "intro"].contains(state) ? "empty" : state,
                     preferences: preferences)
                 previewStore = store
+                if state == "agent-chat", var request = store.selected {
+                    request.name = "Service health"
+                    request.method = .GET
+                    request.url = "https://staging.example.com/health"
+                    store.update(request)
+                }
+                if state == "welcome-returning" {
+                    store.selection = nil
+                    store.editor = EditorSessionState()
+                }
+                if state == "workspace-overview" { store.openSpaceTab() }
                 if state.hasPrefix("selector-environment") {
                     store.workspace.environments = (0..<12).map { index in
                         RillCore.Environment(
@@ -226,6 +252,25 @@ import SwiftUI
     }
     static func captureIfRequested() async {
         #if DEBUG
+            if chatReview, let store = previewStore, let selected = store.selected {
+                // Make the isolated review copy usable without an IBM account when possible.
+                if AgentSettings.deviceIssue == nil { AgentSettings.shared.provider = .device }
+                var route = MockRoute()
+                route.path = "/health"
+                route.body = #"{"ok":true}"#
+                route.delayMilliseconds = 180
+                if let origin = try? await chatServer.start(routes: [route]) {
+                    var request = RequestDraft()
+                    request.id = selected.id
+                    request.url = origin.appendingPathComponent("health").absoluteString
+                    request.name = "Local health check"
+                    store.update(request)
+                    guard store.selected?.url == request.url else { return }
+                    print("RILL_CHAT_PREVIEW_READY")
+                    fflush(stdout)
+                }
+                return
+            }
             guard let path = argument("--ui-snapshot"), argument("--ui-state") != nil else {
                 return
             }
@@ -243,19 +288,36 @@ import SwiftUI
                     NSSize(width: max(1050, compact), height: max(700, previewHeight)))
                 if argument("--ui-state") == "glass-transition"
                     || argument("--ui-state") == "tabs-menu-close"
-                    || layoutReview || checkingTools
+                    || layoutReview || checkingTools || checkingDeviceChat
                 {
+                    // A command-line preview can start with activation prohibited. A second
+                    // sheet must regain focus after cancelling the first, just like in the app.
+                    if (checkingTools || checkingDeviceChat)
+                        && NSApp.activationPolicy() == .prohibited
+                    {
+                        NSApp.setActivationPolicy(.regular)
+                    }
                     window.makeKeyAndOrderFront(nil)
                     NSApplication.shared.activate(ignoringOtherApps: true)
                     try await Task.sleep(for: .milliseconds(250))
                 }
                 if argument("--ui-state") == "fullscreen" {
+                    if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
                     window.makeKeyAndOrderFront(nil)
                     NSApplication.shared.activate(ignoringOtherApps: true)
+                    try await Task.sleep(for: .milliseconds(450))
                     if !window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
-                    try await Task.sleep(for: .seconds(2))
+                    for _ in 0..<80 where !window.styleMask.contains(.fullScreen) {
+                        try await Task.sleep(for: .milliseconds(100))
+                    }
+                    try await Task.sleep(for: .milliseconds(1100))
                     guard window.styleMask.contains(.fullScreen) else {
-                        throw CocoaError(.coderInvalidValue)
+                        throw fail("WindowServer did not enter full screen")
+                    }
+                    if argument("--ui-chat") == "expanded", let store = previewStore {
+                        store.openAgentChat()
+                        store.agentChatExpanded = true
+                        try await Task.sleep(for: .milliseconds(350))
                     }
                 }
                 if argument("--ui-state") == "bulk-requests", let store = previewStore {
@@ -268,8 +330,17 @@ import SwiftUI
                     }
                     print("RILL_BULK_SELECTION_OK")
                 }
-                if argument("--ui-state") == "appearance-switch" {
-                    try await verifyAppearance(in: window)
+                if argument("--ui-state") == "appearance-switch", let store = previewStore {
+                    try await verifyAppearance(in: window, store: store)
+                }
+                if argument("--ui-state") == "agent-typing", let store = previewStore {
+                    try await verifyLiveTyping(in: window, store: store)
+                    if argument("--ui-chat") == "usage" {
+                        try await click("chat.settings", in: window)
+                    }
+                }
+                if checkingAgentNavigation, let store = previewStore {
+                    try await verifyChatNavigation(in: window, store: store)
                 }
                 if argument("--ui-state") == "control-sizes" {
                     try verifyControlSizes()
@@ -499,9 +570,10 @@ import SwiftUI
                     panel.orderFront(nil)
                 }
                 if let state = argument("--ui-state"), let store = previewStore {
-                    let settings = [
-                        "settings-general": "General", "settings-limits": "Response limits",
-                        "settings-snapshots": "Snapshots",
+                    let settings: [String: RillSettingsSection] = [
+                        "settings-general": .general, "settings-limits": .limits,
+                        "settings-snapshots": .snapshots, "settings-agents": .agents,
+                        "settings-bob": .agents,
                     ]
                     if let host = toolSurface(state, store: store) {
                         showSurface(host, size: host.fittingSize)
@@ -513,12 +585,11 @@ import SwiftUI
                         showSurface(host, size: host.fittingSize)
                         view = host
                     } else if let section = settings[state] {
-                        let host = NSHostingView(
-                            rootView: RillSettingsView(
-                                section: .constant(section), appearance: .constant("system")
-                            ).environmentObject(store).preferredColorScheme(scheme))
-                        showSurface(host, size: host.fittingSize)
-                        view = host
+                        store.settingsSection = section
+                        try await Task.sleep(for: .milliseconds(300))
+                        if state == "settings-bob" {
+                            try await click("bob.tab", in: window)
+                        }
                     } else if state == "authentication-profiles"
                         || state == "authentication-secrets"
                     {
@@ -548,17 +619,31 @@ import SwiftUI
                                 .environmentObject(store).preferredColorScheme(scheme))
                         showSurface(host, size: NSSize(width: 740, height: 580))
                         view = host
-                    } else if state == "agent-chat" || state == "agent-results" {
-                        let session = AgentChat()
-                        if state == "agent-results" {
+                    } else if [
+                        "agent-chat", "agent-results", "agent-review", "agent-attach",
+                        "agent-server", "agent-expanded", "agent-edit", "agent-answer",
+                        "agent-device",
+                    ].contains(state) {
+                        let session = store.agentChat
+                        if checkingDeviceChat {
+                            try await verifyDeviceChat(session, store: store)
+                        } else if state == "agent-results" {
                             try await verifyChat(session, store: store)
+                        } else if state == "agent-edit" || state == "agent-answer" {
+                            try await verifyConversation(session, store: store, state: state)
+                        } else if state == "agent-expanded" {
+                            store.agentChatExpanded = true
+                        } else if state != "agent-chat" {
+                            try await verifyAttachments(session, store: store, state: state)
                         }
-                        let host = NSHostingView(
-                            rootView: AgentChatView(session: session).environmentObject(store)
-                                .preferredColorScheme(
-                                    scheme))
-                        showSurface(host, size: NSSize(width: 940, height: 680))
-                        view = host
+                        store.openAgentChat()
+                        for _ in 0..<60 where chatAnchor?.window?.isVisible != true {
+                            try await Task.sleep(for: .milliseconds(25))
+                        }
+                        guard let panel = chatAnchor?.window else {
+                            throw CocoaError(.coderInvalidValue)
+                        }
+                        panel.makeKeyAndOrderFront(nil)
                     } else if state == "request-suggestion" {
                         let host = NSHostingView(
                             rootView: RequestSuggestionView()
@@ -622,12 +707,12 @@ import SwiftUI
                     request.collectionID = first.id
                     store.workspace.requests = [request]
                     var draft = request
-                    draft.body = "unsaved synthetic payload"
-                    try store.editor.update(draft, savedIn: store.workspace)
+                    draft.body = "edited synthetic payload"
+                    store.update(draft)
                     try store.transferRequest(request.id, to: second.id, copy: false)
                     precondition(
                         store.workspace.requests[0].id == request.id
-                            && store.workspace.requests[0].body == request.body)
+                            && store.workspace.requests[0].body == draft.body)
                     precondition(
                         store.editor.request(request.id, in: store.workspace)?.body == draft.body
                             && store.editor.request(request.id, in: store.workspace)?.collectionID
@@ -644,7 +729,7 @@ import SwiftUI
                                 == first.id
                     )
                     print(
-                        "Collection transfer: visible draft copied; move/reorder retain identity and unsaved payload"
+                        "Collection transfer: visible draft copied; move/reorder retain identity and edited payload"
                     )
                     view.layoutSubtreeIfNeeded()
                 }
@@ -693,7 +778,9 @@ import SwiftUI
                         "Stable tab menu: 30 live state updates, one menu build, Close All action passed (100 tabs)"
                     )
                 }
-                var captureWindow = checkingTools ? (window.attachedSheet ?? window) : window
+                var captureWindow =
+                    chatAnchor?.window
+                    ?? (checkingTools ? (window.attachedSheet ?? window) : window)
                 if captureWindow !== window, let content = captureWindow.contentView {
                     view = content
                 }
@@ -735,6 +822,11 @@ import SwiftUI
                         captureWindow = window
                         try await Task.sleep(for: .milliseconds(300))
                     }
+                    // AppKit sheets belong to their parent surface. Capturing them as separate
+                    // streams can fail or scale the entire window into the sheet's small bounds.
+                    if checkingTools, captureWindow === window.attachedSheet {
+                        captureWindow = window
+                    }
                     let available = try await SCShareableContent.currentProcess
                     guard
                         let own = available.windows.first(where: {
@@ -747,6 +839,7 @@ import SwiftUI
                     config.width = Int(own.frame.width)
                     config.height = Int(own.frame.height)
                     config.showsCursor = false
+                    config.includeChildWindows = true
                     config.ignoreShadowsSingleWindow = true
                     if argument("--ui-state") == "glass-transition" {
                         requestSections.send("Body")
@@ -771,6 +864,17 @@ import SwiftUI
                 if argument("--ui-state") == "fullscreen" {
                     window.toggleFullScreen(nil)
                     try await Task.sleep(for: .seconds(1))
+                    // Sample blank areas on either side of the native sidebar divider.
+                    // A separate toolbar material used to make them visibly different.
+                    if argument("--ui-window-preview") == "yes" {
+                        guard let sidebar = bitmap.colorAt(x: 160, y: 17)?.usingColorSpace(.sRGB),
+                            let detail = bitmap.colorAt(x: 470, y: 17)?.usingColorSpace(.sRGB),
+                            abs(sidebar.redComponent - detail.redComponent) < 0.012,
+                            abs(sidebar.greenComponent - detail.greenComponent) < 0.012,
+                            abs(sidebar.blueComponent - detail.blueComponent) < 0.012
+                        else { throw fail("two-tone title bar") }
+                        print("RILL_FULLSCREEN_CHROME_OK")
+                    }
                 }
                 finish(0)
             } catch {
@@ -780,41 +884,491 @@ import SwiftUI
         #endif
     }
     #if DEBUG
-        /// Exercise the same session, review action and receipt the sheet uses.
-        private static func verifyChat(_ session: AgentChat, store: WorkbenchStore) async throws {
-            func settle() async throws {
-                for _ in 0..<300 {
-                    if !session.busy { return }
-                    try await Task.sleep(for: .milliseconds(20))
-                }
+        private static func verifyChatNavigation(in window: NSWindow, store: WorkbenchStore)
+            async throws
+        {
+            if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            let session = store.agentChat
+            store.openAgentChat()
+            for _ in 0..<60 {
+                if chatAnchor?.window?.isVisible == true { break }
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            NSApp.activate(ignoringOtherApps: true)
+            chatAnchor?.window?.makeKeyAndOrderFront(nil)
+            for _ in 0..<60 {
+                if chatAnchor?.window?.isKeyWindow == true && store.agentChatVisible { break }
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            try await Task.sleep(for: .milliseconds(250))
+            guard let panel = chatAnchor?.window, panel === window, store.agentChatVisible,
+                panel.isKeyWindow, !store.agentChatExpanded,
+                let editor = panel.firstResponder as? NSTextView, editor.string.isEmpty,
+                let open = showAgentSettings, let expand = toggleChatScreen
+            else {
+                fputs("Chat did not receive keyboard focus\n", stderr)
                 throw CocoaError(.coderInvalidValue)
             }
+            session.fixtureReply = singleRun
+            editor.insertText(
+                "GET http://127.0.0.1:1/health", replacementRange: NSRange(location: 0, length: 0))
+            try await Task.sleep(for: .milliseconds(90))
+            guard
+                let enter = NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: panel.windowNumber, context: nil,
+                    characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false,
+                    keyCode: 36)
+            else { throw CocoaError(.coderInvalidValue) }
+            panel.sendEvent(enter)
+            try await Task.sleep(for: .milliseconds(300))
+            try await settleChat(session)
+            guard session.plan?.total == 1, !store.running else {
+                fputs(
+                    "Return failed in fixture: key=\(panel.isKeyWindow), typed=\(session.prompt.count), messages=\(session.messages.count), last=\(session.messages.last?.text ?? "none")\n",
+                    stderr)
+                throw CocoaError(.coderInvalidValue)
+            }
+            store.openAgentChat(prompt: "Performance test this")
+            try await Task.sleep(for: .milliseconds(300))
+            guard chatAnchor?.window === panel, session.prompt.isEmpty, session.plan?.total == 1
+            else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            let workbenchFrame = window.frame
+            let compact = chatAnchor?.bounds.size ?? .zero
+            guard compact.width > 360, compact.width < 500 else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            for expanded in [true, false] {
+                expand()
+                try await Task.sleep(for: .milliseconds(500))
+                guard store.agentChatExpanded == expanded, window.frame == workbenchFrame,
+                    chatAnchor?.window === window, let size = chatAnchor?.bounds.size,
+                    expanded ? size.width > compact.width : size == compact,
+                    session.plan?.total == 1
+                else {
+                    fputs("Chat resize changed layout or lost the review\n", stderr)
+                    throw CocoaError(.coderInvalidValue)
+                }
+            }
+            open()
+            try await Task.sleep(for: .milliseconds(500))
+            guard store.settingsSection == .agents,
+                find("settings.panel", in: window.contentView)?.window === window,
+                window.attachedSheet == nil, panel.isVisible, chatAnchor?.window === panel,
+                session.plan?.total == 1
+            else {
+                throw fail(
+                    "AI settings overlay: section=\(String(describing: store.settingsSection)), control=\(find("settings.panel", in: window.contentView) != nil), key=\(window.isKeyWindow), anchor=\(chatAnchor?.window === panel), intact=\(session.plan?.total == 1)"
+                )
+            }
+            try await click("bob.tab", in: window)
+            guard AgentSettings.shared.provider == .device,
+                let choose = find("bob.choose", in: window.contentView),
+                let clear = find("bob.clear", in: window.contentView)
+            else { throw fail("Bob setup changed the active model or is missing controls") }
+            let left = choose.convert(choose.bounds, to: nil)
+            let right = clear.convert(clear.bounds, to: nil)
+            guard left.maxX <= right.minX, abs(left.midY - right.midY) < 1,
+                abs(left.width - right.width) < 1, abs(left.height - right.height) < 1
+            else { throw fail("Bob Shell alignment \(left) \(right)") }
+            let settings = AgentSettings.shared
+            settings.program = URL(fileURLWithPath: "/synthetic/bob")
+            settings.key = "fixture"
+            try await Task.sleep(for: .milliseconds(200))
+            try await click("bob.clear", in: window)
+            guard settings.program == nil, settings.key == "fixture", !settings.bobReady,
+                settings.provider == .device
+            else { throw fail("Clear Bob Shell changed the key or provider") }
+            settings.key = ""
+            try await click("settings.done", in: window)
+            guard store.settingsSection == nil, session.plan?.total == 1 else {
+                throw fail("dismiss Settings")
+            }
+            guard
+                let shortcut = NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: .command,
+                    timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber,
+                    context: nil, characters: ",", charactersIgnoringModifiers: ",",
+                    isARepeat: false,
+                    keyCode: 43), NSApp.mainMenu?.performKeyEquivalent(with: shortcut) == true
+            else { throw fail("Settings shortcut") }
+            try await Task.sleep(for: .milliseconds(300))
+            guard find("settings.done", in: window.contentView) != nil,
+                find("bob.choose", in: window.contentView) == nil,
+                store.settingsSection == .general
+            else { throw fail("Settings did not return to General") }
+            guard
+                let escape = NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber,
+                    context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                    isARepeat: false,
+                    keyCode: 53)
+            else { throw fail("Escape key event") }
+            window.makeKeyAndOrderFront(nil)
+            if !window.performKeyEquivalent(with: escape) { window.sendEvent(escape) }
+            try await Task.sleep(for: .milliseconds(250))
+            guard store.settingsSection == nil, store.agentChatVisible, session.plan?.total == 1
+            else {
+                throw fail(
+                    "Escape from Settings: section=\(String(describing: store.settingsSection)), chat=\(store.agentChatVisible), key=\(window.isKeyWindow)"
+                )
+            }
+            store.closeAgentChat()
+            try await Task.sleep(for: .milliseconds(250))
+            guard !store.agentChatVisible, session.plan?.total == 1 else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            store.openAgentChat()
+            try await Task.sleep(for: .milliseconds(250))
+            guard !store.agentChatExpanded, session.plan?.total == 1 else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            session.reset()
+            guard session.plan == nil, session.messages.isEmpty else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            print(
+                "RILL_AGENT_NAVIGATION_OK focus return popup expand restore settings bob-alignment shortcut escape retained-plan hide reopen reset"
+            )
+        }
+
+        /// Type into the real composer with the model enabled. Exercise both send paths
+        /// after visiting Bob setup, and verify a setup failure cannot swallow a turn.
+        private static func verifyLiveTyping(in window: NSWindow, store: WorkbenchStore)
+            async throws
+        {
+            guard AgentSettings.deviceIssue == nil else { throw CocoaError(.featureUnsupported) }
+            let chat = store.agentChat
+            let settings = AgentSettings.shared
+            if NSApp.activationPolicy() != .regular { NSApp.setActivationPolicy(.regular) }
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            store.openAgentChat()
+            store.agentChatExpanded = true
+            try await Task.sleep(for: .milliseconds(550))
+            try await click("chat.settings", in: window)
+            try await click("bob.tab", in: window)
+            guard settings.provider == .device, !settings.bobReady else {
+                throw fail("Bob setup changed provider")
+            }
+            try await click("settings.done", in: window)
+
+            func type(_ text: String, button: Bool) async throws {
+                for _ in 0..<60 where !(window.firstResponder is NSTextView) {
+                    try await Task.sleep(for: .milliseconds(25))
+                }
+                guard let editor = window.firstResponder as? NSTextView, editor.string.isEmpty
+                else {
+                    throw fail("composer focus or clearing")
+                }
+                let count = chat.messages.count
+                editor.insertText(text, replacementRange: NSRange(location: 0, length: 0))
+                try await Task.sleep(for: .milliseconds(120))
+                guard chat.prompt == text else { throw fail("typed text missing") }
+                if button {
+                    try await click("chat.send", in: window)
+                } else {
+                    try await key("\r", 36, in: window)
+                }
+                guard chat.messages.count > count, chat.messages[count].fromUser,
+                    chat.messages[count].text == text, chat.prompt.isEmpty
+                else { throw fail("message missing after Send") }
+                try await settleChat(chat)
+                try await Task.sleep(for: .milliseconds(220))
+                guard chat.messages.count == count + 2, chat.messages.last?.fromUser == false,
+                    !store.running
+                else {
+                    throw fail("unexpected reply count")
+                }
+            }
+
+            // Force the old broken configuration with a missing key in the isolated test.
+            settings.provider = .bob
+            try await type("hey", button: false)
+            try await type("hey", button: true)
+            guard chat.unsent == "hey", chat.messages.last?.error == true else {
+                throw fail("unavailable provider")
+            }
+            settings.provider = .device
+            try await Task.sleep(for: .milliseconds(250))
+            try await click("chat.retry", in: window)
+            try await settleChat(chat)
+            guard chat.unsent == nil, chat.messages.count == 6, chat.messages.last?.error == false
+            else { throw fail("Retry after setup") }
+            try await click("chat.new", in: window)
+            guard chat.messages.isEmpty, chat.usage == nil, chat.prompt.isEmpty
+            else { throw fail("New chat") }
+            var live = false
+            let token = chat.$usage.sink {
+                if $0?.complete == false && ($0?.used ?? 0) > 0 { live = true }
+            }
+            defer { token.cancel() }
+            try await type("hey", button: false)
+            guard chat.messages.last?.error == false else { throw fail("first answer") }
+            try await type("What is an HTTP 404?", button: true)
+            guard chat.messages.last?.error == false else { throw fail("second answer") }
+            let answer = chat.messages.last?.text
+            try await type("How can I troubleshoot it?", button: false)
+            guard chat.messages.last?.text != answer else { throw fail("repeated previous answer") }
+            guard chat.messages.last?.error == false, chat.messages.count == 6 else {
+                throw fail("follow-up")
+            }
+            #if compiler(>=6.4)
+                if #available(macOS 27, *) {
+                    guard live, let usage = chat.usage, usage.complete, usage.used > 0,
+                        usage.used <= usage.capacity, usage.input != nil
+                    else { throw fail("live token counts") }
+                    print(
+                        "RILL_DEVICE_USAGE_OK live final=\(usage.used) capacity=\(usage.capacity)")
+                }
+            #endif
+            print(
+                "RILL_CHAT_TYPING_OK setup repeated-missing-provider retry new-chat return click follow-up no-traffic"
+            )
+        }
+
+        private static let singleRun = #"{"action":"run","count":1,"concurrency":1}"#
+
+        /// Explicit, opt-in integration check. Only synthetic data and the on-device model.
+        private static func verifyDeviceChat(_ session: AgentChat, store: WorkbenchStore)
+            async throws
+        {
+            guard AgentSettings.deviceIssue == nil, let selected = store.selected else {
+                throw CocoaError(.featureUnsupported)
+            }
+            AgentSettings.shared.provider = .device
+            var request = RequestDraft()
+            request.id = selected.id
+            request.name = "Create customer"
+            request.url = "https://api.example.com/customers"
+            request.method = .POST
+            store.update(request)
+            func send(_ question: String) async throws {
+                session.prompt = question
+                session.submit(store)
+                try await settleChat(session)
+                guard session.messages.last?.error != true, !store.running else {
+                    print("Agent check failed", session.messages.last?.text ?? "no reply")
+                    throw CocoaError(.coderInvalidValue)
+                }
+            }
+            try await send("Hey, what can you do?")
+            guard !session.locked, session.messages.last?.fromUser == false else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            try await send("Explain this request to me.")
+            guard !session.locked, session.messages.last?.fromUser == false else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            try await send("Add a JSON body with a sample customer name and city.")
+            guard session.review != nil, store.selected == request else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            session.applyEdit(store)
+            guard store.selected?.body.isEmpty == false else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            try await send("Now run this request.")
+            guard session.plan?.total == 1, session.plan?.origin == "https://api.example.com",
+                !store.running
+            else { throw CocoaError(.coderInvalidValue) }
+            print("RILL_DEVICE_CHAT_OK capabilities explain propose apply review no-traffic")
+        }
+
+        private static func verifyConversation(
+            _ session: AgentChat, store: WorkbenchStore, state: String
+        ) async throws {
+            guard let selected = store.selected else { throw CocoaError(.coderInvalidValue) }
+            var draft = RequestDraft()
+            draft.id = selected.id
+            draft.name = "Create customer"
+            draft.method = .POST
+            draft.url = "https://api.example.com/customers"
+            store.update(draft)
+            session.fixtureReply =
+                #"{"action":"answer","message":"This POST has no body. If the server expects JSON, you can start with a small sample and check for a 201 response. Which fields does it require?"}"#
+            session.prompt = "What’s missing from this request?"
+            session.submit(store)
+            try await settleChat(session)
+            guard session.messages.last?.text.contains("201") == true, !session.locked,
+                store.selected == draft
+            else { throw CocoaError(.coderInvalidValue) }
+            if state == "agent-answer" { return }
+            session.fixtureReply =
+                #"{"action":"edit","edit":{"kind":"json","value":"{\"name\":\"Sam\",\"active\":true}"}}"#
+            session.prompt = "Add a name and an active flag."
+            session.submit(store)
+            try await settleChat(session)
+            guard session.review != nil, session.plan == nil, store.selected == draft else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            if state == "agent-edit" { return }
+            session.applyEdit(store)
+            guard store.selected?.body == #"{"name":"Sam","active":true}"#, !store.running else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            session.fixtureReply = #"{"action":"edit","edit":{"kind":"removeBody"}}"#
+            session.prompt = "Remove that payload."
+            session.submit(store)
+            try await settleChat(session)
+            guard session.review != nil, var changed = store.selected else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            changed.name = "Edited during review"
+            store.update(changed)
+            session.applyEdit(store)
+            guard store.selected == changed, session.messages.last?.error == true else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            session.reset()
+            changed.url = ""
+            store.update(changed)
+            session.fixtureReply = singleRun
+            session.prompt = "Run my current request"
+            session.submit(store)
+            try await settleChat(session)
+            guard session.pending != nil else { throw CocoaError(.coderInvalidValue) }
+            changed.name = "Changed while waiting for a server"
+            store.update(changed)
+            session.prompt = "https://staging.example.com"
+            session.submit(store)
+            try await settleChat(session)
+            guard session.plan == nil, session.messages.last?.error == true else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            session.reset()
+            print("RILL_AGENT_EDIT_OK answer review apply stale-rejection stale-server")
+        }
+
+        private static func verifyAttachments(
+            _ session: AgentChat, store: WorkbenchStore, state: String
+        ) async throws {
+            let temp = FileManager.default.temporaryDirectory.appendingPathComponent(
+                UUID().uuidString)
+            try FileManager.default.createDirectory(at: temp, withIntermediateDirectories: false)
+            defer { try? FileManager.default.removeItem(at: temp) }
+            let collection = temp.appendingPathComponent("Storefront.json")
+            let environment = temp.appendingPathComponent("Staging.json")
+            try Data(
+                """
+                {"info":{"name":"Storefront","schema":"https://schema.getpostman.com/json/collection/v2.1.0/collection.json"},
+                 "item":[{"name":"List products","request":{"method":"GET","url":"{{baseUrl}}/products"}},
+                         {"name":"Recent orders","request":{"method":"GET","url":"{{baseUrl}}/orders"}},
+                         {"name":"Service status","request":{"method":"GET","url":"{{baseUrl}}/health"}}]}
+                """.utf8
+            ).write(to: collection)
+            try Data(
+                """
+                {"name":"Staging","_postman_variable_scope":"environment","values":[{"key":"locale","value":"en"}]}
+                """.utf8
+            ).write(to: environment)
+            session.attach([environment, collection])
+            try await settleChat(session)
+            guard session.attachments.collection?.name == collection.lastPathComponent,
+                session.attachments.environment?.name == environment.lastPathComponent
+            else { throw CocoaError(.coderInvalidValue) }
+            session.fixtureReply = singleRun
+            session.prompt = "Run this attached JSON file"
+            if state == "agent-attach" { return }
+            session.submit(store)
+            try await settleChat(session)
+            guard session.pending != nil, session.plan == nil, !session.busy else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            if state == "agent-server" { return }
+            session.prompt = "https://staging.example.com"
+            session.submit(store)
+            try await settleChat(session)
+            guard session.plan?.total == 3, session.plan?.origin == "https://staging.example.com"
+            else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            print("RILL_CHAT_ATTACHMENTS_OK environment collection server review")
+        }
+
+        private static func settleChat(_ session: AgentChat) async throws {
+            for _ in 0..<(checkingDeviceChat ? 1500 : 300) {
+                if !session.busy && !session.attaching { return }
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            throw CocoaError(.coderInvalidValue)
+        }
+
+        /// Exercise the same session, review action and receipt the chat uses.
+        private static func verifyChat(_ session: AgentChat, store: WorkbenchStore) async throws {
             var route = MockRoute()
             route.path = "/health"
             let server = MockServer()
             let origin = try await server.start(routes: [route]).absoluteString
             do {
-                session.prompt = "Run \(origin)/health"
+                try await verifyConversation(session, store: store, state: "verify")
+                session.fixtureReply = singleRun
+                session.prompt = "GET \(origin)/health"
                 session.submit(store)
-                try await settle()
+                try await settleChat(session)
                 guard session.plan?.total == 1, await server.requestCount() == 0 else {
                     throw CocoaError(.coderInvalidValue)
                 }
                 session.edit()
-                session.prompt = "Load test 20 requests with concurrency 2"
+                session.prompt = "Don't run https://other.invalid"
                 session.submit(store)
-                try await settle()
-                guard session.plan?.total == 20, await server.requestCount() == 0 else {
+                try await settleChat(session)
+                guard session.plan == nil, session.messages.last?.error == true,
+                    await server.requestCount() == 0
+                else { throw CocoaError(.coderInvalidValue) }
+                session.fixtureReply = #"{"action":"load","count":20,"concurrency":2}"#
+                session.prompt = "Two at a time, run this twenty times"
+                session.submit(store)
+                try await settleChat(session)
+                guard session.plan?.total == 20, session.plan?.origin == origin,
+                    session.plan?.intent.concurrency == 2, await server.requestCount() == 0
+                else {
                     throw CocoaError(.coderInvalidValue)
                 }
-                session.approve()
-                session.approve()
-                try await settle()
+                session.approve(store)
+                session.approve(store)
+                try await settleChat(session)
                 guard await server.requestCount() == 20, !session.locked,
                     let result = session.messages.last?.receipt, result.passed == 20,
                     result.failed == 0, result.statuses == [200: 20], !result.cancelled
                 else { throw CocoaError(.coderInvalidValue) }
-                print("RILL_AGENT_OK review edit approve receipt")
+                session.reset()
+                guard let selection = store.selected else { throw CocoaError(.coderInvalidValue) }
+                var draft = RequestDraft()
+                draft.id = selection.id
+                draft.name = "Service health"
+                draft.url = "\(origin)/health"
+                store.update(draft)
+                var sent = 20
+                for (message, expected) in [
+                    ("Hey, let’s run this particular request", 1), ("Performance test this", 10),
+                ] {
+                    session.fixtureReply =
+                        expected == 1 ? singleRun : #"{"action":"load","count":10,"concurrency":1}"#
+                    session.prompt = message
+                    session.submit(store)
+                    try await settleChat(session)
+                    guard session.plan?.total == expected, session.plan?.origin == origin,
+                        await server.requestCount() == sent
+                    else { throw CocoaError(.coderInvalidValue) }
+                    session.approve(store)
+                    try await settleChat(session)
+                    sent += expected
+                    guard await server.requestCount() == sent,
+                        session.messages.last?.receipt?.passed == expected
+                    else { throw CocoaError(.coderInvalidValue) }
+                }
+                print(
+                    "RILL_AGENT_OK review edit rejected-target follow-up concurrency approve receipt current performance"
+                )
             } catch {
                 await server.stop()
                 throw error
@@ -948,7 +1502,9 @@ import SwiftUI
                     }
                     precondition(
                         menu.numberOfItems == 9 && menuView.diagnosticBuildCount == 1
-                            && menu.item(withTag: RequestTabMenu.Action.duplicateDraft.rawValue)
+                            && menu.item(withTag: RequestTabMenu.Action.askRill.rawValue)?.title
+                                == "Test in Ask Rill"
+                            && menu.item(withTag: RequestTabMenu.Action.duplicate.rawValue)
                                 != nil,
                         "Live state updates must not rebuild the active menu")
                     menu.performActionForItem(

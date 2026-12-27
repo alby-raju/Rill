@@ -61,10 +61,10 @@ struct WorkspaceTool: Identifiable {
                 ) { $0.showMocks = true },
                 WorkspaceTool(
                     title: "Ask Rill",
-                    detail: "Plan a request, collection run or load test in chat.",
+                    detail: "Ask AI to explain, edit and test your API.",
                     icon: "sparkles",
                     shortcut: KeyboardShortcut("j", modifiers: [.command, .shift])
-                ) { $0.showAgentChat = true },
+                ) { $0.openAgentChat() },
                 WorkspaceTool(
                     title: "Collection Runner",
                     detail: "Run collections, environment matrices and load tests.",
@@ -199,9 +199,13 @@ struct WorkspaceToolsBrowser: View {
                             }.padding(6).rillToolPanel()
                         }
                     }.padding(.trailing, 4)
-                }
+                }.id(category)
             }
         }.padding(RillSpacing.sheet).frame(width: 650, height: 575).rillToolControls()
             .onAppear { searchFocused = true }
+            .onDisappear {
+                category = "All"
+                filter = ""
+            }
     }
 }

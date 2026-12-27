@@ -12,14 +12,23 @@ typealias ViewState<Value> = SwiftUI.State<Value>
     @ViewState private var showSuggestion = false
     @StateObject private var spaces = LocalSpaces()
     private var store: WorkbenchStore { spaces.store }
-    @ViewState<String> private var settingsSection = "General"
     @AppStorage("appearance", store: RillPreview.preferences) private var appearance = "system"
     @StateObject private var colors = RillAppearance()
     var body: some Scene {
         WindowGroup {
             WorkbenchView().environmentObject(store).environmentObject(spaces)
                 .id(ObjectIdentifier(store)).defaultAppStorage(RillPreview.preferences)
-                .rillWindowChrome()
+                .disabled(store.settingsSection != nil)
+                .accessibilityHidden(store.settingsSection != nil)
+                .overlay {
+                    if store.settingsSection != nil {
+                        RillSettingsView(appearance: $appearance)
+                            .environmentObject(store)
+                    }
+                }
+                .rillWindowChrome(
+                    expanded: store.agentChatExpanded, settings: store.settingsSection != nil
+                )
                 .onAppear {
                     delegate.store = store
                     delegate.updates = discovery
@@ -60,6 +69,11 @@ typealias ViewState<Value> = SwiftUI.State<Value>
         .defaultSize(width: 1440, height: 920)
         .onChange(of: appearance, initial: true) { _, value in colors.apply(value) }
         .commands {
+            CommandGroup(replacing: .appSettings) {
+                Button("Settings…") { store.settingsSection = .general }
+                    .keyboardShortcut(",", modifiers: .command)
+                    .disabled(store.loading || store.closing)
+            }
             CommandGroup(after: .appInfo) {
                 Button("Copy Rill version · " + RillUpdates.currentTag) {
                     MessageClipboard.copy(RillUpdates.currentTag + " (" + RillVersion.build + ")")
@@ -72,126 +86,135 @@ typealias ViewState<Value> = SwiftUI.State<Value>
                 }
             }
             CommandGroup(replacing: .newItem) {
-                Button("New Request") { store.newRequest() }.keyboardShortcut("n")
-                Button("Draft from Description…") { showSuggestion = true }
-                    .keyboardShortcut("i").disabled(!store.canEdit)
-                Button("Account Sync…") { showAccount = true }
-                    .disabled(!store.allowsLocalSpaces || !store.canEdit)
-                Button("New Collection") { store.newCollection() }.keyboardShortcut(
-                    "n", modifiers: [.command, .shift])
-                Divider()
-                Menu("Import Requests and Collections") {
-                    Button("cURL / HTTPie / HAR…") { store.showCommandImport = true }
+                Group {
+                    Button("New Request") { store.newRequest() }.keyboardShortcut("n")
+                    Button("Draft from Description…") { showSuggestion = true }
+                        .keyboardShortcut("i").disabled(!store.canEdit)
+                    Button("Account Sync…") { showAccount = true }
+                        .disabled(!store.allowsLocalSpaces || !store.canEdit)
+                    Button("New Collection") { store.newCollection() }.keyboardShortcut(
+                        "n", modifiers: [.command, .shift])
                     Divider()
-                    Button("Bruno File / Folder / ZIP…") { store.importForeign(.bruno) }
-                    Button("HTTPie Desktop JSON…") { store.importForeign(.httpieDesktop) }
-                    Button("Insomnia JSON / YAML / ZIP…") { store.importForeign(.insomnia) }
-                    Button("Postman JSON / ZIP…") { store.importForeign(.postman) }
-                    Menu("Paste from Clipboard") {
-                        Button("HTTPie Desktop JSON…") { store.pasteForeign(.httpieDesktop) }
-                        Button("Insomnia JSON / YAML…") { store.pasteForeign(.insomnia) }
-                        Button("Postman JSON…") { store.pasteForeign(.postman) }
-                    }
-                }
-                Menu("Export Requests and Collections") {
-                    Button("HTTPie Desktop JSON…") { store.exportHTTPie() }
-                    Button("Bruno Bundle…") { store.exportInterchange("Bruno bundle") }
-                    Button("HAR Request…") { store.exportInterchange("HAR request") }.disabled(
-                        store.selected == nil)
-                    Button("Insomnia Collection…") {
-                        store.exportInterchange("Insomnia collection")
-                    }
-                    Button("Postman Collection…") {
-                        store.exportInterchange("Postman collection")
-                    }
-                    Button("Postman Environment…") {
-                        store.exportInterchange("Postman environment")
-                    }.disabled(store.environment == nil)
-                }
-            }
-            CommandGroup(replacing: .help) {
-                Button("Rill Offline Help") { store.showHelp = true }.keyboardShortcut(
-                    "?", modifiers: .command)
-                Button("Export Support Diagnostics…") { store.exportDiagnostics() }
-            }
-            CommandGroup(replacing: .saveItem) {
-                Button("Save Request") { store.saveSelected() }.keyboardShortcut("s")
-                    .disabled(!store.canSaveSelected)
-            }
-            CommandMenu("Request") {
-                Button("Send Request") { store.send() }.keyboardShortcut(
-                    .return, modifiers: .command
-                ).disabled(
-                    store.showAgentChat || store.running || !store.canEdit || store.selected == nil
-                        || store.composingDescription != nil)
-                Button("Cancel Request") { store.cancel() }.keyboardShortcut(".")
-                    .disabled(!store.running)
-                Button("Find Request") { store.showPalette = true }.keyboardShortcut("k")
-                Divider()
-                Menu("Tabs") {
-                    Button("New Request Tab") { store.newRequest() }.keyboardShortcut("t")
-                    Button("Open Workspace Tab") { store.openSpaceTab() }
-                    Button("Previous Tab") { store.cycleTab(-1) }
-                        .keyboardShortcut("[", modifiers: [.command, .shift]).disabled(
-                            store.editor.openTabs.count < 2)
-                    Button("Next Tab") { store.cycleTab(1) }
-                        .keyboardShortcut("]", modifiers: [.command, .shift]).disabled(
-                            store.editor.openTabs.count < 2)
-                    Button("Reopen Closed Tab") { store.reopenTab() }.keyboardShortcut(
-                        "t", modifiers: [.command, .shift])
-                    Divider()
-                    Button("Close Tab") {
-                        if let id = store.selection { store.closeTab(id) }
-                    }
-                    .keyboardShortcut("w")
-                    Button("Close Tabs to the Left") {
-                        store.closeTabs(.left, relativeTo: store.selection)
-                    }.disabled(
-                        !store.canEdit
-                            || store.editor.tabsToClose(.left, relativeTo: store.selection).isEmpty)
-                    Button("Close Tabs to the Right") {
-                        store.closeTabs(.right, relativeTo: store.selection)
-                    }.disabled(
-                        !store.canEdit
-                            || store.editor.tabsToClose(.right, relativeTo: store.selection).isEmpty
-                    )
-                    Button("Close All Tabs") { store.closeTabs(.all) }.disabled(
-                        !store.canEdit || store.editor.openTabs.isEmpty)
-                }
-                Menu("Reorder Request") {
-                    Button("Move Request Earlier") { store.reorderSelected(-1) }.keyboardShortcut(
-                        .upArrow, modifiers: .option)
-                    Button("Move Request Later") { store.reorderSelected(1) }.keyboardShortcut(
-                        .downArrow, modifiers: .option)
-                }.disabled(store.selected == nil)
-                Divider()
-                Button("Review Imported Scripts…") { store.showForeignScripts = true }.disabled(
-                    store.selected?.foreignScripts?.isEmpty != false)
-                Button("Generate Command…") { store.showCommandExport = true }.disabled(
-                    store.selected == nil)
-            }
-            CommandMenu("Workspace") {
-                Button("Browse Tools…") { store.showToolBrowser = true }.disabled(!store.canEdit)
-                Divider()
-                ForEach(WorkspaceTool.groups) { group in
-                    Menu(group.title) {
-                        ForEach(group.tools) { tool in
-                            Button(tool.title + "…") { tool.open(store) }
-                                .keyboardShortcut(tool.shortcut)
-                                .disabled(!tool.isAvailable(in: store))
+                    Menu("Import Requests and Collections") {
+                        Button("cURL / HTTPie / HAR…") { store.showCommandImport = true }
+                        Divider()
+                        Button("Bruno File / Folder / ZIP…") { store.importForeign(.bruno) }
+                        Button("HTTPie Desktop JSON…") { store.importForeign(.httpieDesktop) }
+                        Button("Insomnia JSON / YAML / ZIP…") { store.importForeign(.insomnia) }
+                        Button("Postman JSON / ZIP…") { store.importForeign(.postman) }
+                        Menu("Paste from Clipboard") {
+                            Button("HTTPie Desktop JSON…") { store.pasteForeign(.httpieDesktop) }
+                            Button("Insomnia JSON / YAML…") { store.pasteForeign(.insomnia) }
+                            Button("Postman JSON…") { store.pasteForeign(.postman) }
                         }
                     }
+                    Menu("Export Requests and Collections") {
+                        Button("HTTPie Desktop JSON…") { store.exportHTTPie() }
+                        Button("Bruno Bundle…") { store.exportInterchange("Bruno bundle") }
+                        Button("HAR Request…") { store.exportInterchange("HAR request") }.disabled(
+                            store.selected == nil)
+                        Button("Insomnia Collection…") {
+                            store.exportInterchange("Insomnia collection")
+                        }
+                        Button("Postman Collection…") {
+                            store.exportInterchange("Postman collection")
+                        }
+                        Button("Postman Environment…") {
+                            store.exportInterchange("Postman environment")
+                        }.disabled(store.environment == nil)
+                    }
+                }.disabled(store.settingsSection != nil)
+            }
+            CommandGroup(replacing: .help) {
+                Group {
+                    Button("Rill Offline Help") { store.showHelp = true }.keyboardShortcut(
+                        "?", modifiers: .command)
+                    Button("Export Support Diagnostics…") { store.exportDiagnostics() }
+                }.disabled(store.settingsSection != nil)
+            }
+            CommandGroup(replacing: .saveItem) {}
+            CommandMenu("Request") {
+                if store.settingsSection != nil {
+                    Button("Close Settings") { store.closeSettings() }.keyboardShortcut("w")
+                } else {
+                    Button("Send Request") { store.send() }.keyboardShortcut(
+                        .return, modifiers: .command
+                    ).disabled(
+                        store.agentChatVisible || store.running
+                            || !store.canEdit
+                            || store.selected == nil
+                            || store.composingDescription != nil)
+                    Button("Cancel Request") { store.cancel() }.keyboardShortcut(".")
+                        .disabled(!store.running)
+                    Button("Find Request") { store.showPalette = true }.keyboardShortcut("k")
+                    Divider()
+                    Menu("Tabs") {
+                        Button("New Request Tab") { store.newRequest() }.keyboardShortcut("t")
+                        Button("Open Workspace Tab") { store.openSpaceTab() }
+                        Button("Previous Tab") { store.cycleTab(-1) }
+                            .keyboardShortcut("[", modifiers: [.command, .shift]).disabled(
+                                store.editor.openTabs.count < 2)
+                        Button("Next Tab") { store.cycleTab(1) }
+                            .keyboardShortcut("]", modifiers: [.command, .shift]).disabled(
+                                store.editor.openTabs.count < 2)
+                        Button("Reopen Closed Tab") { store.reopenTab() }.keyboardShortcut(
+                            "t", modifiers: [.command, .shift])
+                        Divider()
+                        Button("Close Tab") {
+                            if store.agentChatVisible {
+                                store.closeAgentChat()
+                            } else if let id = store.selection {
+                                store.closeTab(id)
+                            }
+                        }
+                        .keyboardShortcut("w")
+                        Button("Close Tabs to the Left") {
+                            store.closeTabs(.left, relativeTo: store.selection)
+                        }.disabled(
+                            !store.canEdit
+                                || store.editor.tabsToClose(.left, relativeTo: store.selection)
+                                    .isEmpty
+                        )
+                        Button("Close Tabs to the Right") {
+                            store.closeTabs(.right, relativeTo: store.selection)
+                        }.disabled(
+                            !store.canEdit
+                                || store.editor.tabsToClose(.right, relativeTo: store.selection)
+                                    .isEmpty
+                        )
+                        Button("Close All Tabs") { store.closeTabs(.all) }.disabled(
+                            !store.canEdit || store.editor.openTabs.isEmpty)
+                    }
+                    Menu("Reorder Request") {
+                        Button("Move Request Earlier") { store.reorderSelected(-1) }
+                            .keyboardShortcut(
+                                .upArrow, modifiers: .option)
+                        Button("Move Request Later") { store.reorderSelected(1) }.keyboardShortcut(
+                            .downArrow, modifiers: .option)
+                    }.disabled(store.selected == nil)
+                    Divider()
+                    Button("Review Imported Scripts…") { store.showForeignScripts = true }.disabled(
+                        store.selected?.foreignScripts?.isEmpty != false)
+                    Button("Generate Command…") { store.showCommandExport = true }.disabled(
+                        store.selected == nil)
                 }
             }
-        }
-        Settings {
-            RillSettingsView(section: $settingsSection, appearance: $appearance)
-                .environmentObject(store)
-                #if DEBUG
-                    .background(AppearanceProbe(.settings, selection: $appearance))
-                #endif
-                .environment(\.colorScheme, colors.scheme)
-                .defaultAppStorage(RillPreview.preferences)
+            CommandMenu("Workspace") {
+                Group {
+                    Button("Browse Tools…") { store.showToolBrowser = true }.disabled(
+                        !store.canEdit)
+                    Divider()
+                    ForEach(WorkspaceTool.groups) { group in
+                        Menu(group.title) {
+                            ForEach(group.tools) { tool in
+                                Button(tool.title + "…") { tool.open(store) }
+                                    .keyboardShortcut(tool.shortcut)
+                                    .disabled(!tool.isAvailable(in: store))
+                            }
+                        }
+                    }
+                }.disabled(store.settingsSection != nil)
+            }
         }
     }
 }
@@ -239,17 +262,12 @@ typealias ViewState<Value> = SwiftUI.State<Value>
                 sender.reply(toApplicationShouldTerminate: true)
                 return
             }
-            if store.quitCancelled {
-                store.closing = false
-                sender.reply(toApplicationShouldTerminate: false)
-                return
-            }
             let alert = NSAlert()
             alert.messageText = "Some changes have not been saved"
             alert.informativeText =
                 "Cancel quitting to export your edits or retry saving. Quitting without saving loses in-memory changes."
-            alert.addButton(withTitle: "Cancel Quit")
-            alert.addButton(withTitle: "Quit Without Saving")
+            alert.addButton(withTitle: "Cancel")
+            alert.addButton(withTitle: "Quit Without Saving").hasDestructiveAction = true
             let quit = alert.runModal() == .alertSecondButtonReturn
             if !quit { store.closing = false }
             sender.reply(toApplicationShouldTerminate: quit)

@@ -86,15 +86,14 @@ struct CommandImportView: View {
         guard panel.runModal() == .OK, let url = panel.url else { return }
         review(selecting: (file, url))
     }
-    private func openDraft(_ item: CommandImport) {
+    private func openRequest(_ item: CommandImport) {
         guard store.canEdit, !store.running else { return }
         do {
             var draft = item.request
             draft.id = UUID()
             draft.collectionID = nil
             draft.inheritsCollectionAuth = false
-            try store.editor.update(draft, savedIn: store.workspace)
-            store.selection = draft.id
+            try store.addRequest(draft)
             dismiss()
         } catch { self.error = error.localizedDescription }
     }
@@ -177,7 +176,7 @@ struct CommandImportView: View {
                 }.frame(maxHeight: 190).rillToolPanel()
                 RillToolFooter {
                     Spacer()
-                    Button("Open as unsaved draft") { openDraft(preview) }.disabled(store.running)
+                    Button("Open as request") { openRequest(preview) }.disabled(store.running)
                     Button("Apply import", systemImage: "checkmark") {
                         Task { if await store.importCommand(preview) { dismiss() } }
                     }.buttonStyle(RillButtonStyle(emphasis: .primary)).keyboardShortcut(

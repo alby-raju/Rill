@@ -10,7 +10,8 @@ Rill 1.0.0 targets macOS 15 and later on Apple silicon and Intel. Check [Release
 | A collection sends the wrong request | [Check selection](docs/CLI-SELECTION.md), then run `rill run FILE --dry-run --show-origins` locally. |
 | The API returns 401 or 403 | Review [secret bindings](docs/CLI.md#bearer-tokens-and-api-keys) or [OAuth settings](docs/CLI-OAUTH.md). |
 | A certificate or hostname check fails | Follow [TLS diagnostics](docs/CLI-TLS-DIAGNOSTICS.md) with verification enabled. |
-| Ask Rill cannot prepare a plan | Try [Quick commands and provider troubleshooting](docs/ASK-RILL.md#troubleshooting) without private data. |
+| An edit failed to save | Keep the workspace open, resolve the reported problem and [retry the save](docs/WORKBENCH-TOOLS.md#automatic-saving). |
+| Ask Rill cannot answer or prepare a test | Check Apple Intelligence availability in **Settings → AI agents**. If you chose IBM Bob, check its setup. See [Ask Rill troubleshooting](docs/ASK-RILL.md#troubleshooting). Keep private data out of chat. |
 | A test fails or differs from a previous run | [Investigate the report](docs/RUN-INVESTIGATION.md) or reproduce it with the [local kit](verification/README.md). |
 
 ## Ask the community

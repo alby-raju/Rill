@@ -7,11 +7,11 @@ Rill lets you send requests, save working examples and check that an API still b
 | I want to… | Start here |
 | --- | --- |
 | Try Rill without a real API | [Create a local server and send a GET](wiki/Workbench-Quick-Start.md) |
-| Save requests and run them together | [Mac collection runner](WORKBENCH-TOOLS.md#run-a-saved-collection) |
+| Group requests and run them together | [Mac collection runner](WORKBENCH-TOOLS.md#run-a-saved-collection) |
 | Use different servers or sign in | [Environments](DESKTOP-EXCHANGE.md#variables-and-paths), [authentication](DESKTOP-EXCHANGE.md#add-authentication) and [certificate setup](DESKTOP-EXCHANGE.md#test-an-internal-https-server) |
 | Import another tool's requests | [Desktop exchange](DESKTOP-EXCHANGE.md) and [migration checks](PROJECT-REVIEW.md) |
 | Run a command or automate a test | [CLI quick start](CLI.md), [single requests](CLI-REQUESTS.md) and [collection files](CLI-COLLECTIONS.md) |
-| Describe and approve a test in chat | [Ask Rill and IBM Bob](ASK-RILL.md) |
+| Understand a request, review edits or run a test in chat | [Ask Rill with Apple Intelligence or IBM Bob](ASK-RILL.md) |
 | Draft a request in plain language | [Optional local model setup](WORKBENCH-TOOLS.md#draft-from-a-description) |
 | Share saved work | [Manual folder sync](DESKTOP-EXCHANGE.md#manual-folder-sync) or [private account sync](ACCOUNT-SYNC.md) |
 
@@ -19,9 +19,9 @@ Rill lets you send requests, save working examples and check that an API still b
 
 Open **Workspace tools** in the sidebar or **Workspace → Browse Tools…**. Use **Request setup** for servers and sign-in. **Sessions and testing** contains history, cookies, local mocks, collection runs and API definitions.
 
-- **New request** offers blank, REST, JSON, bearer token and GraphQL templates. ⌘N starts a blank request. **Preview** checks the prepared request locally. **Complete request…** can read uploads and credentials after confirmation.
+- **New request** offers blank, REST, JSON, bearer token and GraphQL templates. ⌘N starts a blank request. Workbench [saves new requests and edits automatically](WORKBENCH-TOOLS.md#automatic-saving) in the local workspace. **Preview** checks the prepared request locally. **Complete request…** can read uploads and credentials after confirmation.
 - **Send** supports standard and custom methods, repeated query fields, headers and raw, form, multipart or binary bodies. Explicit GET and HEAD bodies use HTTP/1.1. Some servers reject these. Redirects stay on the same origin. The timeout range is 1–300 seconds.
-- **Checks** lets you set an expected status, body match or time limit. An HTTP response can arrive even when a check fails. **Create test** opens a new draft with the received status as the expectation. Review it before saving.
+- **Checks** lets you set an expected status, body match or time limit. An HTTP response can arrive even when a check fails. **Create test** adds a request using the received status as the expectation. Review it before running it.
 - **Cookie Manager** shows which cookies match the selected address, path and HTTPS requirement. An explicit `Cookie` header takes precedence. App cookies clear on quit. Runner sessions, CLI sessions and different environments use separate cookie stores.
 - **Authentication and Secrets** supports Basic, bearer tokens, header or query API keys, reusable profiles, named Keychain secrets, OAuth client credentials and browser-assisted PKCE.
 - **TLS Profiles** supports system trust, private DER or PEM certificates and Keychain client identities. Rill requires explicit permission to skip checks. Keep verification enabled for private data.
@@ -38,7 +38,7 @@ Switching tabs can restore the last reply from session history. Editing a reques
 | 16 MiB HTTP response | A large reply can hit a transport limit. |
 | 512 KiB preview | A preview can be shorter than the retained response. **Export** writes the retained bytes unchanged. |
 | 50 entries or 32 MiB of session history | Older replies can disappear. Export important results before clearing history. |
-| 20 recently closed tabs | Use ⇧⌘T to reopen a tab. Save important edits before closing. |
+| 20 recently closed tabs | Use ⇧⌘T to reopen a tab. Closing a tab keeps its request in the workspace. |
 
 **Pretty JSON** can indent a partial preview. It cannot recover missing data. Use [search, JSONPath, XPath and offline HTML rendering](WORKBENCH-TOOLS.md#inspect-and-transform-messages) on retained content. **Open live page** makes a new network request.
 
@@ -48,7 +48,7 @@ Use **File → Import Requests and Collections**. Preview the proposed changes b
 
 Flattened imports preserve breadcrumb names and inherited authentication. Folders containing only subfolders become part of the name. Empty leaf folders and parents with their own requests remain collections. A missing body, an explicitly empty body and a nonempty body remain distinct.
 
-Click the arrow beside a collection to collapse it. Search temporarily expands matches. Command-click or Shift-click to select multiple requests. Moves keep drafts and pinned tabs. Closing tabs leaves saved requests intact.
+Click the arrow beside a collection to collapse it. Search temporarily expands matches. Command-click or Shift-click to select multiple requests. Moves keep edits and pinned tabs. Closing a tab keeps the latest request in the workspace.
 
 ## Ad-hoc CLI requests
 

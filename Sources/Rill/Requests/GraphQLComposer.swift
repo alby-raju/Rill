@@ -424,7 +424,7 @@ struct GraphQLComposer: View {
                 result.schemaEndpoint = key
                 result.schemaSnapshot = data
                 request.graphql = result
-                status = "Schema loaded; save this request to retain it offline"
+                status = "Schema loaded for offline use with this request"
             } catch {
                 if generation == id && !Task.isCancelled { status = error.localizedDescription }
             }

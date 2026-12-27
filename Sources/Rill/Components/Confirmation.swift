@@ -1,5 +1,12 @@
 import SwiftUI
 
+/// Confirmations have less chrome than the forms that present them.
+enum RillConfirmationLayout {
+    static let width: CGFloat = 480
+    static let minimumHeight: CGFloat = 168
+    static let inset: CGFloat = 24
+}
+
 /// Keep the decision and its consequences together, including in nested tool sheets.
 struct RillConfirmation<Actions: View>: View {
     let title: String
@@ -9,27 +16,69 @@ struct RillConfirmation<Actions: View>: View {
 
     var body: some View {
         let tint = icon == "trash" ? RillPalette.destructive : RillPalette.info
-        HStack(alignment: .top, spacing: RillSpacing.section) {
+        HStack(alignment: .top, spacing: 14) {
             Image(systemName: icon)
-                .font(.system(size: 19, weight: .medium))
+                .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(tint)
-                .frame(width: 44, height: 44)
-                .background(tint.opacity(0.11), in: RoundedRectangle(cornerRadius: 13))
+                .frame(width: 40, height: 40)
+                .background(tint.opacity(0.11), in: RoundedRectangle(cornerRadius: 12))
                 .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: RillSpacing.sheet) {
-                VStack(alignment: .leading, spacing: RillSpacing.controls) {
-                    Text(verbatim: title).font(.title2.weight(.semibold))
+            VStack(alignment: .leading, spacing: 22) {
+                VStack(alignment: .leading, spacing: 6) {
+                    Text(verbatim: title).font(.title3.weight(.semibold))
                         .lineLimit(3).truncationMode(.middle).help(title)
                         .accessibilityAddTraits(.isHeader)
-                    Text(verbatim: message).foregroundStyle(.secondary).lineSpacing(3)
+                    Text(verbatim: message).font(.body).foregroundStyle(.secondary).lineSpacing(2)
                 }
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .rillControlProbe("confirmation.text")
-                RillToolFooter(actions: actions)
+                HStack(spacing: RillSpacing.controls, content: actions)
+                    .frame(maxWidth: .infinity, alignment: .trailing)
                     .rillControlProbe("confirmation.footer")
             }
         }
-        .rillDialogFrame()
+        .padding(RillConfirmationLayout.inset)
+        .frame(width: RillConfirmationLayout.width)
+        .frame(minHeight: RillConfirmationLayout.minimumHeight)
+        .rillToolControls()
+    }
+}
+
+/// Keep decision buttons together on one baseline. Destructive choices never own Return.
+struct RillConfirmationButton: View {
+    enum Kind { case cancel, save, confirm(ButtonRole?) }
+    let title: String
+    let kind: Kind
+    let action: () -> Void
+
+    var body: some View {
+        switch kind {
+        case .cancel:
+            button(role: .cancel)
+                .keyboardShortcut(.cancelAction)
+                .rillControlProbe("confirmation.cancel")
+        case .save:
+            button(role: nil, primary: true)
+                .keyboardShortcut(.defaultAction)
+                .rillControlProbe("confirmation.accept")
+        case .confirm(let role):
+            button(role: role, primary: role == nil)
+                .rillControlProbe("confirmation.accept")
+        }
+    }
+
+    private func button(role: ButtonRole?, primary: Bool = false) -> some View {
+        Button(role: role, action: action) {
+            let label = Text(title).font(.body.weight(.medium)).frame(minWidth: 80)
+            if role == .destructive {
+                label.foregroundStyle(RillPalette.destructive)
+            } else {
+                label
+            }
+        }
+        .buttonStyle(RillButtonStyle(emphasis: primary ? .primary : .secondary, size: .compact))
+        .fixedSize()
     }
 }
 
@@ -41,16 +90,11 @@ struct RillConfirmationActions: View {
     let confirm: () -> Void
 
     var body: some View {
-        Spacer()
-        Button(role: .cancel, action: cancel) {
-            Text("Cancel").frame(minWidth: 96)
+        HStack(spacing: RillSpacing.controls) {
+            RillConfirmationButton(title: "Cancel", kind: .cancel, action: cancel)
+            RillConfirmationButton(title: actionTitle, kind: .confirm(role), action: confirm)
         }
-        .keyboardShortcut(.cancelAction)
-        .rillControlProbe("confirmation.cancel")
-        Button(role: role, action: confirm) {
-            Text(actionTitle).frame(minWidth: 96)
-        }
-        .rillControlProbe("confirmation.accept")
+        .frame(maxWidth: .infinity, alignment: .trailing)
     }
 }
 

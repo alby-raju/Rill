@@ -4,7 +4,9 @@ import SwiftUI
 /// Snapshot a tab menu only when opened. SwiftUI's live menu reconciliation can
 /// repeatedly rebuild an active AppKit context menu during workspace updates.
 struct RequestTabMenu: NSViewRepresentable {
-    enum Action: Int, Sendable { case pin, close, left, right, all, duplicate, duplicateDraft }
+    enum Action: Int, Sendable {
+        case pin, close, left, right, all, duplicate, askRill
+    }
     var request: Bool
     var pinned: Bool
     var canEdit: Bool
@@ -76,8 +78,8 @@ struct RequestTabMenu: NSViewRepresentable {
             add("Close All Tabs", .all, enabled: configuration.canEdit)
             if configuration.request {
                 menu.addItem(.separator())
+                add("Test in Ask Rill", .askRill, enabled: configuration.canEdit)
                 add("Duplicate Request", .duplicate, enabled: configuration.canEdit)
-                add("Duplicate as Draft", .duplicateDraft, enabled: configuration.canEdit)
             }
             target.perform = configuration.perform
             #if DEBUG

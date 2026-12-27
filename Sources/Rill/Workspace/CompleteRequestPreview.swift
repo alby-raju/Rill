@@ -40,7 +40,7 @@ struct CompleteRequestPreview: View {
                 FrozenMessageViewer(snapshot: snapshot, source: input.request.id)
             } else {
                 Text(
-                    "Prepare one snapshot of “\(input.request.name)” using the current draft and environment. It stays open until you close this window or the draft changes."
+                    "Prepare one snapshot of “\(input.request.name)” using the current request and environment. It stays open until you close this window or the request changes."
                 )
                 RillScrollView {
                     VStack(alignment: .leading, spacing: 10) {

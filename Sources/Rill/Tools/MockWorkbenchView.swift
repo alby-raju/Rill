@@ -84,6 +84,7 @@ struct MockWorkbenchContent: View {
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
             .onAppear { selection = projects.first?.id }
             .task(id: selection) {
+                tab = "Routes"
                 session = nil
                 routeSelection = project?.routes.first?.id
                 while !Task.isCancelled {

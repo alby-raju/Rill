@@ -41,7 +41,7 @@ struct VariableActions: View {
         Text("Rename across workspace").font(.headline)
         TextField("New name", text: $replacement)
         Text(
-            "Updates definitions in all environments, saved requests, profiles and unsaved drafts. History and foreign scripts stay unchanged."
+            "Updates variable definitions and references in environments, requests and profiles. History and foreign scripts stay unchanged."
         )
         .font(.caption).foregroundStyle(.secondary)
         if let pending, context == captured {
@@ -59,7 +59,7 @@ struct VariableActions: View {
             ProgressView().controlSize(.small)
         }
         Divider()
-        Text("Edit one reference in this draft").font(.headline)
+        Text("Edit one reference in this request").font(.headline)
         if draft == store.selected && !locations.isEmpty {
             RillSelect(
                 title: "Reference",
@@ -69,7 +69,7 @@ struct VariableActions: View {
                 options: locations.indices.map { ($0, "\($0 + 1). \(locations[$0])") }
             )
             Text(
-                "Inline writes the active environment value into the draft as plain text. Escape keeps the reference literal when sent."
+                "Inline saves the active environment value in the request as plain text. Escape sends the reference literally."
             )
             .font(.caption).foregroundStyle(.secondary)
             HStack(spacing: RillSpacing.controls) {
@@ -77,7 +77,7 @@ struct VariableActions: View {
                 Button("Escape reference") { edit(escape: true) }
             }.disabled(!store.canEdit)
         } else {
-            Text("No matching reference in this draft.").foregroundStyle(.secondary)
+            Text("No matching reference in this request.").foregroundStyle(.secondary)
         }
         if !problem.isEmpty { Text(problem).font(.caption).foregroundStyle(.orange) }
         Color.clear.frame(height: 1)

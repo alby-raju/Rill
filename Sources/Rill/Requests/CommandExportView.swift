@@ -18,7 +18,8 @@ struct CommandExportView: View {
             HStack {
                 RillToolHeading(
                     title: "Generate command or client",
-                    subtitle: "Create a runnable example from the current draft.", icon: "terminal")
+                    subtitle: "Create a runnable example from the current request.",
+                    icon: "terminal")
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
@@ -44,7 +45,7 @@ struct CommandExportView: View {
             Text(
                 "URL queries, bodies, file paths and uncommon headers may contain secrets even with masking enabled. Generation runs enabled native pre-hooks and resolves selected variables/secrets and may read selected files to freeze the request; it never sends traffic. Review before copying or sharing."
             ).font(.caption).foregroundStyle(.secondary)
-            Button(generating ? "Generating…" : "Generate from current draft") {
+            Button(generating ? "Generating…" : "Generate from current request") {
                 guard let request = store.selected else { return }
                 let environment = store.environment
                 let profiles = store.workspace.authProfiles ?? []
@@ -83,7 +84,7 @@ struct CommandExportView: View {
                                 output = result
                             } else {
                                 error =
-                                    "The draft, environment or auth configuration changed. Generate again."
+                                    "The request, environment or auth configuration changed. Generate again."
                             }
                         }
                     } catch {

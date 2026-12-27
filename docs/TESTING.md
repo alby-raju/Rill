@@ -187,7 +187,7 @@ visible confirmation.
 The default run exercises the padding on both sides of request tabs, chooses a content
 type by keyboard and by clicking the edge of a row, and checks that a long format list
 scrolls to the selected item when reopened. It also switches Light, Dark and System
-in the real Settings window with General open. It checks that SwiftUI and AppKit agree
+in the Settings overlay with General open. It checks that SwiftUI and AppKit agree
 in Settings, the workbench and both split panes, using isolated app preferences.
 The API schema preview shows both editor gutters for visual inspection.
 
@@ -253,6 +253,32 @@ After `zsh scripts/package.sh`, run `python3 scripts/verify-tab-resizing.py`. It
 
 Use `python3 scripts/verify-tab-resizing.py --width 1050 --height 700` to exercise a compact viewport similar to hosted CI. Divider targets are derived from the actual pane size, since WindowServer can clamp the requested window to its display. All tab-switch stability checks remain enabled. Request/response panes use native hosting views with automatic content sizing disabled; their explicit pane minima remain enforced by AppKit.
 
+### Ask Rill
+
+Run the debug app on a Mac with an active display. These states use a synthetic workspace, isolated preferences and simulated model replies. The results check sends approved GET requests only to its own temporary loopback server.
+
+```sh
+swift build --product Rill
+app="$(swift build --show-bin-path)/Rill"
+out="$(mktemp -d)"
+for state in agent-navigation agent-chat agent-expanded agent-review agent-edit agent-results settings-agents settings-bob; do
+    "$app" --ui-state "$state" --ui-snapshot "$out/$state.png" --ui-window-preview yes || exit 1
+done
+```
+
+Check for `RILL_AGENT_NAVIGATION_OK` after Return, expansion, collapse, opening AI settings over a pending review, checking the Bob path controls, reopening General with ⌘, and returning to the same chat. `RILL_AGENT_EDIT_OK` confirms that the model proposal left the draft unchanged until review and that an intervening edit invalidated approval. `RILL_AGENT_OK` covers single-use approval, controlled traffic and receipts. The fixture-backed Swift tests exercise Bob Shell with a temporary executable and synthetic credentials.
+
+For an optional live integration check, use the same debug executable on a Mac with Apple Intelligence enabled. This sends synthetic questions to the on-device model and stops at the POST review. The sample API receives no traffic.
+
+```sh
+"$app" --ui-state agent-device --ui-snapshot "$out/agent-device.png" --ui-window-preview yes
+"$app" --ui-state agent-typing --ui-snapshot "$out/agent-typing.png" --ui-window-preview yes
+```
+
+Look for `RILL_DEVICE_CHAT_OK` and `RILL_CHAT_TYPING_OK`. The typing check tries two messages with an unavailable provider, retries on Apple, starts a new chat and sends three on-device turns via Return and the arrow button. On macOS 27 with its SDK it also checks streamed and final token counts. Add `--ui-chat usage` to capture the usage panel in Settings. The exact words and example JSON may vary by model version. Provider availability, on-topic reasoning and the quality of generated payloads still need review.
+
+In a signed debug bundle, capture the `fullscreen` state with `--ui-window-preview yes` in both themes, with and without `--ui-chat expanded`. The check compares pixels above the sidebar and detail columns and prints `RILL_FULLSCREEN_CHROME_OK`. Run one at a time so the display can finish changing spaces.
+
 ### Desktop editing and confirmations
 
 On a Mac with an active display, run the debug app with a disposable workspace.
@@ -262,13 +288,16 @@ Run one window at a time so keyboard focus stays with the sheet under test.
 swift build --product Rill
 app="$(swift build --show-bin-path)/Rill"
 out="$(mktemp -d)"
-for state in preview-save save-notice save-retry close-drafts delete-request delete-selection delete-collection environment-first tls-first mock-first; do
+for state in request-autosave preview-save save-notice save-retry close-drafts delete-request delete-selection delete-collection environment-first tls-first mock-first; do
     "$app" --ui-state "$state" --ui-snapshot "$out/$state.png" --ui-button-audit yes || exit 1
 done
 ```
 
-These checks edit sample requests, reopen a saved tab, inject a failed save and
-retry it with an unrelated draft open. They also exercise Cancel and Delete,
-Save All and Discard, and nested confirmations in the workspace tools. The
+The autosave check uses temporary files and a simulated credential store. It verifies
+rapid edits, a reversal during an active write, immediate close, Close All, reopen,
+a failed credential write and retry from a different tab, redaction, quit, relaunch
+and a competing workspace revision. Look for `RILL_AUTOSAVE_OK`. The window checks
+also verify that closing edited tabs opens no sheet, a failed save offers a retry,
+and deletion still needs confirmation. They cover nested workspace tools too. The
 button audit measures visible control heights and adjacent alignment. Add
 `--ui-appearance light` for light mode. Debug samples reset on quit.

@@ -1,6 +1,6 @@
 # Rill
 
-Send a request, run a collection or check how an API handles repeated traffic. Use the **Mac app**, describe the test in **Ask Rill**, or run it from **Terminal**. You can start with a local server and no account.
+Send a request, run a collection or check how an API handles repeated traffic. You can try a local server in **Workbench** or **Terminal** without an account. For help understanding, editing and testing requests, open **Ask Rill** in the Mac app.
 
 ## Install Rill 1.0
 
@@ -17,17 +17,19 @@ For the app, open the DMG, drag **Rill** to **Applications** and open it there. 
 
 1. Use a test URL you have permission to call, or [create a practice API on your Mac](docs/wiki/Workbench-Quick-Start.md).
 2. Choose **New request → Blank request**. Keep **GET** and paste the URL.
-3. Choose **Send**. Inspect the status and body. Add an expected status under **Checks** and press **⌘S** to save the request.
+3. Choose **Send**. Inspect the status and body. Add an expected status under **Checks**. Rill saves your changes automatically on this Mac.
 
 ![Rill showing a successful GET request, its status check and the JSON reply](docs/images/workbench-dark.png)
 
-## Run a test in chat
+## Ask about an API
 
-Open **Ask Rill** with **⇧⌘J**. Choose **Collection JSON**, attach a file and enter the test server. Try **Run this collection**. Review the destination and count, then choose **Approve & Run**.
+Open [Ask Rill](docs/ASK-RILL.md) in the toolbar or press **⇧⌘J**. The chat floats over Workbench. It defaults to on-device Apple Intelligence, which requires a compatible Mac running macOS 26 or later. To [connect IBM Bob](docs/ASK-RILL.md#connect-ibm-bob), open **Settings → AI agents** and choose **Use IBM Bob** after setup.
 
-Quick commands work offline. For more flexible wording, [connect IBM Bob, Apple Intelligence or Ollama](docs/ASK-RILL.md). Rill measures response times, counts passing checks and shows failures as part of the run.
+Try “What does this request do?” or “What should I check in the response?” Ask for a sample JSON body and review it before applying it. Rill saves an approved edit locally. Keep secrets out of chat.
 
-![Ask Rill with a choice of sources and example prompts for one request or a load test](docs/images/agent-chat.png)
+To send the open request, choose **Test with AI** and press **Return**. Check the destination and request count, then choose **Approve & Run**. Ask a follow-up like “Why might that check have failed?”
+
+![Ask Rill chat with a welcome wave and a message box for instructions and attachments](docs/images/agent-chat.png)
 
 ## Use Terminal
 

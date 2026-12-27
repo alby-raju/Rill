@@ -81,14 +81,11 @@ final class OptionalServiceTests: XCTestCase, @unchecked Sendable {
             try RequestSuggestion.draft(#"{"method":"GET","url":"http://x:y@example.test"}"#))
     }
 
-    func testModelRequestRegenerationEditingAndIsolation() async throws {
+    func testCustomRequestRegenerationEditingAndIsolation() async throws {
         guard let base = ProcessInfo.processInfo.environment["RILL_TEST_LIVE_URL"] else {
             throw XCTSkip("Requires the loopback service from scripts/test.sh.")
         }
-        let url = base + "/api/generate"
-        XCTAssertThrowsError(
-            try RequestSuggestion.providerRequest(endpoint: url, prompt: "items", provider: .ollama)
-        )
+        let url = base + "/suggest-echo"
         XCTAssertThrowsError(
             try RequestSuggestion.providerRequest(endpoint: url, prompt: "items", provider: .device)
         )
@@ -97,7 +94,7 @@ final class OptionalServiceTests: XCTestCase, @unchecked Sendable {
                 #"{"method":"GET","url":"https://example.test?api_key=bad"}"#))
         for text in ["first", "second"] {
             let reply = try await RequestSuggestion.generate(
-                endpoint: url, prompt: text, provider: .ollama, model: "test:1")
+                endpoint: url, prompt: text, provider: .custom)
             XCTAssertEqual(try RequestSuggestion.draft(reply).body, text)
             let draft = try RequestSuggestion.draft(
                 reply.replacingOccurrences(of: text, with: "edited"))

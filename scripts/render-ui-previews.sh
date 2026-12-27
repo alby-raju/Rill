@@ -26,7 +26,16 @@ states = [
     ("selector-environment", "dark", 1050),
     ("selector-environment", "light", 1440),
     ("account-sync", "light", 1050),
-    ("agent-results", "light", 1160),
+    ("agent-chat", "dark", 1080),
+    ("agent-expanded", "light", 1080),
+    ("agent-answer", "dark", 1080),
+    ("agent-edit", "light", 1080),
+    ("agent-attach", "dark", 1080),
+    ("agent-server", "light", 1080),
+    ("agent-review", "dark", 1080),
+    ("agent-results", "light", 1080),
+    ("settings-agents", "dark", 1080),
+    ("settings-bob", "dark", 1080),
     ("request-suggestion", "dark", 1050),
     ("workspace-tools", "dark", 1050),
     ("authentication-profiles", "light", 1050),
@@ -80,6 +89,9 @@ states = [
     ("collections-expanded", "dark", 1050),
     ("collections-collapsed", "dark", 1050),
     ("move-request", "light", 1440),
+    ("close-drafts", "dark", 1050),
+    ("close-drafts", "light", 1440),
+    ("welcome-returning", "dark", 1440),
     ("empty", "dark", 1440),
     ("empty", "light", 1050),
     ("blank", "light", 1050),
@@ -97,14 +109,24 @@ states = [
 if mode == "--screenshots":
     states = [("response-passed", "dark", 1440), ("empty", "light", 1050)]
 elif mode == "--services":
-    states = [("agent-chat","dark",1160), ("account-sync","light",1050), ("request-suggestion","dark",1050), ("environment-editor","light",1050)]
+    states = [
+        ("agent-chat", "dark", 1080),
+        ("agent-review", "dark", 1080),
+        ("settings-agents", "dark", 1080),
+        ("settings-bob", "dark", 1080),
+        ("account-sync", "light", 1050),
+        ("request-suggestion", "dark", 1050),
+        ("environment-editor", "light", 1050),
+    ]
 elif mode == "--selectors":
     states = [state for state in states if state[0].startswith("selector-")]
 for state, theme, width in states:
     name = (
         {"response-passed": "workbench-dark", "empty": "welcome-light"}[state]
         if mode == "--screenshots"
-        else state if mode=="--services" else f"{state}-{theme}"
+        else {"settings-agents": "ai-agents", "settings-bob": "ai-bob"}.get(state, state)
+        if mode == "--services"
+        else f"{state}-{theme}"
     )
     target = destination / (name + ".png")
     subprocess.run(
@@ -121,7 +143,12 @@ for state, theme, width in states:
             *(["--ui-layout", "horizontal"] if state == "form" else []),
             *(["--ui-layout", "vertical"] if state in ("control-clicks","auth-collection") else []),
             *(["--ui-layout", "horizontal" if width == 1050 else "vertical"] if state == "checks-preview" else []),
-            *(["--ui-window-preview", "yes"] if mode in ("--screenshots","--services") else []),
+            *(
+                ["--ui-window-preview", "yes"]
+                if mode in ("--screenshots", "--services")
+                or state.startswith(("agent-", "settings-", "close-drafts", "delete-", "save-"))
+                else []
+            ),
             "--ui-snapshot",
             str(target),
         ],

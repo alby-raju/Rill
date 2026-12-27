@@ -24,7 +24,9 @@ enum RillPalette {
     static let canvas = Color(nsColor: .textBackgroundColor)
     static let surface = Color(nsColor: .controlBackgroundColor)
     static let line = Color.primary.opacity(0.10)
-    // Match both columns when the pre-Liquid Glass full-screen toolbar appears.
+    // The full-screen title bar and both workbench columns use one opaque backing.
+    static let chatDimming = 0.28
+    static let settingsDimming = 0.35
     static let chrome = Color(
         nsColor: NSColor(name: nil) { appearance in
             appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
@@ -134,18 +136,19 @@ struct RillGlassSurface: ViewModifier {
     }
 }
 
-/// Let NavigationSplitView and the toolbar use the system backdrop on macOS 26 and up.
+/// Native sidebar tint and behind-window materials diverge in full screen.
+/// Give the toolbar, window and navigation row the same appearance-aware color.
 extension View {
-    @ViewBuilder
-    func rillWindowChrome() -> some View {
-        if #available(macOS 26.0, *) {
-            toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
-        } else {
-            background(RillPalette.chrome.ignoresSafeArea(edges: .top))
-                .containerBackground(RillPalette.chrome, for: .window)
-                .toolbarBackground(RillPalette.chrome, for: .windowToolbar)
-                .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
-        }
+    func rillWindowChrome(expanded: Bool, settings: Bool) -> some View {
+        // macOS draws the toolbar above in-window overlays. Match the dimming of
+        // the content underneath, including Settings over an expanded chat.
+        let backdrop = RillPalette.chrome
+            .mix(with: .black, by: expanded ? RillPalette.chatDimming : 0, in: .device)
+            .mix(with: .black, by: settings ? RillPalette.settingsDimming : 0, in: .device)
+        return background(RillPalette.chrome.ignoresSafeArea(edges: .top))
+            .containerBackground(RillPalette.chrome, for: .window)
+            .toolbarBackground(backdrop, for: .windowToolbar)
+            .toolbarBackgroundVisibility(.visible, for: .windowToolbar)
     }
 }
 
@@ -631,6 +634,7 @@ extension View {
             background {
                 if RillPreview.checkingControls || RillPreview.checkingLayout
                     || RillPreview.checkingClipboard || RillPreview.checkingTools
+                    || RillPreview.checkingAgentNavigation || RillPreview.checkingDeviceChat
                 {
                     ControlProbe(name: name)
                 }

@@ -50,7 +50,7 @@ struct EnvironmentTable: View {
         let dialog = NSAlert()
         dialog.messageText = "Rename \(name) across this workspace?"
         dialog.informativeText =
-            "Renames definitions and references in saved requests, profiles and open drafts. History and foreign scripts stay unchanged."
+            "Renames definitions and references in environments, requests and profiles. History and foreign scripts stay unchanged."
         let input = NSTextField(string: name)
         input.frame = NSRect(x: 0, y: 0, width: 300, height: 24)
         dialog.accessoryView = input

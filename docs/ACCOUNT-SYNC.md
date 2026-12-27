@@ -14,7 +14,7 @@ Start with a small test collection. The server operator receives the account key
 
 1. On the first Mac choose **File → Account Sync…**. Enter the server address and a space name such as `team-demo`. Use 1–64 ASCII letters, digits, underscores or hyphens.
 2. Choose **Create with invitation**, enter the invitation and create the account. Save the one-time key. Signing in leaves workspace content on your Mac.
-3. Save your drafts. Select one test collection. Choose **Check for changes**, review the JSON and confirm **Publish selection**. This replaces the entire selection in that remote space.
+3. Select one test collection. Choose **Check for changes**, review the JSON and confirm **Publish selection**. This replaces the entire selection in that remote space.
 4. On the second Mac open **File → Account Sync…**. Choose **Sign in** with the same server address, space and account key. Use the key you saved in step 2. The invitation creates new accounts.
 5. **Check for changes** and review the incoming request names. Import the selection. Rill adds linked copies with new local identifiers. Open a copied request and check the URL. Nothing runs when you import.
 
@@ -24,7 +24,7 @@ Each local workspace keeps its own connection and selection. In a browser, open 
 
 | Included when selected | Stays on the device |
 | --- | --- |
-| Saved collections and individual unfiled requests | Unsaved drafts, response history, hooks and schema snapshots |
+| Saved collections and individual unfiled requests | Recovery checkpoints, pending edits, response history, hooks and schema snapshots |
 | Environments with **Local only** off. Include parents for inherited definitions. | Local-only environments, marked values, Keychain credentials, authentication and TLS profiles |
 | File placeholders | File bytes. Select the files again on the other device. |
 
@@ -32,8 +32,8 @@ Review ordinary URLs, fields, tests, bodies and alternate values for private tex
 
 ## Update and recover safely
 
-- **Manual transfer.** Save edits, choose **Check for changes** and review which copy will change. Continue editing locally if the server is offline.
-- **Automatic transfer.** Enable this after a first transfer. The active workspace can publish future saved changes, including new requests in selected collections, and receive unambiguous updates. Pending drafts, active sends, unavailable storage or a changed selection can pause it. Review the status in **Account Sync**.
+- **Manual transfer.** Workbench saves request edits automatically on your Mac. Resolve any save errors, choose **Check for changes** and review which copy will change. Continue editing locally if the server is offline.
+- **Automatic transfer.** Enable this after a first transfer. Once enabled, the active workspace can publish automatically saved changes, including new requests in selected collections, and receive unambiguous updates. Pending drafts, active sends, unavailable storage or a changed selection can pause it. Review the status in **Account Sync**.
 - **Conflicts.** If both sides changed, choose **Keep both copies** to retain local items and link the incoming copy. Compare them before publishing again. Rill also protects private settings that replacement would discard.
 - **Recovery.** On Mac, **Show recovery copies** opens local backups made before replacement. Use **Restore Backup** in a separate space to inspect one safely.
 - **Disconnect.** **Sign out** removes the local connection and its Keychain entry. Local and server copies remain. **Delete account** erases every remote space and invalidates the key on every device. Local copies and operator backups remain.
