@@ -88,11 +88,6 @@ extension Arguments {
             }
             return
         }
-        if ["history-diff", "sse", "ws", "grpc"].contains(command),
-            flags.isSuperset(of: ["json", "show-messages"])
-        {
-            throw CLIError.usage("Choose --json or --show-messages.")
-        }
         switch command {
         case "init": try allow(0, [], ["json"])
         case "list", "openapi-list": try allow(0, [], ["json"])
@@ -151,6 +146,27 @@ extension Arguments {
                     "Choose one schema and one message input. --proto-include requires --proto.")
             }
         default: break  // Dedicated commands validate their own full option sets.
+        }
+        if command == "graphql" || command == "grpc" {
+            guard let path = value("output") else {
+                if flags.contains("overwrite") {
+                    throw CLIError.usage("--overwrite requires --output.")
+                }
+                return
+            }
+            try validateRunOutputTypes()
+            let destination = try outputDestination(path)
+            let inputs =
+                [workspaceURL]
+                + ["query-file", "proto", "descriptor", "data-file"].compactMap { key in
+                    value(key).map { URL(fileURLWithPath: $0) }
+                }
+            guard
+                !Self.aliasesInput(destination, among: inputs.map { $0.resolvingSymlinksInPath() })
+            else {
+                throw CLIError.usage(
+                    "Keep --output separate from the workspace and protocol inputs.")
+            }
         }
     }
 

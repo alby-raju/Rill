@@ -310,21 +310,7 @@ extension RillCLI {
             try args.write(try RunSnapshotFile.encode(report), to: output)
         }
         if args.flags.contains("github-annotations") && !args.quiet { try annotations(report) }
-        if let output = args.value("output") {
-            guard let body = report.outcomes.last(where: { $0.status != nil })?.retainedBody else {
-                try? FileHandle.standardError.write(
-                    contentsOf: Data(
-                        "Raw response export unavailable: the last response was not retained. No raw output written.\n"
-                            .utf8))
-                if !report.passed,
-                    let tls = report.outcomes.last(where: { $0.state == .failed })?.tlsFailure
-                {
-                    throw tls
-                }
-                throw CLIError.runtime
-            }
-            try args.write(body, to: output)
-        }
+        try exportLastResponse(report, arguments: args)
         if args.flags.contains("json") {
             struct Summary: Encodable {
                 let schemaVersion = 1
@@ -419,6 +405,24 @@ extension RillCLI {
             .usage(
                 "Selection is missing, ambiguous or the wrong type. Each segment must identify one folder or final request. No requests sent. Path omitted."
             )
+        }
+    }
+
+    static func exportLastResponse(_ report: RunReport, arguments args: Arguments) throws {
+        if let output = args.value("output") {
+            guard let body = report.outcomes.last(where: { $0.status != nil })?.retainedBody else {
+                try? FileHandle.standardError.write(
+                    contentsOf: Data(
+                        "Raw response export unavailable: the last response was not retained. No raw output written.\n"
+                            .utf8))
+                if !report.passed,
+                    let tls = report.outcomes.last(where: { $0.state == .failed })?.tlsFailure
+                {
+                    throw tls
+                }
+                throw CLIError.runtime
+            }
+            try args.write(body, to: output)
         }
     }
 

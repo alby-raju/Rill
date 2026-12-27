@@ -579,7 +579,7 @@ let usage = """
       --color auto|always|never (default auto; respects NO_COLOR).
       --report FILE --report-format json|markdown|junit|html|ndjson --allure DIRECTORY
       --output FILE explicitly exports raw response data; it may contain secrets.
-    Protocols: --header name:value (repeatable), --metadata name:value (gRPC), --timeout SECONDS
+    Protocols: --timeout SECONDS, --header name:value (GraphQL, SSE, WS), --metadata name:value (gRPC)
       --proto-include DIRECTORY supplies additional local compiler imports (repeatable).
       --show-messages explicitly prints transient stream messages; default output is counts/status.
     General: --quiet --overwrite --help --version

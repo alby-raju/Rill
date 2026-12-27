@@ -245,7 +245,37 @@ def verify(cli, folder, server, calls, waiting, release):
     before = len(calls)
     run("run-request", "Unchecked", *workspace, "--endpoint", server, code=2)
     run("run-collection", "Sample", *workspace, *target, "--header", "X-Test: ignored", code=2)
-    check(len(calls) == before, "unsupported saved options sent traffic")
+    run(
+        "graphql",
+        *workspace,
+        "--endpoint",
+        server,
+        "--query-file",
+        source,
+        "--output",
+        source,
+        "--overwrite",
+        code=2,
+    )
+    run(
+        "grpc",
+        *workspace,
+        "--endpoint",
+        server,
+        "--method",
+        "api/Op",
+        "--data-file",
+        source,
+        "--output",
+        source,
+        "--overwrite",
+        code=2,
+    )
+    run("ws", *workspace, "--endpoint", server.replace("http:", "ws:"), "--wait", "invalid", code=2)
+    check(
+        source.read_bytes() == original and len(calls) == before,
+        "invalid options modified inputs or sent traffic",
+    )
     for args in [
         ["run-request", "Unchecked", *workspace],
         ["run-collection", "Sample", *workspace],

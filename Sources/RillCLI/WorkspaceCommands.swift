@@ -76,8 +76,9 @@ extension RillCLI {
             let target: RunReproduction.Target
             if args.command == "run-request" || args.command == "contract-check" {
                 let request = try args.request(args.operand(), in: workspace)
-                if args.command == "contract-check", request.apiLink == nil {
-                    throw CLIError.usage("Select a contract-linked request.")
+                if args.command == "contract-check", request.apiLink?.checkContract != true {
+                    throw CLIError.usage(
+                        "Select a contract-linked request with contract checks enabled.")
                 }
                 requests = [request]
                 runTitle = request.name
@@ -123,9 +124,7 @@ extension RillCLI {
             }
             reproduction.reviewTLS = args.flags.contains("allow-insecure")
             try await reports(report, arguments: args, reproduction: reproduction)
-            if let output = args.value("output"), let body = report.outcomes.last?.retainedBody {
-                try args.write(body, to: output)
-            }
+            try exportLastResponse(report, arguments: args)
             if args.flags.contains("json") {
                 try args.json([
                     "passed": report.passed, "cancelled": report.cancelled,

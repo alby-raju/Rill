@@ -166,6 +166,8 @@ extension RillCLI {
                 onEvent: { await ledger.event($0, show: show) })
             try args.json(await ledger.summary())
         case "ws":
+            let wait = try args.seconds("wait", default: 1)
+            let message = try args.value("send").map(resolve)
             let socket = WebSocketClient()
             let ledger = ProtocolLedger()
             do {
@@ -173,10 +175,8 @@ extension RillCLI {
                     request, environment: environment, profiles: workspace.authProfiles ?? [],
                     secrets: secrets, tlsProfiles: workspace.tlsProfiles ?? [],
                     onRecord: { await ledger.add($0, show: show) })
-                if let message = args.value("send") {
-                    try await socket.send(text: resolve(message))
-                }
-                try await Task.sleep(for: .seconds(args.seconds("wait", default: 1)))
+                if let message { try await socket.send(text: message) }
+                try await Task.sleep(for: .seconds(wait))
                 await socket.stop()
                 try args.json(await ledger.summary())
                 if await ledger.failed() { throw CLIError.runtime }
@@ -198,6 +198,10 @@ extension RillCLI {
                 field.value = try resolve(field.value)
                 return field
             }
+            let name = try args.required("method").trimmingCharacters(
+                in: CharacterSet(charactersIn: "/"))
+            guard !name.isEmpty else { throw CLIError.usage("Specify a gRPC --method.") }
+            let message = try resolve(args.body())
             let schema: ProtobufSchema
             if let path = args.value("descriptor") {
                 schema = try ProtobufSchema(
@@ -212,12 +216,10 @@ extension RillCLI {
             } else {
                 schema = try await GRPCReflection.discover(config)
             }
-            let name = try args.required("method").trimmingCharacters(
-                in: CharacterSet(charactersIn: "/"))
             guard let method = schema.methods.first(where: { $0.id == name }) else {
                 throw CLIError.usage("Method is missing from loaded/reflected descriptors.")
             }
-            let body = try schema.encode(json: resolve(args.body()), message: method.inputType)
+            let body = try schema.encode(json: message, message: method.inputType)
             let session = GRPCSession()
             let ledger = ProtocolLedger()
             do {
