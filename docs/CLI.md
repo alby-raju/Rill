@@ -15,7 +15,7 @@ The command-line interface (CLI) lets you send requests and run API tests from T
 
 ## Installation and discovery
 
-Use **Apple menu → About This Mac** to check the macOS version and processor. Choose the matching [Rill download](https://github.com/alby-raju/Rill/releases) for Apple silicon (`arm64`) or Intel (`x86_64`). This guide covers Rill 1.0. Older previews lack some commands.
+Use **Apple menu → About This Mac** to check the macOS version and processor. Choose the matching [Rill 1.0.0 download](https://github.com/alby-raju/Rill/releases/tag/v1.0.0) for Apple silicon (`arm64`) or Intel (`x86_64`). This guide covers Rill 1.0. Older previews lack some commands.
 
 Open **Terminal** with Command-Space, type `Terminal` and press Return. Choose **one** setup below. Paste each block and press Return. The first command previews the install. The second creates a link named `rill` in your personal `~/.local/bin` folder.
 

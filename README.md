@@ -1,21 +1,23 @@
-# Rill
+# <img src="web/icon.svg" width="36" alt=""> Rill
 
-Send a request, run a collection or check how an API handles repeated traffic. You can try a local server in **Workbench** or **Terminal** without an account. For help understanding, editing and testing requests, open **Ask Rill** in the Mac app.
+**An API workbench for Mac and Terminal.** Build a request, inspect a response and run a collection from the same local workspace. Try a mock API on your Mac without an account.
 
-## Install Rill 1.0
+[First request](docs/wiki/Workbench-Quick-Start.md) · [CLI walkthrough](docs/CLI.md) · [Ask Rill](docs/ASK-RILL.md) · [What's new](CHANGELOG.md) · [Wiki](https://github.com/alby-raju/Rill/wiki)
 
-Requires **macOS 15 or later**. Open **Apple menu → About This Mac** and look for **Chip** or **Processor**.
+## Download Rill 1.0.0
 
-| Your Mac | App with CLI | CLI alone |
+Requires **macOS 15 or later**. In **Apple menu → About This Mac**, look for **Chip** or **Processor**. The app includes the CLI.
+
+| Your Mac | Signed and notarized app | Standalone CLI |
 | --- | --- | --- |
-| Apple chip, such as M1 or M4 | [Download DMG](https://github.com/alby-raju/Rill/releases/download/v1.0.0/Rill-1.0.0-arm64.dmg) | [Download ZIP](https://github.com/alby-raju/Rill/releases/download/v1.0.0/RillCLI-1.0.0-arm64.zip) |
-| Intel processor | [Download DMG](https://github.com/alby-raju/Rill/releases/download/v1.0.0/Rill-1.0.0-x86_64.dmg) | [Download ZIP](https://github.com/alby-raju/Rill/releases/download/v1.0.0/RillCLI-1.0.0-x86_64.zip) |
+| Apple silicon (M series) | [Download Apple silicon DMG](https://github.com/alby-raju/Rill/releases/download/v1.0.0/Rill-1.0.0-arm64.dmg) | [arm64 ZIP](https://github.com/alby-raju/Rill/releases/download/v1.0.0/RillCLI-1.0.0-arm64.zip) |
+| Intel | [Download Intel DMG](https://github.com/alby-raju/Rill/releases/download/v1.0.0/Rill-1.0.0-x86_64.dmg) | [x86_64 ZIP](https://github.com/alby-raju/Rill/releases/download/v1.0.0/RillCLI-1.0.0-x86_64.zip) |
 
-For the app, open the DMG, drag **Rill** to **Applications** and open it there. For Terminal, follow [CLI setup](docs/CLI.md#installation-and-discovery). The DMG already includes the command. [Release notes and checksums](https://github.com/alby-raju/Rill/releases/tag/v1.0.0)
+Open the disk image, drag **Rill** to **Applications**, then open it there. macOS may ask you to [confirm the first launch](https://support.apple.com/en-us/102445). Keep Gatekeeper enabled. If you see a security warning, check the [release and checksums](https://github.com/alby-raju/Rill/releases/tag/v1.0.0) before continuing.
 
 ## Send your first request
 
-On the home screen, choose **New request** or **Import request**. **Library** opens saved collections and requests. **Browse all** opens the complete set of workspace tools.
+Click the wave logo to go Home. The grid below it opens **Workspace tools**. Use **Import request** for an existing command or follow these steps to start from scratch.
 
 1. Use a test URL you have permission to call, or [create a practice API on your Mac](docs/wiki/Workbench-Quick-Start.md).
 2. Choose **New request → Blank request**. Keep **GET** and paste the URL.
@@ -31,11 +33,16 @@ Try “What does this request do?” or “What should I check in the response?�
 
 To send the open request, choose **Test with AI** and press **Return**. Check the destination and request count, then choose **Approve & Run**. Ask a follow-up like “Why might that check have failed?”
 
+<details>
+<summary>See the Ask Rill workspace</summary>
+
 ![Ask Rill chat with a welcome wave and a message box for instructions and attachments](docs/images/agent-chat.png)
+
+</details>
 
 ## Use Terminal
 
-After [installing the command](docs/CLI.md), try a request or preview a collection. Replace the address and filename with yours.
+Follow the [CLI setup guide](docs/CLI.md#installation-and-discovery) for the app or ZIP. Replace the example address and filename with your own. The first command sends a request. The second previews a collection without sending it.
 
 ```sh
 rill request GET https://api.example.com/health

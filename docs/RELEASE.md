@@ -1,6 +1,6 @@
 # Distribution and release preparation
 
-Rill 1.0.0 (build 14) targets macOS 15 or later. Check [GitHub Releases](https://github.com/alby-raju/Rill/releases) for availability and the verification results for each download. Choose `arm64` for Apple silicon or `x86_64` for Intel.
+Rill 1.0.0 (build 14) targets macOS 15 or later. Use the [stable 1.0.0 downloads](https://github.com/alby-raju/Rill/releases/tag/v1.0.0) for installation and checksums. Choose `arm64` for Apple silicon or `x86_64` for Intel.
 
 | Package | Apple silicon example | Installation |
 |---|---|---|
@@ -105,7 +105,9 @@ python3 scripts/stable-release.py draft v1.0.0 --commit "$COMMIT" --team "$TEAM"
 
 The script rechecks both images and their sidecars. It assembles the standalone CLIs from the signed apps and includes their checksums and provenance, the verification kit, license, notices, dependency pins and `SHA256SUMS`. Omitting `--include-cli-and-kit` skips both CLI ZIPs and the kit. It verifies each uploaded digest against the local file. If interrupted, inspect the draft and preserve any partial outputs before retrying.
 
-Review the exact revision, notes, downloads and [standalone CLI results](TESTING.md#verify-the-standalone-release) before publishing. Publication freezes the assets and tag. Confirm the release is immutable and test update discovery, installation and rollback on both architectures. The updater depends on stable filenames, GitHub SHA-256 digests and a consistent Apple team.
+Review the exact revision, notes, downloads and [standalone CLI results](TESTING.md#verify-the-standalone-release) before publishing. Match both DMG and CLI filenames with the links in the [README](../README.md). Launch [Verify signed standalone CLI](../.github/workflows/verify-stable.yml) on the same main revision. Supply the team ID and, for each architecture, the ZIP, checksum and provenance asset IDs in that order, plus the reviewed ZIP SHA-256. Require both jobs to pass.
+
+Publication freezes the assets and tag. Confirm the release is immutable and test update discovery, installation and rollback on both architectures. The updater depends on stable filenames, GitHub SHA-256 digests and a consistent Apple team.
 
 ## Before a public release claim
 

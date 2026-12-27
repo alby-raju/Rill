@@ -5,7 +5,7 @@ Rill lets you send a request to an API and inspect the reply. The Mac app saves 
 ## Install the Mac app
 
 1. Check **Apple menu → About This Mac**. Rill requires macOS 15 or later.
-2. Open [Rill 1.0.0 downloads](https://github.com/alby-raju/Rill/releases/tag/v1.0.0). Under **Assets**, choose the signed `.dmg` for your Mac. Use `arm64` for an Apple chip or `x86_64` for an Intel processor.
+2. Download the signed and notarized Rill 1.0.0 disk image for [Apple silicon](https://github.com/alby-raju/Rill/releases/download/v1.0.0/Rill-1.0.0-arm64.dmg) or [Intel](https://github.com/alby-raju/Rill/releases/download/v1.0.0/Rill-1.0.0-x86_64.dmg).
 3. Open the disk image, drag **Rill** to **Applications**, then open it from there. The app includes the CLI.
 
 ## Pick a first task
