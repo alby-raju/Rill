@@ -103,6 +103,10 @@ For OAuth client-credentials UI testing use token endpoint `http://127.0.0.1:189
 
 ## Bodies, editors and persistence
 
+- Close all tabs. Check that the home screen fills the main pane, **Library** reopens the workspace, and **Browse all** opens the tools list. Verify the keyboard shortcuts for Find Request and Ask Rill with no tabs open.
+- Paste the local server URL with a port and repeated query fields. Compare the host, port, path and parameters in light and dark mode. Use ⌘L, edit a query value, undo it, then compare the actual request with the preview. Repeat in stacked and side-by-side layouts.
+- Send a request, select **Headers** on its response, switch to another request and return. Confirm **Body** opens. Select **Headers** again and resend. Confirm the new body appears and the divider stays put.
+
 - POST `/echo`, raw JSON: paste `materials/payload.json`, format, search, wrap, zoom, undo and send. Check Unicode and exact body bytes.
 - Form fields: `name=Rill demo`, `tag=one`, `tag=two`, plus a disabled field. Echo must show form Content-Type and only enabled values.
 - Multipart: add a text field and select `uploads/sample.txt` plus `uploads/sample.bin` through Rill's file picker. Inspect boundary/content-disposition and body size in the echo. Files are not automatically attached by import.

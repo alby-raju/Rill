@@ -2,14 +2,26 @@
 
 A **request** is a message you send to a server. Its **method** describes the action, its **URL** gives the destination and its **body** holds any data you send. A **response** includes a status code, headers and usually a body.
 
+The home screen fills the area beside the sidebar when all tabs are closed. Open **Library** to return to your requests, **Response history** to compare results or **Environments** to manage variables. **Browse all** opens the full tools list.
+
+![Home screen with request actions, Ask Rill and workspace shortcuts](images/welcome-light.png)
+
 ## Send a first request
 
 1. Start a [local health check](wiki/Workbench-Quick-Start.md#create-a-local-api) and copy its address. Everything runs on your Mac.
 2. Choose **New request → Blank request**. If prompted for a collection, choose **Unfiled**. Select **GET**, paste the address and add `/health`.
-3. Open **Preview**. Verify the address, including the port. Choose **Send** or press ⌘Return. Expect status **200** and body `{"ok":true}`.
+3. Check the live preview against the address, including the port. Choose **Send** or press ⌘Return. Expect status **200** and body `{"ok":true}`.
 4. In **Checks**, enter an expected status of `200`. Send again and look for a passing check. Rill saves the request automatically.
 
 If the server returns **404**, compare the method and path with the mock route. If the connection fails, check that the project is **Listening** and use its latest URL. Keep the mock running for the next exercise.
+
+## Read the URL and response
+
+Press ⌘L to focus the address. Try `http://127.0.0.1:8080/health?detail=full` to see how the scheme, host, port, path and query are distinguished. Colors leave the text intact. A long or complex URL, a request description or Increase Contrast can use plain text.
+
+Use the layout control to stack the panes or show them side by side. The same shades identify navigation, the request and the response in both layouts. A new response opens on **Body**. After inspecting **Headers** in request A, switch to B and back to A. A’s response reopens on **Body** if the session still holds it. Changing the request, environment or saved credentials clears its current response. **Response history** keeps earlier results within your retention settings.
+
+In **Workflow**, review the proposed assertion or capture before adding it. For example, a small JSON response containing `{"ok":true}` can suggest checking `$.ok` or capturing it as `isHealthy`. Adding a rule edits the saved request. Send again to run the check.
 
 ## Automatic saving
 
@@ -37,7 +49,7 @@ A collection groups requests you want to repeat together. The runner uses the sa
 4. Choose **Run selected targets**. Inspect the result for the health request. **Export results** saves a report. **Cancel** stops the remaining work.
 5. Return to **Local Mocks** and choose **Stop**. After restarting a project on port `0`, update saved addresses or [set a base URL variable](DESKTOP-EXCHANGE.md#variables-and-paths).
 
-**Use run-local cookies** lets a login carry over during that run. **Environment matrix** repeats a collection across selected environments. **Load test** sends repeated requests. Use only authorized test targets. For scripts and automation, see [CLI collection runs](CLI-COLLECTIONS.md).
+**Use run-local cookies** lets a login carry over during that run. **Environment matrix** repeats a collection across selected environments. **Load test** sends repeated requests. A sample without checks needs an HTTP 2xx response to pass. To test an expected error, add a status check for that error. Use only authorized test targets. For scripts and automation, see [CLI collection runs](CLI-COLLECTIONS.md).
 
 ## Find your tools
 
