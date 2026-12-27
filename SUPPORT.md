@@ -1,5 +1,9 @@
 # Getting help
 
+**[Report a bug](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml)** · **[Request an enhancement](https://github.com/alby-raju/Rill/issues/new?template=feature_request.yml)** · [Ask a question](https://github.com/alby-raju/Rill/discussions/categories/q-a)
+
+Issues are public. [Report vulnerabilities privately](https://github.com/alby-raju/Rill/security/advisories/new) or follow the [security policy](SECURITY.md).
+
 ## Find the right guide
 
 Rill 1.0.0 targets macOS 15 and later on Apple silicon. Check [Releases](https://github.com/alby-raju/Rill/releases) for available files. Use [installation and discovery](docs/CLI.md#installation-and-discovery) for both the app and the standalone CLI.
@@ -16,13 +20,11 @@ Rill 1.0.0 targets macOS 15 and later on Apple silicon. Check [Releases](https:/
 
 ## Ask the community
 
-Use [Q&A Discussions](https://github.com/alby-raju/Rill/discussions/categories/q-a) for usage questions and mark a helpful answer when your question is resolved. Explore larger proposals in [Ideas](https://github.com/alby-raju/Rill/discussions/categories/ideas), and share synthetic workflows in [Show and tell](https://github.com/alby-raju/Rill/discussions/categories/show-and-tell). Announcements contain maintainer updates; General and Polls are available for broader community conversations.
-
-Use [GitHub Issues](https://github.com/alby-raju/Rill/issues) for reproducible bugs and focused feature requests. Search existing issues first. Security reports follow [SECURITY.md](SECURITY.md), not a public bug report.
+Use [Q&A](https://github.com/alby-raju/Rill/discussions/categories/q-a) for help, [Ideas](https://github.com/alby-raju/Rill/discussions/categories/ideas) for early proposals and [Show and tell](https://github.com/alby-raju/Rill/discussions/categories/show-and-tell) for examples with sample data. Mark a helpful answer when your question is resolved.
 
 ## Report a bug
 
-Include these details so others can reproduce the behavior.
+[Search existing reports](https://github.com/alby-raju/Rill/issues?q=is%3Aissue%20label%3Abug) first. If the problem is new, include enough detail to reproduce it.
 
 - Rill version/commit, macOS version, CPU architecture and installation method.
 - Exact steps, expected result and actual result, including whether it survives restart.
@@ -41,6 +43,8 @@ rill help run
 
 Summarize the relevant results. Remove usernames, local paths, hostnames and private URLs. Do not post environment dumps, terminal transcripts, raw HTTP bodies, comparison snapshots or private HTML diffs. For a slow interaction, describe when the delay occurs and how many tabs, requests or bytes are involved. Collect process samples only with explicit consent and keep raw samples private.
 
-Check [features and limits](docs/FEATURES.md) before relying on import, protocol, script or schema compatibility. A feature request should describe the workflow and expected outcome rather than assume another tool's implementation can be reused.
+## Request an enhancement
 
-Follow the [community conduct policy](docs/CODE_OF_CONDUCT.md). Maintainer availability varies; community channels do not provide a response-time or feature-delivery guarantee.
+Check [features and limits](docs/FEATURES.md) and [existing requests](https://github.com/alby-raju/Rill/issues?q=is%3Aissue%20label%3Aenhancement). Describe what takes extra work today and how the change would help. See the [feedback examples](CONTRIBUTING.md#what-makes-a-useful-report).
+
+Please follow the [community conduct policy](docs/CODE_OF_CONDUCT.md). Response times vary, and a request does not guarantee a release date.

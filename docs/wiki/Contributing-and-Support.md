@@ -1,23 +1,24 @@
 # Get help or contribute
 
+Everyone can ask a question, report a bug or suggest an improvement. Only invited collaborators can open pull requests.
+
+| I want to… | Where to go |
+| --- | --- |
+| Get help using Rill | [Ask a question](https://github.com/alby-raju/Rill/discussions/categories/q-a) |
+| Report something that went wrong | [Report a bug](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml) |
+| Suggest a specific improvement | [Request an enhancement](https://github.com/alby-raju/Rill/issues/new?template=feature_request.yml) |
+| Explore a new idea | [Discuss an idea](https://github.com/alby-raju/Rill/discussions/categories/ideas) |
+
+**Issues and discussions are public.** Use sample data. Remove credentials, private URLs and personal information from screenshots and diagnostics. [Report security vulnerabilities privately](https://github.com/alby-raju/Rill/security/advisories/new) or follow the [security policy](https://github.com/alby-raju/Rill/blob/main/SECURITY.md).
+
 ## Find an answer
 
-In the Mac app, choose **Help → Rill Offline Help**. In Terminal, use `rill --help`. Check the [supported features](https://github.com/alby-raju/Rill/blob/main/docs/FEATURES.md) or ask a question in [Discussions](https://github.com/alby-raju/Rill/discussions).
+In the Mac app, choose **Help → Rill Offline Help**. In Terminal, run `rill --help`. For common problems, try the [support guide](https://github.com/alby-raju/Rill/blob/main/SUPPORT.md) or [search existing issues](https://github.com/alby-raju/Rill/issues?q=is%3Aissue).
 
-## Report a problem
+## Share a useful example
 
-For a suspected vulnerability, follow the [private security reporting instructions](https://github.com/alby-raju/Rill/blob/main/SECURITY.md). Keep security reports out of public issues.
+For a bug, include the version from **Rill → Copy Rill version** or `rill --version`, the steps you took and what you expected. A [local mock](https://github.com/alby-raju/Rill/wiki/Local-Mocks) can help others reproduce the problem.
 
-For other bugs, [search existing issues](https://github.com/alby-raju/Rill/issues) first. If you need a new report, include the following.
+For an enhancement, describe a task that takes extra work today and how you would like it to work. For a documentation correction, include the page link and the step that was confusing.
 
-- Rill version, macOS version and Mac chip. Use **Rill → Copy Rill version** or `rill --version`.
-- The smallest steps that reproduce the problem. A [local mock](https://github.com/alby-raju/Rill/wiki/Local-Mocks) helps others try it.
-- The result you expected and the message or status you received.
-
-Inspect screenshots and files from **Help → Export Support Diagnostics…** before sharing. Remove credentials, private URLs, identifiers, certificates, keys and real request or response data. See the [support guide](https://github.com/alby-raju/Rill/blob/main/SUPPORT.md).
-
-## Contribute
-
-Start with the [contributor guide](https://github.com/alby-raju/Rill/blob/main/CONTRIBUTING.md) and [code of conduct](https://github.com/alby-raju/Rill/blob/main/docs/CODE_OF_CONDUCT.md). The [architecture](https://github.com/alby-raju/Rill/blob/main/docs/ARCHITECTURE.md) and [test guide](https://github.com/alby-raju/Rill/blob/main/docs/TESTING.md) explain how the app and CLI work together.
-
-To improve a Wiki page, edit its [reviewed source](https://github.com/alby-raju/Rill/blob/main/docs/wiki/README.md) in the main repository. For feature ideas, check the [roadmap](https://github.com/alby-raju/Rill/wiki/Roadmap) first.
+The [contribution guide](https://github.com/alby-raju/Rill/blob/main/CONTRIBUTING.md) includes examples and setup instructions for invited collaborators. Please follow the [code of conduct](https://github.com/alby-raju/Rill/blob/main/docs/CODE_OF_CONDUCT.md).

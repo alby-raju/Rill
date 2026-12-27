@@ -1,10 +1,45 @@
-# Contributing to Rill
+# <img src="web/icon.svg" width="36" alt=""> Contributing to Rill
 
-Rill is a native Swift/macOS API workbench. Small, focused contributions with clear behavior and validation are welcome.
+Everyone can report a bug, suggest an improvement or ask a question. **Only invited collaborators can open pull requests.**
 
-## Set up your Mac
+| Get in touch | What to share |
+| --- | --- |
+| **[Report a bug](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml)** | Steps we can repeat, what you expected and what happened. |
+| **[Request an enhancement](https://github.com/alby-raju/Rill/issues/new?template=feature_request.yml)** | A task you'd like to simplify or something you can't do yet. |
+| [Ask a question](https://github.com/alby-raju/Rill/discussions/categories/q-a) | What you're trying to do and where you got stuck. |
+| [Discuss an idea](https://github.com/alby-raju/Rill/discussions/categories/ideas) | An early proposal you'd like to explore with other users. |
 
-You need an Apple silicon Mac running macOS 15 or later, full Xcode 26.2+ with Swift 6.2.3+, Python 3, an OpenSSL command for disposable TLS fixtures, Git and enough disk space for SwiftPM's native dependencies. Select your Xcode installation for the current shell.
+[Search existing issues](https://github.com/alby-raju/Rill/issues?q=is%3Aissue) first. If someone has reported the same problem, add a new example or a missing detail to that thread.
+
+> [!IMPORTANT]
+> Issues and discussions are public. Use made-up data and remove tokens, private URLs and personal details from screenshots. [Report a vulnerability privately](https://github.com/alby-raju/Rill/security/advisories/new) or follow the [security policy](SECURITY.md).
+
+## What makes a useful report?
+
+**Bug example** · *The response search skips the first match*
+
+> In the Mac app, open a response with two lines containing `apple`. Search for `apple` from the top. I expected the first match to be selected, but the second one was selected.
+
+**Enhancement example** · *Compare the same request across two environments*
+
+> When I test a change, I switch between two tabs to compare staging and production. I'd like to see which response fields changed without copying either response into another tool.
+
+For a bug, choose **Rill → Copy Rill version** or run `rill --version`. Paste the version into the form. The [support guide](SUPPORT.md) explains how to share diagnostics safely.
+
+[Community conduct](docs/CODE_OF_CONDUCT.md) · [Roadmap](ROADMAP.md) · [Features and limits](docs/FEATURES.md)
+
+---
+
+## For invited collaborators
+
+Start from the latest `main` on a focused branch. Link the issue if there is one. Describe the change, its limits and how you checked it. Include a screenshot with sample data for visible changes. Follow the repository's required checks and review rules before merging.
+
+<details>
+<summary><strong>Set up your Mac</strong></summary>
+
+Use an Apple silicon Mac with macOS 15 or later, full Xcode 26.2 or later, Swift 6.2.3 or later, Python 3, Git and OpenSSL for local TLS tests. Leave room for SwiftPM's native dependencies.
+
+Open `Package.swift` in Xcode or run the app from the repository root.
 
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
@@ -12,7 +47,7 @@ swift build
 swift run Rill
 ```
 
-Alternatively open `Package.swift` in Xcode. To work on the CLI, use SwiftPM's reported output directory so the commands work across toolchains.
+For the CLI, use the output directory reported by SwiftPM.
 
 ```sh
 swift build --product RillCLI
@@ -22,64 +57,57 @@ RILL_BIN="$products/RillCLI" bash scripts/demo-cli.sh
 python3 scripts/verify-cli-team.py --cli "$products/RillCLI"
 ```
 
-The [demo](scripts/demo-cli.sh) ends with a deliberate authentication failure. The [team workflow checks](scripts/verify-cli-team.py) use temporary files and a local test server to exercise selection, retargeting, credentials, progress and installation. Keep [CLI examples](docs/CLI.md), built-in help and option validation in sync.
+The [demo](scripts/demo-cli.sh) ends with a deliberate authentication failure. The [team workflow checks](scripts/verify-cli-team.py) use temporary files and a local server. Keep [CLI examples](docs/CLI.md), built-in help and option validation in sync.
 
-Read [architecture](docs/ARCHITECTURE.md), [features and limits](docs/FEATURES.md) and [testing](docs/TESTING.md) before changing a shared engine or protocol adapter.
+</details>
 
-## Make a change
+<details>
+<summary><strong>Code style and architecture</strong></summary>
 
-1. Start from current `main` and create a feature branch.
-2. Keep the change focused. Explain the concrete problem, resulting behavior and relevant limits.
-3. Use RillCore for behavior shared by desktop and CLI; keep SwiftUI/AppKit code in the app target.
-4. Add behavior tests for meaningful success, failure, cancellation and resource-boundary changes. Documentation-only changes do not need artificial tests.
-5. Format first-party code, run the relevant checks, and update user-facing docs when behavior changes.
-6. Open a PR with a clear description and validation results. All required CI checks must pass. Maintainers apply the repository's configured review and merge rules.
+Keep shared app and CLI behavior in RillCore. Keep SwiftUI and AppKit in the app target. Read the [architecture guide](docs/ARCHITECTURE.md) before changing a shared engine or protocol adapter.
 
-Do not commit build output, personal workspaces, credentials, signing keys, certificates or raw process samples. Use synthetic fixtures and redacted reproduction steps. Keep the existing 122 capability IDs when refining tracked scope; [CAPABILITIES.csv](docs/CAPABILITIES.csv) retains requirements and immutable historical evidence without development-log clutter.
+Use four spaces and a 100-column target for Swift. Prefer descriptive names, focused types and explicit error handling. Follow `.swift-format` and `.editorconfig`.
 
-## Code style
-
-Swift uses four spaces and a 100-column target through `.swift-format`. Prefer one declaration/statement per line, descriptive names, small cohesive types and explicit failure handling. Let the formatter handle whitespace; do not manually compress declarations.
-
-Python uses Ruff's formatter and import checks (`requirements-dev.txt`, `ruff.toml`). C test support uses the bundled clang-format and `.clang-format`. Bash uses shfmt 3.14.1; the one zsh packaging script keeps its native syntax and is syntax-checked separately. `.editorconfig` covers other text files.
+Install shfmt 3.14.1 for Bash. The formatting script also uses Ruff for Python and clang-format for C test support. It checks the zsh packaging script separately.
 
 ```sh
 python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements-dev.txt
 export PATH="$PWD/.venv/bin:$PATH"
-# Install shfmt 3.14.1 using your preferred package manager or official release.
 bash scripts/format.sh
 bash scripts/format.sh --check
 ```
 
-Formatting tools are development dependencies, not app runtime requirements. Run formatters only on first-party source; never rewrite dependency checkouts or third-party license texts.
+Format only first-party code. Leave dependency checkouts and third-party license text untouched.
 
-## Validation
+</details>
 
-```sh
-bash scripts/test.sh
-python3 scripts/check-docs.py
-python3 scripts/collect-dependency-notices.py --check
-```
+<details>
+<summary><strong>Test and document a change</strong></summary>
 
-Use the fixture wrapper for a complete test run. A bare `swift test` can skip endpoint-dependent cases and is not a replacement for CI. See [testing](docs/TESTING.md) for focused tests, the manual kit, generated-client checks and visual diagnostics. Run `bash scripts/release-artifacts.sh` for changes that affect resources, native dependencies or distribution. Test both the app helper and the [standalone ZIP](docs/TESTING.md#verify-the-standalone-release) after relocation.
+| Change | Checks |
+| --- | --- |
+| Documentation | `python3 scripts/check-docs.py` |
+| App, CLI or shared behavior | `bash scripts/test.sh` and focused regression tests |
+| Dependencies | `python3 scripts/collect-dependency-notices.py --check` |
+| Resources, native dependencies or packaging | `bash scripts/release-artifacts.sh` and [relocated app and CLI checks](docs/TESTING.md#verify-the-standalone-release) |
 
-## Release preparation
+The test script starts local services that a bare `swift test` can skip. Cover success, failure, cancellation and resource limits where relevant. Protocol changes also need independent evidence from a real service. Record any manual checks still outstanding. See [testing and validation](docs/TESTING.md).
 
-Use `python3 scripts/stable-release.py plan v1.0.0` for an offline plan. The [release guide](docs/RELEASE.md#stable-distribution-for-the-updater) covers approval, checks on the exact main revision, Apple silicon builds, Developer ID and Apple notarization. Keep signing credentials on the signing Mac. Review the draft, app image, standalone CLI archive, verification kit and digests before publication. Published assets are immutable.
+Update user guidance when behavior changes. Preserve the 122 original IDs and historical evidence in [the capability checklist](docs/CAPABILITIES.csv).
 
-## Source, dependency and security policy
+</details>
 
-All Rill implementation, tests, fixtures and assets must be independently authored. Do not copy or translate proprietary office/reference code, test implementations, assets or runtime bundles. General requirements and public protocol specifications may guide fresh implementations.
+<details>
+<summary><strong>Source, dependencies and release safety</strong></summary>
 
-Before adding or upgrading a dependency, record official upstream/version/revision, license/notices, Swift/macOS/CPU support, dated advisory findings, bounds/error behavior, packaging and removal implications in [DEPENDENCIES.md](docs/DEPENDENCIES.md). Keep exact production pins and update `Package.resolved` and generated notices together. Never relax TLS, redaction, resource limits or trust boundaries merely to accommodate a library.
+- Author code, tests, fixtures and assets independently. Use public specifications. Never copy or translate proprietary implementations or assets.
+- Keep credentials, signing keys, certificates, personal workspaces, build products and raw process samples out of Git. Use synthetic fixtures.
+- Preserve TLS verification, redaction, resource limits and trust boundaries. Keep imported foreign scripts disabled. Document unsupported behavior explicitly.
+- Before changing a dependency, record its source, revision, license, platform support, advisory review, failure behavior, resource limits, packaging and removal implications in [the dependency review](docs/DEPENDENCIES.md). Update exact production pins, `Package.resolved` and generated notices together.
 
-Protocol work needs independent real-service evidence in addition to synthetic fixtures. Unsupported behavior must be explicit. Imported foreign scripts stay disabled; hooks and extensions must respect the published trust model.
+For a release, follow the [release guide](docs/RELEASE.md#stable-distribution-for-the-updater). Run checks on the exact main revision. Keep signing credentials on the signing Mac. Verify notarization, the app image, standalone CLI, verification kit and digests before publishing. Published assets are immutable.
 
-## License
+</details>
 
-Contributions are made under the project's [MIT License](LICENSE). Submit only material you have the right to contribute. Third-party code/assets require their own compatible license and retained attribution.
-
-## Community
-
-Read the [conduct policy](docs/CODE_OF_CONDUCT.md) before participating. Use [Discussions](https://github.com/alby-raju/Rill/discussions) for questions and early proposals; use focused issues and pull requests for agreed work. See [support](SUPPORT.md) for reporting routes and privacy expectations.
+Submit only work you have the right to share under the [MIT license](LICENSE). Retain attribution and compatible licenses for third-party material.
