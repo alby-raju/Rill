@@ -21,17 +21,12 @@ struct CertificateRetryView: View {
             .fixedSize(horizontal: false, vertical: true)
             Text("No redirects, saved exception or access to workspace cookies.")
                 .font(.callout).foregroundStyle(.secondary)
-            HStack(spacing: RillSpacing.controls) {
-                Spacer()
-                Button("Cancel", role: .cancel, action: cancel).keyboardShortcut(.cancelAction)
-                    .rillControlProbe("tls.retry.cancel")
-                Button(
-                    "Send once without verification", systemImage: "exclamationmark.shield",
-                    role: .destructive, action: sendOnce
-                )
-                .rillControlProbe("tls.retry.send")
+            RillToolFooter {
+                RillConfirmationActions(
+                    actionTitle: "Send once without verification", role: .destructive,
+                    cancel: cancel, confirm: sendOnce)
             }
-        }.padding(RillSpacing.sheet).frame(width: 480).rillToolControls()
+        }.rillDialogFrame()
     }
 }
 

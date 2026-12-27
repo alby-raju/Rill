@@ -349,6 +349,7 @@ private struct RillButtonResponse: ViewModifier {
 
 extension EnvironmentValues {
     @Entry var rillExpanded = false
+    @Entry var rillFooterSpacing: CGFloat = 12
 }
 
 /// Dropdown arrows track the open state without changing the trigger's measured bounds.
@@ -564,10 +565,11 @@ struct RillToolStart<Actions: View>: View {
 
 /// One baseline for actions shared by a tool's sidebar and detail pane.
 struct RillToolFooter<Actions: View>: View {
+    @SwiftUI.Environment(\.rillFooterSpacing) private var spacing
     @ViewBuilder var actions: () -> Actions
 
     var body: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: spacing) {
             Divider()
             HStack(spacing: RillSpacing.controls, content: actions).rillControls()
         }

@@ -221,12 +221,12 @@ struct RillUpdateView: View {
                         }
                         if discovery.recoveryID != nil {
                             Button("Restore previous app…") { confirmRecovery = true }
-                                .confirmationDialog(
-                                    "Switch back at the next clean quit? Your workspace will not be rolled back.",
-                                    isPresented: $confirmRecovery
-                                ) {
-                                    Button("Verify previous app") { discovery.prepare() }
-                                }
+                                .rillConfirmationDialog(
+                                    "Switch back at the next clean quit?",
+                                    message: "Your workspace will not be rolled back.",
+                                    icon: "arrow.uturn.backward", isPresented: $confirmRecovery,
+                                    actionTitle: "Verify previous app"
+                                ) { discovery.prepare() }
                         }
                     }
                 }
@@ -248,7 +248,6 @@ struct RillUpdateView: View {
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
-        }.padding(RillSpacing.sheet).frame(width: 480).rillToolControls().disabled(
-            discovery.installing)
+        }.rillDialogFrame().disabled(discovery.installing)
     }
 }

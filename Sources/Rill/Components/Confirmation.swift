@@ -8,25 +8,69 @@ struct RillConfirmation<Actions: View>: View {
     @ViewBuilder var actions: () -> Actions
 
     var body: some View {
-        VStack(alignment: .leading, spacing: RillSpacing.section) {
-            HStack(alignment: .top, spacing: 14) {
-                Image(systemName: icon)
-                    .font(.system(size: 18, weight: .medium))
-                    .foregroundStyle(icon == "trash" ? RillPalette.destructive : RillPalette.info)
-                    .frame(width: 44, height: 44)
-                    .modifier(RillGlassSurface(cornerRadius: 14))
-                    .accessibilityHidden(true)
-                VStack(alignment: .leading, spacing: 6) {
+        let tint = icon == "trash" ? RillPalette.destructive : RillPalette.info
+        HStack(alignment: .top, spacing: RillSpacing.section) {
+            Image(systemName: icon)
+                .font(.system(size: 19, weight: .medium))
+                .foregroundStyle(tint)
+                .frame(width: 44, height: 44)
+                .background(tint.opacity(0.11), in: RoundedRectangle(cornerRadius: 13))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: RillSpacing.sheet) {
+                VStack(alignment: .leading, spacing: RillSpacing.controls) {
                     Text(verbatim: title).font(.title2.weight(.semibold))
                         .lineLimit(3).truncationMode(.middle).help(title)
                         .accessibilityAddTraits(.isHeader)
-                    Text(verbatim: message).foregroundStyle(.secondary).lineSpacing(2)
+                    Text(verbatim: message).foregroundStyle(.secondary).lineSpacing(3)
                 }
                 .fixedSize(horizontal: false, vertical: true)
+                .rillControlProbe("confirmation.text")
+                RillToolFooter(actions: actions)
+                    .rillControlProbe("confirmation.footer")
             }
-            RillToolFooter(actions: actions)
         }
-        .padding(RillSpacing.sheet).frame(width: 460).rillToolControls()
+        .rillDialogFrame()
+    }
+}
+
+/// The heading owns the symbol. Keep short labels balanced and allow longer actions to grow.
+struct RillConfirmationActions: View {
+    let actionTitle: String
+    let role: ButtonRole?
+    let cancel: () -> Void
+    let confirm: () -> Void
+
+    var body: some View {
+        Spacer()
+        Button(role: .cancel, action: cancel) {
+            Text("Cancel").frame(minWidth: 96)
+        }
+        .keyboardShortcut(.cancelAction)
+        .rillControlProbe("confirmation.cancel")
+        Button(role: role, action: confirm) {
+            Text(actionTitle).frame(minWidth: 96)
+        }
+        .rillControlProbe("confirmation.accept")
+    }
+}
+
+/// Present a two-action decision using the same layout as the workbench prompts.
+extension View {
+    func rillConfirmationDialog(
+        _ title: String, message: String, icon: String, isPresented: Binding<Bool>,
+        actionTitle: String, role: ButtonRole? = nil, action: @escaping () -> Void
+    ) -> some View {
+        sheet(isPresented: isPresented) {
+            RillConfirmation(title: title, message: message, icon: icon) {
+                RillConfirmationActions(
+                    actionTitle: actionTitle, role: role,
+                    cancel: { isPresented.wrappedValue = false }
+                ) {
+                    isPresented.wrappedValue = false
+                    action()
+                }
+            }
+        }
     }
 }
 
@@ -39,15 +83,12 @@ struct RillDeleteConfirmation: View {
 
     var body: some View {
         RillConfirmation(title: title, message: message, icon: "trash") {
-            Spacer()
-            Button("Cancel", role: .cancel) { dismiss() }
-                .keyboardShortcut(.cancelAction)
-                .rillControlProbe("delete.cancel")
-            Button(actionTitle, systemImage: "trash", role: .destructive) {
+            RillConfirmationActions(
+                actionTitle: actionTitle, role: .destructive, cancel: { dismiss() }
+            ) {
                 dismiss()
                 confirm()
             }
-            .rillControlProbe("delete.confirm")
         }
     }
 }
