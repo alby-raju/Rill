@@ -43,6 +43,8 @@ states = [
     ("tls-profiles", "light", 1050),
     ("control-sizes", "light", 1050),
     ("control-clicks", "dark", 1440),
+    ("rail-actions", "dark", 1440),
+    ("rail-actions", "light", 1050),
     ("checks-preview", "dark", 1440),
     ("checks-preview", "light", 1050),
     ("response-copy", "dark", 1440),
@@ -142,7 +144,7 @@ for state, theme, width in states:
             "700" if state.startswith("selector-") else "750" if mode == "--services" else "920",
             *(["--ui-layout", "horizontal"] if state == "form" else []),
             *(["--ui-layout", "vertical"] if state in ("control-clicks","auth-collection") else []),
-            *(["--ui-layout", "horizontal" if width == 1050 else "vertical"] if state == "checks-preview" else []),
+            *(["--ui-layout", "horizontal" if width == 1050 else "vertical"] if state in ("checks-preview", "rail-actions") else []),
             *(
                 ["--ui-window-preview", "yes"]
                 if mode in ("--screenshots", "--services")

@@ -39,23 +39,10 @@ struct WorkbenchView: View {
     @ViewState private var collapsedSearchCollections: Set<UUID> = []
     @AppStorage("requestLayout") private var requestLayout = "automatic"
     var body: some View {
-        NavigationSplitView {
-            sidebar.onChange(of: store.search) { _, _ in collapsedSearchCollections.removeAll() }
-                .onChange(of: visibleRequestIDs) { _, ids in selectedRows.formIntersection(ids) }
-                .onChange(of: store.selection, initial: true) { _, id in
-                    guard let id, store.selected != nil else {
-                        selectedRows.removeAll()
-                        return
-                    }
-                    if !selectedRows.contains(id) { selectedRows = [id] }
-                }
-                .navigationSplitViewColumnWidth(min: 220, ideal: 250, max: 360)
-                .background(SplitAutosave(name: "rill.sidebar", vertical: true))
-        } detail: {
-            GeometryReader { viewport in
-                detail(
-                    inlineRequestTabs: viewport.size.width >= 935 && store.selected != nil)
-            }
+        HStack(spacing: 0) {
+            WorkbenchRail()
+            Divider()
+            columns
         }
         #if DEBUG
             .onReceive(RillPreview.selectors) { selector = $0 }
@@ -170,19 +157,40 @@ struct WorkbenchView: View {
             Text(store.error ?? "")
         }
     }
+    private var columns: some View {
+        NavigationSplitView {
+            sidebar.onChange(of: store.search) { _, _ in collapsedSearchCollections.removeAll() }
+                .onChange(of: visibleRequestIDs) { _, ids in selectedRows.formIntersection(ids) }
+                .onChange(of: store.selection, initial: true) { _, id in
+                    if id == nil { selector = nil }
+                    guard let id, store.selected != nil else {
+                        selectedRows.removeAll()
+                        return
+                    }
+                    if !selectedRows.contains(id) { selectedRows = [id] }
+                }
+                .navigationSplitViewColumnWidth(min: 220, ideal: 242, max: 360)
+                .background(SplitAutosave(name: "rill.sidebar", vertical: true))
+        } detail: {
+            GeometryReader { viewport in
+                detail(
+                    inlineRequestTabs: viewport.size.width >= 875 && store.selected != nil)
+            }
+            .frame(minWidth: 730)
+        }
+    }
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 10) {
-                Image(systemName: "water.waves").font(.system(size: 25, weight: .bold))
-                    .foregroundStyle(accent)
-                Text("rill").font(.system(size: 30, weight: .bold, design: .rounded))
-                Spacer()
-                Text("API STUDIO").font(.system(size: 9, weight: .bold, design: .monospaced))
-                    .foregroundStyle(.secondary)
-            }.padding(.horizontal, 18).padding(.top, 18).padding(.bottom, 22)
-            if store.allowsLocalSpaces {
-                LocalSpacesMenu().padding(.horizontal, 14).padding(.bottom, 8)
+            Group {
+                if store.allowsLocalSpaces {
+                    LocalSpacesMenu()
+                } else {
+                    Text(store.workspace.name ?? "Rill")
+                        .font(.system(size: 18, weight: .semibold, design: .rounded))
+                        .frame(height: RillControlSize.standard.height)
+                }
             }
+            .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 10)
             HStack(spacing: RillSpacing.controls) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Find a request", text: $store.search).textFieldStyle(.plain)
@@ -284,15 +292,7 @@ struct WorkbenchView: View {
                 }.padding(.horizontal, 12).padding(.vertical, 6)
             }
             Divider()
-            VStack(spacing: 6) {
-                NewRequestControl(emphasis: .secondary)
-                Button {
-                    store.showToolBrowser = true
-                } label: {
-                    Label("Workspace tools", systemImage: "square.grid.2x2")
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }.buttonStyle(RillButtonStyle(emphasis: .quiet))
-            }.padding(12)
+            NewRequestControl(emphasis: .secondary).padding(12)
         }
         .background { RillPalette.chrome.ignoresSafeArea(edges: .top) }
     }
@@ -442,7 +442,7 @@ struct WorkbenchView: View {
         VStack(spacing: 0) {
             if store.selection != nil || !store.editor.openTabs.isEmpty {
                 VStack(spacing: 0) {
-                    topbar(inlineRequestTabs: inlineRequestTabs)
+                    if store.selection != nil { topbar(inlineRequestTabs: inlineRequestTabs) }
                     if !inlineRequestTabs && !store.editor.openTabs.isEmpty {
                         if let request = store.selected {
                             requestTabs(request).padding(.trailing, 16).padding(.bottom, 6)
@@ -684,20 +684,6 @@ struct WorkbenchView: View {
             }
             Spacer()
             AskRillButton { store.openAgentChat() }
-            Button {
-                store.showHistory = true
-            } label: {
-                Image(systemName: "clock.arrow.circlepath")
-            }
-            .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .icon))
-            .help("Response history").accessibilityLabel("Response history")
-            Button {
-                store.showCookies = true
-            } label: {
-                Image(systemName: "tray.full")
-            }
-            .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .icon))
-            .help("Cookie Manager").accessibilityLabel("Cookie Manager")
             Divider().frame(height: 20)
             EnvironmentSwitcher { selector = selector == .environment ? nil : .environment }
                 .environment(\.rillExpanded, selector == .environment)

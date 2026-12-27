@@ -8,12 +8,12 @@ enum RillPalette {
                 ? NSColor(red: 0.34, green: 0.82, blue: 0.70, alpha: 1)
                 : NSColor(red: 0.04, green: 0.40, blue: 0.33, alpha: 1)
         })
-    // Keep the stronger mint for primary actions, status and HTTP method colors.
+    // Keep secondary controls quiet so mint identifies actions and selections.
     static let info = Color(
         nsColor: NSColor(name: nil) { appearance in
             appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-                ? NSColor(srgbRed: 0.60, green: 0.73, blue: 0.98, alpha: 1)
-                : NSColor(srgbRed: 0.21, green: 0.35, blue: 0.64, alpha: 1)
+                ? NSColor(srgbRed: 0.68, green: 0.76, blue: 0.74, alpha: 1)
+                : NSColor(srgbRed: 0.24, green: 0.35, blue: 0.33, alpha: 1)
         })
     static let destructive = Color(
         nsColor: NSColor(name: nil) { appearance in
@@ -27,24 +27,19 @@ enum RillPalette {
     // The full-screen title bar and both workbench columns use one opaque backing.
     static let chatDimming = 0.28
     static let settingsDimming = 0.35
-    // Give each task a stable tone. Rotating the split never swaps their colors.
-    static let chrome = workbenchTone(
-        dark: (0.086, 0.090, 0.102), light: (0.929, 0.937, 0.949))
-    static let request = workbenchTone(
-        dark: (0.119, 0.125, 0.141), light: (0.968, 0.973, 0.981))
-    static let response = workbenchTone(
-        dark: (0.151, 0.161, 0.181), light: (1, 1, 1))
+    // Keep the original charcoal editor. The other surfaces differ only in luminosity.
+    static let chrome = workbenchTone(dark: 0.098, light: 0.945)
+    static let request = workbenchTone(dark: 0.12, light: 0.978)
+    static let response = workbenchTone(dark: 0.145, light: 1)
 
-    private static func workbenchTone(
-        dark: (CGFloat, CGFloat, CGFloat), light: (CGFloat, CGFloat, CGFloat)
-    ) -> Color {
-        Color(nsColor: RillSyntax.adaptive(dark: dark, light: light))
+    private static func workbenchTone(dark: CGFloat, light: CGFloat) -> Color {
+        Color(nsColor: RillSyntax.adaptive(dark: (dark, dark, dark), light: (light, light, light)))
     }
 }
 
 /// Consistent colors for monospaced text in the address field and both editors.
 enum RillSyntax {
-    static let key = NSColor(RillPalette.info)
+    static let key = adaptive(dark: (0.60, 0.76, 0.98), light: (0.21, 0.35, 0.64))
     static let value = NSColor(RillPalette.accent)
     static let amber = adaptive(dark: (1, 0.71, 0.43), light: (0.59, 0.26, 0.02))
     static let sky = adaptive(dark: (0.56, 0.80, 0.89), light: (0.09, 0.37, 0.49))
@@ -120,12 +115,17 @@ struct RillGlassSurface: ViewModifier {
                 // Keep the text above the tinted glass. Its automatic white foreground
                 // loses contrast on mint, and inactive windows lose the tint entirely.
                 let ink: Color = scheme == .dark ? .black : .white
-                content.foregroundStyle(appearsActive ? ink : Color.primary)
+                content.foregroundStyle(ink)
                     .background {
-                        Color.clear.glassEffect(
-                            .regular.tint(RillPalette.accent).interactive(interactive), in: shape
-                        )
-                        .scaleEffect(pressed && interactive ? 0.95 : 1)
+                        if appearsActive {
+                            Color.clear.glassEffect(
+                                .regular.tint(RillPalette.accent).interactive(interactive),
+                                in: shape
+                            )
+                            .scaleEffect(pressed && interactive ? 0.95 : 1)
+                        } else {
+                            shape.fill(RillPalette.accent)
+                        }
                     }
             } else if role == .control {
                 content.background {
@@ -535,7 +535,7 @@ struct RillTabs: View {
                     )
                     .padding(.horizontal, RillControlSize.compact.inset)
                     .frame(minHeight: RillControlSize.compact.height)
-                    .foregroundStyle(selection == title ? RillPalette.info : .secondary)
+                    .foregroundStyle(selection == title ? RillPalette.accent : .secondary)
                     .rillSelection(selection == title)
                     // The gap and the outer inset belong to the adjoining tabs.
                     .padding(.horizontal, 2)

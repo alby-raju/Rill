@@ -47,7 +47,7 @@ struct GlassSelectionGroup<Value: Equatable>: ViewModifier {
     }
 }
 
-/// Tint the track underneath the glass. The system determines what shows through.
+/// Keep the track neutral so the active section carries the accent.
 struct SelectionTrack: View {
     @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
     @SwiftUI.Environment(\.accessibilityReduceTransparency) private var opaque
@@ -55,10 +55,7 @@ struct SelectionTrack: View {
         if opaque || contrast == .increased {
             Capsule().fill(RillPalette.surface).overlay { RillOutline(shape: Capsule()) }
         } else {
-            Capsule().fill(
-                LinearGradient(
-                    colors: [RillPalette.info.opacity(0.115), Color.primary.opacity(0.04)],
-                    startPoint: .leading, endPoint: .trailing))
+            Capsule().fill(Color.primary.opacity(0.05))
         }
     }
 }

@@ -13,6 +13,13 @@ struct RequestSplitView<Leading: View, Trailing: View>: NSViewControllerRepresen
     func makeNSViewController(context: Context) -> Controller {
         Controller(vertical: vertical, size: size, leading: leading, trailing: trailing)
     }
+    // The editor's GeometryReader owns this viewport. Otherwise the split's
+    // preferred size can survive a window expansion and leave a blank margin.
+    func sizeThatFits(_ proposal: ProposedViewSize, nsViewController: Controller, context: Context)
+        -> CGSize?
+    {
+        size
+    }
     func updateNSViewController(_ controller: Controller, context: Context) {
         controller.leadingHost.rootView = leading
         controller.trailingHost.rootView = trailing
@@ -29,6 +36,9 @@ struct RequestSplitView<Leading: View, Trailing: View>: NSViewControllerRepresen
             trailingHost = NSHostingView(rootView: trailing)
             super.init(nibName: nil, bundle: nil)
             splitView.isVertical = vertical
+            #if DEBUG
+                splitView.identifier = NSUserInterfaceItemIdentifier("rill.request.split")
+            #endif
             splitView.dividerStyle = .thin
             // Seed both hosts before AppKit distributes space or restores a saved divider.
             // preferredThicknessFraction alone doesn't position a newly opened split.

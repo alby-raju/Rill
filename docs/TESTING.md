@@ -186,6 +186,10 @@ scrolling, edits a multiline match and expands a 43-header request. The response
 test uses a private pasteboard to check raw bytes, one value, repeated headers and
 visible confirmation.
 
+The rail test grows and shrinks the window in both pane layouts. It checks that the
+response stays aligned with the right edge and footer, then visits Home, the tools
+browser, history, runner, cookies, help and settings while preserving open tabs.
+
 The default run exercises the padding on both sides of request tabs, chooses a content
 type by keyboard and by clicking the edge of a row, and checks that a long format list
 scrolls to the selected item when reopened. It also switches Light, Dark and System
