@@ -97,7 +97,7 @@ python3 scripts/stable-release.py draft v1.0.0 --commit "$COMMIT" --team "$TEAM"
 
 The script rechecks the disk image and its sidecars. It assembles the standalone CLI from the signed app and includes its checksum and provenance, the verification kit, license, notices, dependency pins and `SHA256SUMS`. Keep `--include-cli-and-kit` for the full 1.0.0 release. The script compares each uploaded digest with the local file. If interrupted, inspect the draft and preserve any partial outputs before retrying.
 
-Review the exact revision, notes and downloads before publishing. Match the DMG and CLI filenames with the links in the [README](../README.md). Run [Verify signed standalone CLI](../.github/workflows/verify-stable.yml) on the same `main` revision with `team`, `arm64_assets` and `arm64_sha256`. Follow the [draft verification procedure](TESTING.md#verify-the-standalone-release) and require the check to pass.
+Review the exact revision, notes and downloads before publishing. Match the DMG and CLI filenames with the links in the [README](../README.md). Run [Verify signed Mac app and CLI](../.github/workflows/verify-stable.yml) on the same `main` revision with the team ID, asset IDs and reviewed digests. Follow the [draft verification procedure](TESTING.md#verify-the-standalone-release) and require the check to pass.
 
 Publication freezes the assets and tag. Confirm the release is immutable and test update discovery, installation and rollback on Apple silicon. The updater depends on stable filenames, GitHub SHA-256 digests and a consistent Apple team.
 

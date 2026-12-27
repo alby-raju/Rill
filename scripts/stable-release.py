@@ -166,6 +166,25 @@ def inspect_image(path, args):
         pass
 
 
+def verify_download(args, images):
+    """Verify the exact draft download on a clean Mac without signing credentials."""
+    require(platform.machine() == ARCH, "Expected Apple silicon")
+    require(re.fullmatch("[A-Z0-9]{10}", args.team), "Expected Apple team ID")
+    require(re.fullmatch("[a-f0-9]{40}", args.commit), "Expected full source SHA")
+    require(output("git", "rev-parse", "HEAD") == args.commit, "Unexpected source commit")
+    image = args.image.resolve(strict=True)
+    require(image.name == images[ARCH], "Unexpected disk image name")
+    require(digest(image) == args.sha256, "Disk image digest mismatch")
+    # No build products or cached bundles may provide resources for the relocated app.
+    products = ROOT / ".build"
+    products.mkdir()
+    try:
+        with mounted_app(image, args) as app:
+            run(sys.executable, "scripts/verify-installed-app.py", app, products)
+    finally:
+        products.rmdir()
+
+
 def records(image, args):
     sha = digest(image)
     metadata = {
@@ -402,12 +421,15 @@ def draft(args, images):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     subcommands = parser.add_subparsers(dest="mode", required=True)
-    for name in ("plan", "build", "draft"):
+    for name in ("plan", "build", "draft", "verify-download"):
         sub = subcommands.add_parser(name, allow_abbrev=False)
         sub.add_argument("tag")
         if name != "plan":
             sub.add_argument("--commit", required=True)
             sub.add_argument("--team", required=True)
+        if name == "verify-download":
+            sub.add_argument("--image", type=Path, required=True)
+            sub.add_argument("--sha256", required=True)
         if name == "build":
             sub.add_argument("--sign-and-notarize", action="store_true", required=True)
         if name == "draft":
@@ -423,6 +445,8 @@ def main():
     details = plan(args.tag)
     if args.mode == "plan":
         print(json.dumps(details, indent=2))
+    elif args.mode == "verify-download":
+        verify_download(args, details["images"])
     elif args.mode == "build":
         build(args, details["images"])
     else:

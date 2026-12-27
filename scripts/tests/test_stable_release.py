@@ -40,6 +40,35 @@ class StableReleaseTests(unittest.TestCase):
         )
         self.plan = release.plan(TAG)
 
+    def test_clean_mac_requires_reviewed_image_and_no_build_fallback(self):
+        image = self.args.assets / self.plan["images"]["arm64"]
+        image.write_bytes(b"draft")
+        self.args.image = image
+        self.args.sha256 = "0" * 64
+        products = self.args.assets / ".build"
+        app = self.args.assets / "Rill.app"
+        with (
+            patch.object(release, "ROOT", self.args.assets),
+            patch.object(release.platform, "machine", return_value="arm64"),
+            patch.object(release, "output", return_value=SHA),
+            patch.object(release, "mounted_app", return_value=nullcontext(app)) as mount,
+            patch.object(release, "run") as run,
+        ):
+            with self.assertRaisesRegex(ValueError, "digest mismatch"):
+                release.verify_download(self.args, self.plan["images"])
+            self.args.sha256 = release.digest(image)
+            products.mkdir()
+            with self.assertRaises(FileExistsError):
+                release.verify_download(self.args, self.plan["images"])
+            mount.assert_not_called()
+            products.rmdir()
+            release.verify_download(self.args, self.plan["images"])
+            mount.assert_called_once_with(image.resolve(), self.args)
+            run.assert_called_once_with(
+                sys.executable, "scripts/verify-installed-app.py", app, products
+            )
+            self.assertFalse(products.exists())
+
     def test_offline_plan_matches_updater_and_requires_separate_opt_in(self):
         with (
             patch.object(release, "run") as run,

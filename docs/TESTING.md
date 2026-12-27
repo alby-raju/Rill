@@ -144,15 +144,17 @@ The manually dispatched Swift CI release matrix verifies the newly built CLI ZIP
 
 ### Verify the standalone release
 
-Run [Verify signed standalone CLI](../.github/workflows/verify-stable.yml) on the exact reviewed `main` commit. Use these three inputs from the signing records and the [stable draft](RELEASE.md#prepare-the-draft).
+Run [Verify signed Mac app and CLI](../.github/workflows/verify-stable.yml) on the exact reviewed `main` commit. Use these inputs from the signing records and the [stable draft](RELEASE.md#prepare-the-draft).
 
 | Input | Value |
 |---|---|
 | `team` | Apple Developer ID team ID, 10 uppercase letters or digits |
+| `dmg_asset` | Numeric GitHub asset ID of the Apple silicon disk image |
+| `dmg_sha256` | SHA-256 of the locally signed DMG, in lowercase hexadecimal |
 | `arm64_assets` | Three space-separated numeric GitHub asset IDs in order — the CLI ZIP, its checksum and its provenance JSON |
 | `arm64_sha256` | SHA-256 of the locally signed CLI ZIP, in lowercase hexadecimal |
 
-The workflow checks the digest before unpacking and runs the signed tools on Apple silicon. Only the download step receives the token. Compare the reported revision and archive digest with the signing records. A failed download or skipped job leaves the CLI unverified.
+The workflow checks both digests before use. On a fresh Apple silicon runner it verifies the DMG and app signatures, notarization, Gatekeeper assessments and source commit. It launches a relocated copy and exercises the signed CLI with mutual TLS. Only the download step receives the token. Compare the reported revision and archive digest with the signing records. A failed download or skipped job leaves the release unverified.
 
 To test the draft locally on Apple silicon, quit Rill and place the trusted ZIP, `.zip.sha256` and `.provenance.json` files in `dist/stable/v1.0.0/`. From the release checkout, use the reviewed commit and Apple team ID to repeat the 600-request mTLS check on the final archive.
 
