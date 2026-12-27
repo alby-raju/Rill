@@ -8,6 +8,13 @@ enum RillPalette {
                 ? NSColor(red: 0.34, green: 0.82, blue: 0.70, alpha: 1)
                 : NSColor(red: 0.04, green: 0.40, blue: 0.33, alpha: 1)
         })
+    // Keep the stronger mint for primary actions, status and HTTP method colors.
+    static let info = Color(
+        nsColor: NSColor(name: nil) { appearance in
+            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+                ? NSColor(srgbRed: 0.60, green: 0.73, blue: 0.98, alpha: 1)
+                : NSColor(srgbRed: 0.21, green: 0.35, blue: 0.64, alpha: 1)
+        })
     static let canvas = Color(nsColor: .textBackgroundColor)
     static let surface = Color(nsColor: .controlBackgroundColor)
     static let line = Color.primary.opacity(0.10)
@@ -34,7 +41,7 @@ struct RillGlassSurface: ViewModifier {
     private var tint: Color? {
         switch role {
         case .primary: RillPalette.accent
-        case .selection: RillPalette.accent.opacity(scheme == .dark ? 0.20 : 0.13)
+        case .selection: RillPalette.info.opacity(scheme == .dark ? 0.14 : 0.12)
         case .floating, .control: nil
         }
     }
@@ -55,7 +62,7 @@ struct RillGlassSurface: ViewModifier {
             } else if #available(macOS 26.0, *) {
                 shape.fill(.clear)
                     .glassEffect(
-                        .regular.tint(tint).interactive(
+                        .regular.tint(role == .selection ? nil : tint).interactive(
                             (role == .control || role == .primary) && enabled
                                 && RillMotion.enabled(reduceMotion)),
                         in: shape
@@ -63,7 +70,9 @@ struct RillGlassSurface: ViewModifier {
                     .overlay {
                         // System glass desaturates in inactive windows. Preserve the
                         // label contrast and the distinction between primary and quiet actions.
-                        if role == .primary || role == .selection {
+                        if role == .selection {
+                            shape.fill(tint ?? .clear)
+                        } else if role == .primary {
                             shape.fill(
                                 (tint ?? .clear).opacity(activeState == .active ? 0.32 : 0.84))
                         }
@@ -80,7 +89,8 @@ struct RillGlassSurface: ViewModifier {
                     LinearGradient(
                         colors: [
                             .white.opacity(role == .primary ? 0.18 : 0.07), .clear,
-                            RillPalette.accent.opacity(role == .floating ? 0.05 : 0.025),
+                            (role == .primary ? RillPalette.accent : RillPalette.info)
+                                .opacity(role == .floating ? 0.05 : 0.025),
                         ],
                         startPoint: .topLeading, endPoint: .bottomTrailing))
                 shape.strokeBorder(
@@ -261,7 +271,7 @@ struct RillSection<Content: View>: View {
     var body: some View {
         VStack(alignment: .leading, spacing: RillSpacing.section) {
             HStack(alignment: .top, spacing: 11) {
-                Image(systemName: icon).foregroundStyle(RillPalette.accent).frame(width: 20)
+                Image(systemName: icon).foregroundStyle(RillPalette.info).frame(width: 20)
                     .padding(.top, 2)
                 VStack(alignment: .leading, spacing: 4) {
                     Text(title).font(.headline).accessibilityAddTraits(.isHeader)
@@ -286,7 +296,7 @@ struct RillNotice: View {
                 maxWidth: .infinity, alignment: .leading
             )
             .padding(12).background(
-                RillPalette.accent.opacity(0.065), in: RoundedRectangle(cornerRadius: 12))
+                RillPalette.info.opacity(0.065), in: RoundedRectangle(cornerRadius: 12))
     }
 }
 
@@ -363,7 +373,7 @@ struct RillTabs: View {
                     )
                     .padding(.horizontal, RillControlSize.compact.inset)
                     .frame(minHeight: RillControlSize.compact.height)
-                    .foregroundStyle(selection == title ? RillPalette.accent : .secondary)
+                    .foregroundStyle(selection == title ? Color.primary : .secondary)
                     .background {
                         if selection == title {
                             Color.clear.modifier(
@@ -401,10 +411,10 @@ struct RillToolHeading: View {
         HStack(spacing: 13) {
             Image(systemName: icon)
                 .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(RillPalette.accent)
+                .foregroundStyle(RillPalette.info)
                 .frame(width: 44, height: 44)
                 .background(
-                    RillPalette.accent.opacity(0.12), in: RoundedRectangle(cornerRadius: 12)
+                    RillPalette.info.opacity(0.10), in: RoundedRectangle(cornerRadius: 12)
                 )
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 4) {
@@ -436,7 +446,7 @@ struct RillToolEmpty: View {
 
     var body: some View {
         VStack(spacing: 9) {
-            Image(systemName: icon).font(.title2).foregroundStyle(RillPalette.accent)
+            Image(systemName: icon).font(.title2).foregroundStyle(RillPalette.info)
                 .accessibilityHidden(true)
             Text(title).font(.headline)
             Text(detail).font(.callout).foregroundStyle(.secondary)
@@ -448,6 +458,21 @@ struct RillToolEmpty: View {
 }
 
 extension View {
+    @ViewBuilder
+    func rillControlProbe(_ name: String) -> some View {
+        #if DEBUG
+            background {
+                if RillPreview.checkingControls || RillPreview.checkingLayout
+                    || RillPreview.checkingClipboard
+                {
+                    ControlProbe(name: name)
+                }
+            }
+        #else
+            self
+        #endif
+    }
+
     func rillToolPanel() -> some View {
         background(
             Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))

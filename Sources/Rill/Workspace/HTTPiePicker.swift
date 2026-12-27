@@ -191,11 +191,7 @@ extension WorkbenchStore {
                     return Data()
                 }.value
                 if destination == nil {
-                    NSPasteboard.general.clearContents()
-                    guard
-                        NSPasteboard.general.setString(
-                            String(decoding: bytes, as: UTF8.self), forType: .string)
-                    else {
+                    guard MessageClipboard.copy(String(decoding: bytes, as: UTF8.self)) else {
                         throw WorkspaceError.unavailable
                     }
                 }

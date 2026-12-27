@@ -1,4 +1,5 @@
 #if DEBUG
+    import RillCore
     import SwiftUI
 
     /// Only mounted in the synthetic click test. Use real window events outside the text.
@@ -17,12 +18,48 @@
     }
 
     extension RillPreview {
+        static let checkingClipboard =
+            isRendering && CommandLine.arguments.contains("response-copy")
+
+        static func verifyClipboard(in window: NSWindow, store: WorkbenchStore) async throws {
+            guard checkingClipboard, var exchange = store.response else {
+                throw fail("missing response")
+            }
+            let board = MessageClipboard.previewBoard
+            defer { board.releaseGlobally() }
+            exchange.headers = [
+                Field(name: "X-Tag", value: "one"), Field(name: "X-Tag", value: "two"),
+            ]
+            store.response = exchange
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            responseFormatting.send(false)
+            try await Task.sleep(for: .milliseconds(270))
+            try await click("copy.body", in: window)
+            guard board.data(forType: NSPasteboard.PasteboardType("public.data")) == exchange.body
+            else { throw fail("copy response bytes") }
+            guard board.string(forType: .string) == exchange.text
+            else { throw fail("copy UTF-8 text") }
+            guard CopyFeedback.visible(in: window) else { throw fail("copy response feedback") }
+            responseSections.send("Headers")
+            try await Task.sleep(for: .milliseconds(270))
+            try await click("copy.value", in: window)
+            guard let value = board.string(forType: .string), ["one", "two"].contains(value),
+                CopyFeedback.visible(in: window)
+            else { throw fail("copy one header value") }
+            try await click("copy.headers", in: window)
+            guard board.string(forType: .string) == "X-Tag: one\r\nX-Tag: two",
+                CopyFeedback.visible(in: window)
+            else { throw fail("copy repeated headers") }
+            print("RILL_CLIPBOARD_OK bytes=1 value=1 headers=2")
+        }
+
         static let checkingControls =
             isRendering
             && CommandLine.arguments.contains(
                 where: [
                     "control-clicks", "collection-actions", "method-colors", "tls-dropdown",
-                    "dropdown-edge",
+                    "dropdown-edge", "checks-preview",
                 ]
                 .contains)
 

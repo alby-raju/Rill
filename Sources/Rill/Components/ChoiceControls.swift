@@ -271,7 +271,7 @@ struct RillSegments<Value: Hashable>: View {
                     Text(label).font(.callout.weight(.medium)).lineLimit(1)
                         .padding(.horizontal, 8)
                         .frame(maxWidth: .infinity, minHeight: RillControlSize.compact.height)
-                        .foregroundStyle(selection == value ? RillPalette.accent : Color.secondary)
+                        .foregroundStyle(selection == value ? Color.primary : Color.secondary)
                         .background {
                             if selection == value {
                                 Color.clear.modifier(

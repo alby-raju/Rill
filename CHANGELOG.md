@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Keep the request name unselected when switching layouts. Use quieter tab highlights and blue accents for guidance while retaining the HTTP method colors and mint Send button.
+- Fit Checks and the live request summary to their panes. Open a larger editor for multiline checks or expand the preview to inspect long requests.
+- Show confirmation when copying from the workbench. Copy one response header value or choose **Copy all** for every header in order.
 - Add [Rill Web](docs/WEB.md) with an offline workspace, browser requests, an optional allowlisted sender and shared Mac conversion tools. Encrypt account snapshots and notify listening clients after writes.
 - Correct HTTPie request targeting, session and proxy behavior, output selection, formatting, option validation and process exit codes.
 - Preserve alternate forms, GraphQL connection state, shared masks, collection and space tabs, draft imports and path parameters. Review interactive pages separately from offline response snapshots.

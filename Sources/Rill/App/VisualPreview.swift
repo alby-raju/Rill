@@ -22,6 +22,9 @@ import SwiftUI
         : isRendering ? UserDefaults(suiteName: preferenceDomain)! : .standard
 
     #if DEBUG
+        static var checkingLayout: Bool {
+            isRendering && argument("--ui-state")?.hasPrefix("selector-layout") == true
+        }
         static var accessibleSelector: Bool {
             argument("--ui-state")?.hasSuffix("-accessible") == true
         }
@@ -64,6 +67,15 @@ import SwiftUI
                         request.pathParameters?[0].value = "Alex"
                     }
                     request.parameters = [Field(name: "details", value: "full")]
+                    store.update(request)
+                }
+                if state == "checks-preview", var request = store.selected {
+                    request.name = "List customers"
+                    request.method = .GET
+                    request.bodyMode = RequestBodyMode.none
+                    request.body = ""
+                    request.url = "https://api.example.test/v1/customers?page=2"
+                    request.headers = [Field(name: "Cache-Control", value: "no-cache")]
                     store.update(request)
                 }
                 if let layout = argument("--ui-layout") {
@@ -115,7 +127,8 @@ import SwiftUI
         #if DEBUG
             if argument("--ui-snapshot") != nil {
                 switch argument("--ui-state") {
-                case "response-failed", "response-passed", "response-unchecked": return "Checks"
+                case "response-failed", "response-passed", "response-unchecked", "checks-preview":
+                    return "Checks"
                 case "body", "blank", "form": return "Body"
                 case "graphql": return "GraphQL"
                 case "auth", "auth-collection", "tls-dropdown": return "Auth"
@@ -179,6 +192,9 @@ import SwiftUI
                 }
                 if argument("--ui-state") == "response-resize" {
                     try await verifyTabResizing(window)
+                }
+                if argument("--ui-state") == "response-copy", let store = previewStore {
+                    try await verifyClipboard(in: window, store: store)
                 }
                 if let state = argument("--ui-state"), state.hasPrefix("selector-") {
                     selectors.send(state.hasPrefix("selector-layout") ? .layout : .environment)
@@ -255,9 +271,18 @@ import SwiftUI
                             throw CocoaError(.coderInvalidValue)
                         }
                         if state.hasPrefix("selector-layout") {
+                            let name = "Sample REST API"
+                            try await click("request.name", in: window)
+                            guard let editor = window.firstResponder as? NSTextView,
+                                editor.isFieldEditor, editor.string == previewStore?.selected?.name
+                            else { throw fail("request title editing") }
+                            editor.insertText(
+                                name,
+                                replacementRange: NSRange(
+                                    location: 0, length: editor.string.utf16.count))
+                            try await Task.sleep(for: .milliseconds(100))
                             for value in ["vertical", "horizontal", "automatic"] {
-                                selectors.send(.layout)
-                                try await Task.sleep(for: .milliseconds(350))
+                                try await click("layout.button", in: window)
                                 guard let choice = find(root, id: "rill.selector.choice." + value)
                                 else {
                                     throw CocoaError(.coderInvalidValue)
@@ -277,6 +302,16 @@ import SwiftUI
                                     try await Task.sleep(for: .milliseconds(40))
                                 }
                                 try await settleDismissal()
+                                try await Task.sleep(for: .milliseconds(120))
+                                guard previewStore?.selected?.name == name else {
+                                    throw fail("layout changed the request name")
+                                }
+                                if let field = window.firstResponder as? NSTextView,
+                                    field.isFieldEditor, field.string == name
+                                {
+                                    throw fail(
+                                        "layout returned focus to the request title (\(value))")
+                                }
                                 guard find(root) == nil,
                                     preferences.string(forKey: "requestLayout") == value
                                 else {
@@ -557,6 +592,8 @@ import SwiftUI
                 var captureWindow = window
                 if checkingControls, let store = previewStore {
                     switch argument("--ui-state") {
+                    case "checks-preview":
+                        try await verifyChecksAndPreview(in: window, store: store)
                     case "dropdown-edge":
                         captureWindow = try await verifyEdge(in: window)
                     case "collection-actions":

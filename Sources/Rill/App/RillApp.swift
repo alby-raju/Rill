@@ -65,9 +65,7 @@ typealias ViewState<Value> = SwiftUI.State<Value>
         .commands {
             CommandGroup(after: .appInfo) {
                 Button("Copy Rill version · " + RillUpdates.currentTag) {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(
-                        RillUpdates.currentTag + " (" + RillVersion.build + ")", forType: .string)
+                    MessageClipboard.copy(RillUpdates.currentTag + " (" + RillVersion.build + ")")
                 }
                 Button(
                     discovery.menuTitle

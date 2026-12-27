@@ -16,125 +16,49 @@ struct LiveRequestPreview: View {
     private enum State {
         case empty, waiting, ready(RequestPreview, Input), rendered(
             LiveRequestRepresentation, Input),
-            problem(String)
+            problem(String, Input)
     }
     @ViewState private var state = State.empty
     @ViewState private var representation: RequestRepresentation? = nil
     @ViewState private var reveal = false
     @ViewState private var revision = 0
     @ViewState private var complete: CompleteRequestPreview.Input?
+    @ViewState private var expanded = false
 
     var body: some View {
         let input = Input(
             request: store.selected, environment: store.environment,
             profiles: store.workspace.authProfiles ?? [],
             representation: representation, reveal: reveal, revision: revision)
-        RillScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: RillSpacing.controls) {
-                    RequestFormatPicker(selection: $representation)
-                    Spacer(minLength: 0)
-                    if let draft = input.request, !draft.url.isEmpty {
-                        Button("Complete request…", systemImage: "lock.open") {
-                            complete = CompleteRequestPreview.Input(
-                                request: draft, environment: input.environment,
-                                profiles: input.profiles,
-                                secrets: store.workspace.namedSecrets ?? [],
-                                cookies: store.cookieJar)
-                        }
-                        .fixedSize()
-                        .help(
-                            "Review before reading uploads, cookies, masked values and Keychain secrets"
-                        )
-                    }
-                }
-                if representation != nil || showsOfflineStatus {
-                    HStack {
-                        if representation != nil {
-                            Toggle("Reveal values", isOn: $reveal)
-                                .help(
-                                    "Show query, custom header and body data. They may contain secrets."
-                                )
-                        }
-                        Spacer()
-                        if showsOfflineStatus { OfflinePreviewStatus() }
-                    }
-                }
-                switch state {
-                case .empty:
-                    RillToolHeading(
-                        title: "Start with a URL",
-                        subtitle:
-                            "Press ⌘L to enter an endpoint. Review the request here before sending it with ⌘↵.",
-                        icon: "link")
-                case .waiting: ProgressView().controlSize(.small)
-                case .problem(let message):
-                    VStack(alignment: .leading, spacing: 10) {
-                        Label("Check the request", systemImage: "exclamationmark.circle.fill")
-                            .font(.headline).foregroundStyle(.orange)
-                        Text(message).foregroundStyle(.secondary).textSelection(.enabled)
-                        Button("Manage variables…", systemImage: "curlybraces") {
-                            store.showEnvironments = true
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(RillSpacing.section).rillToolPanel()
-                case .rendered(let content, let captured):
-                    if captured == input, let source = captured.request?.id {
-                        let links: (URL) -> NSMenu = { url in
-                            store.requestLinkMenu(url, source: source)
-                        }
-                        HStack {
-                            MessageToolsButton(
-                                readOnly: content.text, kind: .text,
-                                baseURL: content.snapshot.summary.url, linkMenu: links)
-                            Spacer()
-                            Button("Export…", systemImage: "square.and.arrow.up") {
-                                MessageClipboard.export("preview.txt") { Data(content.text.utf8) }
-                            }
-                            Button("Copy", systemImage: "doc.on.doc") {
-                                MessageClipboard.copy(content.text)
-                            }.disabled(content.text.isEmpty)
-                        }
-                        Text(
-                            reveal
-                                ? "Revealed data can include sensitive fields. Credentials and masked variables stay hidden."
-                                : "Query, custom header and body values are masked. URL paths remain visible."
-                        )
-                        .font(.caption).foregroundStyle(reveal ? Color.orange : Color.secondary)
-                        if content.placeholderBody || content.snapshot.deferredSecrets
-                            || content.hasTLSProfile
-                        {
-                            Text(
-                                "Illustration only. Masked bodies, files and secrets use placeholders. TLS profiles are omitted."
-                            )
-                            .font(.caption).foregroundStyle(.secondary)
-                        }
-                        if representation == .http {
-                            Text("HTTP/1.1 illustration before transport headers and cookies.")
-                                .font(.caption).foregroundStyle(.secondary)
-                        }
-                        if content.text.isEmpty {
-                            Text("No body").foregroundStyle(.secondary)
-                        } else {
-                            ResponseTextView(
-                                text: content.text, fontSize: 12, findTrigger: 0, highlight: false,
-                                baseURL: content.snapshot.summary.url, linkMenu: links,
-                                previewLabel: "Prepared request preview"
-                            )
-                            .frame(height: 280).rillToolPanel()
-                        }
-                        Button("Export with options…") { store.showCommandExport = true }
-                    }
-                case .ready(_, let captured) where captured != input:
-                    ProgressView().controlSize(.small)
-                case .ready(let snapshot, _):
-                    summary(snapshot)
-                }
-            }.frame(maxWidth: .infinity, alignment: .leading).padding(RillSpacing.section)
+        GeometryReader { viewport in
+            let short = viewport.size.height < 210
+            VStack(alignment: .leading, spacing: short ? 4 : 10) {
+                toolbar(input, compact: viewport.size.width < 770)
+                preview(input, expanded: false)
+            }
+            .padding(.horizontal, RillSpacing.section)
+            .padding(.vertical, short ? 4 : 12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-
         .rillControls(size: .compact)
+        .sheet(isPresented: $expanded) {
+            VStack(alignment: .leading, spacing: RillSpacing.section) {
+                HStack {
+                    Text("Live preview").font(.title2.weight(.semibold))
+                    OfflinePreviewStatus()
+                    Spacer()
+                    Button("Close") { expanded = false }
+                        .keyboardShortcut(.cancelAction)
+                        .rillControlProbe("preview.close")
+                }
+                preview(input, expanded: true)
+            }
+            .padding(RillSpacing.sheet)
+            .rillSheetFrame(width: 960, height: 680)
+            .rillToolControls()
+            .rillControlProbe("preview.expanded")
+        }
+        .onChange(of: input) { expanded = false }
         .sheet(item: $complete) { CompleteRequestPreview(input: $0) }
         // Swift String equality normalizes canonical Unicode. A byte-changing edit
         // must still invalidate the exact preview and dismiss a sensitive snapshot.
@@ -151,6 +75,7 @@ struct LiveRequestPreview: View {
         .onDisappear {
             reveal = false
             state = .empty
+            expanded = false
             complete = nil
         }
         .task(id: input) {
@@ -191,65 +116,167 @@ struct LiveRequestPreview: View {
                 try Task.checkCancellation()
                 state = .ready(result, input)
             } catch {
-                if !Task.isCancelled { state = .problem(error.localizedDescription) }
+                if !Task.isCancelled { state = .problem(error.localizedDescription, input) }
             }
         }
     }
 
-    private func summary(_ snapshot: RequestPreview) -> some View {
-        let summary = snapshot.summary
-        let bodyDetail =
-            snapshot.deferredUpload
-            ? "Upload at send"
-            : snapshot.deferredSecrets
-                ? "Credentials at send" : summary.bodyBytes.map { "\($0) body bytes" } ?? "No body"
-        return VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    RequestMethodBadge(method: summary.method)
-                    Text(
-                        String(summary.url.prefix(4096))
-                            + (summary.url.utf8.count > 4096 ? "…" : "")
+    private func toolbar(_ input: Input, compact: Bool) -> some View {
+        HStack(spacing: RillSpacing.controls) {
+            RequestFormatPicker(selection: $representation)
+            if showsOfflineStatus { OfflinePreviewStatus() }
+            Spacer(minLength: 0)
+            if let draft = input.request, !draft.url.isEmpty {
+                Group {
+                    if representation == nil {
+                        Button(
+                            "Code snippets…", systemImage: "chevron.left.forwardslash.chevron.right"
+                        ) {
+                            store.showCommandExport = true
+                        }.help("Code snippets")
+                        Button("Cookies…", systemImage: "tray.full") { store.showCookies = true }
+                            .help("Cookies")
+                    } else {
+                        Button("Export with options…", systemImage: "slider.horizontal.3") {
+                            store.showCommandExport = true
+                        }.help("Export with options")
+                    }
+                    Button("Complete request…", systemImage: "lock.open") {
+                        complete = CompleteRequestPreview.Input(
+                            request: draft, environment: input.environment,
+                            profiles: input.profiles,
+                            secrets: store.workspace.namedSecrets ?? [],
+                            cookies: store.cookieJar)
+                    }
+                    .help(
+                        "Review before reading uploads, cookies, masked values and Keychain secrets"
                     )
-                    .font(.system(.body, design: .monospaced)).textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
+                    Button("Expand…", systemImage: "arrow.up.left.and.arrow.down.right") {
+                        expanded = true
+                    }
+                    .help("Open a larger preview without reading files or credentials")
+                    .accessibilityLabel("Expand preview")
+                    .rillControlProbe("preview.expand")
                 }
-                Divider()
-                HStack {
-                    Label(
-                        "\(summary.headers.count) \(summary.headers.count == 1 ? "header" : "headers")",
-                        systemImage: "list.bullet")
-                    Spacer()
-                    Label(bodyDetail, systemImage: "doc.text")
-                }.font(.callout.weight(.medium)).foregroundStyle(.secondary)
-                if !summary.headers.isEmpty {
-                    LazyVStack(alignment: .leading, spacing: 10) {
-                        ForEach(summary.headers) { header in
-                            HStack(alignment: .firstTextBaseline, spacing: 12) {
-                                Text(String(header.name.prefix(120)))
-                                    .fontWeight(.medium).lineLimit(2)
-                                Text(String(header.value.prefix(512)))
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(4).multilineTextAlignment(.trailing)
-                                    .frame(maxWidth: .infinity, alignment: .trailing)
-                            }.textSelection(.enabled)
+                .buttonStyle(RillButtonStyle(size: compact ? .compactIcon : .compact))
+                .fixedSize()
+            }
+        }
+        .labelStyle(PreviewLabelStyle(compact: compact))
+    }
+
+    private var revealToggle: some View {
+        Toggle("Reveal values", isOn: $reveal)
+            .help("Show query, custom header and body data. They may contain secrets.")
+    }
+
+    @ViewBuilder private func preview(_ input: Input, expanded: Bool) -> some View {
+        switch state {
+        case .empty:
+            RillToolHeading(
+                title: "Start with a URL",
+                subtitle:
+                    "Press ⌘L to enter an endpoint. Review the request here before sending it with ⌘↵.",
+                icon: "link")
+        case .problem(let message, let captured) where captured == input:
+            if expanded {
+                RillScrollView {
+                    Text(message).textSelection(.enabled).frame(
+                        maxWidth: .infinity, alignment: .leading)
+                }
+            } else {
+                VStack(alignment: .leading, spacing: RillSpacing.controls) {
+                    HStack {
+                        Label("Check the request", systemImage: "exclamationmark.circle.fill")
+                            .font(.headline).foregroundStyle(.orange)
+                        Spacer(minLength: 0)
+                        Button("Manage variables…", systemImage: "curlybraces") {
+                            store.showEnvironments = true
                         }
-                    }.font(.system(.callout, design: .monospaced))
+                    }
+                    if representation != nil { revealToggle }
+                    Text(message).foregroundStyle(.secondary).textSelection(.enabled)
                 }
             }
-            .padding(14).rillToolPanel()
-            Label(
-                "Query and custom header values are masked. Cookies, files and secrets are applied at send. Dynamic values can change.",
-                systemImage: "lock.shield"
-            ).font(.caption).foregroundStyle(.secondary).fixedSize(
-                horizontal: false, vertical: true)
-            HStack(spacing: RillSpacing.controls) {
-                Button("Code snippets…", systemImage: "chevron.left.forwardslash.chevron.right") {
-                    store.showCommandExport = true
+        case .rendered(let content, let captured) where captured == input:
+            if let source = captured.request?.id {
+                rendered(content, source: source, expanded: expanded)
+            }
+        case .ready(let snapshot, let captured) where captured == input:
+            LivePreviewSummary(snapshot: snapshot, expanded: expanded)
+        default: ProgressView().controlSize(.small)
+        }
+    }
+
+    private func rendered(_ content: LiveRequestRepresentation, source: UUID, expanded: Bool)
+        -> some View
+    {
+        let links: (URL) -> NSMenu = { url in
+            store.requestLinkMenu(url, source: source)
+        }
+        return ViewThatFits(in: .vertical) {
+            VStack(alignment: .leading, spacing: RillSpacing.controls) {
+                HStack {
+                    if !expanded { revealToggle }
+                    Spacer(minLength: 0)
+                    MessageToolsButton(
+                        readOnly: content.text, kind: .text,
+                        baseURL: content.snapshot.summary.url, linkMenu: links)
+                    Button("Export…", systemImage: "square.and.arrow.up") {
+                        MessageClipboard.export("preview.txt") { Data(content.text.utf8) }
+                    }
+                    Button("Copy", systemImage: "doc.on.doc") {
+                        MessageClipboard.copy(content.text)
+                    }.disabled(content.text.isEmpty)
                 }
-                Button("Cookies…", systemImage: "tray.full") { store.showCookies = true }
-            }.fixedSize(horizontal: true, vertical: false)
+                Text(disclosure(content))
+                    .font(.caption).foregroundStyle(reveal ? Color.orange : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if content.text.isEmpty {
+                    Text("No body").foregroundStyle(.secondary)
+                } else {
+                    ResponseTextView(
+                        text: content.text, fontSize: 12, findTrigger: 0, highlight: false,
+                        baseURL: content.snapshot.summary.url, linkMenu: links,
+                        previewLabel: "Prepared request preview"
+                    )
+                    .frame(minHeight: 42, idealHeight: 42, maxHeight: .infinity).rillToolPanel()
+                }
+            }
+            HStack {
+                revealToggle
+                Text(
+                    reveal
+                        ? "Expand to view sensitive fields." : "Expand to view the masked preview."
+                )
+                .font(.callout).foregroundStyle(reveal ? Color.orange : Color.secondary)
+            }
+        }
+    }
+
+    private func disclosure(_ content: LiveRequestRepresentation) -> String {
+        var text =
+            reveal
+            ? "Revealed data can include sensitive fields. Credentials and masked variables stay hidden."
+            : "Query, custom header and body values are masked. URL paths remain visible."
+        if content.placeholderBody || content.snapshot.deferredSecrets || content.hasTLSProfile {
+            text += " Masked bodies, files and secrets use placeholders. TLS profiles are omitted."
+        }
+        if representation == .http {
+            text += " HTTP/1.1 illustration before transport headers and cookies."
+        }
+        return text
+    }
+}
+
+private struct PreviewLabelStyle: LabelStyle {
+    let compact: Bool
+
+    func makeBody(configuration: Configuration) -> some View {
+        if compact {
+            Label(configuration).labelStyle(.iconOnly)
+        } else {
+            Label(configuration).labelStyle(.titleAndIcon)
         }
     }
 }

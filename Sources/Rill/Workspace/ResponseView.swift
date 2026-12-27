@@ -62,7 +62,7 @@ struct ResponseView: View {
                         } else if section == "Preview" && workbench {
                             LiveRequestPreview(showsOfflineStatus: true)
                         } else if section == "Headers" {
-                            messageTools(exchange.responseHeaderText, exchange)
+                            messageTools(exchange.responseHeaderText, exchange, copyHeaders: true)
                             List(exchange.headers) { field in
                                 headerRow(field, exchange, narrow: narrow)
                             }
@@ -209,6 +209,7 @@ struct ResponseView: View {
             }
             .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
             .help("Copy header value").accessibilityLabel("Copy \(field.name) value")
+            .rillControlProbe("copy.value")
         }.font(.system(.callout, design: .monospaced)).padding(.vertical, 5)
     }
 
@@ -259,11 +260,26 @@ struct ResponseView: View {
         }
     }
 
-    private func messageTools(_ text: String, _ exchange: Exchange) -> some View {
-        MessageToolsButton(readOnly: text, kind: .text, baseURL: exchange.url, showsLabel: true) {
-            store.responseLinkMenu($0, for: exchange)
+    private func messageTools(_ text: String, _ exchange: Exchange, copyHeaders: Bool = false)
+        -> some View
+    {
+        HStack(spacing: RillSpacing.controls) {
+            Spacer(minLength: 0)
+            MessageToolsButton(readOnly: text, kind: .text, baseURL: exchange.url, showsLabel: true)
+            {
+                store.responseLinkMenu($0, for: exchange)
+            }
+            if copyHeaders {
+                Button("Copy all", systemImage: "doc.on.doc") {
+                    MessageClipboard.copy(exchange.responseHeaderFieldsText)
+                }
+                .buttonStyle(RillButtonStyle(size: .compact))
+                .disabled(exchange.headers.isEmpty)
+                .help("Copy all response header names and values, including sensitive values")
+                .accessibilityLabel("Copy all response headers")
+                .rillControlProbe("copy.headers")
+            }
         }
-        .frame(maxWidth: .infinity, alignment: .trailing)
         .padding(.horizontal, RillSpacing.section)
     }
 
@@ -327,6 +343,7 @@ struct ResponseView: View {
             } label: {
                 Label("Copy", systemImage: "doc.on.doc")
             }.help("Copy response body")
+                .rillControlProbe("copy.body")
             Button {
                 export(exchange)
             } label: {
