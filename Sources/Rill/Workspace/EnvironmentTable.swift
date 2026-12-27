@@ -72,11 +72,14 @@ struct EnvironmentTable: View {
         let names = Set(sets.flatMap { $0.variables.map(\.name) }).sorted().filter {
             !$0.isEmpty && (query.isEmpty || $0.localizedCaseInsensitiveContains(query))
         }
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text("All variables").font(.title2)
+        VStack(alignment: .leading, spacing: RillSpacing.section) {
+            HStack(spacing: RillSpacing.controls) {
+                RillToolHeading(
+                    title: "All variables",
+                    subtitle: "Manage shared values and environment overrides.",
+                    icon: "tablecells")
                 Spacer()
-                TextField("Filter variables", text: $query).frame(width: 250)
+                TextField("Filter variables", text: $query).frame(width: RillControlWidth.search)
                 if !embedded {
                     Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
                 }
@@ -85,17 +88,17 @@ struct EnvironmentTable: View {
                 "Blank cells without an override inherit the parent value. Remove an override with the minus button. Secret values stay in Keychain."
             )
             .font(.caption).foregroundStyle(.secondary)
-            HStack {
+            HStack(spacing: RillSpacing.controls) {
                 TextField("New shared variable", text: $newName)
                 Toggle("Masked", isOn: $masked)
-                Button("Add variable") {
+                Button("Add variable", systemImage: "plus") {
                     change {
                         try SharedVariables.add(newName, masked: masked, in: &store.workspace)
                         query = newName
                         newName = ""
                         masked = false
                     }
-                }.disabled(newName.isEmpty)
+                }.buttonStyle(RillButtonStyle(emphasis: .primary)).disabled(newName.isEmpty)
             }
             if !problem.isEmpty { Text(problem).foregroundStyle(.orange) }
             ScrollView([.horizontal, .vertical]) {
@@ -103,7 +106,7 @@ struct EnvironmentTable: View {
                     Section {
                         ForEach(names, id: \.self) { name in
                             HStack(spacing: 12) {
-                                HStack {
+                                HStack(spacing: RillSpacing.controls) {
                                     Text(name).lineLimit(1).textSelection(.enabled)
                                     Spacer()
                                     RillMenu {
@@ -140,9 +143,9 @@ struct EnvironmentTable: View {
                         }.font(.headline).padding(.vertical, 8).background(RillPalette.surface)
                     }
                 }
-            }
+            }.rillControls(size: .compact)
         }.frame(minWidth: embedded ? 0 : 700, minHeight: embedded ? 0 : 400)
-            .padding(18).rillToolControls()
+            .padding(embedded ? RillSpacing.section : RillSpacing.sheet).rillToolControls()
     }
     @ViewBuilder private func cell(
         _ name: String, environment: RillCore.Environment, masked: Bool, effective: Field?
@@ -162,7 +165,7 @@ struct EnvironmentTable: View {
                         name, value: value, environment: environment.id, in: &store.workspace)
                 }
             })
-        HStack(spacing: 3) {
+        HStack(spacing: RillSpacing.controls) {
             Group {
                 if secret && field != nil {
                     Label("Named secret", systemImage: "lock")

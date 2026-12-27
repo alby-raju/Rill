@@ -155,7 +155,6 @@ private struct MenuRowStyle: PrimitiveButtonStyle {
     @SwiftUI.Environment(\.isEnabled) private var enabled
     @SwiftUI.Environment(\.menuOrigin) private var origin
     @SwiftUI.Environment(\.menuCursor) private var cursor
-    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var hovered = false
 
     func makeBody(configuration: Configuration) -> some View {
@@ -167,21 +166,21 @@ private struct MenuRowStyle: PrimitiveButtonStyle {
         return Button(action: action.perform) {
             configuration.label
                 .font(.body.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading)
-                .foregroundStyle(configuration.role == .destructive ? Color.red : .primary)
+                .rillActionLabel(destructive: configuration.role == .destructive)
+                .foregroundStyle(Color.primary)
                 .padding(.horizontal, 10).padding(.vertical, 5)
                 .frame(
                     maxWidth: .infinity, minHeight: RillControlSize.standard.height,
                     alignment: .leading
                 )
                 .background {
-                    RoundedRectangle(cornerRadius: 9)
-                        .fill(Color.primary.opacity(highlighted ? 0.12 : 0))
-                        .scaleEffect(x: highlighted ? 1 : 0.96, y: highlighted ? 1 : 0.8)
-                        .animation(RillMotion.transition(reduceMotion), value: highlighted)
+                    DropdownHighlight(
+                        active: highlighted, destructive: configuration.role == .destructive)
                 }
                 .contentShape(Rectangle())
         }
-        .buttonStyle(RillInlineButtonStyle(showsGlass: false))
+        .buttonStyle(RillInlineButtonStyle(radius: 9, showsGlass: false))
+        .opacity(enabled ? 1 : 0.42)
         .onHover { hovered = $0 }
         .preference(key: MenuActionsKey.self, value: enabled ? [action] : [])
         .id(id)

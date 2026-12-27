@@ -164,7 +164,7 @@ struct RillUpdateView: View {
     @SwiftUI.Environment(\.dismiss) private var dismiss
     @ViewState private var confirmRecovery = false
     var body: some View {
-        VStack(alignment: .leading, spacing: 15) {
+        VStack(alignment: .leading, spacing: RillSpacing.section) {
             RillToolHeading(
                 title: "Rill updates",
                 subtitle: "Installed \(RillUpdates.currentTag) · build \(RillVersion.build)",
@@ -187,7 +187,7 @@ struct RillUpdateView: View {
             }
             CopyButton("Copy installed version", systemImage: "doc.on.doc") {
                 MessageClipboard.copy(RillUpdates.currentTag + " (" + RillVersion.build + ")")
-            }.buttonStyle(RillButtonStyle(size: .compact))
+            }
             Toggle("Check automatically once a day", isOn: $discovery.automatic)
             Text(
                 "Checks contact GitHub for public release metadata. No workspace or credentials are shared."
@@ -211,7 +211,7 @@ struct RillUpdateView: View {
                 } else if discovery.worker != nil {
                     Button("Cancel preparation") { discovery.cancel() }
                 } else {
-                    HStack {
+                    HStack(spacing: RillSpacing.controls) {
                         if let release = discovery.release,
                             release.isNewer && release.hasSignedImageCandidate
                         {
@@ -239,15 +239,14 @@ struct RillUpdateView: View {
             Link(
                 "View releases at github.com/alby-raju/Rill",
                 destination: discovery.release?.url ?? RillUpdates.releases)
-            HStack {
+            RillToolFooter {
                 Button("Check again", systemImage: "arrow.clockwise") {
                     Task { await discovery.check() }
                 }
                 .disabled(
                     discovery.checking || discovery.worker != nil || discovery.staged != nil)
                 Spacer()
-                Button("Done") { dismiss() }.buttonStyle(RillButtonStyle(emphasis: .primary))
-                    .keyboardShortcut(.defaultAction)
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
         }.padding(RillSpacing.sheet).frame(width: 480).rillToolControls().disabled(
             discovery.installing)

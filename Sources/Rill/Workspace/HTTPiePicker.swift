@@ -80,7 +80,7 @@ private struct HTTPiePicker: View {
                     }
                 }
             }.listStyle(.inset).scrollContentBackground(.hidden).rillToolPanel()
-            HStack {
+            HStack(spacing: RillSpacing.controls) {
                 Text("\(selection.ids.count) selected").foregroundStyle(.secondary)
                 Spacer()
                 Button("Select visible") { selection.ids.formUnion(visible.map(\.id)) }

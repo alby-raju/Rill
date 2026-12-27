@@ -101,14 +101,14 @@ struct CommandExportView: View {
                     .padding(RillSpacing.section)
             }.rillToolPanel()
             if let error { Text(error).foregroundStyle(.red) }
-            HStack {
+            RillToolFooter {
                 Text(
                     "Clients embed bodies up to 1 MiB and disable redirects. CLI binary bodies keep file references; unsupported CLI forms and TLS profiles fail explicitly."
                 ).font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 CopyButton("Copy", systemImage: "doc.on.doc") {
                     MessageClipboard.copy(output)
-                }.disabled(output.isEmpty)
+                }.fixedSize().disabled(output.isEmpty)
             }
         }.padding(RillSpacing.sheet).frame(width: 850, height: 600).rillToolControls()
             .onChange(of: target) { _, _ in clear() }

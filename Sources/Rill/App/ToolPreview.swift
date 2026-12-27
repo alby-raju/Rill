@@ -31,6 +31,21 @@
             case "find-request": return host(RequestSearch())
             case "command-import": return host(CommandImportView())
             case "command-export": return host(CommandExportView())
+            case "foreign-scripts": return host(ForeignScriptReviewView())
+            case "web-session": return host(InteractivePageView(address: "https://example.test/"))
+            case "message-tools", "message-search":
+                return host(
+                    MessageTools(
+                        source: .constant(request.body), editable: state == "message-tools",
+                        incomplete: false, kind: .json, baseURL: nil, linkMenu: nil))
+            case "environment-table":
+                var local = RillCore.Environment(name: "Local")
+                local.variables = [Field(name: "base_url", value: "https://example.test")]
+                store.workspace.environments = [local, RillCore.Environment(name: "Staging")]
+                return host(EnvironmentTable().frame(width: 850, height: 530))
+            case "api-definitions", "api-mocks", "api-inspection":
+                store.workspace.mockProjects = [MockProject()]
+                return host(APIToolsView())
             case "complete-request":
                 return host(
                     CompleteRequestPreview(
@@ -45,21 +60,351 @@
             case "cookies":
                 return host(
                     CookieManagerView(jar: store.cookieJar, request: request, environment: nil))
-            case "mock-routes":
+            case "mock-empty": return host(MockWorkbenchView())
+            case "tls-retry":
+                var sample = request
+                sample.url = "https://api.apps.sandbox.test/customers"
+                store.update(sample)
+                return host(
+                    CertificateRetryView(
+                        origin: "https://api.apps.sandbox.test", cancel: {}, sendOnce: {}))
+            case "authentication-empty": return host(AuthenticationManager())
+            case "mock-project":
+                store.workspace.mockProjects = [MockProject()]
+                return host(MockWorkbenchView())
+            case "mock-routes", "mock-json", "mock-calls":
                 store.workspace.mockProjects = [
                     MockProject(name: "Customers", routes: [MockRoute()])
                 ]
                 return host(MockWorkbenchView())
-            case "runner": return host(RunnerView())
+            case "runner", "runner-matrix", "runner-load":
+                store.workspace.environments = [
+                    RillCore.Environment(name: "Development"),
+                    RillCore.Environment(name: "Staging"),
+                ]
+                return host(RunnerView())
             case "live-streams": return host(LiveStreamsView())
             case "grpc": return host(GRPCWorkbenchView())
             case "brokers": return host(BrokerWorkbenchView())
             case "kafka": return host(KafkaWorkbenchView().frame(width: 980, height: 660))
-            case "integrations": return host(WorkspaceToolsView())
+            case "integrations", "folder-sync", "sharing", "extensions":
+                return host(WorkspaceToolsView())
             case "offline-help": return host(OfflineHelpView())
             case "updates": return host(RillUpdateView(discovery: ReleaseDiscovery()))
             default: return nil
             }
+        }
+
+        static func auditButtons(in root: NSView) throws {
+            root.layoutSubtreeIfNeeded()
+            var frames = [NSRect]()
+            var failures = [String]()
+            func visit(_ view: NSView) {
+                if let probe = view as? ControlProbe.Marker,
+                    let name = probe.identifier?.rawValue, name.hasPrefix("height."),
+                    let expected = Int(name.dropFirst("height.".count)),
+                    !probe.visibleRect.isEmpty
+                {
+                    let frame = probe.convert(probe.bounds, to: root)
+                    if abs(frame.height - CGFloat(expected)) > 1 {
+                        failures.append("expected \(expected)pt at \(frame)")
+                    }
+                    // Compare immediate neighbors only. Independent panes need not share a row.
+                    for other in frames where abs(other.midY - frame.midY) < 10 {
+                        let gap = max(frame.minX - other.maxX, other.minX - frame.maxX)
+                        if gap < -1
+                            || (gap <= RillSpacing.controls && abs(frame.midY - other.midY) > 1)
+                        {
+                            failures.append("check adjacent actions \(other), \(frame)")
+                        }
+                    }
+                    frames.append(frame)
+                }
+                for child in view.subviews { visit(child) }
+            }
+            visit(root)
+            print("Button audit: \(frames.count) visible actions")
+            if !failures.isEmpty { throw fail(failures.joined(separator: ", ")) }
+        }
+
+        private static func verifyFooter(_ prefix: String, in window: NSWindow) throws {
+            window.contentView?.layoutSubtreeIfNeeded()
+            let actions =
+                prefix == "mock" ? ["new", "import", "export", "delete"] : ["new", "delete"]
+            var previous: NSRect?
+            for action in actions {
+                let name = prefix + "." + action
+                guard let mark = find(name, in: window.contentView) else { throw fail(name) }
+                let rect = mark.convert(mark.bounds, to: nil)
+                guard abs(rect.height - RillControlSize.standard.height) <= 1,
+                    rect.width > 0, rect.minX >= 0, rect.maxX <= window.frame.width
+                else { throw fail("\(name) bounds \(rect)") }
+                if let previous {
+                    guard abs(previous.midY - rect.midY) <= 1,
+                        rect.minX - previous.maxX >= RillSpacing.controls - 1
+                    else { throw fail("\(name) misaligned \(previous) \(rect)") }
+                }
+                previous = rect
+            }
+        }
+
+        static func verifyTool(_ state: String, store: WorkbenchStore, in window: NSWindow)
+            async throws
+        {
+            switch state {
+            case "preview-save", "save-retry", "save-notice", "delete-request", "delete-selection",
+                "delete-collection",
+                "close-drafts":
+                try await verifyEdits(state, store: store, in: window)
+            case "environment-first", "tls-first", "mock-first":
+                let button: String
+                switch state {
+                case "environment-first":
+                    store.showEnvironments = true
+                    button = "environment.new"
+                case "mock-first":
+                    store.showMocks = true
+                    button = "mock.new"
+                default:
+                    store.showTLS = true
+                    button = "tls.new"
+                }
+                try await Task.sleep(for: .milliseconds(600))
+                guard let sheet = window.attachedSheet else { throw fail("missing \(state) sheet") }
+                let size = sheet.frame.size
+                try await click(button, in: sheet)
+                try await Task.sleep(for: .milliseconds(500))
+                guard sheet.frame.width > size.width, sheet.frame.height > size.height else {
+                    throw fail(
+                        "\(state) failed to expand from \(size) to editor at \(sheet.frame.size)")
+                }
+                let prefix = String(button.prefix(while: { $0 != "." }))
+                try verifyFooter(prefix, in: sheet)
+                if state == "mock-first" {
+                    try await click("mock.addRoute", in: sheet)
+                    guard store.workspace.mockProjects?.first?.routes.count == 1 else {
+                        throw fail("first route")
+                    }
+                    try verifyFooter("mock", in: sheet)
+                }
+                if state == "environment-first" {
+                    guard store.workspace.environments.count == 1,
+                        store.workspace.environments.first?.isDefault != true
+                    else { throw fail("unexpected default environment") }
+                }
+                // Each manager presents its destructive action over an existing sheet.
+                try await click(prefix + ".delete", in: sheet)
+                try await Task.sleep(for: .milliseconds(500))
+                guard let prompt = sheet.attachedSheet else { throw fail("missing deletion sheet") }
+                try await click("delete.cancel", in: prompt)
+                try await Task.sleep(for: .milliseconds(300))
+                try verifyFooter(prefix, in: sheet)
+            case "mock-project", "mock-routes", "mock-json", "mock-calls":
+                if state == "mock-json" { try await click("tab.JSON", in: window) }
+                if state == "mock-calls" { try await click("tab.Calls", in: window) }
+                try verifyFooter("mock", in: window)
+            case "tls-profiles": try verifyFooter("tls", in: window)
+            case "environment-editor": try verifyFooter("environment", in: window)
+            case "authentication-profiles": try verifyFooter("auth", in: window)
+            case "authentication-secrets":
+                try await click("secret.row", in: window)
+                try verifyFooter("secret", in: window)
+            case "api-mocks":
+                try await click("tab.Mocks", in: window)
+                try verifyFooter("mock", in: window)
+            case "api-inspection": try await click("tab.Inspection", in: window)
+            case "folder-sync": try await click("tab.Folder sync", in: window)
+            case "sharing": try await click("tab.Read-only sharing", in: window)
+            case "extensions": try await click("tab.Local extensions", in: window)
+            case "workflow":
+                func cards() throws -> (NSRect, NSRect) {
+                    func rect(_ name: String) throws -> NSRect {
+                        guard let view = find("workflow." + name, in: window.contentView) else {
+                            throw fail(name)
+                        }
+                        return view.convert(view.bounds, to: nil)
+                    }
+                    window.contentView?.layoutSubtreeIfNeeded()
+                    return try (rect("assertions"), rect("extractions"))
+                }
+                let (left, right) = try cards()
+                guard left.maxX <= right.minX, let original = store.selected else { return }
+                guard left.minY == right.minY, left.height == right.height else {
+                    throw fail("uneven workflow cards")
+                }
+                for action in ["Add extraction", "Add assertion"] {
+                    try await click(action, in: window)
+                    let (a, b) = try cards()
+                    guard a.minY == b.minY, a.height == b.height, a.height > left.height else {
+                        throw fail("uneven workflow cards after \(action)")
+                    }
+                }
+                guard store.selected?.extractions?.count == 2,
+                    store.selected?.assertions?.count == 2
+                else { throw fail("workflow rows") }
+                store.update(original)
+            case "runner-matrix", "runner-load":
+                try await click(
+                    state == "runner-matrix" ? "tab.Environment matrix" : "tab.Load test",
+                    in: window)
+            case "tls-retry-local":
+                // This state requires scripts/tls-fixture.py. Only send a synthetic loopback request.
+                guard var request = store.selected else { throw fail("missing request") }
+                request.url = "https://localhost:18750/json"
+                request.method = .GET
+                request.bodyMode = RequestBodyMode.none
+                request.body = ""
+                store.update(request)
+                for action in ["tls.retry.cancel", "tls.retry.send", "tls.retry.cancel"] {
+                    store.send()
+                    for _ in 0..<100 where window.attachedSheet == nil {
+                        try await Task.sleep(for: .milliseconds(50))
+                    }
+                    guard let sheet = window.attachedSheet,
+                        store.certificateRetry?.target.displayOrigin == "https://localhost:18750"
+                    else {
+                        throw fail("missing certificate confirmation")
+                    }
+                    try await Task.sleep(for: .milliseconds(350))
+                    try await click(action, in: sheet)
+                    for _ in 0..<100 where store.running || window.attachedSheet != nil {
+                        try await Task.sleep(for: .milliseconds(50))
+                    }
+                    guard store.certificateRetry == nil, store.selected == request,
+                        store.response?.status == (action == "tls.retry.send" ? 200 : nil)
+                    else { throw fail(action) }
+                }
+            default: return
+            }
+            try await Task.sleep(for: .milliseconds(350))
+            print("RILL_TOOLS_OK \(state)")
+        }
+
+        private static func verifyEdits(_ state: String, store: WorkbenchStore, in window: NSWindow)
+            async throws
+        {
+            guard var request = store.selected else { throw fail("missing sample request") }
+            let collection = RequestCollection(name: "Customer API")
+            if state == "delete-collection" {
+                store.workspace.collections = [collection]
+                store.workspace.requests[0].collectionID = collection.id
+                request.collectionID = collection.id
+            }
+            request.name = "Create a customer record"
+            store.update(request)
+            try await Task.sleep(for: .milliseconds(200))
+            func sheet() async throws -> NSWindow {
+                try await Task.sleep(for: .milliseconds(850))
+                guard let sheet = window.attachedSheet else { throw fail("missing \(state) sheet") }
+                return sheet
+            }
+            switch state {
+            case "delete-request", "delete-selection", "delete-collection":
+                if state == "delete-selection" {
+                    var other = RequestDraft()
+                    other.name = "List customers"
+                    store.workspace.requests.append(other)
+                }
+                let ids = store.workspace.requests.map(\.id)
+                func present() {
+                    if state != "delete-collection" {
+                        store.deleteRequests(ids)
+                    } else {
+                        store.deleteCollection(collection)
+                    }
+                }
+                present()
+                try await click("delete.cancel", in: sheet())
+                try await Task.sleep(for: .milliseconds(250))
+                guard store.deletion == nil, store.selected == request, store.dirtyCount == 1
+                else { throw fail("cancel discarded edits") }
+                let original = store.workspace
+                try await Task.sleep(for: .milliseconds(350))
+                present()
+                try await click("delete.confirm", in: sheet())
+                try await Task.sleep(for: .milliseconds(250))
+                guard store.workspace.requests.isEmpty, store.workspace.collections.isEmpty,
+                    store.dirtyCount == 0, store.editor.openTabs.isEmpty, store.error == nil
+                else {
+                    throw fail(
+                        "confirmed deletion, remaining requests \(store.workspace.requests.count), tabs \(store.editor.openTabs.count), drafts \(store.dirtyCount), pending \(store.deletion != nil), error \(store.error != nil)"
+                    )
+                }
+                store.workspace = original
+                store.selection = request.id
+                store.update(request)
+                present()
+                _ = try await sheet()
+            case "close-drafts":
+                store.closeTab(request.id)
+                try await click("close.discard", in: sheet())
+                try await Task.sleep(for: .milliseconds(250))
+                guard store.dirtyCount == 0, store.workspace.requests.first != request,
+                    store.editor.openTabs.isEmpty
+                else {
+                    throw fail(
+                        "discard on close, remaining tabs \(store.editor.openTabs.count), drafts \(store.dirtyCount), pending \(store.pendingClose != nil)"
+                    )
+                }
+                store.reopenTab()
+                store.update(request)
+                store.newRequest()
+                guard var other = store.selected else { throw fail("new request") }
+                other.name = "Second draft"
+                store.update(other)
+                store.closeTabs(.all)
+                try await click("close.save", in: sheet())
+                try await Task.sleep(for: .milliseconds(250))
+                guard store.editor.openTabs.isEmpty, store.dirtyCount == 0,
+                    store.workspace.requests.contains(request),
+                    store.workspace.requests.contains(where: { $0.name == other.name })
+                else { throw fail("save all on close") }
+                store.selection = request.id
+                request.name = "One more edit"
+                store.update(request)
+                store.closeTab(request.id)
+                _ = try await sheet()
+            default:
+                let retry = state == "save-retry" || state == "save-notice"
+                store.failNextSampleSave = retry
+                try await click("request.save", in: window)
+                if retry {
+                    guard store.failedSave?.draftIDs == [request.id], store.dirtyCount == 1,
+                        store.workspace.requests.first != request, store.error == nil
+                    else { throw fail("failed save lost its draft") }
+                    let failed = try await sheet()
+                    if state == "save-notice" { return }
+                    try await click("save.cancel", in: failed)
+                    try await Task.sleep(for: .milliseconds(300))
+                    store.newRequest()
+                    guard var other = store.selected else { throw fail("unrelated request") }
+                    other.name = "Keep this draft"
+                    store.update(other)
+                    try await Task.sleep(for: .milliseconds(550))
+                    guard store.persistenceHealth == .failed, store.canEdit else {
+                        throw fail("retry disabled")
+                    }
+                    try await click("save.review", in: window)
+                    try await click("save.retry", in: sheet())
+                    try await Task.sleep(for: .milliseconds(300))
+                    guard store.editor.isDirty(other.id, in: store.workspace),
+                        !store.workspace.requests.contains(other)
+                    else { throw fail("retry saved a different draft") }
+                }
+                guard store.workspace.requests.contains(request), store.failedSave == nil,
+                    !store.editor.isDirty(request.id, in: store.workspace),
+                    await store.checkpoint(), !store.checkpointFailed, store.error == nil
+                else {
+                    throw fail(
+                        "sample save or checkpoint, status \(store.persistenceHealth), retained draft \(store.editor.isDirty(request.id, in: store.workspace)), error \(store.error != nil), checkpoint \(store.checkpointFailed)"
+                    )
+                }
+                store.closeTab(request.id)
+                store.reopenTab()
+                guard store.selected == request else { throw fail("reopen after saving") }
+                try await Task.sleep(for: .milliseconds(250))
+            }
+            print("Verified sample edits for \(state)")
         }
     }
 #endif

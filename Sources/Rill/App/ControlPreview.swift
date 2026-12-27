@@ -114,13 +114,22 @@
         }
         static func click(_ name: String, in target: NSWindow, trailing: Bool = false) async throws
         {
+            if checkingTools {
+                NSApp.activate(ignoringOtherApps: true)
+                target.makeKeyAndOrderFront(nil)
+                for _ in 0..<20 where !target.isKeyWindow {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                target.contentView?.layoutSubtreeIfNeeded()
+                try await Task.sleep(for: .milliseconds(150))
+            }
             guard let mark = find(name, in: target.contentView) else {
                 throw fail("missing \(name)")
             }
             let rect = mark.bounds
             let point = mark.convert(
                 NSPoint(
-                    x: trailing ? rect.maxX - 4 : rect.minX + 4,
+                    x: trailing ? rect.maxX - 4 : checkingTools ? rect.midX : rect.minX + 4,
                     y: rect.midY), to: nil)
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 guard
@@ -130,7 +139,7 @@
                         windowNumber: target.windowNumber, context: nil, eventNumber: 1,
                         clickCount: 1, pressure: 1)
                 else { throw fail("mouse event") }
-                target.sendEvent(event)
+                if checkingTools { NSApp.sendEvent(event) } else { target.sendEvent(event) }
                 try await Task.sleep(for: .milliseconds(40))
             }
             try await Task.sleep(for: .milliseconds(230))

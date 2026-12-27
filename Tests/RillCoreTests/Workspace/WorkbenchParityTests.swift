@@ -180,6 +180,49 @@ final class WorkbenchParityTests: XCTestCase {
         XCTAssertFalse(offline.document.contains("<input"))
     }
 
+    func testNewEnvironmentsStayIndependentUntilSharingIsRequested() throws {
+        var workspace = Workspace()
+        let first = try SharedVariables.createEnvironment(named: "Development", in: &workspace)
+        XCTAssertEqual(workspace.environments.map(\.id), [first])
+        XCTAssertNil(workspace.selectedEnvironmentID)
+        try SharedVariables.set("host", value: "dev.test", environment: first, in: &workspace)
+        workspace.selectedEnvironmentID = first
+        let second = try SharedVariables.createEnvironment(named: "Staging", in: &workspace)
+        XCTAssertEqual(workspace.selectedEnvironmentID, first)
+        XCTAssertEqual(workspace.environments.map(\.id), [first, second])
+        for set in workspace.environments {
+            XCTAssertEqual(set.isLocalOnly, true)
+            XCTAssertNotEqual(set.isDefault, true)
+            XCTAssertNil(set.parentID)
+        }
+        XCTAssertTrue(
+            try EnvironmentResolver.resolve(second, in: workspace.environments).variables.isEmpty)
+
+        try SharedVariables.add("region", masked: false, in: &workspace)
+        try SharedVariables.add("version", masked: false, in: &workspace)
+        let root = try XCTUnwrap(workspace.environments.first { $0.isDefault == true })
+        XCTAssertEqual(workspace.environments.count, 3)
+        XCTAssertEqual(root.variables.map(\.name), ["region", "version"])
+        XCTAssertEqual(
+            workspace.environments.filter { $0.parentID == root.id }.map(\.id), [first, second])
+        XCTAssertEqual(workspace.selectedEnvironmentID, first)
+        let staging = try EnvironmentResolver.resolve(second, in: workspace.environments)
+        XCTAssertEqual(staging.variables.map(\.name), ["region", "version"])
+    }
+
+    func testNewEnvironmentUsesAnExplicitDefaultWithoutCreatingAnotherSet() throws {
+        var workspace = Workspace()
+        let first = try SharedVariables.createEnvironment(named: "Base", in: &workspace)
+        try SharedVariables.set("region", value: "west", environment: first, in: &workspace)
+        try WorkspaceOperations.setDefaultEnvironment(first, in: &workspace)
+        let second = try SharedVariables.createEnvironment(named: "Test", in: &workspace)
+        XCTAssertEqual(workspace.environments.map(\.id), [first, second])
+        XCTAssertEqual(workspace.environments.last?.parentID, first)
+        let resolved = try EnvironmentResolver.resolve(second, in: workspace.environments)
+        XCTAssertEqual(resolved.variables.first?.value, "west")
+        XCTAssertNil(workspace.selectedEnvironmentID)
+    }
+
     func testDefaultsAndMasksReachFutureEnvironmentsWithoutPromotingExistingValues() throws {
         var workspace = Workspace()
         var a = Environment(name: "A")

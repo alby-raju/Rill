@@ -3,19 +3,21 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct MockWorkbenchView: View {
+    @EnvironmentObject private var store: WorkbenchStore
     @SwiftUI.Environment(\.dismiss) private var dismiss
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: RillSpacing.section) {
             HStack {
                 RillToolHeading(
                     title: "Local mocks",
-                    subtitle: "Saved fixtures, predictable scenarios and local calls.",
+                    subtitle: "Save example responses and test requests on your Mac.",
                     icon: "server.rack")
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             MockWorkbenchContent()
-        }.padding(RillSpacing.sheet).rillSheetFrame(width: 1000, height: 740).rillToolControls()
+        }.rillToolSheet(
+            empty: store.workspace.mockProjects?.isEmpty != false, width: 1000, height: 740)
     }
 }
 
@@ -28,48 +30,50 @@ struct MockWorkbenchContent: View {
     @ViewState<Set<UUID>> private var runningIDs = []
     @ViewState<Bool> private var busy = false
     @ViewState<String?> private var error: String?
-    @ViewState<Bool> private var deleting = false
+    @ViewState private var pendingDeletion: MockProject?
     @FocusState private var editingExpectedBody: Bool
     private var projects: [MockProject] { store.workspace.mockProjects ?? [] }
     private var project: MockProject? { projects.first { $0.id == selection } }
     var body: some View {
-        HStack(alignment: .top, spacing: RillSpacing.section) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("PROJECTS · \(projects.count)/16").font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary)
-                RillScrollView {
-                    LazyVStack(spacing: 5) {
-                        ForEach(projects) { item in
-                            SelectionRow(
-                                title: item.name,
-                                detail: (item.routes.count == 1
-                                    ? "1 route" : "\(item.routes.count) routes")
-                                    + (runningIDs.contains(item.id) ? " · Listening" : ""),
-                                icon: "server.rack", selected: selection == item.id
-                            ) { selection = item.id }
-                        }
+        VStack(spacing: RillSpacing.section) {
+            editor
+            if !projects.isEmpty {
+                RillToolFooter {
+                    projectActions
+                    if let project {
+                        Button("Export project…", systemImage: "square.and.arrow.up") {
+                            exportProject(project)
+                        }.rillControlProbe("mock.export")
+                        Spacer()
+                        Button("Delete project", systemImage: "trash", role: .destructive) {
+                            pendingDeletion = project
+                        }.rillControlProbe("mock.delete")
+                    } else {
+                        Spacer()
                     }
-                }.frame(maxWidth: .infinity, maxHeight: .infinity)
-                Button("New project", systemImage: "plus") { add(MockProject()) }
-                    .disabled(projects.count >= 16)
-                Button("From response…", systemImage: "arrow.turn.down.right") { responseFixture() }
-                    .disabled(
-                        store.response == nil || projects.count >= 16)
-                Button("From HAR…", systemImage: "doc.text") { importProject(recording: true) }
-                    .disabled(
-                        projects.count >= 16)
-                Button("Import project…", systemImage: "square.and.arrow.down") { importProject() }
-                    .disabled(projects.count >= 16)
-            }.rillControls(size: .compact).padding(14).frame(width: 224).frame(maxHeight: .infinity)
-                .rillToolPanel()
+                }
+            }
+        }
+    }
+    private var editor: some View {
+        HStack(alignment: .top, spacing: RillSpacing.section) {
+            if !projects.isEmpty { projectSidebar }
             VStack(alignment: .leading, spacing: 12) {
                 if let project {
                     projectContent(project).id(project.id)
-                } else {
-                    RillToolEmpty(
+                } else if projects.isEmpty {
+                    RillToolStart(
                         title: "Create a local mock",
                         detail:
-                            "Projects save fixtures. Listeners start only when you choose Start, and continue when you close this editor.",
+                            "Start a new project or import a response, HAR file or saved project. The server runs only after you choose Start and stays on when you close this window.",
+                        icon: "server.rack"
+                    ) {
+                        projectActions
+                    }
+                } else {
+                    RillToolEmpty(
+                        title: "Select a project",
+                        detail: "Choose a project to edit its routes and review local calls.",
                         icon: "server.rack")
                 }
                 if let error {
@@ -77,7 +81,7 @@ struct MockWorkbenchContent: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        }.frame(maxWidth: .infinity, maxHeight: .infinity).rillToolControls()
+        }.frame(maxWidth: .infinity, maxHeight: .infinity)
             .onAppear { selection = projects.first?.id }
             .task(id: selection) {
                 session = nil
@@ -91,16 +95,60 @@ struct MockWorkbenchContent: View {
                     do { try await Task.sleep(for: .milliseconds(350)) } catch { return }
                 }
             }
-            .confirmationDialog("Stop and delete this mock project?", isPresented: $deleting) {
-                Button("Stop and delete", role: .destructive) {
-                    guard let id = selection else { return }
-                    store.workspace.mockProjects?.removeAll { $0.id == id }
-                    selection = projects.first?.id
+            .sheet(item: $pendingDeletion) { project in
+                RillDeleteConfirmation(
+                    title: "Stop and delete “\(project.name)”?",
+                    message:
+                        "This removes the mock project, its saved routes and its unapplied JSON draft.",
+                    actionTitle: "Stop and delete"
+                ) {
+                    store.workspace.mockProjects?.removeAll { $0.id == project.id }
+                    if selection == project.id { selection = projects.first?.id }
                 }
-            } message: {
-                Text("Its saved routes and unapplied JSON draft will be removed.")
             }
     }
+    private var projectSidebar: some View {
+        VStack(alignment: .leading, spacing: RillSpacing.controls) {
+            Text("PROJECTS · \(projects.count)/16").font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary).accessibilityAddTraits(.isHeader)
+            ScrollViewReader { reader in
+                RillScrollView {
+                    LazyVStack(spacing: 5) {
+                        ForEach(projects) { item in
+                            SelectionRow(
+                                title: item.name,
+                                detail: (item.routes.count == 1
+                                    ? "1 route" : "\(item.routes.count) routes")
+                                    + (runningIDs.contains(item.id) ? " · Listening" : ""),
+                                icon: "server.rack", selected: selection == item.id
+                            ) { selection = item.id }
+                        }
+                    }
+                }.onChange(of: selection) { _, next in
+                    if let next { reader.scrollTo(next) }
+                }
+            }.frame(maxWidth: .infinity, maxHeight: .infinity)
+        }.padding(12).frame(width: 244).frame(maxHeight: .infinity).rillToolPanel()
+    }
+
+    @ViewBuilder private var projectActions: some View {
+        Button("New project", systemImage: "plus") { add(MockProject()) }
+            .buttonStyle(RillButtonStyle(emphasis: .primary))
+            .rillControlProbe("mock.new")
+            .disabled(busy || projects.count >= 16)
+
+        RillMenu {
+            Button("From response…", systemImage: "arrow.turn.down.right") { responseFixture() }
+                .disabled(store.response == nil)
+            Button("From HAR…", systemImage: "doc.text") { importProject(recording: true) }
+            Button("Import project…", systemImage: "square.and.arrow.down") { importProject() }
+        } label: {
+            Label("Import", systemImage: "square.and.arrow.down")
+        }
+        .rillControlProbe("mock.import")
+        .disabled(busy || projects.count >= 16)
+    }
+
     private func binding(_ original: MockProject) -> Binding<MockProject> {
         Binding(
             get: { projects.first { $0.id == original.id } ?? original },
@@ -130,7 +178,7 @@ struct MockWorkbenchContent: View {
                 || session?.project.port != original.port)
         return VStack(alignment: .leading, spacing: 12) {
             TextField("Project name", text: value.name).accessibilityLabel("Mock project name")
-            HStack {
+            HStack(spacing: RillSpacing.controls) {
                 Text("Port")
                 TextField("0", value: value.port, format: .number).frame(
                     width: RillControlWidth.number
@@ -166,7 +214,19 @@ struct MockWorkbenchContent: View {
                     : "Loopback only · Up to 4 listeners · Closing this editor keeps servers running until Stop or Quit."
             )
             .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
-            RillTabs(titles: ["Routes", "JSON", "Calls"], selection: $tab)
+            HStack(spacing: RillSpacing.controls) {
+                RillTabs(titles: ["Routes", "JSON", "Calls"], selection: $tab)
+                if tab == "Routes" {
+                    Button("Add route", systemImage: "plus") {
+                        var route = MockRoute()
+                        route.path = "/route-\(original.routes.count + 1)"
+                        value.wrappedValue.routes.append(route)
+                        routeSelection = route.id
+                    }
+                    .rillControlProbe("mock.addRoute")
+                    .disabled(projects.reduce(0) { $0 + $1.routes.count } >= 1000)
+                }
+            }
             Group {
                 switch tab {
                 case "JSON": jsonEditor(original, value: value)
@@ -174,20 +234,13 @@ struct MockWorkbenchContent: View {
                 default: routes(original, value: value, examples: active && !changed)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            HStack {
-                Button("Export project…", systemImage: "square.and.arrow.up") {
-                    exportProject(original)
-                }
-                Spacer()
-                Button("Delete project", role: .destructive) { deleting = true }
-            }
         }
     }
     private func routes(_ original: MockProject, value: Binding<MockProject>, examples: Bool)
         -> some View
     {
         HStack(alignment: .top, spacing: 12) {
-            VStack(alignment: .leading, spacing: 8) {
+            if !original.routes.isEmpty {
                 RillScrollView {
                     LazyVStack(alignment: .leading, spacing: 5) {
                         ForEach(Array(original.routes.enumerated()), id: \.element.id) {
@@ -217,21 +270,15 @@ struct MockWorkbenchContent: View {
                             .help(route.method.rawValue + " " + route.path)
                         }
                     }
-                }
-                Button("Add route", systemImage: "plus") {
-                    var route = MockRoute()
-                    route.path = "/route-\(original.routes.count + 1)"
-                    value.wrappedValue.routes.append(route)
-                    routeSelection = route.id
-                }.disabled(projects.reduce(0) { $0 + $1.routes.count } >= 1000)
-            }.frame(width: 155).frame(maxHeight: .infinity)
+                }.frame(width: 155).frame(maxHeight: .infinity)
+            }
             if let route = original.routes.first(where: { $0.id == routeSelection }) {
                 routeForm(route, project: value, examples: examples).id(route.id)
             } else {
                 RillToolEmpty(
-                    title: "Add a route",
+                    title: original.routes.isEmpty ? "No routes yet" : "Select a route",
                     detail:
-                        "Routes match in list order. Use different conditions or scenario states for the same path.",
+                        "Add a route to match a request and return a sample response. Routes match in list order.",
                     icon: "arrow.triangle.branch")
             }
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -362,7 +409,7 @@ struct MockWorkbenchContent: View {
                         "Fixture source: \(origin.kind.rawValue) · \(origin.sourceID.uuidString) · \(origin.operation)"
                     ).font(.caption).textSelection(.enabled)
                 }
-                HStack {
+                HStack(spacing: RillSpacing.controls) {
                     CopyButton("Copy cURL") {
                         do {
                             if let base = session?.baseURL {
@@ -376,11 +423,11 @@ struct MockWorkbenchContent: View {
                         project.wrappedValue.routes.first?.id == original.id)
                     Button("Move down") { move(original.id, in: project, offset: 1) }.disabled(
                         project.wrappedValue.routes.last?.id == original.id)
-                    Button("Delete route", role: .destructive) {
+                    Button("Delete route", systemImage: "trash", role: .destructive) {
                         project.wrappedValue.routes.removeAll { $0.id == original.id }
                         routeSelection = project.wrappedValue.routes.first?.id
                     }
-                }
+                }.rillControls(size: .compact)
             }.padding(.trailing, 4)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
@@ -408,7 +455,7 @@ struct MockWorkbenchContent: View {
                     get: { value.wrappedValue.jsonDraft ?? "" },
                     set: { value.wrappedValue.jsonDraft = $0 }), contentType: "application/json",
                 completions: [])
-            HStack {
+            HStack(spacing: RillSpacing.controls) {
                 Button("Load applied routes") {
                     do {
                         value.wrappedValue.jsonDraft = String(
@@ -418,7 +465,7 @@ struct MockWorkbenchContent: View {
                             "Routes are invalid. Fix their method, path, status, headers, conditions or limits first."
                     }
                 }.disabled(original.jsonDraft?.isEmpty == false)
-                Button("Apply JSON") {
+                Button("Apply JSON", systemImage: "checkmark") {
                     do {
                         let routes = try MockRouteFile.decode(Data((original.jsonDraft ?? "").utf8))
                         value.wrappedValue.routes = routes
@@ -430,7 +477,10 @@ struct MockWorkbenchContent: View {
                             "Invalid route JSON. Check supported fields and limits; the applied routes are preserved."
                     }
                 }.disabled(original.jsonDraft?.isEmpty != false)
-                Button("Discard draft", role: .destructive) { value.wrappedValue.jsonDraft = nil }
+                Spacer()
+                Button("Discard draft", systemImage: "trash", role: .destructive) {
+                    value.wrappedValue.jsonDraft = nil
+                }
             }
         }
     }
@@ -440,11 +490,14 @@ struct MockWorkbenchContent: View {
                 "\(session?.requestCount ?? 0) calls · Latest 1,000 retained in memory. Query, headers and payloads are omitted; paths may contain identifiers. Stop discards this session."
             ).font(.caption).foregroundStyle(.secondary).fixedSize(
                 horizontal: false, vertical: true)
-            HStack {
+            HStack(spacing: RillSpacing.controls) {
                 Button("Reset scenarios and calls") {
                     Task { await store.mockSessions.reset(project.id) }
                 }
-                Button("Clear calls") { Task { await store.mockSessions.clearJournal(project.id) } }
+                Spacer()
+                Button("Clear calls", systemImage: "trash", role: .destructive) {
+                    Task { await store.mockSessions.clearJournal(project.id) }
+                }
             }.disabled(session == nil)
             RillScrollView {
                 LazyVStack(alignment: .leading, spacing: 8) {
