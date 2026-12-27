@@ -36,7 +36,7 @@ struct KafkaWorkbenchView: View {
     @ViewState<Task<Void, Never>?> private var sendTask: Task<Void, Never>?
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            HStack(spacing: RillSpacing.controls) {
                 RillToolHeading(
                     title: "Kafka workbench",
                     subtitle: "Inspect topic partitions and publish messages.",
@@ -56,7 +56,7 @@ struct KafkaWorkbenchView: View {
                     VStack(alignment: .leading, spacing: 10) {
                         Label("Connection", systemImage: "link").font(.headline)
                         settings.disabled(running || busy)
-                        HStack {
+                        HStack(spacing: RillSpacing.controls) {
                             Button("Connect and inspect latest") { connect() }
                                 .buttonStyle(RillButtonStyle(emphasis: .primary))
                                 .disabled(running || busy)
@@ -108,7 +108,8 @@ struct KafkaWorkbenchView: View {
                                 Divider()
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                    }.rillToolPanel()
+                    }.defaultScrollAnchor(records.isEmpty ? .center : .topLeading, for: .alignment)
+                        .rillToolPanel()
                     Text("\(records.count) records · \(bytes) bytes retained").font(.caption)
                         .foregroundStyle(.secondary)
                 }.padding(.leading, 12).frame(minWidth: 420)

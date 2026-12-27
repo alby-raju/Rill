@@ -46,9 +46,18 @@ import UniformTypeIdentifiers
                 let open = Set(editor.openTabs)
                 responseIDs = responseIDs.filter { open.contains($0.key) }
             }
-            if !loading && !installationFixture {
+            if !loading && !installationFixture && !visualPreview {
                 checkpointNeeded = true
                 checkpointGeneration = UUID()
+            }
+            if var failure = failedSave, !failure.draftIDs.isEmpty {
+                failure.draftIDs.formIntersection(editor.drafts.map(\.id))
+                if failure.draftIDs.isEmpty && !hasUnsavedChanges {
+                    failedSave = nil
+                    if persistenceHealth == .failed { persistenceHealth = .saved }
+                } else if failure.draftIDs != failedSave?.draftIDs {
+                    failedSave = failure
+                }
             }
         }
     }
@@ -88,6 +97,12 @@ import UniformTypeIdentifiers
     @Published var response: Exchange?
     @Published var error: String?
     @Published var running = false
+    struct CertificateRetry: Identifiable {
+        let context: ExecutionContext
+        let target: TLSRetryTarget
+        var id: UUID { context.id }
+    }
+    @Published var certificateRetry: CertificateRetry?
     @Published var search = "" {
         didSet { if oldValue != search { sidebarCache = nil } }
     }
@@ -190,6 +205,16 @@ import UniformTypeIdentifiers
     @Published var showPalette = false
     @Published var persistenceAvailable = true
     @Published var persistenceHealth: PersistenceHealth = .loading
+    struct SaveFailure {
+        let message: String
+        var draftIDs: Set<UUID>
+    }
+    @Published var showSaveFailure = false
+    @Published private(set) var failedSave: SaveFailure? {
+        didSet {
+            if failedSave == nil { showSaveFailure = false }
+        }
+    }
     @Published var startupStatus = "Opening your workspace…"
     @Published var loading = true
     @Published var importing = false
@@ -270,8 +295,7 @@ import UniformTypeIdentifiers
             try fresh.reconcile(with: updated)
             editor = fresh
             selection = fresh.activeID
-            hasUnsavedChanges = false
-            persistenceHealth = .saved
+            workspaceSaved()
             _ = await checkpoint()
         }
         if plan.folder.isFileURL {
@@ -459,8 +483,15 @@ import UniformTypeIdentifiers
     }
     var saveStatus: String {
         #if DEBUG
-            if RillPreview.interactive { return "Sample workspace · Changes reset on quit" }
+            if visualPreview {
+                let status = dirtyCount == 0 ? "Saved for this session" : "Unsaved changes"
+                return "Sample workspace · \(status) · Resets on quit"
+            }
         #endif
+        if !persistenceAvailable {
+            return persistenceHealth == .conflict
+                ? "Workspace conflict · saving paused" : "Workspace unavailable · saving paused"
+        }
         if checkpointFailed { return "Draft checkpoint failed · edits retained in memory" }
         if dirtyCount > 0 {
             return
@@ -498,8 +529,7 @@ import UniformTypeIdentifiers
     func persist() {
         #if DEBUG
             if visualPreview {
-                persistenceHealth = .saved
-                hasUnsavedChanges = false
+                workspaceSaved()
                 return
             }
         #endif
@@ -515,8 +545,7 @@ import UniformTypeIdentifiers
                 persistenceHealth = .saving
                 try await persistence.save(snapshot)
                 if saveGeneration == generation {
-                    persistenceHealth = .saved
-                    hasUnsavedChanges = false
+                    workspaceSaved()
                 }
             } catch is CancellationError {} catch {
                 guard saveGeneration == generation else { return }
@@ -524,15 +553,37 @@ import UniformTypeIdentifiers
             }
         }
     }
-    private func persistenceFailure(_ failure: Error) {
+    private func workspaceSaved() {
+        hasUnsavedChanges = false
+        if failedSave?.draftIDs.isEmpty == true { failedSave = nil }
+        persistenceHealth = failedSave == nil ? .saved : .failed
+    }
+
+    private func persistenceFailure(_ failure: Error, drafts: Set<UUID> = []) {
         lastFailure = DiagnosticFailure.classify(failure)
         if (failure as? WorkspaceError) == .conflict {
             persistenceAvailable = false
             persistenceHealth = .conflict
+            failedSave = nil
+            error = failure.localizedDescription
         } else {
             persistenceHealth = .failed
+            failedSave = SaveFailure(
+                message: failure.localizedDescription,
+                draftIDs: (failedSave?.draftIDs ?? []).union(drafts))
+            showSaveFailure = !closing
         }
-        error = "Could not save. In-memory edits are retained. \(failure.localizedDescription)"
+    }
+
+    func retrySaving() {
+        guard let failedSave, canEdit, persistenceAvailable, persistenceHealth == .failed else {
+            return
+        }
+        if failedSave.draftIDs.isEmpty {
+            persist()
+        } else {
+            Task { _ = await saveDrafts(failedSave.draftIDs) }
+        }
     }
     private func saveWorkspaceNow() async -> Bool {
         if loading || !hasUnsavedChanges { return true }
@@ -542,8 +593,7 @@ import UniformTypeIdentifiers
         persistenceHealth = .saving
         do {
             try await persistence.save(workspace)
-            persistenceHealth = .saved
-            hasUnsavedChanges = false
+            workspaceSaved()
             return true
         } catch {
             persistenceFailure(error)
@@ -620,28 +670,86 @@ import UniformTypeIdentifiers
         guard canEdit else { return }
         collectionEdit = CollectionEdit(creating: false, collection: collection)
     }
-    func deleteCollection(_ collection: RequestCollection) {
-        guard canEdit else { return }
-        let associated = Set(
-            (workspace.requests + editor.drafts).filter { $0.collectionID == collection.id }.map(
-                \.id))
-        let count = associated.count
-        let alert = NSAlert()
-        alert.messageText = "Delete \(collection.name)?"
-        alert.informativeText =
-            "This removes \(count) request(s), their open tabs and any associated unsaved drafts."
-        alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: "Delete Collection")
-        alert.buttons.last?.hasDestructiveAction = true
-        guard alert.runModal() == .alertSecondButtonReturn else { return }
-        attempt {
-            let removed = try WorkspaceOperations.deleteCollection(collection.id, in: &workspace)
-            editor.remove(removed.union(associated))
-            editor.removeCollectionTab(collection.id, in: workspace)
-            if focusedCollectionID == collection.id { focusedCollectionID = nil }
-            selection = editor.activeID
+    struct Deletion: Identifiable {
+        let id = UUID()
+        let collectionID: UUID?
+        let requestIDs: [UUID]
+        let drafts: [RequestDraft]
+        let title: String
+        var actionTitle: String {
+            if collectionID != nil { return "Delete collection" }
+            return requestIDs.count == 1 ? "Delete request" : "Delete requests"
+        }
+        var message: String {
+            var detail: String
+            if collectionID != nil {
+                let count = requestIDs.count
+                switch count {
+                case 0: detail = "This empty collection will be removed."
+                case 1:
+                    detail = "This will remove the collection and its request, closing both tabs."
+                default:
+                    detail =
+                        "This will remove all \(count) requests in the collection and close their tabs."
+                }
+            } else {
+                detail =
+                    requestIDs.count == 1
+                    ? "This will remove the request and close its tab."
+                    : "This will remove the selected requests and close their tabs."
+            }
+            if drafts.isEmpty { return detail }
+            return detail
+                + (drafts.count == 1
+                    ? " One unsaved draft will be lost."
+                    : " \(drafts.count) unsaved drafts will be lost.")
         }
     }
+    @Published var deletion: Deletion?
+
+    private func dirtyDrafts(_ ids: Set<UUID>) -> [RequestDraft] {
+        editor.drafts.filter { ids.contains($0.id) && editor.isDirty($0.id, in: workspace) }
+    }
+
+    private func associatedRequests(_ collectionID: UUID) -> Set<UUID> {
+        Set(
+            (workspace.requests + editor.drafts).filter { $0.collectionID == collectionID }.map(
+                \.id))
+    }
+
+    func deleteCollection(_ collection: RequestCollection) {
+        guard canEdit, let current = workspace.collections.first(where: { $0.id == collection.id })
+        else { return }
+        let ids = associatedRequests(current.id)
+        deletion = Deletion(
+            collectionID: current.id, requestIDs: Array(ids),
+            drafts: dirtyDrafts(ids),
+            title: "Delete “\(current.name)”?")
+    }
+
+    func confirmDeletion(_ item: Deletion) {
+        guard canEdit else { return }
+        // A different window may have added requests or edited a draft during confirmation.
+        let ids = Set(item.requestIDs)
+        guard dirtyDrafts(ids) == item.drafts,
+            item.collectionID.map({ associatedRequests($0) == ids }) ?? true
+        else {
+            error = "The selection changed. Review it before deleting."
+            return
+        }
+        attempt {
+            if let collectionID = item.collectionID {
+                let removed = try WorkspaceOperations.deleteCollection(collectionID, in: &workspace)
+                editor.remove(removed.union(ids))
+                editor.removeCollectionTab(collectionID, in: workspace)
+                if focusedCollectionID == collectionID { focusedCollectionID = nil }
+                selection = editor.activeID
+            } else {
+                try applyRequestBatch(item.requestIDs, action: .delete)
+            }
+        }
+    }
+
     func transferRequest(_ id: UUID, to collectionID: UUID?, copy: Bool) throws {
         try transferRequests([id], to: collectionID, copy: copy)
     }
@@ -682,20 +790,11 @@ import UniformTypeIdentifiers
             error = EditingError.missingItem.localizedDescription
             return
         }
-        let alert = NSAlert()
-        alert.messageText =
-            requests.count == 1
-            ? "Delete \(requests[0].name)?" : "Delete \(requests.count) selected requests?"
-        let draftCount = ids.filter { editor.isDirty($0, in: workspace) }.count
-        alert.informativeText =
-            draftCount == 0
-            ? "The selected requests and their open tabs will be removed."
-            : "The selected requests, their open tabs and \(draftCount) unsaved draft(s) will be removed."
-        alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: requests.count == 1 ? "Delete Request" : "Delete Requests")
-        alert.buttons.last?.hasDestructiveAction = true
-        guard alert.runModal() == .alertSecondButtonReturn else { return }
-        attempt { try applyRequestBatch(ids, action: .delete) }
+        deletion = Deletion(
+            collectionID: nil, requestIDs: ids,
+            drafts: dirtyDrafts(Set(ids)),
+            title: requests.count == 1
+                ? "Delete “\(requests[0].name)”?" : "Delete \(requests.count) requests?")
     }
 
     private func applyRequestBatch(_ ids: [UUID], action: RequestBatchAction) throws {
@@ -748,73 +847,88 @@ import UniformTypeIdentifiers
         guard let responseID = responseIDs[id] else { return nil }
         return workspace.history.first(where: { $0.id == responseID })?.status
     }
+    struct TabClosure: Identifiable {
+        let id = UUID()
+        let targets: [UUID]
+        let dirty: [RequestDraft]
+    }
+    @Published var pendingClose: TabClosure?
+
     func closeTab(_ id: UUID, force: Bool = false) {
         guard force || !editor.pinnedTabs.contains(id) else { return }
-        if editor.isDirty(id, in: workspace) {
-            let alert = NSAlert()
-            alert.messageText = "Save changes before closing?"
-            alert.addButton(withTitle: "Cancel")
-            alert.addButton(withTitle: "Discard")
-            alert.addButton(withTitle: "Save")
-            switch alert.runModal() {
-            case .alertSecondButtonReturn: editor.discard(id)
-            case .alertThirdButtonReturn:
-                Task { if await saveDrafts([id]) { closeTab(id, force: force) } }
-                return
-            default: return
-            }
-        }
-        attempt {
-            try editor.close(id, in: workspace, force: force)
-            selection = editor.activeID
+        requestClose([id])
+    }
+
+    func closeTabs(_ scope: TabCloseScope, relativeTo anchor: UUID? = nil) {
+        requestClose(editor.tabsToClose(scope, relativeTo: anchor))
+    }
+
+    private func requestClose(_ targets: [UUID]) {
+        guard canEdit, !targets.isEmpty else { return }
+        let dirty = dirtyDrafts(Set(targets))
+        if !dirty.isEmpty {
+            pendingClose = TabClosure(targets: targets, dirty: dirty)
+        } else {
+            finishClose(targets)
         }
     }
-    func closeTabs(_ scope: TabCloseScope, relativeTo anchor: UUID? = nil) {
+
+    func resolveClose(_ item: TabClosure, save: Bool) {
+        pendingClose = nil
         guard canEdit else { return }
-        let targets = editor.tabsToClose(scope, relativeTo: anchor)
-        guard !targets.isEmpty else { return }
-        let dirty = targets.filter { editor.isDirty($0, in: workspace) }
-        if !dirty.isEmpty {
-            let alert = NSAlert()
-            alert.messageText = "Save changes before closing \(targets.count) tabs?"
-            alert.informativeText =
-                "\(dirty.count) tab(s) have unsaved changes. Cancel keeps every tab open. Saved requests remain in their collections."
-            alert.addButton(withTitle: "Cancel")
-            alert.addButton(withTitle: "Discard Changes")
-            alert.addButton(withTitle: "Save All")
-            switch alert.runModal() {
-            case .alertSecondButtonReturn:
-                attempt {
-                    try editor.closeTabs(targets, in: workspace, discardChanges: true)
-                    selection = editor.activeID
-                }
-            case .alertThirdButtonReturn:
-                Task {
-                    if await saveDrafts(Set(dirty)) {
-                        attempt {
-                            try editor.closeTabs(targets, in: workspace)
-                            selection = editor.activeID
-                        }
-                    }
-                }
-            default: break
-            }
+        guard item.dirty == dirtyDrafts(Set(item.targets)) else {
+            requestClose(item.targets)
             return
         }
+        if save {
+            Task {
+                if await saveDrafts(Set(item.dirty.map(\.id))) { finishClose(item.targets) }
+            }
+        } else {
+            finishClose(item.targets, discard: true)
+        }
+    }
+
+    private func finishClose(_ targets: [UUID], discard: Bool = false) {
         attempt {
-            try editor.closeTabs(targets, in: workspace)
+            try editor.closeTabs(targets, in: workspace, discardChanges: discard)
             selection = editor.activeID
         }
     }
+
     func reopenTab() {
         attempt {
             try editor.reopen(in: workspace)
             selection = editor.activeID
         }
     }
-    func saveSelected() { if let selection, canEdit { Task { _ = await saveDrafts([selection]) } } }
+    var canSaveSelected: Bool {
+        guard canEdit, persistenceAvailable, let selection else { return false }
+        return editor.isDirty(selection, in: workspace)
+    }
+
+    func saveSelected() {
+        guard canSaveSelected, let selection else { return }
+        Task { _ = await saveDrafts([selection]) }
+    }
+    #if DEBUG
+        /// Sample sessions never open a workspace revision or a Keychain-backed checkpoint.
+        var failNextSampleSave = false
+        private func validateSample(_ updated: Workspace) async throws {
+            if failNextSampleSave {
+                failNextSampleSave = false
+                throw WorkspaceError.unavailable
+            }
+            try await Task.detached {
+                var sample = updated
+                sample.history = []
+                for index in sample.requests.indices { sample.requests[index].credential = "" }
+                _ = try WorkspaceFile.encode(sample)
+            }.value
+        }
+    #endif
     private func saveDrafts(_ ids: Set<UUID>) async -> Bool {
-        guard persistenceAvailable else { return false }
+        guard persistenceAvailable, !importing else { return false }
         let drafts = editor.drafts.filter { ids.contains($0.id) }
         if drafts.isEmpty { return true }
         importing = true
@@ -838,24 +952,42 @@ import UniformTypeIdentifiers
             }
         }
         do {
-            try await persistence.save(updated)
+            #if DEBUG
+                if visualPreview {
+                    try await validateSample(updated)
+                } else {
+                    try await persistence.save(updated)
+                }
+            #else
+                try await persistence.save(updated)
+            #endif
             applyingWorkspace = true
             workspace = updated
             applyingWorkspace = false
-            persistenceHealth = .saved
-            hasUnsavedChanges = false
+            workspaceSaved()
             for id in ids { editor.discard(id) }
             _ = await checkpoint()
             return true
         } catch {
-            persistenceFailure(error)
+            persistenceFailure(error, drafts: Set(drafts.map(\.id)))
             return false
         }
     }
     func flushPendingChanges() async -> Bool {
         quitCancelled = false
         if loading { return true }
-        if dirtyCount > 0 {
+        if visualPreview && dirtyCount > 0 {
+            let alert = NSAlert()
+            alert.messageText = "Quit the sample workspace?"
+            alert.informativeText =
+                "All sample requests, including saved changes, reset when you quit."
+            alert.addButton(withTitle: "Keep Editing")
+            alert.addButton(withTitle: "Quit Preview")
+            guard alert.runModal() == .alertSecondButtonReturn else {
+                quitCancelled = true
+                return false
+            }
+        } else if dirtyCount > 0 {
             let alert = NSAlert()
             alert.messageText = "Save unsaved request drafts?"
             alert.informativeText =
@@ -878,7 +1010,19 @@ import UniformTypeIdentifiers
         return true
     }
     func send() {
+        send(retry: nil)
+    }
+
+    func sendOnce(_ retry: CertificateRetry) {
+        guard retry.id == certificateRetry?.id else { return }
+        certificateRetry = nil
+        guard retry.context.matches(request: selected, environment: environment) else { return }
+        send(retry: retry.target)
+    }
+
+    private func send(retry: TLSRetryTarget?) {
         guard canEdit, !running, composingDescription == nil, var draft = selected else { return }
+        certificateRetry = nil
         do {
             let address = try CommandImporter.desktopAddress(
                 draft.url, defaultScheme: defaultRequestScheme)
@@ -936,8 +1080,8 @@ import UniformTypeIdentifiers
                     budget: try ResponseBudget(
                         downloadBytes: settings.downloadBytes, previewBytes: settings.previewBytes),
                     profiles: profiles, secrets: secrets, tlsProfiles: tlsProfiles,
-                    definitions: definitions, cookieJar: cookieJar,
-                    followRedirects: followSameOriginRedirects)
+                    definitions: definitions, fileTLS: try retry?.configuration(),
+                    cookieJar: cookieJar, followRedirects: followSameOriginRedirects)
                 let exchange = result.exchange
                 try Task.checkCancellation()
                 guard activeContext == context.id else { return }
@@ -959,12 +1103,22 @@ import UniformTypeIdentifiers
                 guard activeContext == context.id else { return }
                 lastFailure = DiagnosticFailure.classify(error)
                 if context.matches(request: selected, environment: self.environment) {
-                    self.error = error.localizedDescription
+                    if retry == nil, draft.tlsProfileID == nil,
+                        let target = TLSRetryTarget(error: error)
+                    {
+                        certificateRetry = CertificateRetry(context: context, target: target)
+                    } else if retry != nil, case FileTLSError.invalidOrigin = error {
+                        self.error =
+                            "The destination changed. Send the request again to verify the new server."
+                    } else {
+                        self.error = error.localizedDescription
+                    }
                 }
             }
         }
     }
     func cancel() {
+        certificateRetry = nil
         let wasRunning = running
         task?.cancel()
         task = nil
@@ -1011,13 +1165,6 @@ import UniformTypeIdentifiers
         }
     }
     func clearHistory() {
-        let alert = NSAlert()
-        alert.messageText = "Clear response history?"
-        alert.informativeText =
-            "This clears the session and persisted snapshot archive. Current response inspection remains available."
-        alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: "Clear History")
-        guard alert.runModal() == .alertSecondButtonReturn else { return }
         Task {
             do {
                 try await historyArchive.clear()
@@ -1168,13 +1315,6 @@ import UniformTypeIdentifiers
     }
     func deleteNamedSecret(_ secret: NamedSecret) {
         guard canEdit, persistenceAvailable else { return }
-        let alert = NSAlert()
-        alert.messageText = "Delete native secret \(secret.name)?"
-        alert.informativeText =
-            "Profiles and templates retain their references. They will fail if no secret is available. A matching RILL_SECRET_ process value becomes eligible after native metadata is removed."
-        alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: "Delete")
-        guard alert.runModal() == .alertSecondButtonReturn else { return }
         importing = true
         cancel()
         Task {
@@ -1282,8 +1422,7 @@ import UniformTypeIdentifiers
                 applyingWorkspace = true
                 workspace = merged
                 applyingWorkspace = false
-                hasUnsavedChanges = false
-                persistenceHealth = .saved
+                workspaceSaved()
             } catch {
                 self.error =
                     "Import failed without applying incoming changes. \(error.localizedDescription)"
@@ -1390,8 +1529,7 @@ import UniformTypeIdentifiers
             applyingWorkspace = true
             workspace = updated
             applyingWorkspace = false
-            hasUnsavedChanges = false
-            persistenceHealth = .saved
+            workspaceSaved()
             return true
         } catch {
             self.error = error.localizedDescription
@@ -1512,8 +1650,7 @@ import UniformTypeIdentifiers
                     checkpointNeeded = false
                     checkpointFailed = false
                 }
-                hasUnsavedChanges = false
-                persistenceHealth = .saved
+                workspaceSaved()
             } catch {
                 self.error = "Foreign import did not complete. \(error.localizedDescription)"
                 if (error as? WorkspaceError) == .conflict {
@@ -1539,8 +1676,7 @@ import UniformTypeIdentifiers
             applyingWorkspace = true
             workspace = imported.workspace
             applyingWorkspace = false
-            hasUnsavedChanges = false
-            persistenceHealth = .saved
+            workspaceSaved()
             selection = imported.requestID
             return true
         } catch {
@@ -1610,8 +1746,7 @@ import UniformTypeIdentifiers
                 applyingWorkspace = true
                 workspace = restored
                 applyingWorkspace = false
-                persistenceHealth = .saved
-                hasUnsavedChanges = false
+                workspaceSaved()
                 var fresh = contents.editor ?? EditorSessionState()
                 try fresh.reconcile(with: restored)
                 editor = fresh

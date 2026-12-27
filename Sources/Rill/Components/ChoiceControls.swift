@@ -4,7 +4,8 @@ struct RillSelect<Value: Hashable>: View {
     let title: String
     let value: String
     @Binding var selection: Value
-    var size: RillControlSize = .standard
+    var size: RillControlSize?
+    @SwiftUI.Environment(\.controlSize) private var controlSize
     let options: [(Value, String)]
     var optionColor: ((Value) -> Color)?
 
@@ -21,7 +22,7 @@ struct RillSelect<Value: Hashable>: View {
                     .accessibilityHidden(true)
             }
         }
-        .buttonStyle(RillButtonStyle(size: size))
+        .buttonStyle(RillButtonStyle(size: size ?? (controlSize == .small ? .compact : .standard)))
         .accessibilityValue(value)
         .help(value)
     }
@@ -68,14 +69,13 @@ struct RillChoiceList<Value: Hashable>: View {
     var extra: (title: String, action: () -> Void)?
     let maxHeight: CGFloat
     let close: () -> Void
-    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var cursor: Int?
     @ViewState private var position = ScrollPosition(idType: Int.self)
     @ViewState private var hovered: Int?
     @ViewState private var prefix = ""
     @ViewState private var lastTyped = Date.distantPast
     @FocusState private var focused: Bool
-    private let rowHeight: CGFloat = 34
+    private let rowHeight = RillControlSize.standard.height
     private var count: Int { options.count + (extra == nil ? 0 : 1) }
 
     private var showsHeading: Bool { maxHeight >= 136 }
@@ -152,19 +152,17 @@ struct RillChoiceList<Value: Hashable>: View {
             ).frame(
                 height: rowHeight
             )
-            .background(
-                (cursor ?? hovered) == index
-                    ? Color.primary.opacity(0.09)
-                    : selected
-                        ? (optionColor == nil
+            .background {
+                if selected {
+                    RoundedRectangle(cornerRadius: 9, style: .continuous).fill(
+                        optionColor == nil
                             ? RillPalette.accent.opacity(0.12) : Color.primary.opacity(0.07))
-                        : Color.clear,
-                in: RoundedRectangle(cornerRadius: 9)
-            )
+                }
+                DropdownHighlight(active: (cursor ?? hovered) == index)
+            }
             .contentShape(Rectangle())
-            .animation(RillMotion.transition(reduceMotion), value: (cursor ?? hovered) == index)
         }
-        .buttonStyle(RillInlineButtonStyle(showsGlass: false))
+        .buttonStyle(RillInlineButtonStyle(radius: 9, showsGlass: false))
         .accessibilityAddTraits(selected ? .isSelected : [])
         .onHover { over in
             if over { hovered = index } else if hovered == index { hovered = nil }
@@ -261,6 +259,7 @@ struct RillSegments<Value: Hashable>: View {
     let title: String
     @Binding var selection: Value
     let options: [(Value, String)]
+    var icons: [Value: String] = [:]
     @FocusState private var focused: Value?
     @SwiftUI.Environment(\.layoutDirection) private var direction
 
@@ -270,7 +269,12 @@ struct RillSegments<Value: Hashable>: View {
                 Button {
                     selection = value
                 } label: {
-                    Text(label).font(.callout.weight(.medium)).lineLimit(1)
+                    HStack(spacing: 6) {
+                        if let icon = icons[value] {
+                            Image(systemName: icon).accessibilityHidden(true)
+                        }
+                        Text(label)
+                    }.font(.callout.weight(.medium)).lineLimit(1)
                         .padding(.horizontal, 8)
                         .frame(maxWidth: .infinity, minHeight: RillControlSize.compact.height)
                         .foregroundStyle(selection == value ? Color.primary : Color.secondary)

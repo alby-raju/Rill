@@ -27,7 +27,7 @@ struct LiveStreamsView: View {
     ]
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            HStack(spacing: RillSpacing.controls) {
                 RillToolHeading(
                     title: "Live protocols",
                     subtitle: "Observe real-time messages and connection events.",
@@ -43,7 +43,7 @@ struct LiveStreamsView: View {
                 "Connections use the selected request's auth, headers, environment and TLS settings with the explicit endpoint below. Messages may contain secrets; this timeline is transient and never enters saved history/reports. No automatic reconnect or replay. Limits: 1 MiB/message, 1,000 records/8 MiB timeline, five-minute sessions."
             ).font(.caption).foregroundStyle(.secondary)
             RillSection(title: "Connection", subtitle: "", icon: "link") {
-                HStack {
+                HStack(spacing: RillSpacing.controls) {
                     RillSelect(
                         title: "Protocol",
                         value: protocols.first { $0.0 == mode }?.1 ?? mode, selection: $mode,
@@ -71,7 +71,7 @@ struct LiveStreamsView: View {
                     subtitle: "Send a text or binary frame, or check the connection with Ping.",
                     icon: "paperplane"
                 ) {
-                    HStack {
+                    HStack(spacing: RillSpacing.controls) {
                         RillSegments(
                             title: "Send as", selection: $encoding,
                             options: [("Text", "Text"), ("Binary", "Base64 binary")]
@@ -86,7 +86,16 @@ struct LiveStreamsView: View {
                 }
             }
             if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
-            Label("Session timeline", systemImage: "clock").font(.headline)
+            HStack(spacing: RillSpacing.controls) {
+                Label("Session timeline", systemImage: "clock").font(.headline)
+                Spacer()
+                Text("\(records.count) records · \(retainedBytes) retained bytes").font(.caption)
+                    .foregroundStyle(.secondary)
+                Button("Clear timeline", systemImage: "trash", role: .destructive) {
+                    records = []
+                    retainedBytes = 0
+                }.disabled(running || busy || records.isEmpty)
+            }.rillControls(size: .compact)
             RillScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     if records.isEmpty {
@@ -106,16 +115,8 @@ struct LiveStreamsView: View {
                         Divider()
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
-            }.rillToolPanel()
-            HStack {
-                Text("\(records.count) records · \(retainedBytes) retained bytes").font(.caption)
-                    .foregroundStyle(.secondary)
-                Spacer()
-                Button("Clear timeline", role: .destructive) {
-                    records = []
-                    retainedBytes = 0
-                }.disabled(running || busy || records.isEmpty)
-            }
+            }.defaultScrollAnchor(records.isEmpty ? .center : .topLeading, for: .alignment)
+                .rillToolPanel()
         }.padding(RillSpacing.sheet).rillSheetFrame(width: 1050, height: 720).rillToolControls()
             .onAppear {
                 if let request = store.selected {

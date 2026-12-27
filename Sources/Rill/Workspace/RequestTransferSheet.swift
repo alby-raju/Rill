@@ -71,9 +71,9 @@ struct RequestTransferSheet: View {
             )
             .font(.caption).foregroundStyle(.secondary)
             if let failure { Text(failure).font(.caption).foregroundStyle(.red) }
-            HStack {
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+            RillToolFooter {
                 Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Button(transfer.copy ? "Copy here" : "Move here") {
                     do {
                         try store.transferRequests(

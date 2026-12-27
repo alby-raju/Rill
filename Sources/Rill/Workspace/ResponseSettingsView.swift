@@ -19,11 +19,15 @@ struct RillSettingsView: View {
                             title: "Appearance", subtitle: "Choose a theme or follow macOS.",
                             icon: "circle.lefthalf.filled"
                         ) {
-                            HStack(spacing: 12) {
-                                theme("system", name: "System", icon: "desktopcomputer")
-                                theme("light", name: "Light", icon: "sun.max")
-                                theme("dark", name: "Dark", icon: "moon.stars")
-                            }
+                            RillSegments(
+                                title: "Appearance", selection: $appearance,
+                                options: [
+                                    ("system", "System"), ("light", "Light"), ("dark", "Dark"),
+                                ],
+                                icons: [
+                                    "system": "desktopcomputer", "light": "sun.max",
+                                    "dark": "moon.stars",
+                                ])
                         }
                         RillSection(title: "Local data", subtitle: "", icon: "lock") {
                             Text(
@@ -38,27 +42,6 @@ struct RillSettingsView: View {
             }.id(section)
         }
         .padding(RillSpacing.sheet).frame(width: 650, height: 550).rillToolControls()
-    }
-
-    private func theme(_ value: String, name: String, icon: String) -> some View {
-        let selected = appearance == value
-        let shape = RoundedRectangle(cornerRadius: 13, style: .continuous)
-        return Button {
-            appearance = value
-        } label: {
-            HStack {
-                Label(name, systemImage: icon).font(.body.weight(.medium))
-                Spacer()
-                if selected { Image(systemName: "checkmark.circle.fill") }
-            }
-            .padding(14)
-            .foregroundStyle(selected ? RillPalette.accent : Color.primary)
-            .background(
-                selected ? RillPalette.accent.opacity(0.12) : Color.primary.opacity(0.05), in: shape
-            )
-            .overlay { if selected { shape.strokeBorder(RillPalette.accent.opacity(0.6)) } }
-            .contentShape(shape)
-        }.buttonStyle(RillInlineButtonStyle()).accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
@@ -108,9 +91,8 @@ private struct ResponseSettingsView: View {
                         Text(store.historyStatus).font(.callout).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer()
-                        Button("Clear History…", systemImage: "trash", role: .destructive) {
-                            store.clearHistory()
-                        }.buttonStyle(RillButtonStyle(size: .compact)).fixedSize()
+                        ClearHistoryButton().id(ObjectIdentifier(store))
+                            .buttonStyle(RillButtonStyle(size: .compact)).fixedSize()
                     }
                 }
             }

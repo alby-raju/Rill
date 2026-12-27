@@ -45,7 +45,7 @@ struct RequestSuggestionView: View {
                     "Requires Apple Intelligence enabled on a compatible Mac running macOS 26 or later."
                 ).font(.caption).foregroundStyle(.secondary)
             } else {
-                HStack {
+                HStack(spacing: RillSpacing.controls) {
                     TextField("Local endpoint, e.g. http://127.0.0.1:8080/suggest", text: $address)
                         .font(.system(.callout, design: .monospaced))
                         .accessibilityLabel("Local provider URL")
@@ -81,7 +81,7 @@ struct RequestSuggestionView: View {
             }
             TextField("Describe the request without secrets", text: $prompt, axis: .vertical)
                 .lineLimit(2...4).disabled(generating != nil || saving)
-            HStack {
+            HStack(spacing: RillSpacing.controls) {
                 if generating != nil {
                     ProgressView().controlSize(.small)
                     Button("Cancel generation") { cancel() }
@@ -102,30 +102,33 @@ struct RequestSuggestionView: View {
             )
             .disabled(generating != nil || saving)
             .task(id: suggestion) { await validate() }
-            HStack {
+            RillToolFooter {
                 if let validated, validated.text == suggestion {
                     Label(
                         "\(validated.draft.method.rawValue) · \(URL(string: validated.draft.url)?.host ?? "")",
                         systemImage: "checkmark.circle"
-                    ).foregroundStyle(RillPalette.accent)
+                    ).foregroundStyle(RillPalette.accent).lineLimit(1).truncationMode(.middle)
                 } else {
                     Text(problem).font(.caption).foregroundStyle(.orange)
                 }
                 Spacer()
                 Button("Close") { dismiss() }.disabled(saving)
-                Button(original == nil ? "Save as Draft" : "Open New Draft") {
-                    save(replacing: false)
-                }
-                .buttonStyle(RillButtonStyle(emphasis: .primary))
-                .disabled(
-                    !store.canEdit || saving || generating != nil
-                        || validated?.text != suggestion)
                 if original != nil {
                     Button("Update Current Tab…") { confirmReplacement = true }
                         .disabled(
                             !store.canEdit || saving || generating != nil
                                 || validated?.text != suggestion)
                 }
+                Button(
+                    original == nil ? "Save as draft" : "Open new draft",
+                    systemImage: original == nil ? "checkmark" : "plus"
+                ) {
+                    save(replacing: false)
+                }
+                .buttonStyle(RillButtonStyle(emphasis: .primary))
+                .disabled(
+                    !store.canEdit || saving || generating != nil
+                        || validated?.text != suggestion)
             }
         }
         .padding(RillSpacing.sheet).frame(width: 720, height: 600).rillToolControls()

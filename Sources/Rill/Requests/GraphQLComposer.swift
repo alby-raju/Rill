@@ -104,11 +104,11 @@ struct GraphQLComposer: View {
             narrow ? AnyLayout(VStackLayout(alignment: .leading)) : AnyLayout(HStackLayout())
         layout {
             TextField("Operation name (optional)", text: binding(\.operationName))
-            HStack {
+            HStack(spacing: RillSpacing.controls) {
                 Button("Format query") { format(query: true) }
                 Button("Format JSON") { format(query: false) }
                 Button("Checks…") { details = true }.sheet(isPresented: $details) { checks }
-            }
+            }.fixedSize(horizontal: true, vertical: false)
         }
         Text(diagnostics).font(.caption)
             .foregroundStyle(problem ? Color.orange : Color.secondary)
@@ -148,7 +148,7 @@ struct GraphQLComposer: View {
 
     private var schemaTools: some View {
         VStack(alignment: .leading, spacing: RillSpacing.controls) {
-            HStack {
+            HStack(spacing: RillSpacing.controls) {
                 Button(loading ? "Loading…" : "Introspect endpoint") {
                     introspect(automatic: false)
                 }.disabled(loading)

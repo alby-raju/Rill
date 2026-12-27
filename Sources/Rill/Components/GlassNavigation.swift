@@ -53,7 +53,7 @@ struct SelectionTrack: View {
     @SwiftUI.Environment(\.accessibilityReduceTransparency) private var opaque
     var body: some View {
         if opaque || contrast == .increased {
-            Capsule().fill(RillPalette.surface).overlay(Capsule().strokeBorder(RillPalette.line))
+            Capsule().fill(RillPalette.surface).overlay { RillOutline(shape: Capsule()) }
         } else {
             Capsule().fill(
                 LinearGradient(

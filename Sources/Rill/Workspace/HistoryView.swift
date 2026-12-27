@@ -1,6 +1,25 @@
 import RillCore
 import SwiftUI
 
+struct ClearHistoryButton: View {
+    @EnvironmentObject private var store: WorkbenchStore
+    @ViewState private var confirmingClear = false
+
+    var body: some View {
+        Button("Clear history…", systemImage: "trash", role: .destructive) {
+            confirmingClear = true
+        }
+        .sheet(isPresented: $confirmingClear) {
+            RillDeleteConfirmation(
+                title: "Clear response history?",
+                message:
+                    "This clears the session history and saved snapshots. You can still inspect the current response.",
+                actionTitle: "Clear history"
+            ) { store.clearHistory() }
+        }
+    }
+}
+
 struct HistoryView: View {
     @ViewState<String?> private var comparison: String?
     @ViewState<Bool> private var comparing = false
@@ -15,8 +34,7 @@ struct HistoryView: View {
                     subtitle: "Inspect captured responses and compare JSON snapshots.",
                     icon: "clock.arrow.circlepath")
                 Spacer()
-                Button("Done") { dismiss() }.buttonStyle(RillButtonStyle(emphasis: .primary))
-                    .keyboardShortcut(.defaultAction)
+                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
             HStack {
                 Text(store.historyStatus).font(.caption).foregroundStyle(.secondary)
@@ -88,12 +106,9 @@ struct HistoryView: View {
                     ).frame(minWidth: 500)
                 }
             }
-            Divider()
-            HStack {
+            RillToolFooter {
                 Spacer()
-                Button("Clear history…", systemImage: "trash", role: .destructive) {
-                    store.clearHistory()
-                }
+                ClearHistoryButton()
             }
         }.padding(RillSpacing.sheet).rillSheetFrame(width: 1000, height: 600).rillToolControls()
             .onDisappear { comparisonTask?.cancel() }
@@ -106,9 +121,7 @@ struct HistoryView: View {
                         Label("Semantic JSON comparison", systemImage: "arrow.left.arrow.right")
                             .font(.title2.weight(.semibold))
                         Spacer()
-                        Button("Done") { comparison = nil }.buttonStyle(
-                            RillButtonStyle(emphasis: .primary)
-                        ).keyboardShortcut(.defaultAction)
+                        Button("Done") { comparison = nil }.keyboardShortcut(.defaultAction)
                     }
                     ScrollView([.vertical, .horizontal]) {
                         Text(comparison ?? "").font(.system(.body, design: .monospaced))

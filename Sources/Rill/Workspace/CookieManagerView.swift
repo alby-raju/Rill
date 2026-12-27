@@ -27,8 +27,7 @@ struct CookieManagerView: View {
                     subtitle: "Cookie scope for the selected request before redirects or scripts.",
                     icon: "tray.full")
                 Spacer()
-                Button("Done") { dismiss() }.buttonStyle(RillButtonStyle(emphasis: .primary))
-                    .keyboardShortcut(.cancelAction)
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             HStack {
                 TextField("Filter by domain or name", text: $filter)
@@ -53,8 +52,7 @@ struct CookieManagerView: View {
                     }.padding(.vertical, 2)
                 }
             }
-            Divider()
-            HStack {
+            RillToolFooter {
                 Text("\(visible.count) of \(cookies.count) cookies · cleared when Rill quits")
                     .font(.caption).foregroundStyle(.secondary)
                 Spacer()
@@ -68,14 +66,15 @@ struct CookieManagerView: View {
                 NotificationCenter.default.publisher(for: .NSHTTPCookieManagerCookiesChanged)
                     .receive(on: RunLoop.main)
             ) { _ in refresh() }
-            .alert("Clear all cookies?", isPresented: $confirmingClear) {
-                Button("Clear all", role: .destructive) {
+            .sheet(isPresented: $confirmingClear) {
+                RillDeleteConfirmation(
+                    title: "Clear all cookies?",
+                    message: "Later requests may need to sign in again.",
+                    actionTitle: "Clear all"
+                ) {
                     jar.removeAll()
                     refresh()
                 }
-                Button("Cancel", role: .cancel) {}
-            } message: {
-                Text("Later requests may need to sign in again.")
             }
     }
 

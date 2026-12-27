@@ -68,10 +68,13 @@ struct CollectionEditor: View {
             if let failure {
                 Text(failure).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
             }
-            HStack {
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+            RillToolFooter {
                 Spacer()
-                Button(edit.creating ? "Create" : "Save") {
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button(
+                    edit.creating ? "Create" : "Save",
+                    systemImage: edit.creating ? "plus" : "checkmark"
+                ) {
                     do {
                         try store.saveCollection(edit)
                         dismiss()

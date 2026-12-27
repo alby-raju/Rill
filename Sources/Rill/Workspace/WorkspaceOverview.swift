@@ -6,7 +6,7 @@ struct WorkspaceOverview: View {
     @ViewState private var showVariables = false
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
+            HStack(spacing: RillSpacing.controls) {
                 WorkspaceIconView(icon: store.workspace.icon).font(.title)
                 Text(store.workspace.name ?? "Default workspace").font(.title2.bold()).lineLimit(1)
                 Spacer()
@@ -104,7 +104,7 @@ struct CollectionOverview: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack {
+            HStack(spacing: RillSpacing.controls) {
                 WorkspaceIconView(icon: collection.icon).font(.title)
                 Text(collection.name).font(.title2.bold()).lineLimit(1)
                 Spacer()
@@ -125,7 +125,7 @@ struct CollectionOverview: View {
             }
             VStack(alignment: .leading, spacing: 8) {
                 Text("Inherited authentication").font(.headline)
-                HStack {
+                HStack(spacing: RillSpacing.controls) {
                     RillSelect(
                         title: "Profile",
                         value: store.workspace.authProfiles?.first {
@@ -148,7 +148,7 @@ struct CollectionOverview: View {
                 .font(.caption).foregroundStyle(.secondary)
             }.frame(maxWidth: .infinity, alignment: .leading)
                 .padding(RillSpacing.section).rillToolPanel()
-            HStack {
+            HStack(spacing: RillSpacing.controls) {
                 TextField("Filter by name or method", text: $search)
                 NewRequestControl(collectionID: collection.id).fixedSize()
             }
@@ -194,7 +194,9 @@ private struct OverviewRequestRow: View {
             RillMenu {
                 Button("Duplicate as draft") { store.duplicateDrafts([request.id]) }
                 Button("Duplicate request") { store.duplicateRequests([request.id]) }
-                Button("Delete…", role: .destructive) { store.deleteRequests([request.id]) }
+                Button("Delete…", systemImage: "trash", role: .destructive) {
+                    store.deleteRequests([request.id])
+                }
             } label: {
                 Image(systemName: "ellipsis")
             }.rillMenu(size: .compactIcon).accessibilityLabel("Request actions")

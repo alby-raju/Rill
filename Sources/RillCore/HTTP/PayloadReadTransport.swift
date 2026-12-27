@@ -1,6 +1,7 @@
 import Foundation
 import Network
 import Security
+import Synchronization
 
 /// HTTP/1.1 for the two combinations CFNetwork does not transmit reliably.
 /// Every hop has its own connection. RequestEngine still owns preparation,
@@ -17,6 +18,9 @@ enum PayloadReadTransport {
     private static func connection(_ url: URL, _ delegate: HTTPTransportDelegate) throws
         -> NWConnection
     {
+        if let target = delegate.retryTarget, !target.permits(url) {
+            throw FileTLSError.invalidOrigin
+        }
         let secure = url.scheme?.lowercased() == "https"
         guard let name = url.host(), !name.isEmpty,
             let portNumber = UInt16(exactly: url.port ?? (secure ? 443 : 80)), portNumber > 0,
@@ -62,6 +66,16 @@ enum PayloadReadTransport {
         return NWConnection(host: NWEndpoint.Host(host), port: port, using: parameters)
     }
 
+    private static func isCertificateFailure(_ error: Error) -> Bool {
+        guard case NWError.tls(let status) = error else { return false }
+        switch status {
+        case errSSLUnknownRootCert, errSSLNoRootCert, errSSLXCertChainInvalid,
+            errSSLCertExpired, errSSLCertNotYetValid, errSSLHostNameMismatch:
+            return true
+        default: return false
+        }
+    }
+
     static func run(
         _ input: URLRequest, delegate: HTTPTransportDelegate, jar: CookieJar?,
         budget: ResponseBudget, headersOnly: Bool, download: ResponseFileSink?
@@ -83,6 +97,18 @@ enum PayloadReadTransport {
             defer {
                 timer.cancel()
                 channel.cancel()
+            }
+            // Network.framework may leave an untrusted chain in .waiting until
+            // the request times out. Preserve the cause before cancelling I/O.
+            let rejected = Mutex(false)
+            if delegate.profile == nil, url.scheme?.lowercased() == "https" {
+                channel.stateUpdateHandler = { [weak channel] state in
+                    guard case .waiting(let error) = state, isCertificateFailure(error) else {
+                        return
+                    }
+                    rejected.withLock { $0 = true }
+                    channel?.forceCancel()
+                }
             }
             channel.start(queue: DispatchQueue.global(qos: .userInitiated))
             let active = request
@@ -176,6 +202,14 @@ enum PayloadReadTransport {
             } catch {
                 try Task.checkCancellation()
                 if ContinuousClock.now >= deadline { throw URLError(.timedOut) }
+                if delegate.profile == nil,
+                    rejected.withLock({ $0 }) || isCertificateFailure(error),
+                    let origin = URL(string: "/", relativeTo: url)?.absoluteURL
+                {
+                    throw URLError(
+                        .serverCertificateUntrusted,
+                        userInfo: [NSURLErrorFailingURLErrorKey: origin])
+                }
                 throw error
             }
             try Task.checkCancellation()

@@ -1,6 +1,26 @@
 import AppKit
 import SwiftUI
 
+/// Action and choice menus draw the same pointer and keyboard highlight.
+struct DropdownHighlight: View {
+    let active: Bool
+    var destructive = false
+    @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
+    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        let tint = destructive ? RillPalette.destructive : Color.primary
+        shape.fill(tint.opacity(active ? 0.12 : 0))
+            .overlay {
+                if active && contrast == .increased { shape.strokeBorder(tint) }
+            }
+            .scaleEffect(x: active ? 1 : 0.96, y: active ? 1 : 0.8)
+            .animation(RillMotion.transition(reduceMotion), value: active)
+            .allowsHitTesting(false)
+    }
+}
+
 /// A popover's preferred edge is advisory on macOS. A child panel lets us keep the
 /// top of the list below its trigger even inside a clipped native split pane.
 extension View {
@@ -50,7 +70,8 @@ private struct DropdownAnchor<Panel: View>: NSViewRepresentable {
                 .modifier(RillGlassSurface(role: .menu, cornerRadius: 16))
                 .modifier(DropdownReveal(motion: surface.motion, sheet: useSheet))
                 .onExitCommand { close() }
-            surface.appearance = owner.effectiveAppearance
+            // Track the presenting window even if the theme changes with the menu open.
+            surface.appearanceSource = owner
             let host = NSHostingController(rootView: content)
             host.sizingOptions = []
             let size = host.sizeThatFits(in: NSSize(width: visible.width, height: maxHeight))

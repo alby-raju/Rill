@@ -10,8 +10,13 @@ struct AccountSyncView: View {
     @ViewState private var token = ""
     @ViewState private var create = false
     @ViewState private var selection = FolderSelection()
-    @ViewState private var confirmDelete = false
+    @ViewState private var pendingDeletion: AccountDeletion?
     @ViewState private var confirmTransfer = false
+
+    private struct AccountDeletion: Identifiable {
+        let id: UUID
+        let destination: String
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -73,12 +78,18 @@ struct AccountSyncView: View {
                 controller.invalidate()
             }
         }
-        .confirmationDialog(
-            "Permanently delete all remote spaces for this account? Other devices will lose access. Local data stays on each Mac.",
-            isPresented: $confirmDelete, titleVisibility: .visible
-        ) {
-            Button("Delete remote account", role: .destructive) {
+        .sheet(item: $pendingDeletion) { account in
+            RillDeleteConfirmation(
+                title: "Delete the account connected to \(account.destination)?",
+                message:
+                    "This permanently deletes all remote spaces for the account. Other devices will lose access. Local data stays on each Mac.",
+                actionTitle: "Delete remote account"
+            ) {
                 Task {
+                    guard account.id == controller.connectionID,
+                        !controller.busy,
+                        controller.destination == account.destination, store.canEdit
+                    else { return }
                     await controller.disconnect(delete: true)
                     selection = FolderSelection()
                 }
@@ -154,7 +165,7 @@ struct AccountSyncView: View {
     }
 
     @ViewBuilder private var connected: some View {
-        HStack {
+        HStack(spacing: RillSpacing.controls) {
             Text(controller.destination).lineLimit(1).textSelection(.enabled)
             Spacer()
             Button("Sign out") {
@@ -163,8 +174,10 @@ struct AccountSyncView: View {
                     selection = FolderSelection()
                 }
             }
-            Button("Delete account…", role: .destructive) { confirmDelete = true }.disabled(
-                controller.destination.isEmpty)
+            Button("Delete account…", systemImage: "trash", role: .destructive) {
+                guard let id = controller.connectionID else { return }
+                pendingDeletion = AccountDeletion(id: id, destination: controller.destination)
+            }.disabled(controller.destination.isEmpty)
         }
         if let link = controller.link {
             Text("Last transfer \(link.date.formatted())")
@@ -197,7 +210,7 @@ struct AccountSyncView: View {
                         selection.unfiledIDs = ids.isEmpty ? nil : ids
                     }))
         }
-        HStack {
+        HStack(spacing: RillSpacing.controls) {
             Button("Check for changes", systemImage: "arrow.triangle.2.circlepath") {
                 Task { await controller.check(store, selection: selection) }
             }

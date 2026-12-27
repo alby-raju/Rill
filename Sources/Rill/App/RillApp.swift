@@ -116,6 +116,7 @@ typealias ViewState<Value> = SwiftUI.State<Value>
             }
             CommandGroup(replacing: .saveItem) {
                 Button("Save Request") { store.saveSelected() }.keyboardShortcut("s")
+                    .disabled(!store.canSaveSelected)
             }
             CommandMenu("Request") {
                 Button("Send Request") { store.send() }.keyboardShortcut(

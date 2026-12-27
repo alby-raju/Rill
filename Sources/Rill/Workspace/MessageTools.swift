@@ -56,7 +56,7 @@ struct MessageToolsButton: View {
 
 /// Keep changes local until Apply. A search result produced by a stale task
 /// never edits the live request, and filtering never changes its source.
-private struct MessageTools: View {
+struct MessageTools: View {
     private struct Input: Equatable, Sendable {
         var text: String
         var kind: ResponseKind
@@ -125,7 +125,7 @@ private struct MessageTools: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
+            HStack(spacing: RillSpacing.controls) {
                 Label(
                     editable ? "Find and replace" : "Inspect a copy",
                     systemImage: "text.magnifyingglass"
@@ -153,7 +153,7 @@ private struct MessageTools: View {
                     if let result { MessageClipboard.copy(result.text) }
                 }.disabled(!ready || result == nil)
             }
-            HStack {
+            HStack(spacing: RillSpacing.controls) {
                 RillSelect(
                     title: "Filter",
                     value: input.kind == .json
@@ -172,7 +172,7 @@ private struct MessageTools: View {
                 Text("Searching only the retained preview. Filtering requires a complete document.")
                     .foregroundStyle(.orange)
             }
-            HStack {
+            HStack(spacing: RillSpacing.controls) {
                 TextField("Find", text: $input.query).focused($focused).onSubmit { advance(1) }
                 Toggle("Regex", isOn: $input.regex)
                 Toggle("Match case", isOn: $input.matchCase)
@@ -193,7 +193,7 @@ private struct MessageTools: View {
                 .buttonStyle(RillButtonStyle(size: .compactIcon))
                 .accessibilityLabel("Next match").disabled(selection == nil)
             }
-            HStack {
+            HStack(spacing: RillSpacing.controls) {
                 TextField(
                     input.regex
                         ? "Replace with · $0 whole match, $1 first group" : "Replace with",
@@ -234,18 +234,18 @@ private struct MessageTools: View {
             } else {
                 Spacer()
             }
-            HStack {
+            RillToolFooter {
                 Spacer()
                 Button(editable ? "Cancel" : "Done") { dismiss() }.keyboardShortcut(.cancelAction)
                 if editable {
-                    Button("Apply changes") {
+                    Button("Apply changes", systemImage: "checkmark") {
                         guard original.utf8.elementsEqual(source.utf8) else {
                             error = "The source changed. Close this sheet and reopen it."
                             return
                         }
                         source = input.text
                         dismiss()
-                    }.buttonStyle(RillButtonStyle(emphasis: .primary, size: .compact)).disabled(
+                    }.buttonStyle(RillButtonStyle(emphasis: .primary)).disabled(
                         !hasEdits || replacing)
                 }
             }

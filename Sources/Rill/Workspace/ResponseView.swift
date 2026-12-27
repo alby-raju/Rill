@@ -150,7 +150,7 @@ struct ResponseView: View {
     }
 
     private func header(compact: Bool, narrow: Bool) -> some View {
-        HStack(spacing: narrow || compact ? 8 : 14) {
+        HStack(spacing: narrow || compact ? RillSpacing.controls : 14) {
             if (!narrow && !compact) || exchange == nil {
                 Text(workbench && !running && exchange == nil ? "LIVE PREVIEW" : "RESPONSE")
                     .font(.system(.caption, design: .monospaced, weight: .semibold))
@@ -180,16 +180,18 @@ struct ResponseView: View {
                     ByteCountFormatter.string(
                         fromByteCount: Int64(exchange.body.count), countStyle: .file))
                 if narrow { Spacer(minLength: 0) }
-                copyMenu(exchange)
-                if workbench {
-                    Button {
-                        store.makeResponseTest()
-                    } label: {
-                        Image(systemName: "plus.square.on.square")
+                HStack(spacing: RillSpacing.controls) {
+                    copyMenu(exchange)
+                    if workbench {
+                        Button {
+                            store.makeResponseTest()
+                        } label: {
+                            Image(systemName: "plus.square.on.square")
+                        }
+                        .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
+                        .help("Create a separate test draft expecting HTTP \(exchange.status)")
+                        .accessibilityLabel("Create test from this response")
                     }
-                    .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
-                    .help("Create a separate test draft expecting HTTP \(exchange.status)")
-                    .accessibilityLabel("Create test from this response")
                 }
             }
         }
@@ -203,7 +205,7 @@ struct ResponseView: View {
             narrow
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
-        return HStack(alignment: .top, spacing: 4) {
+        return HStack(alignment: .top, spacing: RillSpacing.controls) {
             layout {
                 Text(field.name).fontWeight(.semibold)
                     .frame(width: narrow ? nil : 156, alignment: .leading)
@@ -341,7 +343,7 @@ struct ResponseView: View {
     }
 
     private func bodyControls(_ exchange: Exchange, compact: Bool) -> some View {
-        HStack {
+        HStack(spacing: RillSpacing.controls) {
             Toggle("Pretty JSON", isOn: $pretty)
             if !compact { Spacer() }
             Button {

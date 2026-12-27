@@ -470,6 +470,16 @@ public enum RequestEngine {
         headersOnly: Bool = false, transport: AdHocHTTPTransport = .init()
     ) async throws -> Exchange {
         try Task.checkCancellation()
+        let retry = fileTLS?.retryTarget
+        if retry != nil,
+            draft.tlsProfileID != nil || transport.proxy != nil
+                || cookieJar?.hasSessionScope == true
+        {
+            throw FileTLSError.invalidOptions
+        }
+        // A one-time exception must neither expose stored cookies nor let an
+        // unverified Set-Cookie affect later verified requests.
+        let cookieJar = retry == nil ? cookieJar : nil
         let selectedProfile = try TLSProfiles.selected(
             draft.tlsProfileID, from: tlsProfiles,
             fileIdentityAvailable: fileTLS?.hasClientIdentity == true)
@@ -484,6 +494,8 @@ public enum RequestEngine {
             headerEdits: headerEdits, includeImplicitHeaders: !scopedSession)
         defer { frozen.removeTemporaryBody() }
         var request = frozen.request
+        // Hooks and substitutions can change the destination between attempts.
+        try retry?.consume(for: request.url)
         try download?.configure(&request)
         let fileCredential = fileTLS?.credential(for: request.url)
         if fileTLS != nil, let selectedProfile,
@@ -504,6 +516,7 @@ public enum RequestEngine {
         if scopedSession { addImplicitHeaders(to: &request) }
         let delegate = HTTPTransportDelegate(
             prepared: frozen, profile: tlsProfile, identity: identity,
+            retryTarget: retry,
             certificates: fileCredential?.1,
             identityPersistence: fileTLS == nil ? .forSession : .none,
             followRedirects: followRedirects, transport: transport,
@@ -708,6 +721,7 @@ final class HTTPTransportDelegate: NSObject, URLSessionDataDelegate, @unchecked 
     }
     let prepared: PreparedHTTPRequest
     let profile: TLSProfile?
+    let retryTarget: TLSRetryTarget?
     let identity: SecIdentity?
     let certificates: [SecCertificate]?
     let identityPersistence: URLCredential.Persistence
@@ -719,6 +733,7 @@ final class HTTPTransportDelegate: NSObject, URLSessionDataDelegate, @unchecked 
     private var redirectCount = 0
     init(
         prepared: PreparedHTTPRequest, profile: TLSProfile?, identity: SecIdentity?,
+        retryTarget: TLSRetryTarget? = nil,
         certificates: [SecCertificate]? = nil,
         identityPersistence: URLCredential.Persistence = .forSession,
         followRedirects: Bool = true, transport: AdHocHTTPTransport = .init(),
@@ -726,10 +741,11 @@ final class HTTPTransportDelegate: NSObject, URLSessionDataDelegate, @unchecked 
     ) {
         self.prepared = prepared
         self.profile = profile
+        self.retryTarget = retryTarget
         self.identity = identity
         self.certificates = certificates
         self.identityPersistence = identityPersistence
-        self.followRedirects = followRedirects
+        self.followRedirects = followRedirects && retryTarget == nil
         self.automaticCookies = automaticCookies
         self.transport = transport
         stream = transport.stream.map(HTTPResponseStream.init)
@@ -759,6 +775,13 @@ final class HTTPTransportDelegate: NSObject, URLSessionDataDelegate, @unchecked 
         switch challenge.protectionSpace.authenticationMethod {
         case NSURLAuthenticationMethodServerTrust:
             guard let profile, profile.mode != .system else {
+                completionHandler(.performDefaultHandling, nil)
+                return
+            }
+            if retryTarget != nil,
+                !FileTLSConfiguration.matches(challenge.protectionSpace, url: prepared.request.url)
+            {
+                // A proxy or a different protection space still uses system trust.
                 completionHandler(.performDefaultHandling, nil)
                 return
             }
