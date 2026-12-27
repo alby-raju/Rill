@@ -183,15 +183,17 @@ public enum RequestEngine {
             }
         } catch is CancellationError {
             throw CancellationError()
-        } catch let error as RillError {
+        } catch let error as RunServer.Failure { throw error } catch let error as RillError {
             if case .missingVariable = error { throw error }
             guard deferred else { throw error }
         } catch AuthenticationError.invalidName {
             throw AuthenticationError.invalidName
+        } catch let failure as OAuthAuthorization.Failure {
+            throw failure
         } catch  where deferred {
             return true
         }
-        return deferred
+        return deferred || OAuthAuthorization.current != nil
     }
 
     private static func prepare(
@@ -245,6 +247,7 @@ public enum RequestEngine {
         if keyInQuery { appendQuery(keyName, try expand(draft.credential)) }
         components.percentEncodedQuery = query
         components.fragment = nil
+        try RunServer.current?.apply(to: &components)
         guard let url = components.url else { throw RillError.invalidURL }
         guard draft.timeout.isFinite, (1...300).contains(draft.timeout) else {
             throw RillError.invalidTimeout
@@ -362,6 +365,10 @@ public enum RequestEngine {
                 using: .utf8)!.base64EncodedString()
             request.setValue("Basic \(token)", forHTTPHeaderField: "Authorization")
         }
+        if RunServer.current != nil, request.value(forHTTPHeaderField: "Host") != nil {
+            throw RunServer.Failure.conflictingHost
+        }
+        try OAuthAuthorization.current?.validate(request, auth: draft.auth)
         return request
     }
     public static func freeze(
@@ -505,6 +512,11 @@ public enum RequestEngine {
             throw FileTLSError.invalidOrigin
         }
         let identity = fileTLS == nil ? savedIdentity : fileCredential?.0
+        if let oauth = OAuthAuthorization.current {
+            let header = try await oauth.bearer(
+                insecure: tlsProfile?.mode == .insecure, persistentSession: scopedSession)
+            request.setValue(header, forHTTPHeaderField: "Authorization")
+        }
         let contract = try APIContractContext(draft.apiLink, definitions: definitions)
         if let contract {
             guard try contract.requestChecks(request).allSatisfy(\.passed) else {
@@ -571,7 +583,7 @@ public enum RequestEngine {
         defer { if pooled == nil { session.invalidateAndCancel() } }
         func transportFailure(_ error: Error) throws -> Never {
             if Task.isCancelled { throw CancellationError() }
-            if let code = delegate.tlsRejection { throw URLError(code) }
+            if let rejection = delegate.tlsRejection { throw rejection }
             throw error
         }
         let start = ProcessInfo.processInfo.systemUptime
@@ -714,10 +726,11 @@ public enum RequestEngine {
 
 final class HTTPTransportDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let rejectionLock = NSLock()
-    private var rejection: URLError.Code?
-    var tlsRejection: URLError.Code? { rejectionLock.withLock { rejection } }
-    private func rejectTLS(_ code: URLError.Code) {
-        rejectionLock.withLock { rejection = code }
+    private var rejection: URLError?
+    var tlsRejection: URLError? { rejectionLock.withLock { rejection } }
+    func rejectTLS(_ code: URLError.Code, reason: TLSFailure? = nil) {
+        let error = URLError(code, userInfo: reason.map { [NSUnderlyingErrorKey: $0] } ?? [:])
+        rejectionLock.withLock { rejection = error }
     }
     let prepared: PreparedHTTPRequest
     let profile: TLSProfile?
@@ -790,14 +803,14 @@ final class HTTPTransportDelegate: NSObject, URLSessionDataDelegate, @unchecked 
                 completionHandler(.cancelAuthenticationChallenge, nil)
                 return
             }
-            if profile.mode == .insecure
-                || TLSProfiles.evaluate(
+            if profile.mode != .insecure,
+                let reason = TLSProfiles.trustFailure(
                     trust, host: challenge.protectionSpace.host, profile: profile)
             {
-                completionHandler(.useCredential, URLCredential(trust: trust))
-            } else {
-                rejectTLS(.serverCertificateUntrusted)
+                rejectTLS(.serverCertificateUntrusted, reason: reason)
                 completionHandler(.cancelAuthenticationChallenge, nil)
+            } else {
+                completionHandler(.useCredential, URLCredential(trust: trust))
             }
         case NSURLAuthenticationMethodClientCertificate:
             guard let identity, challenge.previousFailureCount == 0,

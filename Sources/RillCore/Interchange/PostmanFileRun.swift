@@ -10,9 +10,11 @@ public struct PostmanFileRun: Sendable {
     public let requests: [RequestDraft]
     public let deferredRequestPositions: Set<Int>
     public let attachmentSlots: [PostmanAttachmentSlot]
+    public let plannedOrigins: [Int: Set<String>]
     private let planningOnly: Bool
     public let sourceLocations: [String: String]
     public let folderIndices: [Int]
+    public let requestIndices: [Int]?
     public let environment: Environment
     public let secrets: NamedSecretResolver
     public var scriptsMayChangeOrder: Bool {
@@ -28,11 +30,25 @@ public struct PostmanFileRun: Sendable {
 
     public static func prepare(
         collection: Data, environment inputEnvironment: Data? = nil,
-        overrides: [String: String] = [:], folder: String? = nil, folderPointer: String? = nil,
+        overrides inputOverrides: [String: String] = [:], folder: String? = nil,
+        folderPointer: String? = nil,
+        request: String? = nil, requestPointer: String? = nil,
         iterationData: IterationData? = nil, fileTLS: FileTLSConfiguration? = nil,
         globals: Data? = nil, translateScripts: Bool = false, planningOnly: Bool = false,
-        attachmentFiles: [String: URL] = [:]
+        attachmentFiles: [String: URL] = [:], boundSecrets: [String: String] = [:],
+        showOrigins: Bool = false
     ) throws -> Self {
+        guard boundSecrets.count <= 256,
+            Set(boundSecrets.keys).isDisjoint(with: inputOverrides.keys),
+            boundSecrets.allSatisfy({
+                ResponseRules.validVariable($0.key) && !$0.value.isEmpty
+                    && $0.value.utf8.count <= 1024 * 1024
+            }),
+            boundSecrets.values.reduce(0, { $0 + $1.utf8.count }) <= 4 * 1024 * 1024
+        else { throw PostmanFileRunError.invalidOverrides }
+        var overrides = inputOverrides
+        for key in boundSecrets.keys { overrides[key] = "deferred" }
+        var origins: [Int: Set<String>] = [:]
         try Task.checkCancellation()
         guard overrides.count <= 10_000,
             overrides.allSatisfy({
@@ -42,7 +58,8 @@ public struct PostmanFileRun: Sendable {
                 <= ResourceLimits.workspaceBytes
         else { throw PostmanFileRunError.invalidOverrides }
         let selection = try PostmanFolderSelection.prepare(
-            collection, folder: folder, folderPointer: folderPointer)
+            collection, folder: folder, folderPointer: folderPointer,
+            request: request, requestPointer: requestPointer)
         let scriptPlan = translateScripts ? try PostmanScriptPlan.prepare(selection) : nil
         if let scriptPlan, !scriptPlan.writes.isDisjoint(with: overrides.keys) {
             throw PostmanScriptPlanError(
@@ -94,10 +111,19 @@ public struct PostmanFileRun: Sendable {
             let importedEnvironment = try PostmanImporter.parse(inputEnvironment)
             applyImport(importedEnvironment)
         }
+        // Opaque references participate in precedence and iteration resets. Secret
+        // contents never enter preflight, recursive templates or the ordinary variable map.
+        for (key, value) in boundSecrets {
+            let descriptor = NamedSecret(name: "cli-" + UUID().uuidString)
+            catalog.append(descriptor)
+            if !planningOnly { secretValues[descriptor.id] = value }
+            overrides[key] = "{{secret:\(descriptor.name)}}"
+        }
         for (name, value) in overrides { fields[name] = Field(name: name, value: value) }
         for (name, value) in overrides { layers[.environment, default: [:]][name] = value }
         layers[.local] = overrides
-        let scopedVariables = ScriptVariables(layers: layers)
+        let scopedVariables = ScriptVariables(
+            layers: layers, opaqueReferences: Set(boundSecrets.keys.compactMap { overrides[$0] }))
         if scriptPlan != nil { try scopedVariables.validate() }
         var environment = Environment(name: "Collection file")
         environment.variables = fields.keys.sorted().compactMap { fields[$0] }
@@ -124,7 +150,10 @@ public struct PostmanFileRun: Sendable {
                 iterationData == nil ? environment : WorkflowEngine.environment(values)
             var validationValues = values
             for name in scriptPlan?.writes ?? [] where validationValues[name] == nil {
-                validationValues[name] = "https://rill-dynamic.invalid"
+                // Only the live script can determine the source scheme. Do not manufacture
+                // an HTTPS downgrade during static validation of a synthetic address.
+                let scheme = RunServer.current?.scheme ?? "https"
+                validationValues[name] = "\(scheme)://rill-dynamic.invalid"
             }
             let validationEnvironment =
                 scriptPlan == nil ? rowEnvironment : WorkflowEngine.environment(validationValues)
@@ -141,6 +170,12 @@ public struct PostmanFileRun: Sendable {
                     request.bodyMode = RequestBodyMode.none
                 }
                 if planningOnly {
+                    if showOrigins {
+                        origins[position, default: []].insert(
+                            RunServer.preview(
+                                request, environment: validationEnvironment,
+                                dynamic: scriptPlan?.writes.isEmpty == false))
+                    }
                     if try RequestEngine.prepareForPlanning(
                         request, environment: validationEnvironment)
                     {
@@ -165,8 +200,10 @@ public struct PostmanFileRun: Sendable {
         return Self(
             requests: requests, deferredRequestPositions: deferredRequestPositions,
             attachmentSlots: attachmentSlots,
-            planningOnly: planningOnly, sourceLocations: sourceLocations,
-            folderIndices: selection.originalIndices, environment: environment,
+            plannedOrigins: origins, planningOnly: planningOnly, sourceLocations: sourceLocations,
+            folderIndices: selection.requestSelected ? [] : selection.originalIndices,
+            requestIndices: selection.requestSelected ? selection.originalIndices : nil,
+            environment: environment,
             secrets: secrets,
             iterationData: iterationData,
             iterationOverrides: iterationData == nil ? [:] : overrides,
@@ -179,6 +216,7 @@ public struct PostmanFileRun: Sendable {
     /// File-run success explicitly requires HTTP 2xx, not unexecuted Postman assertions.
     public func run(
         configuration: RunConfiguration, timeout: Double? = nil,
+        activity: CollectionRunner.Activity? = nil,
         exportEnvironment: CollectionRunner.EnvironmentExport? = nil, cookieJar: CookieJar? = nil,
         environmentOnly: Bool = false
     ) async throws -> RunReport {
@@ -187,7 +225,7 @@ public struct PostmanFileRun: Sendable {
         var report = try await FileRunHTTPConnections.withSession {
             try await executeRun(
                 configuration: configuration, timeout: timeout,
-                exportEnvironment: exportEnvironment,
+                activity: activity, exportEnvironment: exportEnvironment,
                 cookieJar: cookieJar, environmentOnly: environmentOnly)
         }
         report.sources = sourceLocations
@@ -196,6 +234,7 @@ public struct PostmanFileRun: Sendable {
     }
     private func executeRun(
         configuration: RunConfiguration, timeout: Double? = nil,
+        activity: CollectionRunner.Activity? = nil,
         exportEnvironment: CollectionRunner.EnvironmentExport? = nil, cookieJar: CookieJar? = nil,
         environmentOnly: Bool
     ) async throws -> RunReport {
@@ -216,6 +255,7 @@ public struct PostmanFileRun: Sendable {
             let report = try await CollectionRunner.run(
                 requests: requests, environment: environment, configuration: configuration,
                 iterationData: iterationData, iterationOverrides: iterationOverrides,
+                activity: activity,
                 contextualExecutor: { request, _, context in
                     try await session.run(
                         request, context: context, fileTLS: fileTLS, cookieJar: cookieJar)
@@ -232,7 +272,7 @@ public struct PostmanFileRun: Sendable {
         return try await CollectionRunner.run(
             requests: requests, environment: environment, configuration: configuration,
             iterationData: iterationData, iterationOverrides: iterationOverrides,
-            exportEnvironment: exportEnvironment,
+            activity: activity, exportEnvironment: exportEnvironment,
             executor: { request, variables in
                 var result = try await WorkflowEngine.execute(
                     request, variables: variables, secrets: secrets, fileTLS: fileTLS,

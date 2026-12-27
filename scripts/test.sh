@@ -213,6 +213,7 @@ for port, path in [(18750, "/json"), (18751, "/client-rsa"), (18752, "/client-rs
         connection.close()
 check_alive()
 PY_TLS_READY
+python3 scripts/verify-cli-team.py --cli "$RILL_TEST_CLI_PATH"
 python3 scripts/test-http-terminal.py "$RILL_TEST_CLI_PATH" --tls-directory "$RILL_TEST_TLS_DIR"
 python3 scripts/test-ad-hoc-transport.py "$RILL_TEST_CLI_PATH" "$RILL_TEST_BASE_URL" --tls-directory "$RILL_TEST_TLS_DIR"
 if [[ -n "${RILL_TEST_HTTPIE_PATH:-}" ]]; then

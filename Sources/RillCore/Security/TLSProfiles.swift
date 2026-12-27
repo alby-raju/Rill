@@ -127,18 +127,26 @@ public enum TLSProfiles {
         return data
     }
     static func evaluate(_ trust: SecTrust, host: String, profile: TLSProfile) -> Bool {
+        trustFailure(trust, host: host, profile: profile) == nil
+    }
+    static func trustFailure(_ trust: SecTrust, host: String, profile: TLSProfile) -> TLSFailure? {
         guard
             SecTrustSetPolicies(trust, SecPolicyCreateSSL(true, host as CFString)) == errSecSuccess
-        else { return false }
+        else { return .serverTrust }
         let certificates = profile.anchors.compactMap {
             SecCertificateCreateWithData(nil, $0 as CFData)
         }
         guard certificates.count == profile.anchors.count,
             SecTrustSetAnchorCertificates(trust, certificates as CFArray) == errSecSuccess,
             SecTrustSetAnchorCertificatesOnly(trust, !profile.includeSystemRoots) == errSecSuccess
-        else { return false }
+        else { return .serverTrust }
         SecTrustSetNetworkFetchAllowed(trust, false)
-        return SecTrustEvaluateWithError(trust, nil)
+        var error: CFError?
+        guard !SecTrustEvaluateWithError(trust, &error) else { return nil }
+        guard let error, CFErrorGetDomain(error) as String == NSOSStatusErrorDomain,
+            let code = OSStatus(exactly: CFErrorGetCode(error))
+        else { return .serverTrust }
+        return TLSFailure.serverFailure(code) ?? .serverTrust
     }
 }
 public actor TLSIdentityManager {

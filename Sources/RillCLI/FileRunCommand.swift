@@ -23,8 +23,10 @@ extension RillCLI {
             }
         }
         guard args.operands.count == 1,
-            Set(args.values.keys).isSubset(of: FileRunOptions.values.union(["config"])),
-            args.flags.isSubset(of: FileRunOptions.flags),
+            Set(args.values.keys).isSubset(
+                of: FileRunOptions.values.union(["config", "secret-env", "server"]).union(
+                    OAuthOptions.values)),
+            args.flags.isSubset(of: FileRunOptions.flags.union(["show-origins"])),
             args.value("report-format") == nil || args.value("report") != nil
         else {
             throw CLIError.usage(
@@ -48,12 +50,13 @@ extension RillCLI {
                 || (args.value("collection") == nil && args.value("environment") == nil
                     && !args.flags.contains("allow-insecure")),
             format != "native"
-                || (!args.folderSelected && args.value("environment-file") == nil
+                || (!args.folderSelected && !args.requestSelected
+                    && args.value("environment-file") == nil
                     && args.value("globals") == nil && args.value("attachments") == nil
                     && !args.flags.contains("translate-scripts"))
         else {
             throw CLIError.usage(
-                "Postman runs use --folder/--folder-pointer/--globals/--environment-file/--attachments; native runs use --collection/--environment and optional --allow-insecure. Choose --format postman|native explicitly; no requests sent."
+                "Postman runs use --folder/--folder-pointer/--request/--request-pointer/--globals/--environment-file/--attachments. Native runs use --collection/--environment and optional --allow-insecure. Choose --format postman|native explicitly. No requests sent."
             )
         }
         var config = RunConfiguration()
@@ -135,7 +138,8 @@ extension RillCLI {
                         overrides: args.variableOverrides(),
                         processEnvironment: dryRun ? [:] : ProcessInfo.processInfo.environment,
                         allowInsecure: args.flags.contains("allow-insecure"),
-                        iterationData: iterationData, fileTLS: fileTLS, planningTLS: planningTLS))
+                        iterationData: iterationData, fileTLS: fileTLS, planningTLS: planningTLS,
+                        showOrigins: args.flags.contains("show-origins")))
             } else {
                 plan = .postman(
                     try PostmanFileRun.prepare(
@@ -145,13 +149,25 @@ extension RillCLI {
                                 URL(fileURLWithPath: $0), limit: ResourceLimits.workspaceBytes)
                         }, overrides: args.variableOverrides(), folder: args.value("folder"),
                         folderPointer: args.value("folder-pointer"),
+                        request: args.value("request"),
+                        requestPointer: args.value("request-pointer"),
                         iterationData: iterationData, fileTLS: fileTLS,
                         globals: try args.value("globals").map {
                             try BoundedFileInput.read(
                                 URL(fileURLWithPath: $0), limit: ResourceLimits.workspaceBytes)
                         }, translateScripts: args.flags.contains("translate-scripts"),
-                        planningOnly: dryRun, attachmentFiles: attachments.files))
+                        planningOnly: dryRun, attachmentFiles: attachments.files,
+                        boundSecrets: args.secretBindings(readValues: !dryRun),
+                        showOrigins: args.flags.contains("show-origins")))
             }
+        } catch is OAuthAuthorization.Failure {
+            throw CLIError.usage(
+                "OAuth requires one exact HTTPS API origin and no competing authorization or Host header. No requests sent."
+            )
+        } catch is RunServer.Failure {
+            throw CLIError.usage(
+                "Invalid --server override. HTTPS cannot be downgraded and explicit Host headers conflict. No requests sent."
+            )
         } catch let error as PostmanScriptPlanError {
             throw CLIError.usage(
                 "Bounded script translation blocked: \(error.code) at \(error.location), source line \(error.line), UTF-8 column \(error.byteColumn). No requests sent; source omitted."
@@ -175,7 +191,7 @@ extension RillCLI {
             }
             throw CLIError.usage(reason + " No requests sent; source content omitted.")
         } catch let error as PostmanFolderSelectionError {
-            throw folderSelectionUsage(error)
+            throw postmanSelectionUsage(error)
         } catch PostmanFileRunError.blocked(let preflight) {
             if args.flags.contains("json") {
                 struct Blocked: Encodable {
@@ -222,7 +238,7 @@ extension RillCLI {
             let output = plan.preview(
                 args, format: format, configuration: config,
                 tlsInputsDeferred: planningTLS?.identityDeclared == true
-                    || args.value("ca-cert") != nil)
+                    || args.value("ca-cert") != nil || args.value("oauth-ca-cert") != nil)
             if args.flags.contains("json") {
                 try args.json(output)
             } else {
@@ -239,9 +255,19 @@ extension RillCLI {
                     "TLS: insecure for this run; certificate and hostname verification are disabled."
                 )
             }
-            try args.text(
-                "Rill file run · \(format) · \(args.folderSelected ? "selected folder" : args.value("collection") != nil ? "selected collection" : "entire file") · \(requests.count) requests · \(config.iterations) iterations · \(plan.policy)"
-            )
+            let scope =
+                if args.requestSelected { "selected request" } else if args.folderSelected {
+                    "selected folder"
+                } else if args.value("collection") != nil { "selected collection" } else {
+                    "entire file"
+                }
+            if !args.liveProgress {
+                let count = requests.count == 1 ? "1 request" : "\(requests.count) requests"
+                let repeats =
+                    config.iterations == 1 ? "1 iteration" : "\(config.iterations) iterations"
+                try args.text(
+                    "Rill file run · \(format) · \(scope) · \(count) · \(repeats) · \(plan.policy)")
+            }
         }
         let environmentExport: CollectionRunner.EnvironmentExport? =
             args.value("export-environment").map { path in
@@ -252,13 +278,17 @@ extension RillCLI {
         config.cookieSession = args.flags.contains("cookies")
         let report = try await plan.run(
             configuration: config, timeout: args.value("timeout") == nil ? nil : timeout,
+            activity: args.activity(requests, config, branching: plan.branching),
             exportEnvironment: environmentExport,
             environmentOnly: args.value("export-scope") != nil)
         var reproduction: RunReproduction
         switch plan {
         case .postman(let postman):
-            reproduction = RunReproduction(
-                target: .postman(folder: postman.folderIndices), configuration: config)
+            let target: RunReproduction.Target =
+                if let indices = postman.requestIndices { .postmanRequest(indices) } else {
+                    .postman(folder: postman.folderIndices)
+                }
+            reproduction = RunReproduction(target: target, configuration: config)
             reproduction.translateScripts = postman.translatesScripts
         case .native(let native):
             reproduction = RunReproduction(
@@ -269,6 +299,7 @@ extension RillCLI {
             RunReproduction.Input.allCases.filter { args.value($0.rawValue) != nil })
         reproduction.iterationFormat = iterationFormat
         reproduction.timeout = args.value("timeout") == nil ? nil : timeout
+        reproduction.secretBindings = args.values["secret-env"]?.count ?? 0
         reproduction.configuredOverrides = args.configuredOverrideCount
         reproduction.explicitOverrides =
             (args.values["env-var"]?.count ?? 0) - args.configuredOverrideCount
@@ -279,16 +310,7 @@ extension RillCLI {
             try args.write(try RunSnapshotFile.encode(report), to: output)
         }
         if args.flags.contains("github-annotations") && !args.quiet { try annotations(report) }
-        if let output = args.value("output") {
-            guard let body = report.outcomes.last(where: { $0.status != nil })?.retainedBody else {
-                try? FileHandle.standardError.write(
-                    contentsOf: Data(
-                        "Raw response export unavailable: the last response was not retained. No raw output written.\n"
-                            .utf8))
-                throw CLIError.runtime
-            }
-            try args.write(body, to: output)
-        }
+        try exportLastResponse(report, arguments: args)
         if args.flags.contains("json") {
             struct Summary: Encodable {
                 let schemaVersion = 1
@@ -298,6 +320,7 @@ extension RillCLI {
                 let timedOut: Bool
                 let attempts: Int
                 let folderSelected: Bool
+                let requestSelected: Bool
                 let collectionSelected: Bool
                 let inputFormat: String
                 let iterationDataRows: Int?
@@ -312,6 +335,7 @@ extension RillCLI {
                     timedOut: report.timedOut ?? false,
                     attempts: report.outcomes.filter { $0.state != .notRun }.count,
                     folderSelected: args.folderSelected,
+                    requestSelected: args.requestSelected,
                     collectionSelected: args.value("collection") != nil, inputFormat: format,
                     iterationDataRows: iterationData?.rows.count,
                     globalsSupplied: args.value("globals") != nil,
@@ -323,14 +347,15 @@ extension RillCLI {
             try args.text(
                 RunConsole.render(
                     report, requests: requests,
-                    title:
-                        "File run (\(format); \(plan.policy))",
-                    detail: args.flags.contains("detail"), color: args.color))
+                    title: plan.title,
+                    detail: args.flags.contains("detail"), color: args.color,
+                    live: args.liveProgress))
         }
         try requireSuccessfulRun(report)
     }
 
     private static func validateFileRunOutputs(_ args: Arguments) throws {
+        try args.validateRunOutputTypes()
         guard
             !args.flags.contains("overwrite") || args.value("report") != nil
                 || args.value("output") != nil || args.value("allure") != nil
@@ -370,16 +395,34 @@ extension RillCLI {
         }
     }
 
-    static func folderSelectionUsage(_ error: PostmanFolderSelectionError) -> CLIError {
+    static func postmanSelectionUsage(_ error: PostmanFolderSelectionError) -> CLIError {
         switch error {
         case .invalidPath:
             .usage(
-                "Choose --folder /Parent/Child (case-sensitive, escape ~ as ~0 and / as ~1, up to 4096 UTF-8 bytes) or --folder-pointer /item/1/item/0 (zero-based indices). Both support 1–32 levels. No requests sent; path omitted."
+                "Choose one of --request /Folder/Request, --folder /Parent/Child, --request-pointer /item/1/item/0 or --folder-pointer /item/1. Paths are case-sensitive (escape ~ as ~0 and / as ~1, up to 4096 UTF-8 bytes). Indices start at zero. Up to 32 folders. No requests sent. Path omitted."
             )
         case .missingOrAmbiguous:
             .usage(
-                "Folder path is missing, ambiguous or not a folder. Each segment must match exactly one sibling folder. No requests sent; path omitted."
+                "Selection is missing, ambiguous or the wrong type. Each segment must identify one folder or final request. No requests sent. Path omitted."
             )
+        }
+    }
+
+    static func exportLastResponse(_ report: RunReport, arguments args: Arguments) throws {
+        if let output = args.value("output") {
+            guard let body = report.outcomes.last(where: { $0.status != nil })?.retainedBody else {
+                try? FileHandle.standardError.write(
+                    contentsOf: Data(
+                        "Raw response export unavailable: the last response was not retained. No raw output written.\n"
+                            .utf8))
+                if !report.passed,
+                    let tls = report.outcomes.last(where: { $0.state == .failed })?.tlsFailure
+                {
+                    throw tls
+                }
+                throw CLIError.runtime
+            }
+            try args.write(body, to: output)
         }
     }
 
@@ -397,6 +440,7 @@ extension RillCLI {
                         continue
                     }
                 }
+                if let tls = outcome.tlsFailure { throw tls }
                 if let failure = outcome.failure {
                     if [
                         "invalidRequest", "invalidConfiguration", "invalidSelector",
@@ -421,6 +465,19 @@ private enum FileRunPlan {
         case .native(let plan): plan.requests
         }
     }
+    var branching: Bool {
+        switch self {
+        case .postman(let plan): plan.scriptsMayChangeOrder
+        case .native(let plan): plan.requests.contains { $0.postHook != nil }
+        }
+    }
+    var title: String {
+        switch self {
+        case .postman(let plan):
+            plan.translatesScripts ? "Postman  ·  Translated checks" : "Postman  ·  HTTP 2xx checks"
+        case .native: "Rill  ·  Native checks and HTTP 2xx fallback"
+        }
+    }
     var policy: String {
         switch self {
         case .postman(let plan):
@@ -433,6 +490,7 @@ private enum FileRunPlan {
     func preview(
         _ args: Arguments, format: String, configuration: RunConfiguration, tlsInputsDeferred: Bool
     ) -> OfflineRunPlan {
+        let origins: [Int: Set<String>]
         let sources: [String: String]
         let environment: String
         let attachments: [PostmanAttachmentSlot]
@@ -440,12 +498,14 @@ private enum FileRunPlan {
         let dynamicOrder: Bool
         switch self {
         case .postman(let plan):
+            origins = plan.plannedOrigins
             sources = plan.sourceLocations
             attachments = plan.attachmentSlots
             environment = args.value("environment-file") == nil ? "none" : "explicitFile"
             deferred = plan.deferredRequestPositions
             dynamicOrder = plan.scriptsMayChangeOrder
         case .native(let plan):
+            origins = plan.plannedOrigins
             attachments = []
             sources = plan.sourceLocations
             environment =
@@ -458,12 +518,16 @@ private enum FileRunPlan {
             OfflineRunPlan.Step(
                 position: position + 1, source: sources[request.id.uuidString] ?? "",
                 method: request.method.rawValue,
-                runtimeValidationDeferred: deferred.contains(position))
+                runtimeValidationDeferred: deferred.contains(position),
+                origins: origins[position]?.sorted())
         }
+        let selection =
+            if args.requestSelected { "request" } else if args.folderSelected {
+                "folder"
+            } else if args.value("collection") != nil { "collection" } else { "entireFile" }
         return OfflineRunPlan(
             passed: attachments.allSatisfy(\.bound), inputFormat: format,
-            selection: args.folderSelected
-                ? "folder" : args.value("collection") != nil ? "collection" : "entireFile",
+            selection: selection,
             environmentSource: environment, iterations: configuration.iterations,
             baseSteps: steps.count * configuration.iterations, retries: configuration.retries,
             dynamicOrder: dynamicOrder, tlsInputsDeferred: tlsInputsDeferred,
@@ -472,19 +536,20 @@ private enum FileRunPlan {
 
     func run(
         configuration: RunConfiguration, timeout: Double?,
+        activity: CollectionRunner.Activity?,
         exportEnvironment: CollectionRunner.EnvironmentExport?, environmentOnly: Bool
     ) async throws -> RunReport {
         switch self {
         case .postman(let plan):
             try await plan.run(
                 configuration: configuration, timeout: timeout,
-                exportEnvironment: exportEnvironment,
+                activity: activity, exportEnvironment: exportEnvironment,
                 environmentOnly: environmentOnly
             )
         case .native(let plan):
             try await plan.run(
                 configuration: configuration, timeout: timeout,
-                exportEnvironment: exportEnvironment
+                activity: activity, exportEnvironment: exportEnvironment
             )
         }
     }

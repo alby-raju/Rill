@@ -7,6 +7,7 @@ struct OfflineRunPlan: Encodable {
         let source: String
         let method: String
         let runtimeValidationDeferred: Bool
+        let origins: [String]?
     }
 
     let schemaVersion = 1
@@ -47,10 +48,11 @@ struct OfflineRunPlan: Encodable {
                 lines.append("  \(attachment.slot)  \(attachment.bound ? "bound" : "missing")")
             }
         }
-        if detail {
+        if detail || steps.contains(where: { $0.origins != nil }) {
             for step in steps {
                 lines.append(
                     "\(step.position)  \(step.method)  \(step.source)"
+                        + (step.origins.map { "  → " + $0.joined(separator: ", ") } ?? "")
                         + (step.runtimeValidationDeferred ? "  deferred" : ""))
             }
         }

@@ -2,6 +2,8 @@ import Foundation
 
 struct ScriptVariables: Sendable {
     var layers: [ScriptVariableScope: [String: String]]
+    // CLI process bindings keep their opaque references through aliases and row resets.
+    var opaqueReferences: Set<String> = []
     var effective: [String: String] {
         var result: [String: String] = [:]
         for scope in [ScriptVariableScope.globals, .collection, .environment, .data, .local] {
@@ -70,11 +72,14 @@ actor PostmanScriptSession {
             throw WorkflowError.limit
         }
     }
-    private func value(_ expression: ScriptExpression, response: Exchange?) throws -> String? {
+    private func value(_ expression: ScriptExpression, response: Exchange?, copying: Bool = false)
+        throws -> String?
+    {
         switch expression {
         case .literal(let value): return value
         case .get(let scope, let name):
             let raw = scope == .local ? variables.effective[name] : variables.layers[scope]?[name]
+            if copying, let raw, variables.opaqueReferences.contains(raw) { return raw }
             if let raw, raw.hasPrefix("{{secret:"), raw.hasSuffix("}}") {
                 return try secrets.resolve(String(raw.dropFirst(9).dropLast(2)))
             }
@@ -152,7 +157,7 @@ actor PostmanScriptSession {
             try budget()
             switch operation {
             case .set(let scope, let name, let expression):
-                guard let text = try value(expression, response: response) else {
+                guard let text = try value(expression, response: response, copying: true) else {
                     throw WorkflowError.missingValue
                 }
                 try variables.write(text, scope: scope, key: name)

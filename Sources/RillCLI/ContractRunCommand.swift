@@ -6,12 +6,14 @@ extension RillCLI {
         guard args.operands.count == 1, let sourceID = UUID(uuidString: try args.operand()),
             Set(args.values.keys).isSubset(of: [
                 "workspace", "request-id", "environment", "tls", "iterations", "retries", "delay",
-                "retry-delay", "report", "report-format", "color", "comparison-output",
+                "retry-delay", "report", "report-format", "color", "comparison-output", "server",
+                "progress",
             ]),
             args.flags.isSubset(of: [
                 "quiet", "detail", "json", "continue-on-failure", "allow-insecure", "overwrite",
             ])
         else { throw CLIError.usage("Use contract-run SOURCE_ID [--request-id UUID ...].") }
+        try args.validateRunOutputTypes()
         try validateContractReport(args)
         var selectedIDs = Set<UUID>()
         for text in args.values["request-id"] ?? [] {
@@ -79,10 +81,18 @@ extension RillCLI {
             return request
         }
         let resolver = NamedSecretResolver(catalog: workspace.namedSecrets ?? [])
+        let labels = requests.map { request in
+            var label = RequestDraft()
+            label.id = request.id
+            label.name = request.id.uuidString
+            label.method = request.method
+            return label
+        }
         var report = try await CollectionRunner.run(
             requests: requests, environment: environment, configuration: configuration,
             profiles: workspace.authProfiles ?? [], secrets: resolver,
-            tlsProfiles: workspace.tlsProfiles ?? [], definitions: [source])
+            tlsProfiles: workspace.tlsProfiles ?? [], definitions: [source],
+            activity: args.activity(labels, configuration))
         report.sourceFormat = "native-id-v1"
         report.contractSourceID = sourceID
         report.sources = Dictionary(
@@ -93,6 +103,7 @@ extension RillCLI {
             target: .contract(
                 source: sourceID, requests: selectedIDs.isEmpty ? [] : requests.map(\.id)),
             configuration: configuration, environmentID: environment?.id)
+        if args.value("server") != nil { reproduction.inputs.insert(.server) }
         if args.value("tls") != nil { reproduction.tlsProfileID = requests.first?.tlsProfileID }
         reproduction.reviewTLS = args.flags.contains("allow-insecure")
         try await reports(report, arguments: args, reproduction: reproduction)
@@ -111,17 +122,11 @@ extension RillCLI {
                     passed: report.passed, cancelled: report.cancelled,
                     selectedRequests: requests.count))
         } else {
-            let labels = requests.map { request in
-                var label = RequestDraft()
-                label.id = request.id
-                label.name = request.id.uuidString
-                label.method = request.method
-                return label
-            }
             try args.text(
                 RunConsole.render(
                     report, requests: labels, title: "Saved contract batch",
-                    detail: args.flags.contains("detail"), color: args.color))
+                    detail: args.flags.contains("detail"), color: args.color,
+                    live: args.liveProgress))
         }
         try requireSuccessfulRun(report)
     }

@@ -369,6 +369,94 @@ import XCTest
             JSONSerialization.jsonObject(with: Data(contentsOf: output)) as? [String: Any])
         XCTAssertEqual(echo["body"] as? String, bytes.base64EncodedString())
     }
+    func testSinglePostmanRequestPreflightConfigExecutionAndReportReplay() async throws {
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["RILL_TEST_BASE_URL"])
+        let root = try directory()
+        let source = root.appendingPathComponent("requests.json")
+        let config = root.appendingPathComponent("config.json")
+        let report = root.appendingPathComponent("report.html")
+        let outside = request("private-outside", "{{missing}}")
+        let input = try collection([
+            outside,
+            [
+                "name": "private-group",
+                "item": [outside, request("private-leaf", base + "/echo")],
+            ],
+        ])
+        try input.write(to: source)
+        let path = "/private-group/private-leaf"
+        let pointer = "/item/1/item/1"
+        func configure(_ options: [String: String]) throws {
+            try JSONSerialization.data(withJSONObject: [
+                "kind": "rill.run-config", "schemaVersion": 1, "options": options,
+            ]).write(to: config)
+        }
+        let preflight = try await cli(["preflight", source.path, "--request", path, "--json"])
+        XCTAssertEqual(preflight.status, 0)
+        let result = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: preflight.output) as? [String: Any])
+        let checks = try XCTUnwrap(result["checks"] as? [String: Any])
+        XCTAssertEqual(checks["requestSelected"] as? Bool, true)
+        XCTAssertEqual(checks["folderSelected"] as? Bool, false)
+        XCTAssertEqual(checks["requests"] as? Int, 1)
+        let args = ["run", source.path, "--config", config.path, "--json"]
+        try configure(["request": path])
+        let preview = try await cli(args + ["--dry-run"])
+        XCTAssertEqual(preview.status, 0)
+        let plan = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: preview.output) as? [String: Any])
+        XCTAssertEqual(plan["selection"] as? String, "request")
+        XCTAssertEqual(plan["sendsRequests"] as? Bool, false)
+        XCTAssertEqual(plan["baseSteps"] as? Int, 1)
+        let steps = try XCTUnwrap(plan["steps"] as? [[String: Any]])
+        XCTAssertEqual(steps.first?["source"] as? String, pointer)
+        let sent = try await cli(args + ["--report", report.path, "--report-format", "html"])
+        XCTAssertEqual(sent.status, 0, String(decoding: sent.diagnostics, as: UTF8.self))
+        let summary = try XCTUnwrap(
+            JSONSerialization.jsonObject(with: sent.output) as? [String: Any])
+        XCTAssertEqual(summary["requestSelected"] as? Bool, true)
+        XCTAssertEqual(summary["folderSelected"] as? Bool, false)
+        XCTAssertEqual(summary["attempts"] as? Int, 1)
+        let html = try String(contentsOf: report, encoding: .utf8)
+        XCTAssertTrue(html.contains("--request-pointer " + pointer))
+        XCTAssertFalse(html.contains("--folder-pointer"))
+        XCTAssertFalse(html.contains("private-"))
+        let ordinary = preflight.output + preview.output + sent.output
+        XCTAssertFalse(String(decoding: ordinary, as: UTF8.self).contains("private-"))
+        try configure(["folder": "/private-group"])
+        let replay = try await cli(args + ["--request-pointer", pointer])
+        XCTAssertEqual(replay.status, 0)
+        XCTAssertEqual(try Data(contentsOf: source), input)
+    }
+
+    func testPostmanRequestSelectorCannotBroadenScopeOrLeakPath() async throws {
+        let root = try directory()
+        let source = root.appendingPathComponent("source.json")
+        let report = root.appendingPathComponent("results.json")
+        try collection([request("private-leaf", "http://127.0.0.1:1")]).write(to: source)
+        for command in ["preflight", "run"] {
+            for options in [
+                ["--request", "/private-missing"],
+                ["--request-pointer", "/item/0", "--folder", "/private-group"],
+                ["--request", "/private-leaf", "--folder-pointer", "/item/0"],
+                ["--request", "/private-leaf", "--request-pointer", "/item/0"],
+            ] {
+                var args = [command, source.path] + options
+                if command == "run" { args += ["--report", report.path] }
+                let result = try await cli(args)
+                XCTAssertEqual(result.status, 2)
+                XCTAssertFalse(
+                    String(decoding: result.output + result.diagnostics, as: UTF8.self)
+                        .contains("private-"))
+                XCTAssertFalse(FileManager.default.fileExists(atPath: report.path))
+            }
+        }
+        let native = try await cli([
+            "run", source.path, "--format", "native", "--request", "/private-leaf",
+        ])
+        XCTAssertEqual(native.status, 2)
+    }
+
     func testSelectedFolderRunAndPreflightAgreeWithoutTouchingExcludedInputs() async throws {
         guard let base = ProcessInfo.processInfo.environment["RILL_TEST_BASE_URL"] else {
             throw XCTSkip("Fixture required")

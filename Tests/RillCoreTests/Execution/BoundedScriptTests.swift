@@ -399,6 +399,79 @@ private actor ScriptExportCapture {
         XCTAssertNil(missing)
     }
 
+    func testProcessSecretAliasesStayOpaqueAcrossDataRowsAndExport() async throws {
+        let source = try collection([
+            request(
+                "Echo", url: base() + "/echo",
+                events: [
+                    event(
+                        """
+                        pm.environment.set('alias', pm.variables.get('token'));
+                        pm.environment.set('copy', pm.environment.get('alias'));
+                        pm.request.headers.add({key: 'X-Direct', value: pm.environment.get('copy')});
+                        """, phase: "prerequest")
+                ], headers: [["key": "X-Copy", "value": "{{copy}}"]])
+        ])
+        let token = "private-opaque-{{unresolved}}"
+        let data = try IterationData(rows: [["token": "first"], ["token": "second"]])
+        let plan = try PostmanFileRun.prepare(
+            collection: source, iterationData: data, translateScripts: true,
+            boundSecrets: ["token": token])
+        var configuration = RunConfiguration()
+        configuration.iterations = 2
+        let capture = ScriptExportCapture()
+        let report = try await plan.run(
+            configuration: configuration, exportEnvironment: { await capture.save($0) })
+        XCTAssertTrue(report.passed)
+        XCTAssertEqual(report.outcomes.count, 2)
+        for outcome in report.outcomes {
+            let body = try XCTUnwrap(outcome.retainedBody)
+            let object = try XCTUnwrap(JSONSerialization.jsonObject(with: body) as? [String: Any])
+            let headers = try XCTUnwrap(object["headers"] as? [String: String])
+            for name in ["x-copy", "x-direct"] {
+                XCTAssertEqual(headers.first { $0.key.lowercased() == name }?.value, token)
+            }
+        }
+        let values = await capture.values
+        let reference = try XCTUnwrap(values?["token"])
+        XCTAssertTrue(reference.hasPrefix("{{secret:"))
+        XCTAssertEqual(values?["alias"], reference)
+        XCTAssertEqual(values?["copy"], reference)
+        XCTAssertFalse(try XCTUnwrap(values).values.contains(token))
+    }
+
+    func testScriptGeneratedHTTPAddressUsesTheOverrideWithoutWeakeningDowngradeChecks() async throws
+    {
+        let target = try RunServer(base())
+        func generated(_ scheme: String) throws -> Data {
+            try collection([
+                request(
+                    "Echo", url: "{{generated}}/echo",
+                    events: [
+                        event(
+                            "pm.environment.set('generated', '\(scheme)://127.0.0.1:1');",
+                            phase: "prerequest")
+                    ])
+            ])
+        }
+        let source = try generated("http")
+        let secure = try generated("https")
+        try await RunServer.$current.withValue(target) {
+            let planned = try PostmanFileRun.prepare(
+                collection: source, translateScripts: true, planningOnly: true)
+            XCTAssertEqual(planned.deferredRequestPositions, [0])
+            let live = try PostmanFileRun.prepare(collection: source, translateScripts: true)
+            let report = try await live.run(configuration: RunConfiguration())
+            XCTAssertTrue(report.passed)
+            XCTAssertEqual(report.outcomes.first?.status, 200)
+            let guarded = try PostmanFileRun.prepare(collection: secure, translateScripts: true)
+            let failed = try await guarded.run(configuration: RunConfiguration())
+            XCTAssertFalse(failed.passed)
+            XCTAssertEqual(failed.outcomes.first?.state, .failed)
+            XCTAssertNil(failed.outcomes.first?.status)
+        }
+    }
+
     func testTransientSecretCopiesAreVisibleOnlyInExplicitRawOutputs() async throws {
         let base = try base()
         let source = try collection([

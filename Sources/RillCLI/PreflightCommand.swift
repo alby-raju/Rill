@@ -5,27 +5,22 @@ extension RillCLI {
     static func preflight(_ args: Arguments) async throws {
         guard args.operands.count == 1,
             Set(args.values.keys).isSubset(of: [
-                "environment-file", "env-var", "ssl-client-cert", "ssl-client-key", "color",
-                "folder", "folder-pointer", "globals",
+                "environment-file", "env-var", "secret-env", "ssl-client-cert", "ssl-client-key",
+                "color",
+                "folder", "folder-pointer", "request", "request-pointer", "globals",
             ]),
             args.flags.isSubset(of: [
                 "json", "quiet", "detail", "script-inventory", "translate-scripts",
             ])
         else {
             throw CLIError.usage(
-                "Use preflight FILE with --folder or --folder-pointer, --globals, --environment-file, --env-var, a PEM certificate/key pair, --script-inventory, --json or --quiet."
+                "Use preflight FILE with one optional selector (--folder, --folder-pointer, --request or --request-pointer), --globals, --environment-file, --env-var, a PEM certificate/key pair, --script-inventory, --json or --quiet."
             )
         }
         var report: CollectionPreflight
         do {
-            var overrides: [String: String] = [:]
-            for row in args.values["env-var"] ?? [] {
-                guard let split = row.firstIndex(of: "="), split != row.startIndex else {
-                    throw CLIError.usage(
-                        "--env-var expects a nonempty key=value; values are never printed.")
-                }
-                overrides[String(row[..<split])] = String(row[row.index(after: split)...])
-            }
+            var overrides = try args.variableOverrides()
+            overrides.merge(try args.secretBindings(readValues: false)) { _, value in value }
             let data = try BoundedFileInput.read(
                 URL(fileURLWithPath: args.operand()), limit: 32 * 1024 * 1024)
             let environment = try args.value("environment-file").map {
@@ -34,13 +29,14 @@ extension RillCLI {
             report = try CollectionPreflight.inspect(
                 collection: data, environment: environment, overrides: overrides,
                 folder: args.value("folder"), folderPointer: args.value("folder-pointer"),
+                request: args.value("request"), requestPointer: args.value("request-pointer"),
                 globals: try args.value("globals").map {
                     try BoundedFileInput.read(
                         URL(fileURLWithPath: $0), limit: ResourceLimits.workspaceBytes)
                 }, includeScriptInventory: args.flags.contains("script-inventory"),
                 translateScripts: args.flags.contains("translate-scripts"))
         } catch let error as PostmanFolderSelectionError {
-            throw folderSelectionUsage(error)
+            throw postmanSelectionUsage(error)
         } catch CollectionPreflightInputError.insomnia {
             throw CLIError.usage(
                 "This looks like an Insomnia export. Preflight accepts Postman v2 JSON; use collection-import --format insomnia for an import preview. No requests sent; source content omitted."
@@ -93,7 +89,9 @@ extension RillCLI {
             try args.json(Output(passed: report.passed, checks: report))
         } else {
             try args.text("Rill preflight — offline Postman input inspection")
-            if report.folderSelected {
+            if report.requestSelected {
+                try args.text("Scope: selected request and inherited settings only.")
+            } else if report.folderSelected {
                 try args.text(
                     "Scope: selected folder and inherited settings; excluded folders are not checked."
                 )

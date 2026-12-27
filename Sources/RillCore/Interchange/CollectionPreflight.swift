@@ -22,6 +22,7 @@ public struct CollectionPreflight: Encodable, Sendable {
     public let scope = "static-postman-input"
     public var requests = 0
     public var folderSelected = false
+    public var requestSelected = false
     public var globalsSupplied = false
     public var scripts = 0
     public var scriptInventory: ScriptCompatibilityInventory? = nil
@@ -32,13 +33,15 @@ public struct CollectionPreflight: Encodable, Sendable {
 
     public static func inspect(
         collection: Data, environment: Data? = nil, overrides: [String: String] = [:],
-        folder: String? = nil, folderPointer: String? = nil, globals: Data? = nil,
+        folder: String? = nil, folderPointer: String? = nil,
+        request: String? = nil, requestPointer: String? = nil, globals: Data? = nil,
         includeScriptInventory: Bool = false,
         translateScripts: Bool = false
     ) throws -> Self {
         try inspect(
             PostmanFolderSelection.prepare(
-                collection, folder: folder, folderPointer: folderPointer),
+                collection, folder: folder, folderPointer: folderPointer,
+                request: request, requestPointer: requestPointer),
             environment: environment, overrides: overrides, globals: globals,
             includeScriptInventory: includeScriptInventory, translateScripts: translateScripts)
     }
@@ -67,7 +70,8 @@ public struct CollectionPreflight: Encodable, Sendable {
             throw PostmanImportError.invalid
         }
         var result = Self()
-        result.folderSelected = !selection.originalIndices.isEmpty
+        result.folderSelected = !selection.requestSelected && !selection.originalIndices.isEmpty
+        result.requestSelected = selection.requestSelected
         result.globalsSupplied = globals != nil
         func issue(_ code: String, _ path: String) {
             result.issueCount += 1

@@ -16,6 +16,34 @@ final class NativeFileRunTests: XCTestCase {
         workspace.requests = requests
         return try WorkspaceFile.encode(workspace)
     }
+    func testServerOverrideChecksLaterRowsEvenWhenCredentialsAreDeferred() throws {
+        var draft = request(url: "{{origin}}/account")
+        draft.headers = [Field(name: "X-Token", value: "{{secret:fixture}}")]
+        let workspace = try bytes([draft])
+        let data = try IterationData(rows: [
+            ["origin": "http://first.example.test"], ["origin": "https://second.example.test"],
+        ])
+        let target = try RunServer("http://127.0.0.1:8080")
+        try RunServer.$current.withValue(target) {
+            for planning in [true, false] {
+                XCTAssertThrowsError(
+                    try NativeFileRun.prepare(
+                        workspace: workspace, iterationData: data,
+                        planningTLS: planning ? (false, false) : nil, showOrigins: planning)
+                ) { error in
+                    guard case RunServer.Failure.downgrade = error else {
+                        return XCTFail("Expected the second row to block a downgrade")
+                    }
+                }
+            }
+            let safe = try NativeFileRun.prepare(
+                workspace: workspace, overrides: ["origin": "http://dev.example.test"],
+                iterationData: data, planningTLS: (false, false), showOrigins: true)
+            XCTAssertEqual(safe.deferredRequestPositions, [0])
+            XCTAssertEqual(safe.plannedOrigins[0], ["http://127.0.0.1:8080"])
+        }
+    }
+
     func testSelectionEnvironmentInheritanceOverridesAndProcessSecretBinding() throws {
         let collection = RequestCollection(name: "Selected")
         let other = RequestCollection(name: "Other")

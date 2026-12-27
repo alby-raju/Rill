@@ -201,7 +201,7 @@ extension Arguments {
     var fileRunInputs: [URL] {
         let paths =
             ["config", "environment-file", "iteration-data", "globals", "attachments"]
-            + FileTLSOptions.inputNames
+            + FileTLSOptions.inputNames + OAuthOptions.inputNames
         return (operands + paths.compactMap { value($0) })
             .map { URL(fileURLWithPath: $0).resolvingSymlinksInPath() } + referencedRunInputs
     }

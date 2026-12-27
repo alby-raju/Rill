@@ -61,6 +61,116 @@ final class PostmanFileRunTests: XCTestCase {
         XCTAssertTrue(plan.environment.variables[0].value.hasPrefix("{{secret:"))
         XCTAssertThrowsError(try plan.secrets.resolve("unrelated-native-secret"))
     }
+    func testRequestKeepsAncestorAuthSourcePositionsAndAttachmentSlots() throws {
+        let outside = item("other", "{{unresolved}}")
+        let upload: [String: Any] = [
+            "name": "upload",
+            "request": [
+                "method": "PUT", "url": "https://example.test/upload",
+                "body": ["mode": "file", "file": ["src": "/private/ignored"]],
+            ],
+        ]
+        let input = try collection(
+            [
+                outside,
+                [
+                    "name": "Team/One",
+                    "auth": [
+                        "type": "bearer", "bearer": [["key": "token", "value": "{{token}}"]],
+                    ],
+                    "item": [outside, item("My~Test", "https://example.test/ok"), upload],
+                ],
+            ], variables: [["key": "token", "value": "fixture-token"]])
+        let selected = try PostmanFileRun.prepare(
+            collection: input, request: "/Team~1One/My~0Test")
+        XCTAssertEqual(selected.requests.count, 1)
+        XCTAssertEqual(selected.requestIndices, [1, 1])
+        let request = try XCTUnwrap(selected.requests.first)
+        let prepared = try RequestEngine.prepare(
+            request, environment: selected.environment, secrets: selected.secrets)
+        XCTAssertEqual(prepared.value(forHTTPHeaderField: "Authorization"), "Bearer fixture-token")
+        XCTAssertEqual(selected.sourceLocations[request.id.uuidString], "/item/1/item/1")
+        let pointer = try PostmanFileRun.prepare(
+            collection: input, requestPointer: "/item/1/item/1")
+        XCTAssertEqual(pointer.requests.first?.id, request.id)
+        let slot = "/item/1/item/2/attachments/0"
+        let planned = try PostmanFileRun.prepare(
+            collection: input, request: "/Team~1One/upload", planningOnly: true)
+        XCTAssertEqual(planned.attachmentSlots.map(\.slot), [slot])
+        XCTAssertFalse(try XCTUnwrap(planned.attachmentSlots.first).bound)
+        XCTAssertThrowsError(
+            try PostmanFileRun.prepare(
+                collection: input, request: "/Team~1One/My~0Test", planningOnly: true,
+                attachmentFiles: [slot: URL(fileURLWithPath: "/private/unused")]))
+    }
+
+    func testRequestSelectionRejectsAmbiguityWrongKindsAndInvalidDepth() throws {
+        let leaf = item("Health", "https://example.test")
+        let input = try collection([
+            leaf, leaf, ["name": "API", "item": [leaf]],
+            ["name": "broken", "item": [leaf], "request": "https://example.test"],
+        ])
+        for path in ["Health", "/Health", "/API", "/API/health", "/broken", "/broken/Health"] {
+            XCTAssertThrowsError(try PostmanFileRun.prepare(collection: input, request: path))
+        }
+        for pointer in ["/item/2", "/item/01", "/item/0/request", "/item/3", "/item/-1"] {
+            XCTAssertThrowsError(
+                try PostmanFileRun.prepare(collection: input, requestPointer: pointer))
+        }
+        let root = try PostmanFileRun.prepare(collection: input, requestPointer: "/item/1")
+        XCTAssertEqual(root.requestIndices, [1])
+        var nested = leaf
+        for _ in 0..<32 { nested = ["name": "a", "item": [nested]] }
+        let deepest = try collection([nested])
+        let path = String(repeating: "/a", count: 32) + "/Health"
+        let pointer = String(repeating: "/item/0", count: 33)
+        XCTAssertEqual(
+            try PostmanFileRun.prepare(collection: deepest, request: path).requests.count, 1)
+        XCTAssertEqual(
+            try PostmanFileRun.prepare(collection: deepest, requestPointer: pointer).requests.count,
+            1)
+        XCTAssertThrowsError(
+            try PostmanFileRun.prepare(collection: deepest, requestPointer: pointer + "/item/0"))
+    }
+
+    func testSingleRequestValidatesInheritedScriptsAndRejectsBranchesBeforeSending() throws {
+        let selected = item("selected", "https://example.test")
+        let excluded = item("other", "https://example.test")
+        for target in ["'other'", "'selected'", "null"] {
+            let input = try collection([
+                excluded,
+                [
+                    "name": "Folder", "item": [excluded, selected],
+                    "event": [
+                        [
+                            "listen": "test",
+                            "script": ["exec": ["pm.execution.setNextRequest(\(target));"]],
+                        ]
+                    ],
+                ],
+            ])
+            let checked = try CollectionPreflight.inspect(
+                collection: input, request: "/Folder/selected", includeScriptInventory: true)
+            XCTAssertTrue(checked.requestSelected)
+            XCTAssertFalse(checked.folderSelected)
+            XCTAssertFalse(checked.passed)
+            XCTAssertEqual(checked.scriptInventory?.sources.first?.location, "/item/1/event/0")
+            XCTAssertEqual(checked.scriptInventory?.sources.first?.affectedRequests, 1)
+            let translated = try CollectionPreflight.inspect(
+                collection: input, requestPointer: "/item/1/item/1", translateScripts: true)
+            if target == "null" {
+                XCTAssertTrue(translated.passed)
+            } else {
+                XCTAssertFalse(translated.passed)
+                XCTAssertEqual(translated.issues.first?.code, "script.singleRequestBranch")
+                XCTAssertEqual(translated.issues.first?.location, "/item/1/event/0")
+                XCTAssertThrowsError(
+                    try PostmanFileRun.prepare(
+                        collection: input, request: "/Folder/selected", translateScripts: true))
+            }
+        }
+    }
+
     func testFolderSelectionPreservesDescendantOrderAndInheritedAuthentication() throws {
         var outside = item("outside", "{{unresolved-outside}}")
         outside["event"] = [["script": ["exec": ["private-excluded-script"]]]]

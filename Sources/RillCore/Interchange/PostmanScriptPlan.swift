@@ -85,6 +85,11 @@ struct PostmanScriptPlan: Sendable {
                     } catch let error as ScriptSyntaxFailure {
                         throw failure(error.code, location, error)
                     }
+                    // Restrict single-request executions to explicit iterations and retries.
+                    // A named target can even resolve back to the selected request itself.
+                    if selection.requestSelected && !program.branches.isEmpty {
+                        throw failure("script.singleRequestBranch", location)
+                    }
                     if phase == .prerequest {
                         pre.append(programs.count)
                     } else {

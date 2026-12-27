@@ -65,7 +65,7 @@ extension RunReportExporter {
             return """
                 <tr data-state="\(xml(outcome.state.rawValue))" data-request="\(outcome.requestID.uuidString.lowercased())" data-group="\(xml(folder(source(outcome))))">
                 <th scope="row"><code>\(outcome.requestID)</code></th>
-                <td><code>\(xml(source(outcome)))</code></td><td>\(xml(outcome.failureKind?.rawValue ?? "—"))</td>
+                <td><code>\(xml(source(outcome)))</code></td><td>\(xml(outcome.tlsFailure.map { "tls · " + $0.rawValue } ?? outcome.failureKind?.rawValue ?? "—"))</td>
                 <td>\(outcome.iteration)</td><td>\(outcome.attempt)</td>
                 <td>\(xml(outcome.state.rawValue))</td><td>\(outcome.status.map(String.init) ?? "—")\(outcome.expectedStatus.map { " (expected \($0))" } ?? "")</td>
                 <td>\(failed) / \(checks)</td>

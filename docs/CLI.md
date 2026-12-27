@@ -4,12 +4,20 @@ Requires macOS 15+. Build with `swift build --product RillCLI`; discover the exe
 
 ## Installation and discovery
 
-Keep the full app installation if using its bundled CLI. For a permanent personal command, create `~/.local/bin/rill` containing the following, make it executable, and add `~/.local/bin` to your shell's `PATH`:
+The examples below use the development CLI. The published 0.4.6 preview predates `install`, request selection, server overrides, process bindings, inline OAuth and the new live display. Check the executable you are using with `rill help run`.
+
+Keep the app or extracted archive in its permanent location. Choose the matching command to create a personal `~/.local/bin/rill` symlink.
 
 ```sh
-#!/bin/sh
-exec /Applications/Rill.app/Contents/Helpers/rill "$@"
+# From the app
+/Applications/Rill.app/Contents/Helpers/rill install --dry-run
+/Applications/Rill.app/Contents/Helpers/rill install
+
+# Or from the extracted development CLI directory
+bin/rill install
 ```
+
+If needed, copy the printed `export PATH=…` command into the current shell and your shell profile. Use `--bin-dir DIRECTORY` to choose another location. Rill leaves existing files and shell profiles alone. `rill doctor` checks which executable wins on PATH. If a previous alias takes precedence, check `type -a rill` in your shell.
 
 Download a standalone macOS CLI archive from the [0.4.6 preview](https://github.com/alby-raju/Rill/releases/tag/v0.4.6-dev.1). Source builds produce the same CLI-only `RillCLI-VERSION-ARCH-development.zip` through `bash scripts/release-artifacts.sh` (or `python3 scripts/package-cli.py` after packaging the app). This is a macOS archive, not Linux/Windows support. Extract it to a permanent directory and add its `bin` directory to `PATH`. Keep `Resources` and `Frameworks` beside `bin`; copying only the executable loses optional compiler/runtime resources. Packaging checks the signature, relocates the tree to a path with spaces, compiles a well-known protobuf import and performs a loopback HTTP request. The [Homebrew evaluation](adr/0002-distribution-and-clients.md) covers a versioned CLI layout and shell checks. No formula has been published.
 
@@ -51,7 +59,39 @@ Imports and API refresh preview by default; `--apply` persists reviewed results.
 
 Extensions are versioned JSON manifests, not executable code. Discovery lists stable IDs and services; enable approves an exact manifest/content hash. Changes invalidate approval. Templates import with fresh IDs, detached profiles and disabled hooks. Mock-route services export validated JSON for the existing mock server. A manifest contains `apiVersion: 1`, `id`, `name`, `version`, and `services` with `id`, `kind` (`requestTemplate` or `mockRoutes`) and a JSON basename in `file`. The service files use Rill's RequestDraft or MockRouteFile encoding. Do not put secrets in extension files.
 
-The CLI is intentionally explicit: it does not install itself, push Git changes, refresh tokens automatically or execute foreign scripts. gRPC sends one supplied message then half-closes; desktop supports interactive streaming. MQTT/AMQP/Kafka remain desktop workbenches. See [features and limits](FEATURES.md) and [release acceptance](RELEASE.md).
+The CLI leaves Git pushes to the operator. It can renew [inline client credentials](CLI-OAUTH.md) and translate a [finite script subset](SCRIPT-SUBSET.md). It never executes foreign script source. gRPC sends one supplied message then half-closes. The desktop supports interactive streaming. MQTT/AMQP/Kafka remain desktop workbenches. See [features and limits](FEATURES.md) and [release acceptance](RELEASE.md).
+
+## Run your first collection
+
+**Try it locally.** Run `bash demo-cli.sh` inside the extracted development CLI archive, or `bash scripts/demo-cli.sh` after packaging from source. It starts a temporary loopback server, runs four requests, then deliberately retries a 401 so you can see a failure. It requires no account, workspace or credentials.
+
+For your own service, start with a single request. The second example reads a bearer token from `RILL_SECRET_API_TOKEN` supplied by your shell or CI secret store.
+
+```sh
+rill request GET https://staging.example.test/health
+rill request GET https://staging.example.test/me \
+  -H 'Authorization: Bearer {{secret:api-token}}'
+```
+
+For a Postman collection with a `{{token}}` variable, have your secret store set `API_TOKEN`. Preview one request, send it, then run the whole file. The preview works before the token is available.
+
+```sh
+api=https://staging.example.test
+rill run collection.json --request '/Accounts/Me' --server "$api" \
+  --secret-env token=API_TOKEN --dry-run --show-origins
+rill run collection.json --request '/Accounts/Me' --server "$api" \
+  --secret-env token=API_TOKEN
+rill run collection.json --server "$api" --secret-env token=API_TOKEN \
+  --continue-on-failure --report results.xml --report-format junit
+```
+
+- **Selection.** Use [an exact request path or JSON pointer](CLI-SELECTION.md), or run a subtree with `--folder /Accounts`. The same selection works with `preflight`. The request inherits its ancestors' authentication. Earlier login steps outside the selection will not run.
+- **Destination.** Use `--env-var baseUrl=https://staging.example.test` for an unresolved `{{baseUrl}}`. Use `--server` to replace the scheme, host and port of **every selected HTTP request** after expansion, including hard-coded addresses. Original templates must still resolve. Paths and queries are retained. Supply only an HTTP(S) origin. Explicit Host headers and HTTPS downgrades are rejected. Review multi-service selections carefully because their credentials and payloads will go to the chosen server. File and saved runs accept this option. The OAuth endpoint stays separate.
+- **Origin review.** Add `--show-origins` to `run --dry-run` to include the target scheme, host and port for each step, across data rows. Paths, queries and credentials stay hidden. Treat hostnames as private. Dynamic or masked destinations may show `deferred`. Omit this option to keep addresses out of the plan.
+- **Process secrets.** Repeat `--secret-env KEY=ENV_NAME` for Postman input variables. Use the name of an environment variable, never its value. Each key may be bound once and cannot also use `--env-var`. A missing, empty or oversized credential stops execution. Preflight and dry runs only check the declaration. Keep secret values out of names and raw exports. Specify the bindings, `--server` and inline OAuth settings directly on the command line.
+- **Authentication and trust.** Use [OAuth client credentials](CLI-OAUTH.md) to acquire and renew tokens automatically during `request` and file `run` commands. Use `--ca-cert company-ca.pem` for private roots and [scoped client identities](#ca-trust-and-mutual-tls-from-files) for mutual TLS. See [certificate diagnostics](CLI-TLS-DIAGNOSTICS.md) when a connection fails.
+
+See [terminal progress and summaries](#terminal-run-experience) for output controls, failures and CI usage.
 
 ## Read-only project review
 
@@ -72,7 +112,7 @@ rill run ./collection.json --environment-file ./environment.json \
 
 The file runner executes the supported Postman v2/v2.1 JSON subset through RillCore, in depth-first source order, without creating a desktop workspace or importing credentials into Keychain. Enabled globals provide fallback values; collection variables override them, followed by enabled environment-file values, iteration-data rows and repeatable `--env-var` options (last occurrence wins; empty values are valid). Secret-typed input values stay in a transient in-memory credential provider. Ambient process-secret fallback and personal Keychain credentials are not read by this file-run path.
 
-Before any request, the entire selected collection/folder and supplied environment are checked for static blockers and every supported request is prepared to validate expanded URLs, headers, credentials and resource limits. By default, nonempty foreign scripts, missing or cyclic variables, unsupported transport/import representations and unbound file attachments block the run. Rill ignores file paths stored in the export. Use [deterministic seeds](RUN-INVESTIGATION.md#deterministic-templates-and-execution-deadlines) for reproducible dynamic values during execution.
+Before any request, the selected collection, folder or request and supplied environment are checked for static blockers and every supported request is prepared to validate expanded URLs, headers, credentials and resource limits. By default, nonempty foreign scripts, missing or cyclic variables, unsupported transport/import representations and unbound file attachments block the run. Rill ignores file paths stored in the export. Use [deterministic seeds](RUN-INVESTIGATION.md#deterministic-templates-and-execution-deadlines) for reproducible dynamic values during execution.
 
 **Default success policy.** Each executed request receives an HTTP 2xx check and nonempty scripts block the run. With [bounded translation](SCRIPT-SUBSET.md), explicit translated tests take precedence on responses that have them. A passed run does not establish Newman or full Postman compatibility. Status-check failures exit **4**, transport/runtime failures **3**, invalid/blocked inputs **2**, and cancellation **130**; successful runs exit **0**.
 
@@ -172,7 +212,7 @@ rill run ./workspace.json --format native --collection Smoke --environment CI \
 
 Native input is opt-in with `--format native`; the default remains Postman v2 (`--format postman`). The native v1 file is decoded and validated in memory with the shared workspace reader, without opening a workspace session, draft store or Keychain. The source is not rewritten, including any legacy timeout normalization. `--collection NAME_OR_ID` selects one exact, unique flat native collection; omit it to run all requests in file order, including unfiled requests. Native breadcrumb names are literal names, not hierarchical paths. `--folder`, `--globals` and `--environment-file` are Postman-only options.
 
-`--environment NAME_OR_ID` resolves a unique native environment and its enabled parent values; otherwise the file's selected environment is used, or no environment when none is selected. Repeatable `--env-var` overrides those values, with last occurrence winning and empty values allowed. Native file runs bind named-secret descriptors to explicitly supplied `RILL_SECRET_` process values using the existing name normalization (uppercase; dots/hyphens become underscores). Undeclared secret references can use that same process provider. No personal Keychain value, saved request credential companion or identity is read, and no secret is saved. Plaintext credentials/values already present in the supplied file remain sensitive plaintext. OAuth profiles use a supplied token; this command does not acquire or refresh it.
+`--environment NAME_OR_ID` resolves a unique native environment and its enabled parent values; otherwise the file's selected environment is used, or no environment when none is selected. Repeatable `--env-var` overrides those values, with last occurrence winning and empty values allowed. Native file runs bind named-secret descriptors to explicitly supplied `RILL_SECRET_` process values using the existing name normalization (uppercase; dots/hyphens become underscores). Undeclared secret references can use that same process provider. No personal Keychain value, saved request credential companion or identity is read, and no secret is saved. Plaintext credentials/values already present in the supplied file remain sensitive plaintext. Saved OAuth profiles use the supplied token until you replace it. To obtain and renew tokens during a run, use [inline client credentials](CLI-OAUTH.md) on requests without competing authentication.
 
 Selected native assertions, extraction, GraphQL/contracts and enabled finite `json-operations-v1` hooks use the shared workflow engine. Foreign script source blocks the selected run; JavaScript is not executed. Configured checks retain their meaning, including an explicitly expected non-2xx status. If an executed response has no native checks, the runner adds an explicit HTTP 2xx check. The terminal labels this policy; it does not claim Postman assertion compatibility.
 
@@ -185,7 +225,7 @@ rill run ./collection.json --config ./run.json --translate-scripts --dry-run --j
 rill run ./workspace.json --format native --collection Smoke --environment CI --dry-run --detail
 ```
 
-Development source supports `--dry-run` for Postman and native files. It uses the run's selected folder or collection, config, environment, globals, overrides and iteration data. The terminal summary or version 1 JSON plan shows the selection and environment source, iteration count, retry limit and base step count. JSON and terminal `--detail` list each selected request once in input order using its HTTP method and structural location in the source. They omit request and environment names, addresses, local paths, headers, bodies, variable values and script source. Source locations are JSON pointers such as `/item/1/item/0` and `/requests/0`.
+Development source supports `--dry-run` for Postman and native files. It uses the run's selected folder or collection, config, environment, globals, overrides and iteration data. The terminal summary or version 1 JSON plan shows the selection and environment source, iteration count, retry limit and base step count. JSON and terminal `--detail` list each selected request once in input order using its HTTP method and structural location in the source. By default they omit request and environment names, addresses, local paths, headers, bodies, variable values and script source. Source locations are JSON pointers such as `/item/1/item/0` and `/requests/0`.
 
 A successful plan describes offline preparation. It does not run scripts or hooks, resolve named-secret values, open key/certificate/passphrase files, send requests or write run outputs. TLS declarations and the identity map shape are checked; TLS file contents are deferred. The plan marks requests whose validation depends on secrets, script mutations or native workflow state, and indicates when scripts or hooks can change the request order. The base count excludes retries, skips and branches. Concrete preparation failures still exit 2. Use the explicit command-line flag when reusing a run config; `dry-run` is unavailable as a persisted config default.
 
@@ -425,13 +465,27 @@ rill run-request Health --workspace ./workspace.json --json
 rill perf Health --workspace ./workspace.json --count 100 --concurrency 4 --detail
 ```
 
+**Saved request checks.** When a saved request has no checks, the CLI requires HTTP 2xx. A 401, 403 or 503 fails the run with exit 4. Set an explicit expected status or assertion when another response is intentional. Saved commands reject unsupported inputs like `--endpoint` and `--header` before sending. Use `--server` to retarget a saved run, or `request` to compose a call with custom headers.
+
+**Live progress.** Each iteration shows the active method and request name, a progress bar, then a permanent line with status, timing and checks for each attempt. Branching flows count visits because their final length can change. Pass, fail and skip have text labels as well as color.
+
+```text
+  01  ✓ PASS  GET  Health          HTTP 200    4.6 ms  1/1 checks
+  02  ✗ FAIL  GET  Current user    HTTP 401    1.3 ms  0/1 checks
+
+  RILL / RUN   FAILED
+                              Total    Passed    Failed
+  Request visits                  2         1         1
+  Checks (all attempts)           2         1         1
+```
+
 The summary shows final request visits, checks across all attempts, retries, recovered visits, skipped/cancelled work, received body bytes and response latency (mean/min/max/nearest-rank p95). A branch may revisit a request; visits are not unique requests. Planned steps describe the original collection/iteration plan, not a completion denominator for branching flows. A recovered retry passes the visit while its failed checks remain counted in the all-attempt check totals. Request results show up to 30 visits and failure diagnostics show up to 200 terminal failures.
 
 `--detail` shows attempt/iteration, method, saved request name, HTTP status, elapsed time, body size and individual numbered checks, including failed attempts later recovered by retries. Up to 200 attempt records and 50 retained checks per record are displayed; omissions are explicit. `--report FILE` retains the existing full bounded JSON/Markdown/JUnit artifact; `--allure DIRECTORY` remains supported. Check labels and runtime values remain omitted because they can contain secrets. Request names are visible metadata; URLs, headers, payloads and raw error strings are never printed by these views. Terminal controls and bidirectional overrides in names are stripped.
 
 Performance reports show throughput, p50/p95/p99 and min/max latency, plus optional per-sample detail. Performance latency includes failed executed samples; unexecuted/cancelled samples are excluded. Collection response latency includes only attempts that received an HTTP response. Neither report invents timing or success values for missing responses.
 
-TTY sessions show append-only progress on stderr as each attempt completes. Redirected output and `--json` have no progress; `--quiet` suppresses normal output and progress. Colors are automatic only on a capable TTY, respecting `NO_COLOR` and `TERM=dumb`; override with `--color always|never`. Color is supplementary: every result has a text state. Existing exit codes, cancellation/report flushing and payload export behavior are unchanged.
+Live progress goes to stderr and the final summary goes to stdout. `--progress auto` requires both streams to be terminals and skips `TERM=dumb`. Use `--progress always` in a CI log or `--progress never` for a final report only. `--json` and `--quiet` always suppress live output. `--color auto` respects `NO_COLOR` and `TERM=dumb`. Use `--color always` or `--color never` to override it. Machine JSON stays free of ANSI styling.
 
 ### Run a saved contract batch
 

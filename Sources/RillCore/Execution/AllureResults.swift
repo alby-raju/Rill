@@ -40,7 +40,9 @@ extension RunReportExporter {
                         "stop": start + Int64(outcome.duration * 1000),
                         "labels": [["name": "framework", "value": "Rill"]],
                         "statusDetails": [
-                            "message": status == "passed" ? "" : "Execution unsuccessful or not run"
+                            "message": status == "passed"
+                                ? ""
+                                : outcome.tlsFailure?.message ?? "Execution unsuccessful or not run"
                         ],
                     ])
             }

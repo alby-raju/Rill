@@ -29,7 +29,8 @@ public enum RunConsole {
     }
     private static func reason(_ failure: String?) -> String {
         guard let failure else {
-            return "One or more checks failed. Review this request's checks in Rill."
+            return
+                "A check failed. Compare the response status with the expected status and assertions."
         }
         if let workflow = WorkflowError(rawValue: failure) {
             return workflow.errorDescription ?? "Workflow failed."
@@ -48,7 +49,7 @@ public enum RunConsole {
     }
     public static func render(
         _ report: RunReport, requests: [RequestDraft], title: String, detail: Bool = false,
-        color: Bool = false
+        color: Bool = false, live: Bool = false
     ) -> String {
         let executed = report.outcomes.filter { $0.state != .notRun }
         // Match the runner's ordered retry semantics, including repeated visits from branches.
@@ -71,39 +72,54 @@ public enum RunConsole {
             $0 + ($1.failedCheckCount ?? $1.checks.filter { !$0.passed }.count)
         }
         let recovered = final.filter { $0.state == .passed && $0.attempt > 1 }.count
+        func tint(_ text: String, _ code: Int) -> String {
+            color ? "\u{1B}[\(code)m\(text)\u{1B}[0m" : text
+        }
+        func column(_ text: String) -> String {
+            String(repeating: " ", count: max(1, 10 - text.count)) + text
+        }
         func tableRow(_ label: String, _ total: Int, _ passed: Int, _ failed: Int) -> String {
-            label.padding(toLength: 24, withPad: " ", startingAt: 0)
-                + [total, passed, failed].map {
-                    String($0).padding(toLength: 12, withPad: " ", startingAt: 0)
-                }.joined()
+            "  " + label.padding(toLength: 23, withPad: " ", startingAt: 0)
+                + column(String(total))
+                + tint(column(String(passed)), 32)
+                + (failed > 0 ? tint(column(String(failed)), 31) : column("0"))
         }
         let result =
             report.cancelled
-            ? "CANCELLED" : report.exhausted ? "LIMIT REACHED" : report.passed ? "PASSED" : "FAILED"
+            ? "CANCELLED"
+            : report.timedOut == true
+                ? "DEADLINE REACHED"
+                : report.exhausted ? "LIMIT REACHED" : report.passed ? "PASSED" : "FAILED"
+        let divider = "  " + String(repeating: "─", count: 53)
+        let retries = attempts.filter { $0.attempt > 1 }.count
+        let received = attempts.reduce(0) { $0 + $1.bodyBytes }
+        let header =
+            "  " + tint("RILL / RUN", 36) + "   " + paint(result, good: report.passed, color: color)
+            + "   ·   " + time(report.duration)
         var lines = [
-            "", "RILL / RUN", label(title), String(repeating: "─", count: 58),
-            paint(result, good: report.passed, color: color) + "   ·   " + time(report.duration),
-            "",
-            "                        Total       Passed      Failed",
+            "", header, "  " + label(title, limit: 70), divider,
+            String(repeating: " ", count: 25) + column("Total") + tint(column("Passed"), 32)
+                + tint(column("Failed"), 31),
             tableRow("Request visits", final.count, passed, failed),
-            tableRow("Checks (all attempts)", checks, checks - failedChecks, failedChecks), "",
-            "Attempts  \(attempts.count)  ·  Retries  \(attempts.filter { $0.attempt > 1 }.count)  ·  Recovered  \(recovered)",
-            "Not run   \(notRun)  ·  Skipped  \(skipped)  ·  Cancelled  \(cancelled)  ·  Planned steps  \(report.requestedSteps)",
-            "Received  \(bytes(attempts.reduce(0) { $0 + $1.bodyBytes })) (response bodies)",
+            tableRow("Checks (all attempts)", checks, checks - failedChecks, failedChecks),
+            divider,
+            "  Attempts  \(attempts.count)  ·  Retries  \(retries)  ·  Recovered  \(recovered)",
+            "  Not run   \(notRun)  ·  Skipped  \(skipped)  ·  Cancelled  \(cancelled)",
+            "  Planned steps  \(report.requestedSteps)  ·  Received  \(bytes(received))",
         ]
         if !timings.isEmpty {
             let mean = timings.reduce(0, +) / Double(timings.count)
             lines += [
-                "Latency   avg \(time(mean))  ·  min \(time(timings[0]))  ·  max \(time(timings[timings.count - 1]))",
-                "          p95 \(time(timings[max(0, Int(ceil(Double(timings.count) * 0.95)) - 1)])) · responses only",
+                "  Latency   avg \(time(mean))  ·  min \(time(timings[0]))  ·  max \(time(timings[timings.count - 1]))",
+                "            p95 \(time(timings[max(0, Int(ceil(Double(timings.count) * 0.95)) - 1)])) · responses only",
             ]
         } else {
-            lines += ["Latency   — (no responses received)"]
+            lines += ["  Latency   — (no responses received)"]
         }
-        if report.stopped { lines += ["Flow stopped early (failure policy or workflow stop)."] }
+        if report.stopped { lines += ["  Flow stopped early (failure policy or workflow stop)."] }
         let lookup = Dictionary(
             requests.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        if !detail {
+        if !detail && !live {
             lines += ["", "REQUEST RESULTS"]
             for row in final.prefix(30) {
                 let request = lookup[row.requestID]
@@ -120,7 +136,15 @@ public enum RunConsole {
         let rows =
             detail
             ? report.outcomes : final.filter { $0.state == .failed || $0.state == .cancelled }
-        lines += ["", detail ? "REQUEST DETAILS" : "FAILURES"]
+        if live && !detail && rows.isEmpty && report.passed {
+            return lines.joined(separator: "\n") + "\n"
+        }
+        lines += [
+            "",
+            tint(
+                detail ? "REQUEST DETAILS" : (rows.isEmpty ? "RESULT" : "FAILURES"),
+                rows.isEmpty || detail ? 36 : 31),
+        ]
         if rows.isEmpty {
             lines += [
                 report.passed
@@ -137,7 +161,20 @@ public enum RunConsole {
                 "\(offset + 1). \(state)  \(request?.method.rawValue ?? "HTTP")  \(label(request?.name ?? row.requestID.uuidString))",
                 "   Iteration \(row.iteration) · Attempt \(row.attempt) · HTTP \(row.status.map(String.init) ?? "—") · \(time(row.duration)) · \(bytes(row.bodyBytes))",
             ]
-            if row.state == .failed { lines += ["   " + reason(row.failure)] }
+            if row.state == .failed {
+                let hint: String
+                switch row.status {
+                case 401:
+                    hint = "Check the authorization scheme, token expiry and credential source."
+                case 403: hint = "Check permissions and token scopes for this operation."
+                case 429: hint = "Check the server rate limit before retrying."
+                default: hint = reason(row.failure)
+                }
+                lines += ["   " + (row.tlsFailure?.message ?? hint)]
+                if let pointer = report.sources?[row.requestID.uuidString], !pointer.isEmpty {
+                    lines += ["   Source  " + label(pointer, limit: 128)]
+                }
+            }
             if let expected = row.expectedStatus, let actual = row.status, expected != actual {
                 lines += ["   Expected HTTP \(expected), received HTTP \(actual)."]
             }
@@ -146,7 +183,12 @@ public enum RunConsole {
             }
             if detail {
                 for (index, check) in row.checks.prefix(50).enumerated() {
-                    lines += ["   \(check.passed ? "PASS" : "FAIL")  Check \(index + 1)"]
+                    lines += [
+                        "   "
+                            + paint(
+                                check.passed ? "PASS" : "FAIL", good: check.passed, color: color)
+                            + "  Check \(index + 1)"
+                    ]
                 }
                 let omitted = (row.checkCount ?? row.checks.count) - min(50, row.checks.count)
                 if omitted > 0 {
@@ -156,7 +198,9 @@ public enum RunConsole {
                     lines += ["   No checks recorded."]
                 }
             } else {
-                lines += ["   Request ID: \(row.requestID)"]
+                if report.sources?[row.requestID.uuidString] == nil {
+                    lines += ["   Request ID  \(row.requestID)"]
+                }
             }
         }
         if rows.count > 200 {
@@ -165,7 +209,7 @@ public enum RunConsole {
         lines += [
             "",
             detail
-                ? "Check labels and runtime values are omitted; inspect saved check definitions in Rill."
+                ? "Check numbers follow evaluation order. Runtime values are omitted."
                 : "Use --detail for every attempt and check; --report FILE saves a full run artifact.",
             "",
         ]

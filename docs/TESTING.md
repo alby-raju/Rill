@@ -67,6 +67,8 @@ bash scripts/test.sh
 
 The wrapper builds the native CLI and selected protobuf compiler, starts loopback HTTP/TLS/live/MQTT/AMQP fixtures, waits for readiness, runs tests and stops its fixtures. It uses ports 18749–18757; stop optional manual TLS fixtures first if they conflict. Required endpoint cases must not be skipped in CI. A bare `swift test` without fixture variables is only a partial run.
 
+The wrapper also runs `python3 scripts/verify-cli-team.py --cli "$(swift build --show-bin-path)/RillCLI"`. A local server holds the second response open until the CLI displays the first result. The exercise checks installation conflicts, process secrets, selection and routing, saved HTTP failures, retries, machine output and report privacy. The TLS fixture covers token acquisition and renewal. After packaging, run `bash scripts/demo-cli.sh` to inspect the terminal presentation.
+
 The fixture-backed suite covers persistence/recovery, request fidelity, credentials/TLS, imports/bounds, assertions/hooks/runners, schemas, native protocol sessions, CLI behavior, privacy and bulk-tab safety. Tests are grouped under `Tests/RillCoreTests` by behavior domain. The native Kafka mock bridge is test-only and is not independent production-broker acceptance.
 
 ## Focus a regression

@@ -6,7 +6,7 @@ public enum RunFailureKind: String, Codable, Sendable {
     static func classify(_ error: Error) -> Self {
         if error is RunDeadlineError { return .deadline }
         if error is AuthenticationError { return .authentication }
-        if error is TLSError || error is FileTLSError { return .tls }
+        if TLSFailure.classify(error) != nil { return .tls }
         if error is ContractError { return .contract }
         if let error = error as? WorkflowError {
             return error == .limit ? .resourceLimit : .configuration

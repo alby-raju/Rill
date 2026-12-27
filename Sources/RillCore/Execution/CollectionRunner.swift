@@ -15,6 +15,7 @@ public struct RunConfiguration: Codable, Equatable, Sendable {
     public var seedTimestamp: Int64?
     public var totalDeadlineSeconds: Double?
     public var retainComparisonHeaders: Bool?
+    public var requireSuccessWhenUnchecked: Bool?
     public init() {}
     public func validate() throws {
         guard seedTimestamp == nil || seed != nil,
@@ -46,6 +47,7 @@ public struct RunAttempt: Codable, Identifiable, Sendable {
     public var checkSignature: String? = nil
     public var failure: String?
     public var failureKind: RunFailureKind? = nil
+    public var tlsFailure: TLSFailure? = nil
     public var fingerprint: String?
     public var retainedBody: Data?
     public var responseHeaders: [Field]? = nil
@@ -93,7 +95,32 @@ public struct RunStepContext: Sendable {
     public let attempt: Int
 }
 
+/// Metadata-only events. Retained responses, headers and error strings never reach a live observer.
+public struct RunActivity: Sendable {
+    public let requestID: UUID
+    public let iteration: Int
+    public let attempt: Int
+    public let state: RunState?
+    public let status: Int?
+    public let duration: Double
+    public let checks: Int
+    public let failedChecks: Int
+    public let bytes: Int
+    init(_ id: UUID, _ iteration: Int, _ attempt: Int, result: RunAttempt? = nil) {
+        requestID = id
+        self.iteration = iteration
+        self.attempt = attempt
+        state = result?.state
+        status = result?.status
+        duration = result?.duration ?? 0
+        checks = result?.checkCount ?? 0
+        failedChecks = result?.failedCheckCount ?? 0
+        bytes = result?.bodyBytes ?? 0
+    }
+}
+
 public enum CollectionRunner {
+    public typealias Activity = @Sendable (RunActivity) async -> Void
     public typealias Executor =
         @Sendable (RequestDraft, [String: String]) async throws -> WorkflowStepResult
     public typealias ContextualExecutor =
@@ -106,7 +133,7 @@ public enum CollectionRunner {
         profiles: [AuthenticationProfile] = [], secrets: NamedSecretResolver? = nil,
         tlsProfiles: [TLSProfile] = [], definitions: [APIDefinitionSource] = [],
         iterationData: IterationData? = nil, iterationOverrides: [String: String] = [:],
-        progress: (@Sendable (RunProgress) async -> Void)? = nil,
+        progress: (@Sendable (RunProgress) async -> Void)? = nil, activity: Activity? = nil,
         exportEnvironment: EnvironmentExport? = nil, cookieJar: CookieJar? = nil,
         executor: Executor? = nil, contextualExecutor: ContextualExecutor? = nil
     ) async throws -> RunReport {
@@ -120,7 +147,8 @@ public enum CollectionRunner {
                     profiles: profiles, secrets: secrets, tlsProfiles: tlsProfiles,
                     definitions: definitions,
                     iterationData: iterationData, iterationOverrides: iterationOverrides,
-                    progress: progress, exportEnvironment: exportEnvironment, cookieJar: cookieJar,
+                    progress: progress, activity: activity, exportEnvironment: exportEnvironment,
+                    cookieJar: cookieJar,
                     executor: executor, contextualExecutor: contextualExecutor)
             }
         }
@@ -129,7 +157,8 @@ public enum CollectionRunner {
             profiles: profiles, secrets: secrets, tlsProfiles: tlsProfiles,
             definitions: definitions,
             iterationData: iterationData, iterationOverrides: iterationOverrides,
-            progress: progress, exportEnvironment: exportEnvironment, cookieJar: cookieJar,
+            progress: progress, activity: activity, exportEnvironment: exportEnvironment,
+            cookieJar: cookieJar,
             executor: executor, contextualExecutor: contextualExecutor)
     }
     private static func executeRun(
@@ -137,7 +166,7 @@ public enum CollectionRunner {
         profiles: [AuthenticationProfile] = [], secrets: NamedSecretResolver? = nil,
         tlsProfiles: [TLSProfile] = [], definitions: [APIDefinitionSource] = [],
         iterationData: IterationData? = nil, iterationOverrides: [String: String] = [:],
-        progress: (@Sendable (RunProgress) async -> Void)? = nil,
+        progress: (@Sendable (RunProgress) async -> Void)? = nil, activity: Activity? = nil,
         exportEnvironment: EnvironmentExport? = nil, cookieJar: CookieJar? = nil,
         executor: Executor? = nil, contextualExecutor: ContextualExecutor? = nil
     ) async throws -> RunReport {
@@ -175,9 +204,13 @@ public enum CollectionRunner {
         let cookieJar = cookieJar ?? (configuration.cookieSession == true ? CookieJar() : nil)
         let execute: Executor =
             executor ?? { request, values in
-                try await WorkflowEngine.execute(
+                var result = try await WorkflowEngine.execute(
                     request, variables: values, profiles: profiles, secrets: secrets,
                     tlsProfiles: tlsProfiles, definitions: definitions, cookieJar: cookieJar)
+                if configuration.requireSuccessWhenUnchecked == true {
+                    result.requireSuccessWhenUnchecked()
+                }
+                return result
             }
         func pause(_ milliseconds: Int) async throws {
             try Task.checkCancellation()
@@ -223,6 +256,7 @@ public enum CollectionRunner {
                                 : attempt == 1
                                     ? configuration.delayMilliseconds
                                     : configuration.retryDelayMilliseconds)
+                        await activity?(RunActivity(request.id, iteration, attempt))
                         let attemptStarted = Date()
                         let before = ProcessInfo.processInfo.systemUptime
                         do {
@@ -325,6 +359,8 @@ public enum CollectionRunner {
                                 }
                             }
                             report.outcomes.append(outcome)
+                            await activity?(
+                                RunActivity(request.id, iteration, attempt, result: outcome))
                             if let progress {
                                 await progress(
                                     RunProgress(
@@ -341,11 +377,17 @@ public enum CollectionRunner {
                                 duration: ProcessInfo.processInfo.systemUptime - before, checks: [],
                                 failure: error is RunDeadlineError
                                     ? "totalDeadline"
-                                    : (error as? WorkflowError)?.rawValue
-                                        ?? DiagnosticFailure.classify(error).rawValue,
+                                    : error is RunServer.Failure
+                                        || error is OAuthAuthorization.Failure
+                                        ? WorkflowError.invalidConfiguration.rawValue
+                                        : (error as? WorkflowError)?.rawValue
+                                            ?? DiagnosticFailure.classify(error).rawValue,
                                 bodyBytes: 0, bodyOmitted: true)
                             outcome.failureKind = RunFailureKind.classify(error)
+                            outcome.tlsFailure = TLSFailure.classify(error)
                             report.outcomes.append(outcome)
+                            await activity?(
+                                RunActivity(request.id, iteration, attempt, result: outcome))
                             if let progress {
                                 await progress(
                                     RunProgress(
@@ -361,6 +403,9 @@ public enum CollectionRunner {
                                 requestID: request.id, iteration: iteration,
                                 attempt: attempt, state: .failed, duration: 0, checks: [],
                                 failure: "totalDeadline", bodyBytes: 0, bodyOmitted: true))
+                        await activity?(
+                            RunActivity(
+                                request.id, iteration, attempt, result: report.outcomes.last))
                         break loop
                     } catch {
                         report.cancelled = true
@@ -369,6 +414,9 @@ public enum CollectionRunner {
                                 requestID: request.id, iteration: iteration, attempt: attempt,
                                 state: .cancelled, duration: 0, checks: [], failure: "cancelled",
                                 bodyBytes: 0, bodyOmitted: true))
+                        await activity?(
+                            RunActivity(
+                                request.id, iteration, attempt, result: report.outcomes.last))
                         break loop
                     }
                     if report.timedOut == true {

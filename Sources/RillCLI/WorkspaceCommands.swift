@@ -76,8 +76,9 @@ extension RillCLI {
             let target: RunReproduction.Target
             if args.command == "run-request" || args.command == "contract-check" {
                 let request = try args.request(args.operand(), in: workspace)
-                if args.command == "contract-check", request.apiLink == nil {
-                    throw CLIError.usage("Select a contract-linked request.")
+                if args.command == "contract-check", request.apiLink?.checkContract != true {
+                    throw CLIError.usage(
+                        "Select a contract-linked request with contract checks enabled.")
                 }
                 requests = [request]
                 runTitle = request.name
@@ -107,39 +108,23 @@ extension RillCLI {
                 }
             }
             let config = try args.savedRunConfiguration()
-            let progressLabels = Dictionary(
-                requests.map { ($0.id, RunConsole.label($0.name, limit: 40)) },
-                uniquingKeysWith: { first, _ in first })
-            let progress: (@Sendable (RunProgress) async -> Void)? =
-                args.liveProgress
-                ? { @Sendable event in
-                    // Append-only status survives scrollback and never mixes ANSI cursor controls with logs.
-                    try? FileHandle.standardError.write(
-                        contentsOf: Data(
-                            ("  Rill · attempt \(event.completed) · \(event.state.rawValue) · \(progressLabels[event.requestID] ?? "Request")\n")
-                                .utf8))
-                } : nil
-            if args.liveProgress {
-                try FileHandle.standardError.write(
-                    contentsOf: Data("Rill · running requests…\n".utf8))
-            }
             let report = try await CollectionRunner.run(
                 requests: requests, environment: environment, configuration: config,
                 profiles: workspace.authProfiles ?? [], secrets: resolver,
                 tlsProfiles: workspace.tlsProfiles ?? [],
-                definitions: workspace.apiDefinitions ?? [], progress: progress)
+                definitions: workspace.apiDefinitions ?? [],
+                activity: args.activity(requests, config))
             var reproduction = RunReproduction(
                 target: target, configuration: config, environmentID: environment?.id,
                 savedRequests: args.value("report-format") == "html" ? workspace.requests : [])
+            if args.value("server") != nil { reproduction.inputs.insert(.server) }
             if args.value("tls") != nil { reproduction.tlsProfileID = requests.first?.tlsProfileID }
             if args.value("auth-profile") != nil {
                 reproduction.authProfileID = requests.first?.authProfileID
             }
             reproduction.reviewTLS = args.flags.contains("allow-insecure")
             try await reports(report, arguments: args, reproduction: reproduction)
-            if let output = args.value("output"), let body = report.outcomes.last?.retainedBody {
-                try args.write(body, to: output)
-            }
+            try exportLastResponse(report, arguments: args)
             if args.flags.contains("json") {
                 try args.json([
                     "passed": report.passed, "cancelled": report.cancelled,
@@ -149,7 +134,8 @@ extension RillCLI {
                 try args.text(
                     RunConsole.render(
                         report, requests: requests, title: runTitle,
-                        detail: args.flags.contains("detail"), color: args.color))
+                        detail: args.flags.contains("detail"), color: args.color,
+                        live: args.liveProgress))
             }
             try requireSuccessfulRun(report)
         case "perf":
@@ -332,15 +318,11 @@ extension RillCLI {
         case "plugins", "plugin-enable", "plugin-disable", "plugin-template":
             try await pluginCommand(args, workspace: workspace, session: session)
         case "oauth-client":
-            var config = OAuthConfiguration()
-            config.tokenEndpoint = try args.required("endpoint")
-            config.clientID = try args.required("client-id")
-            config.clientSecretName = args.value("client-secret-name") ?? ""
-            config.scope = args.value("scope") ?? ""
-            config.clientAuthentication = config.clientSecretName.isEmpty ? .none : .basic
+            let config = try OAuthOptions.storedConfiguration(args)
             let name = try args.required("save-secret")
-            try NamedSecretResolver.validateName(name)
-            let token = try await OAuthClient.acquire(configuration: config, secrets: resolver)
+            let token = try await OAuthClient.acquire(
+                configuration: config, secrets: resolver, tokenTrust: OAuthOptions.tokenTrust(args))
+            try Task.checkCancellation()
             var updated = workspace
             let descriptor =
                 workspace.namedSecrets?.first(where: { $0.name == name }) ?? NamedSecret(name: name)
@@ -349,7 +331,16 @@ extension RillCLI {
                 try await session.save(updated)
             }
             try await NamedSecretVault().set(token.accessToken, for: descriptor)
-            try args.text("Token acquired and stored in Keychain; value omitted")
+            if args.flags.contains("json") {
+                struct Receipt: Encodable {
+                    let schemaVersion = 1
+                    let stored = true
+                    let expiresAt: String?
+                }
+                try args.json(Receipt(expiresAt: token.expiresAt?.ISO8601Format()))
+            } else {
+                try args.text("Token acquired and stored in Keychain. Value omitted.")
+            }
         case "share-serve":
             let path = try args.required("token-file")
             let tokenURL = URL(fileURLWithPath: path)
@@ -456,6 +447,13 @@ extension RillCLI {
         if args.command == "plugin-disable" {
             guard args.flags.contains("apply") else {
                 throw CLIError.usage("Use --apply to revoke this local trust grant.")
+            }
+            // Older automation shares enable/disable arguments. Revocation must still
+            // work if the extension was removed or its manifest is unreadable.
+            if args.value("plugins-dir") != nil && !args.quiet {
+                try FileHandle.standardError.write(
+                    contentsOf: Data(
+                        "Revoking trust by ID. The plugin directory is not needed.\n".utf8))
             }
             trust.disable(try args.operand())
             try trust.save(trustURL)

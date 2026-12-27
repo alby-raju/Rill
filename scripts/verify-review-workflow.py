@@ -89,6 +89,11 @@ def verify(cli, folder):
         with replay(cli, folder, project) as base:
             write("candidate.json", definition(base, value))
             run(*review, "--format", "examples", "--output", examples)
+            disabled = json.loads((folder / examples).read_bytes())
+            draft = disabled["requests"][0]
+            draft["apiLink"]["checkContract"] = False
+            write("disabled.json", disabled)
+            run("contract-check", draft["id"], "--workspace", "disabled.json", code=2)
             report = f"report-{value}.html"
             result = run(
                 "contract-run",

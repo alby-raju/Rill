@@ -24,7 +24,8 @@ extension RillCLI {
         guard (1...2).contains(args.operands.count),
             let urlOperand = args.operands.last,
             Set(args.values.keys).isSubset(
-                of: requestValues.union(tlsValues).union(RequestTransportOptions.values)),
+                of: requestValues.union(tlsValues).union(RequestTransportOptions.values).union(
+                    OAuthOptions.values)),
             args.flags.isSubset(
                 of: requestFlags.union(FileTLSOptions.flags).union(RequestTransportOptions.flags)),
             bodyOptions.count + (fromStdin ? 1 : 0) <= 1
@@ -88,7 +89,9 @@ extension RillCLI {
         let bodyInputs =
             [args.value("data-file"), args.value("binary-file")].compactMap { $0 }
             + form.compactMap(\.file)
-        let tlsInputs = FileTLSOptions.inputNames.compactMap { args.value($0) }
+        let tlsInputs = (FileTLSOptions.inputNames + OAuthOptions.inputNames).compactMap {
+            args.value($0)
+        }
         let headerInputs = try (args.values["header-file"] ?? []).map(RequestHeaderFile.init)
         let inputPaths =
             bodyInputs + tlsInputs + headerInputs.map(\.path)
@@ -439,7 +442,7 @@ extension RillCLI {
             let schemaVersion = 1
             let sendsRequests = false
             let method: String
-            let deferredCredentials: Bool
+            var deferredCredentials: Bool
             var bodyBytes: Int? = nil
             var url: String? = nil
             var headers: [String: String]? = nil
@@ -466,6 +469,9 @@ extension RillCLI {
         } catch {
             throw CLIError.usage(
                 "Invalid offline request. Check the URL, headers, body and variables.")
+        }
+        if !OAuthOptions.values.isDisjoint(with: arguments.values.keys) {
+            preview.deferredCredentials = true
         }
         if raw && preview.deferredCredentials {
             throw CLIError.usage(

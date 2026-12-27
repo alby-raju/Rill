@@ -472,7 +472,16 @@ final class TerminalTransfer {
                 try FileHandle.standardError.write(
                     contentsOf: Data("libcurl \(result.rawValue): \(detail)\n".utf8))
             }
-            throw CLIError.runtime
+            switch result {
+            case CURLE_PEER_FAILED_VERIFICATION, CURLE_SSL_ISSUER_ERROR,
+                CURLE_SSL_INVALIDCERTSTATUS:
+                throw TLSFailure.serverTrust
+            case CURLE_SSL_CACERT_BADFILE: throw TLSFailure.configuration
+            case CURLE_SSL_CERTPROBLEM: throw TLSFailure.identityUnavailable
+            case CURLE_SSL_CLIENTCERT: throw TLSFailure.clientCertificateRequired
+            case CURLE_SSL_CONNECT_ERROR, CURLE_SSL_CIPHER: throw TLSFailure.handshake
+            default: throw CLIError.runtime
+            }
         }
         try finish(
             elapsed: options.timeout - Double(milliseconds) / 1000

@@ -2,7 +2,19 @@
 
 The installed macOS app includes the CLI at `/Applications/Rill.app/Contents/Helpers/rill`. The [0.4.6 preview](https://github.com/alby-raju/Rill/releases/tag/v0.4.6-dev.1) also offers a standalone macOS CLI archive for Apple Silicon and Intel.
 
-## Enable the command in every zsh terminal
+## Try a development build
+
+In an extracted development CLI directory, run `bash demo-cli.sh` to watch a sample collection pass and a failed check retry. Use `bin/rill install` for a personal command, follow its PATH guidance, then run `rill doctor`. These features arrived after the published preview.
+
+```sh
+rill run collection.json --dry-run --show-origins --secret-env token=API_TOKEN
+rill run collection.json --request '/Accounts/Me' --secret-env token=API_TOKEN
+rill run collection.json --server https://staging.example.test --secret-env token=API_TOKEN
+```
+
+These examples assume the file references `{{token}}` and your shell supplies `API_TOKEN`. Review all selected destinations before overriding a server. See the [development CLI guide](https://github.com/alby-raju/Rill/blob/main/docs/CLI.md#run-your-first-collection) for OAuth renewal, private CAs and live progress controls.
+
+## Enable the preview command in every zsh terminal
 
 Run once:
 

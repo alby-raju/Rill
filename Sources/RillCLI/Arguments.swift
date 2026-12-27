@@ -15,7 +15,7 @@ struct Arguments: Sendable {
         "include-system-roots", "cookies", "script-inventory", "translate-scripts", "dry-run",
         "multipart", "offline", "raw-preview", "stdin", "no-follow", "body-stdout", "pretty-json",
         "pretty-xml",
-        "headers-stdout", "from-har", "all-saved", "save-drafts",
+        "headers-stdout", "from-har", "all-saved", "save-drafts", "show-origins",
     ]).union(RequestTransportOptions.flags)
     static let valueOptions: Set<String> = Set([
         "color", "workspace", "environment", "tls", "iterations", "delay", "retries",
@@ -35,8 +35,9 @@ struct Arguments: Sendable {
         "iteration-data", "iteration-data-format", "globals", "export-environment", "export-scope",
         "ca-cert", "ssl-client-p12", "ssl-passphrase-file", "ssl-client-origin", "ssl-client-map",
         "binary-file", "form", "download", "attachments", "session", "session-key-file",
-        "request-id", "execution-limit", "space-metadata",
-    ]).union(RequestTransportOptions.values)
+        "request-id", "execution-limit", "space-metadata", "request", "request-pointer",
+        "secret-env", "server", "bin-dir", "progress",
+    ]).union(RequestTransportOptions.values).union(OAuthOptions.values)
     init(_ input: [String]) throws {
         guard input.count <= 512, input.reduce(0, { $0 + $1.utf8.count }) <= 2 * 1024 * 1024 else {
             throw CLIError.usage("Arguments exceed limits.")
@@ -61,7 +62,8 @@ struct Arguments: Sendable {
                     guard
                         values[name] == nil
                             || [
-                                "header", "metadata", "proto-include", "env-var", "ignore-json",
+                                "header", "metadata", "proto-include", "env-var", "secret-env",
+                                "ignore-json",
                                 "ignore-header", "form", "request-id", "query-param", "json-field",
                                 "header-file", "response-header", "proxy-bypass",
                                 "session-save-header",
@@ -203,8 +205,8 @@ struct Arguments: Sendable {
         if command != "run", value("attachments") != nil {
             throw CLIError.usage("--attachments requires a Postman file run.")
         }
-        if command != "run", flags.contains("dry-run") {
-            throw CLIError.usage("--dry-run is supported only by file runs.")
+        if command != "run", command != "install", flags.contains("dry-run") {
+            throw CLIError.usage("--dry-run requires run FILE or install.")
         }
         let savedRun = ["run-request", "run-collection", "run-folder", "contract-check"].contains(
             command)
@@ -241,7 +243,9 @@ struct Arguments: Sendable {
             command = "help"
         }
         if flags.contains("version") { command = "version" }
+        if command != "help" && command != "version" { try validateCommandOptions() }
     }
+    var requestSelected: Bool { value("request") != nil || value("request-pointer") != nil }
     var folderSelected: Bool { value("folder") != nil || value("folder-pointer") != nil }
     func value(_ name: String) -> String? { values[name]?.first }
     func required(_ name: String) throws -> String {
@@ -263,6 +267,7 @@ struct Arguments: Sendable {
     }
     func savedRunConfiguration() throws -> RunConfiguration {
         var configuration = RunConfiguration()
+        configuration.requireSuccessWhenUnchecked = true
         configuration.iterations = try integer("iterations", default: 1)
         configuration.retries = try integer("retries", default: 0)
         configuration.delayMilliseconds = try integer("delay", default: 0)
@@ -319,7 +324,9 @@ struct Arguments: Sendable {
             && environment["TERM"] != "dumb"
     }
     var liveProgress: Bool {
-        !quiet && !flags.contains("json") && isatty(STDERR_FILENO) == 1
+        guard !quiet, !flags.contains("json") else { return false }
+        if let mode = value("progress"), mode != "auto" { return mode == "always" }
+        return isatty(STDERR_FILENO) == 1 && isatty(STDOUT_FILENO) == 1
             && ProcessInfo.processInfo.environment["TERM"] != "dumb"
     }
     var quiet: Bool { flags.contains("quiet") }
@@ -423,6 +430,7 @@ let usage = """
 
     Usage: rill COMMAND [input] [--workspace PATH] [options]
 
+      install [--bin-dir DIR] [--dry-run]  Create a personal rill link, default ~/.local/bin
       doctor [--workspace FILE] [--json]  Read-only local installation/input diagnostics
       completion bash|zsh|fish           Print shell completion source
       http [OPTIONS] [METHOD] URL [ITEM...]   Compose an HTTPie-style request (http --help)
@@ -431,6 +439,8 @@ let usage = """
       help COMMAND                      Show focused command help
 
       preflight FILE               Offline Postman v2 collection inspection; sends no requests
+          --request /Folder/Name   One request by path or --request-pointer /item/0/item/0
+          --secret-env KEY=NAME    Declare a process binding without reading its value
           --folder /Parent/Child   Exact folder names; escape ~ as ~0 and / as ~1
           --folder-pointer /item/1/item/0   Alternative zero-based folder indices
           --translate-scripts      Validate the finite native script subset; never evaluate JavaScript
@@ -440,6 +450,10 @@ let usage = """
           --ssl-client-cert FILE --ssl-client-key FILE (unencrypted PEM key)
           --json                   Structured diagnostics; exit 2 for blocked inputs
       run COLLECTION.json          Run Postman v2 (default) or native inputs without desktop setup
+          --request /Folder/Name   One Postman request or --request-pointer /item/0/item/0
+          --secret-env KEY=NAME    Explicit Postman variable from a process secret (repeatable)
+          --server ORIGIN          Replace HTTP(S) origin, preserving encoded paths and queries
+          --show-origins           With --dry-run, show destination origins without paths
           --folder /Parent/Child   Selected subtree; inherited scripts/settings still checked
           --folder-pointer /item/1/item/0   Alternative zero-based folder indices from HTML reports
           --format native          Read a native Rill workspace file without opening Keychain
@@ -511,7 +525,7 @@ let usage = """
           --download FILE          Stream a successful GET to disk (256 MiB)
           --json                   Redacted status/timing/byte summary; non-2xx exits 3
           --workspace FILE         Explicit saved --environment/--auth-profile/--tls selection
-      init                         Create a new empty workspace (never overwrites)
+      init [--json]                Create a new empty workspace (never overwrites)
       list | search TEXT           List saved IDs/names; search metadata
       run-request NAME_OR_ID       Run one saved request through shared workflow engine
       run-collection NAME_OR_ID    Run a collection; run-folder is an alias
@@ -553,13 +567,19 @@ let usage = """
       share-serve --token-file FILE [--port N] [--allow-lan]
       share-pull URL --token-file FILE --destination FILE [--allow-lan]
 
-    Run options: --environment NAME_OR_ID --tls NAME_OR_ID --allow-insecure
+    Inline OAuth for request and run: --oauth-endpoint URL --oauth-origin HTTPS_ORIGIN
+      --oauth-client-id ID --oauth-client-secret-name NAME reads RILL_OAUTH_SECRET_NAME
+      --oauth-scope TEXT --oauth-client-auth basic|body --oauth-ca-cert FILE
+    Saved runs: --environment NAME_OR_ID --tls NAME_OR_ID --allow-insecure
+      --auth-profile NAME_OR_ID --server ORIGIN   Unchecked responses require HTTP 2xx
+    Run options:
+      --progress auto|always|never  Live attempts on stderr, suppressed for --json and --quiet
       --iterations N --delay MS --retries N --retry-delay MS --continue-on-failure
       --detail shows individual attempts/checks; --json retains machine-readable output.
       --color auto|always|never (default auto; respects NO_COLOR).
       --report FILE --report-format json|markdown|junit|html|ndjson --allure DIRECTORY
       --output FILE explicitly exports raw response data; it may contain secrets.
-    Protocols: --header name:value (repeatable), --metadata name:value (gRPC), --timeout SECONDS
+    Protocols: --timeout SECONDS, --header name:value (GraphQL, SSE, WS), --metadata name:value (gRPC)
       --proto-include DIRECTORY supplies additional local compiler imports (repeatable).
       --show-messages explicitly prints transient stream messages; default output is counts/status.
     General: --quiet --overwrite --help --version
