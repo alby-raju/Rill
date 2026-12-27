@@ -4,7 +4,7 @@ Rill is a native Swift/macOS API workbench. Small, focused contributions with cl
 
 ## Set up your Mac
 
-You need macOS 15+, full Xcode 26.2+ with Swift 6.2.3+, Python 3, an OpenSSL command for disposable TLS fixtures, Git and enough disk space for SwiftPM's native dependencies. The app supports Apple Silicon and Intel. Select your Xcode installation for the current shell:
+You need an Apple silicon Mac running macOS 15 or later, full Xcode 26.2+ with Swift 6.2.3+, Python 3, an OpenSSL command for disposable TLS fixtures, Git and enough disk space for SwiftPM's native dependencies. Select your Xcode installation for the current shell.
 
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
@@ -66,7 +66,7 @@ Use the fixture wrapper for a complete test run. A bare `swift test` can skip en
 
 ## Release preparation
 
-Use `python3 scripts/stable-release.py plan v1.0.0` for an offline plan. The [release guide](docs/RELEASE.md#stable-distribution-for-the-updater) covers approval, checks on the exact main revision, both Mac architectures, Developer ID and Apple notarization. Keep signing credentials on the signing Mac. Review the draft, app images, standalone CLI archives, verification kit and digests before publication. Published assets are immutable.
+Use `python3 scripts/stable-release.py plan v1.0.0` for an offline plan. The [release guide](docs/RELEASE.md#stable-distribution-for-the-updater) covers approval, checks on the exact main revision, Apple silicon builds, Developer ID and Apple notarization. Keep signing credentials on the signing Mac. Review the draft, app image, standalone CLI archive, verification kit and digests before publication. Published assets are immutable.
 
 ## Source, dependency and security policy
 

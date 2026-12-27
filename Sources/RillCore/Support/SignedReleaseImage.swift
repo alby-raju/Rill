@@ -9,11 +9,6 @@ struct SignedReleaseImage: Sendable {
         let size: Int
         let digest: String?
     }
-    #if arch(arm64)
-        static let architecture = "arm64"
-    #elseif arch(x86_64)
-        static let architecture = "x86_64"
-    #endif
     let url: URL
     let bytes: Int
     let sha256: String
@@ -22,7 +17,7 @@ struct SignedReleaseImage: Sendable {
     /// Only called for a canonical stable version from an immutable release.
     static func candidate(tag: String, assets: [Metadata]) -> Self? {
         let version = String(tag.dropFirst())
-        let name = "Rill-\(version)-\(architecture).dmg"
+        let name = "Rill-\(version)-arm64.dmg"
         let matches = assets.filter { $0.name == name && $0.state == "uploaded" }
         guard matches.count == 1, let asset = matches.first,
             (1...(512 * 1024 * 1024)).contains(asset.size),

@@ -60,13 +60,7 @@ public struct SupportDiagnostics: Codable, Sendable {
         let version = ProcessInfo.processInfo.operatingSystemVersion
         operatingSystem =
             "macOS \(version.majorVersion).\(version.minorVersion).\(version.patchVersion)"
-        #if arch(arm64)
-            architecture = "arm64"
-        #elseif arch(x86_64)
-            architecture = "x86_64"
-        #else
-            architecture = "unknown"
-        #endif
+        architecture = "arm64"
         workspaceVersion = workspace.version
         requestCount = workspace.requests.count
         collectionCount = workspace.collections.count

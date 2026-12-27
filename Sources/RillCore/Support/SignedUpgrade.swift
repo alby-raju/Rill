@@ -221,12 +221,7 @@ public struct SignedUpgrade: Sendable {
         let transaction = try UpgradeExchange(current: current, candidate: target)
         try await verify(target, team: team)
         guard try appVersion(target) == image.version else { throw UpgradeError.untrusted }
-        #if arch(arm64)
-            let architecture = NSNumber(value: CPU_TYPE_ARM64)
-        #else
-            let architecture = NSNumber(value: CPU_TYPE_X86_64)
-        #endif
-        guard Bundle(url: target)?.executableArchitectures?.contains(architecture) == true
+        guard Bundle(url: target)?.executableArchitectures == [NSNumber(value: CPU_TYPE_ARM64)]
         else { throw UpgradeError.untrusted }
         try Task.checkCancellation()
         preserve = true

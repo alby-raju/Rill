@@ -47,7 +47,7 @@ class PerformanceTests(unittest.TestCase):
     def test_rejects_different_workloads_or_hardware_and_invalid_measurements(self):
         baseline = record([1] * 5)
         for changed in (
-            dict(baseline, hardware={"architecture": "x86_64"}),
+            dict(baseline, hardware={"architecture": "other"}),
             dict(baseline, measurements=[]),
             dict(baseline, measurements=baseline["measurements"] * 2),
             record([float("nan")] * 5),

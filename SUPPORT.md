@@ -2,7 +2,7 @@
 
 ## Find the right guide
 
-Rill 1.0.0 targets macOS 15 and later on Apple silicon and Intel. Check [Releases](https://github.com/alby-raju/Rill/releases) for available files. Use [installation and discovery](docs/CLI.md#installation-and-discovery) for both the app and the standalone CLI.
+Rill 1.0.0 targets macOS 15 and later on Apple silicon. Check [Releases](https://github.com/alby-raju/Rill/releases) for available files. Use [installation and discovery](docs/CLI.md#installation-and-discovery) for both the app and the standalone CLI.
 
 | What happened? | Try this first |
 | --- | --- |

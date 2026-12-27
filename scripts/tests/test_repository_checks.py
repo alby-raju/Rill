@@ -116,12 +116,10 @@ class RepositoryChecks(unittest.TestCase):
     def test_validation_tiers_and_matrix(self):
         plan = load("ci-plan")
         primary = {"runner": "macos-26", "xcode": "26.3", "primary": True}
-        intel = {"runner": "macos-15-intel", "xcode": "26.3", "primary": False}
-        weekly = [primary, {"runner": "macos-26", "xcode": "26.2", "primary": False}, intel]
+        weekly = [primary, {"runner": "macos-26", "xcode": "26.2", "primary": False}]
         release = [
             {"runner": "macos-15", "xcode": "26.3", "primary": True},
             {"runner": "macos-15", "xcode": "26.2", "primary": False},
-            intel,
         ]
         for event, paths, schedule, dispatch, tier, web, jobs in (
             ("pull_request", ["docs/TESTING.md"], "", "", "fast", False, []),

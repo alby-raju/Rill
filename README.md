@@ -6,14 +6,11 @@
 
 ## Download Rill 1.0.0
 
-Requires **macOS 15 or later**. In **Apple menu → About This Mac**, look for **Chip** or **Processor**. The app includes the CLI.
+Requires **Apple silicon and macOS 15 or later**. Check your chip in **Apple menu → About This Mac**.
 
-| Your Mac | Signed and notarized app | Standalone CLI |
-| --- | --- | --- |
-| Apple silicon (M series) | [Download Apple silicon DMG](https://github.com/alby-raju/Rill/releases/download/v1.0.0/Rill-1.0.0-arm64.dmg) | [arm64 ZIP](https://github.com/alby-raju/Rill/releases/download/v1.0.0/RillCLI-1.0.0-arm64.zip) |
-| Intel | [Download Intel DMG](https://github.com/alby-raju/Rill/releases/download/v1.0.0/Rill-1.0.0-x86_64.dmg) | [x86_64 ZIP](https://github.com/alby-raju/Rill/releases/download/v1.0.0/RillCLI-1.0.0-x86_64.zip) |
+**[Download the signed and notarized Mac app](https://github.com/alby-raju/Rill/releases/download/v1.0.0/Rill-1.0.0-arm64.dmg)** · [Standalone CLI ZIP](https://github.com/alby-raju/Rill/releases/download/v1.0.0/RillCLI-1.0.0-arm64.zip) · [Checksums and release notes](https://github.com/alby-raju/Rill/releases/tag/v1.0.0)
 
-Open the disk image, drag **Rill** to **Applications**, then open it there. macOS may ask you to [confirm the first launch](https://support.apple.com/en-us/102445). Keep Gatekeeper enabled. If you see a security warning, check the [release and checksums](https://github.com/alby-raju/Rill/releases/tag/v1.0.0) before continuing.
+The disk image includes the app and CLI. Open the DMG, drag **Rill** to **Applications** and open it there. macOS may ask you to [confirm the first launch](https://support.apple.com/en-us/102445). Keep Gatekeeper enabled. If macOS reports a security problem, stop and [check the download](docs/RELEASE.md).
 
 ## Send your first request
 

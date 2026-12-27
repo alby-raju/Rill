@@ -14,38 +14,18 @@ on:
         description: Reviewed Apple silicon ZIP SHA-256 (lowercase hex)
         required: true
         type: string
-      x86_64_assets:
-        description: Intel asset IDs (ZIP, checksum, provenance, separated by spaces)
-        required: true
-        type: string
-      x86_64_sha256:
-        description: Reviewed Intel ZIP SHA-256 (lowercase hex)
-        required: true
-        type: string
 permissions:
   contents: read
 jobs:
   verify:
     if: github.repository == 'alby-raju/Rill' && github.ref == 'refs/heads/main'
-    name: Signed CLI (${{ matrix.arch }})
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-15
-            arch: arm64
-            assets: ${{ inputs.arm64_assets }}
-            sha256: ${{ inputs.arm64_sha256 }}
-          - runner: macos-15-intel
-            arch: x86_64
-            assets: ${{ inputs.x86_64_assets }}
-            sha256: ${{ inputs.x86_64_sha256 }}
-    runs-on: ${{ matrix.runner }}
+    name: Signed CLI (arm64)
+    runs-on: macos-15
     timeout-minutes: 15
     env:
-      ARCH: ${{ matrix.arch }}
+      ARCH: arm64
       TEAM: ${{ inputs.team }}
-      EXPECTED_SHA256: ${{ matrix.sha256 }}
+      EXPECTED_SHA256: ${{ inputs.arm64_sha256 }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -54,7 +34,7 @@ jobs:
         id: download
         env:
           GH_TOKEN: ${{ github.token }}
-          ASSET_IDS: ${{ matrix.assets }}
+          ASSET_IDS: ${{ inputs.arm64_assets }}
         shell: bash
         run: |
           set -euo pipefail

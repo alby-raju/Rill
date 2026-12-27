@@ -14,13 +14,13 @@ final class SignedUpgradeTests: XCTestCase, @unchecked Sendable {
     }
 
     private func release(
-        immutable: Bool = true, host: String = "github.com",
+        immutable: Bool = true, host: String = "github.com", architecture: String = "arm64",
         newerMissingImage: Bool = false, automatic: Bool = false,
         digest: String = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
     )
         throws -> RillRelease
     {
-        let name = "Rill-2.1.6-\(SignedReleaseImage.architecture).dmg"
+        let name = "Rill-2.1.6-\(architecture).dmg"
         let entry: [String: Any] = [
             "tag_name": "v2.1.6", "prerelease": false, "draft": false, "immutable": immutable,
             "assets": [
@@ -58,6 +58,8 @@ final class SignedUpgradeTests: XCTestCase, @unchecked Sendable {
     func testImmutableArchSpecificMetadataAndExactArtifactHash() throws {
         XCTAssertFalse(SignedUpgrade.canOffer)
         XCTAssertFalse(try release(immutable: false).hasSignedImageCandidate)
+        XCTAssertFalse(try release(architecture: "other").hasSignedImageCandidate)
+        XCTAssertEqual(try release().image?.url.lastPathComponent, "Rill-2.1.6-arm64.dmg")
         XCTAssertFalse(try release(host: "github.com.example.test").hasSignedImageCandidate)
         XCTAssertFalse(try release(digest: "garbage").hasSignedImageCandidate)
         let image = try XCTUnwrap(release().image)

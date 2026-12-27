@@ -154,8 +154,8 @@ Review the suggestion or choose **Regenerate**. Adding it as a new request gives
 
 Choose **Rill → Check for Updates** to compare the installed build with [GitHub releases](https://github.com/alby-raju/Rill/releases/latest). Daily checks are off by default. Resolve any save errors and make a private workspace backup before upgrading. Restoring an app cannot restore your data or credentials.
 
-- For a manual upgrade, choose the disk image for your Mac and follow the [release instructions](RELEASE.md). Keep the last working copy.
+- For a manual upgrade, download the Apple silicon disk image and follow the [release instructions](RELEASE.md). Keep the last working copy.
 - Automatic installation needs a separate opt-in on an eligible Developer ID build. It requires a writable, user-owned `Rill.app` directly in `/Applications` or `~/Applications`. It never requests administrator privileges.
-- The updater checks for an immutable, newer stable release and a signed image for this architecture. It verifies the digest, publisher, signature, notarization, Gatekeeper assessment, app identity and version. Verification may contact Apple. Failed verification blocks installation.
+- The updater checks for an immutable, newer stable release and a signed arm64 disk image. It verifies the digest, publisher, signature, notarization, Gatekeeper assessment, app identity and version. Verification may contact Apple. Failed verification blocks installation.
 - The switch happens on a clean quit after saves succeed. You can cancel first. Record the displayed recovery folder. Rill keeps the previous app there and reverses a failed verification after the switch.
 - **Restore previous app** verifies the retained copy and schedules restoration on the next clean quit. If Rill cannot start, use Finder's **Go to Folder** with the recorded path and restore that copy manually.

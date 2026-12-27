@@ -23,6 +23,8 @@ def digest(file):
 def verify(image, source):
     provenance = json.loads(image.with_suffix(".provenance.json").read_text())
     arch = platform.machine()
+    if arch != "arm64":
+        raise SystemExit("Rill disk images require an Apple silicon Mac.")
     checksum = digest(image)
     if (
         provenance["sourceCommit"] != source

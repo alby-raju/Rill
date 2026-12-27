@@ -6,7 +6,7 @@ These notes describe Rill 1.0.0 for macOS 15 and later. Check [GitHub Releases](
 
 ### Terminal and team workflows
 
-- [Get started on Mac](docs/CLI.md) using the app's bundled CLI or the standalone ZIP for Apple silicon or Intel. Try one request, a JSON collection or a saved workspace against a local practice server.
+- [Get started on Mac](docs/CLI.md) using the app's bundled CLI or the standalone ZIP for Apple silicon. Try one request, a JSON collection or a saved workspace against a local practice server.
 - Watch [collection progress](docs/CLI.md#terminal-run-experience) and retry results live in the terminal. Review failures, check counts and response times in the final summary. Try the local demo included with the standalone CLI.
 - [Run one Postman request](docs/CLI-SELECTION.md), bind process secrets, preview destination origins and retarget file or saved runs. Unchecked saved responses now require HTTP 2xx. Unsupported saved-run options fail before traffic.
 - Install a personal CLI link, [acquire and renew OAuth client credentials](docs/CLI-OAUTH.md) in memory and investigate [TLS failures](docs/CLI-TLS-DIAGNOSTICS.md) with redacted guidance.
@@ -33,7 +33,7 @@ These notes describe Rill 1.0.0 for macOS 15 and later. Check [GitHub Releases](
 
 ### Compatibility, reports and distribution
 
-- Prepare [Developer ID signed and notarized releases](docs/RELEASE.md) with separate app disk images and CLI ZIPs for each architecture. The release process checks provenance and upload digests before publication.
+- Prepare [Developer ID signed and notarized releases](docs/RELEASE.md) with an Apple silicon disk image and a standalone CLI ZIP. The release process checks provenance and upload digests before publication.
 - Preserve supported repeated list headers in generated clients, fix generated HTTPie option order and resolve absolute temporary paths when compiling protobuf sources.
 - Add optional independent tests for the installed gRPC CLI and native MQTT, AMQP and Kafka clients.
 - [Reproduce file, saved, desktop and contract runs](docs/RUN-INVESTIGATION.md) from offline HTML. Commands preserve selection and safe settings while keeping paths, overrides and credentials local.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Prepare signed updater images and an unpublished stable draft on owner-operated Macs."""
+"""Prepare a signed Apple silicon image and an unpublished stable draft on the owner's Mac."""
 
 import argparse
 import hashlib
@@ -18,7 +18,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "alby-raju/Rill"
-ARCHES = ("arm64", "x86_64")
+ARCH = "arm64"
 SUPPORT = ("LICENSE", "THIRD_PARTY_NOTICES.txt", "Package.resolved")
 BUNDLE_ID = "app.rill.workbench"
 MAX_IMAGE = 512 * 1024 * 1024
@@ -57,12 +57,14 @@ def plan(tag):
     return {
         "tag": tag,
         "build": build,
-        "images": {arch: f"Rill-{version}-{arch}.dmg" for arch in ARCHES},
+        "images": {ARCH: f"Rill-{version}-{ARCH}.dmg"},
     }
 
 
 def gate(args):
-    require(platform.system() == "Darwin", "Use a macOS release host")
+    require(
+        platform.system() == "Darwin" and platform.machine() == ARCH, "Use an Apple silicon Mac"
+    )
     require(re.fullmatch("[A-Z0-9]{10}", args.team), "Expected Apple team ID")
     require(re.fullmatch("[0-9a-f]{40}", args.commit), "Expected full source SHA")
     require(output("git", "branch", "--show-current") == "main", "Check out main")
@@ -104,7 +106,7 @@ def verify_signature(path, team, *, image):
     run("/usr/sbin/spctl", "--assess", "--type", *context, path)
 
 
-def verify_app(app, args, arch):
+def verify_app(app, args):
     require(app.is_dir() and not app.is_symlink(), "Expected a regular Rill.app bundle")
     verify_signature(app, args.team, image=False)
     contents = app / "Contents"
@@ -122,13 +124,13 @@ def verify_app(app, args, arch):
     for binary in ("MacOS/Rill", "Helpers/rill", "Resources/protoc"):
         path = contents / binary
         require(path.is_file() and not path.is_symlink(), f"Missing {binary}")
-        require(output("/usr/bin/lipo", "-archs", path) == arch, f"Wrong architecture in {binary}")
+        require(output("/usr/bin/lipo", "-archs", path) == ARCH, f"Wrong architecture in {binary}")
     for name in ("LICENSE", "THIRD_PARTY_NOTICES.txt"):
         require(digest(contents / "Resources" / name) == digest(ROOT / name), f"Stale {name}")
 
 
 @contextmanager
-def mounted_app(path, args, arch):
+def mounted_app(path, args):
     require(path.is_file() and not path.is_symlink(), "Missing regular release image")
     require(0 < path.stat().st_size <= MAX_IMAGE, "Image outside the updater size limit")
     verify_signature(path, args.team, image=True)
@@ -150,7 +152,7 @@ def mounted_app(path, args, arch):
     )
     try:
         app = mount / "Rill.app"
-        verify_app(app, args, arch)
+        verify_app(app, args)
         yield app
     finally:
         run(tool, "detach", "-quiet", mount)
@@ -159,18 +161,18 @@ def mounted_app(path, args, arch):
         folder.rmdir()
 
 
-def inspect_image(path, args, arch):
-    with mounted_app(path, args, arch):
+def inspect_image(path, args):
+    with mounted_app(path, args):
         pass
 
 
-def records(image, args, arch):
+def records(image, args):
     sha = digest(image)
     metadata = {
         "file": image.name,
         "sha256": sha,
         "bytes": image.stat().st_size,
-        "architecture": arch,
+        "architecture": ARCH,
         "tag": args.tag,
         "sourceCommit": args.commit,
         "team": args.team,
@@ -184,14 +186,11 @@ def records(image, args, arch):
 
 
 def build(args, images):
-    intel_run = getattr(args, "intel_run", None)
-    arch = "x86_64" if intel_run is not None else platform.machine()
-    require(arch in images, "Expected an Apple Silicon or Intel build host")
     require(
         all(os.environ.get(key) for key in ("RILL_SIGN_IDENTITY", "RILL_NOTARY_PROFILE")),
         "Set the Developer ID identity and existing notarytool profile names",
     )
-    image = ROOT / "dist" / images[arch]
+    image = ROOT / "dist" / images[ARCH]
     target = image.parent / "stable" / args.tag / image.name
     for path in (
         image,
@@ -205,23 +204,7 @@ def build(args, images):
     run(sys.executable, "scripts/security-audit.py")
     run("/bin/bash", "scripts/test.sh")
     run(sys.executable, "scripts/collect-dependency-notices.py", "--check")
-    if intel_run is None:
-        run("/bin/zsh", "scripts/package.sh", env=dict(os.environ, RILL_RELEASE_TAG=args.tag))
-    else:
-        # The Intel runner has executed all tests on the other architecture. Only
-        # the owner's Mac can access the signing key. Never run transferred code.
-        from stage_intel import stage_intel
-
-        app = ROOT / "dist/Rill.app"
-        stage_intel(intel_run, args.commit, args.tag[1:], plan(args.tag)["build"], app)
-        run(
-            "/usr/bin/plutil",
-            "-insert",
-            "RillReleaseTag",
-            "-string",
-            args.tag,
-            app / "Contents/Info.plist",
-        )
+    run("/bin/zsh", "scripts/package.sh", env=dict(os.environ, RILL_RELEASE_TAG=args.tag))
     # Bind the commit to the signed app, not just its sidecar.
     run(
         "/usr/bin/plutil",
@@ -233,131 +216,121 @@ def build(args, images):
     )
     gate(args)
     run("/bin/bash", "scripts/sign-and-notarize.sh", "stable", "--team", args.team)
-    inspect_image(image, args, arch)
+    inspect_image(image, args)
     target.parent.mkdir(parents=True, exist_ok=True)
     with image.open("rb") as source, target.open("xb") as result:
         shutil.copyfileobj(source, result)
     require(digest(target) == digest(image), "Staged image changed")
-    for path, data in records(target, args, arch).items():
+    for path, data in records(target, args).items():
         with path.open("x") as stream:
             stream.write(data)
-    print(f"Transfer {target.parent} to the draft host via a trusted channel.")
+    print(f"Staged the verified Apple silicon image and sidecars in {target.parent}.")
 
 
 def assets(args, images):
-    files = []
-    for arch, filename in images.items():
-        image = args.assets / filename
-        inspect_image(image, args, arch)
-        files.append(image)
-        for path, data in records(image, args, arch).items():
-            require(
-                path.is_file() and not path.is_symlink() and path.read_text() == data,
-                f"Missing or changed {path.name}",
-            )
-            files.append(path)
+    image = args.assets / images[ARCH]
+    inspect_image(image, args)
+    files = [image]
+    for path, data in records(image, args).items():
+        require(
+            path.is_file() and not path.is_symlink() and path.read_text() == data,
+            f"Missing or changed {path.name}",
+        )
+        files.append(path)
     return files + [ROOT / name for name in SUPPORT]
 
 
-def standalone_archives(args, images):
-    """Take code solely from the verified, stapled images. Use native completions for both."""
+def standalone_archive(args, images):
+    """Take the CLI and completions solely from the verified, stapled image."""
     from cli_layout import assemble
 
     signing = runpy.run_path(str(ROOT / "scripts/developer-id.py"))
     profile = os.environ["RILL_NOTARY_PROFILE"]
-    host = platform.machine()
-    files = []
-    for arch in images:
-        base = args.assets / f"RillCLI-{args.tag[1:]}-{arch}"
-        for suffix in (".zip", ".zip.sha256", ".provenance.json"):
-            require(
-                not os.path.lexists(str(base) + suffix),
-                "Preserve existing CLI files and use a fresh assets directory",
-            )
-    # Keep the native helper available while assembling both layouts.
-    with mounted_app(args.assets / images[host], args, host) as native:
-        helper = native / "Contents/Helpers/rill"
+    image = args.assets / images[ARCH]
+    name = f"RillCLI-{args.tag[1:]}-{ARCH}"
+    for suffix in (".zip", ".zip.sha256", ".provenance.json"):
+        require(
+            not os.path.lexists(args.assets / (name + suffix)),
+            "Preserve existing CLI files and use a fresh assets directory",
+        )
+    with (
+        mounted_app(image, args) as app,
+        tempfile.TemporaryDirectory(prefix="Rill CLI release ") as temp,
+    ):
+        helper = app / "Contents/Helpers/rill"
         require(output(helper, "--version") == args.tag[1:], "Wrong bundled CLI version")
-        for arch, filename in images.items():
-            name = f"RillCLI-{args.tag[1:]}-{arch}"
-            with tempfile.TemporaryDirectory(prefix="Rill CLI release ") as temp:
-                stage = Path(temp)
-                tree = stage / name
-                if arch == host:
-                    assemble(ROOT, native / "Contents", tree, helper)
-                else:
-                    with mounted_app(args.assets / filename, args, arch) as other:
-                        assemble(ROOT, other / "Contents", tree, helper)
-                archive = stage / (name + ".zip")
-                run("/usr/bin/ditto", "-c", "-k", "--keepParent", tree, archive)
-                extracted = stage / "unpacked"
-                run("/usr/bin/ditto", "-x", "-k", archive, extracted)
-                relocated = extracted / name
-                for path in [
-                    relocated / "bin/rill",
-                    relocated / "Resources/protoc",
-                    *(relocated / "Frameworks").glob("*.dylib"),
-                ]:
-                    require(path.is_file() and not path.is_symlink(), "Missing CLI executable")
-                    require(
-                        digest(path) == digest(tree / path.relative_to(relocated)),
-                        "CLI executable changed",
-                    )
-                    run(
-                        "/usr/bin/codesign",
-                        "--verify",
-                        "--strict",
-                        "--all-architectures",
-                        "-R=" + team_requirement(args.team),
-                        path,
-                    )
-                    run("/usr/bin/lipo", path, "-verify_arch", arch)
-                if arch == host:
-                    require(
-                        json.loads(output(relocated / "bin/rill", "doctor", "--json"))["passed"],
-                        "CLI doctor failed",
-                    )
-                    run(
-                        sys.executable,
-                        "scripts/verify-cli-team.py",
-                        "--cli",
-                        relocated / "bin/rill",
-                    )
-                submission = signing["notarize"](archive, profile)
-                run(
-                    "/usr/bin/codesign",
-                    "--verify",
-                    "--strict",
-                    "--check-notarization",
-                    "-R=" + team_requirement(args.team),
-                    relocated / "bin/rill",
-                )
-                target = args.assets / archive.name
-                with archive.open("rb") as source, target.open("xb") as destination:
-                    shutil.copyfileobj(source, destination)
-                sha = digest(target)
-                require(sha == digest(archive), "Staged CLI archive changed")
-                record = {
-                    "artifact": target.name,
-                    "sourceCommit": args.commit,
-                    "dirtySource": False,
-                    "architecture": arch,
-                    "team": args.team,
-                    "tag": args.tag,
-                    "sha256": sha,
-                    "notarization": submission,
-                    "sourceImageSHA256": digest(args.assets / filename),
-                    "packageResolvedSHA256": digest(ROOT / "Package.resolved"),
-                    "noticesSHA256": digest(ROOT / "THIRD_PARTY_NOTICES.txt"),
-                }
-                files.append(target)
-                for path, text in [
-                    (target.with_suffix(".zip.sha256"), f"{sha}  {target.name}\n"),
-                    (target.with_suffix(".provenance.json"), json.dumps(record, indent=2) + "\n"),
-                ]:
-                    with path.open("x") as stream:
-                        stream.write(text)
-                    files.append(path)
+        stage = Path(temp)
+        tree = stage / name
+        assemble(ROOT, app / "Contents", tree, helper)
+        archive = stage / (name + ".zip")
+        run("/usr/bin/ditto", "-c", "-k", "--keepParent", tree, archive)
+        extracted = stage / "unpacked"
+        run("/usr/bin/ditto", "-x", "-k", archive, extracted)
+        relocated = extracted / name
+        for path in [
+            relocated / "bin/rill",
+            relocated / "Resources/protoc",
+            *(relocated / "Frameworks").glob("*.dylib"),
+        ]:
+            require(path.is_file() and not path.is_symlink(), "Missing CLI executable")
+            require(
+                digest(path) == digest(tree / path.relative_to(relocated)),
+                "CLI executable changed",
+            )
+            run(
+                "/usr/bin/codesign",
+                "--verify",
+                "--strict",
+                "--all-architectures",
+                "-R=" + team_requirement(args.team),
+                path,
+            )
+            run("/usr/bin/lipo", path, "-verify_arch", ARCH)
+        require(
+            json.loads(output(relocated / "bin/rill", "doctor", "--json"))["passed"],
+            "CLI doctor failed",
+        )
+        run(
+            sys.executable,
+            "scripts/verify-cli-team.py",
+            "--cli",
+            relocated / "bin/rill",
+        )
+        submission = signing["notarize"](archive, profile)
+        run(
+            "/usr/bin/codesign",
+            "--verify",
+            "--strict",
+            "--check-notarization",
+            "-R=" + team_requirement(args.team),
+            relocated / "bin/rill",
+        )
+        target = args.assets / archive.name
+        with archive.open("rb") as source, target.open("xb") as destination:
+            shutil.copyfileobj(source, destination)
+        sha = digest(target)
+        require(sha == digest(archive), "Staged CLI archive changed")
+        record = {
+            "artifact": target.name,
+            "sourceCommit": args.commit,
+            "dirtySource": False,
+            "architecture": ARCH,
+            "team": args.team,
+            "tag": args.tag,
+            "sha256": sha,
+            "notarization": submission,
+            "sourceImageSHA256": digest(image),
+            "packageResolvedSHA256": digest(ROOT / "Package.resolved"),
+            "noticesSHA256": digest(ROOT / "THIRD_PARTY_NOTICES.txt"),
+        }
+        files = [target]
+        for path, text in [
+            (target.with_suffix(".zip.sha256"), f"{sha}  {target.name}\n"),
+            (target.with_suffix(".provenance.json"), json.dumps(record, indent=2) + "\n"),
+        ]:
+            with path.open("x") as stream:
+                stream.write(text)
+            files.append(path)
     return files
 
 
@@ -384,7 +357,7 @@ def draft(args, images):
     gate(args)
     files = assets(args, images)
     if getattr(args, "include_cli_and_kit", False):
-        files.extend(standalone_archives(args, images))
+        files.extend(standalone_archive(args, images))
         run(sys.executable, "scripts/build-verification-kit.py")
         files.extend(
             ROOT / "dist" / name
@@ -437,16 +410,11 @@ def main():
             sub.add_argument("--team", required=True)
         if name == "build":
             sub.add_argument("--sign-and-notarize", action="store_true", required=True)
-            sub.add_argument(
-                "--intel-run",
-                type=int,
-                help="Stage the verified Intel build from this release-tier Swift CI run",
-            )
         if name == "draft":
             sub.add_argument(
                 "--include-cli-and-kit",
                 action="store_true",
-                help="Submit both standalone CLI archives to Apple and include the verification kit",
+                help="Submit the standalone CLI archive to Apple and include the verification kit",
             )
             sub.add_argument("--create-draft", action="store_true", required=True)
             sub.add_argument("--assets", type=Path, required=True)

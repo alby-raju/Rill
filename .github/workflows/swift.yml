@@ -84,7 +84,7 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
-    # Allow for cold Intel compilation, up to 75 minutes of benchmarks and UI checks.
+    # Allow for cold compilation, up to 75 minutes of benchmarks and UI checks.
     timeout-minutes: ${{ needs.plan.outputs.tier == 'nightly' && 70 || 180 }}
     env:
       DEVELOPER_DIR: /Applications/Xcode_${{ matrix.xcode }}.app/Contents/Developer
@@ -96,6 +96,7 @@ jobs:
       - name: Identify exact build toolchain
         id: toolchain
         run: |
+          test "$(uname -m)" = arm64
           RILL_TOOLCHAIN_HASH="$( { xcodebuild -version; swift --version; xcrun --show-sdk-version; } | shasum -a 256 | cut -d ' ' -f 1)"
           echo "fingerprint=$RILL_TOOLCHAIN_HASH" >> "$GITHUB_OUTPUT"
       - name: Restore trusted Debug build cache
@@ -125,11 +126,8 @@ jobs:
         run: |
           python3 -m venv "$RUNNER_TEMP/format-tools"
           "$RUNNER_TEMP/format-tools/bin/pip" install -r requirements-dev.txt
-          case "$(uname -m)" in
-            arm64) RILL_FORMAT_ARCH=arm64; RILL_FORMAT_ASSET=547320930; RILL_FORMAT_SHA=b7c872db63553ccffc7253aba3ed7d4885a27d83f1ba567b1138c6315a5847e5 ;;
-            x86_64) RILL_FORMAT_ARCH=amd64; RILL_FORMAT_ASSET=547320946; RILL_FORMAT_SHA=d33eee0da0f92835b3562e9767a05cee7e4eaeef47daa03bfd09da17b4b590a6 ;;
-            *) echo 'Unsupported formatter architecture' >&2; exit 1 ;;
-          esac
+          RILL_FORMAT_ASSET=547320930
+          RILL_FORMAT_SHA=b7c872db63553ccffc7253aba3ed7d4885a27d83f1ba567b1138c6315a5847e5
           RILL_DOWNLOAD=(--fail --location --silent --show-error --retry 2 --retry-all-errors
             --retry-max-time 45 --connect-timeout 10 --max-time 20)
           if ! curl "${RILL_DOWNLOAD[@]}" -H 'Accept: application/octet-stream' \
@@ -137,7 +135,7 @@ jobs:
             --output "$RUNNER_TEMP/shfmt" ||
             ! echo "$RILL_FORMAT_SHA  $RUNNER_TEMP/shfmt" | shasum -a 256 -c -; then
             curl "${RILL_DOWNLOAD[@]}" \
-              "https://github.com/mvdan/sh/releases/download/v3.14.1/shfmt_v3.14.1_darwin_$RILL_FORMAT_ARCH" \
+              "https://github.com/mvdan/sh/releases/download/v3.14.1/shfmt_v3.14.1_darwin_arm64" \
               --output "$RUNNER_TEMP/shfmt"
           fi
           echo "$RILL_FORMAT_SHA  $RUNNER_TEMP/shfmt" | shasum -a 256 -c -
@@ -180,7 +178,7 @@ jobs:
         run: |
           bash scripts/release-artifacts.sh
           python3 scripts/verify-development-image.py --source-commit "$GITHUB_SHA" \
-            dist/Rill-*-"$(uname -m)"-development.dmg > "$RUNNER_TEMP/installed-image.json"
+            dist/Rill-*-arm64-development.dmg > "$RUNNER_TEMP/installed-image.json"
       - name: Verify web workbench and native interoperability
         if: matrix.primary
         run: |
@@ -202,7 +200,7 @@ jobs:
       - name: Verify standalone shells, TLS and session workflows on full matrix
         if: needs.plan.outputs.tier == 'release'
         run: |
-          # Universal shell only in runner temp. No installation or startup file changes.
+          # Run Fish from the temporary directory without changing shell startup files.
           curl --fail --silent --show-error --location --retry 3 --retry-all-errors --max-time 90 \
             https://github.com/fish-shell/fish-shell/releases/download/4.10.0/fish-4.10.0.app.zip \
             -o "$RUNNER_TEMP/fish.zip"
@@ -210,10 +208,7 @@ jobs:
           ditto -x -k "$RUNNER_TEMP/fish.zip" "$RUNNER_TEMP/fish"
           python3 scripts/verify-installed-cli-tls.py --source-commit "$GITHUB_SHA" \
             --fish "$RUNNER_TEMP/fish/fish-4.10.0.app/Contents/Resources/base/usr/local/bin/fish" \
-            dist/RillCLI-*-"$(uname -m)"-development.zip > "$RUNNER_TEMP/installed-cli-tls.json"
-      - name: Collect installed Intel results with the image
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.plan.outputs.tier == 'release' && matrix.runner == 'macos-15-intel'
-        run: cp "$RUNNER_TEMP/installed-image.json" "$RUNNER_TEMP/installed-cli-tls.json" dist/
+            dist/RillCLI-*-arm64-development.zip > "$RUNNER_TEMP/installed-cli-tls.json"
       - name: Upload installed CLI TLS evidence
         if: needs.plan.outputs.tier == 'release'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -224,18 +219,6 @@ jobs:
             ${{ runner.temp }}/installed-image.json
           if-no-files-found: error
           retention-days: 14
-      - name: Save verified Intel image for the owner's signing Mac
-        if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && needs.plan.outputs.tier == 'release' && matrix.runner == 'macos-15-intel'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: rill-intel-signing-input
-          path: |
-            dist/Rill-*-x86_64-development.dmg
-            dist/Rill-*-x86_64-development.provenance.json
-            dist/installed-image.json
-            dist/installed-cli-tls.json
-          if-no-files-found: error
-          retention-days: 7
       - name: Measure installed desktop, CLI, isolated workers and Allure on the full matrix
         if: (needs.plan.outputs.tier == 'weekly' || needs.plan.outputs.tier == 'release')
         # Five samples plus warmup for each format at 600, 5000 and 10000 requests.
@@ -246,7 +229,7 @@ jobs:
           python3 scripts/benchmark-cli.py --cli dist/Rill.app/Contents/Helpers/rill \
             --include-runs --include-allure --include-isolation --repetitions 5 \
             --output "$RUNNER_TEMP/performance-cli.json"
-      - name: Retain performance samples by CPU and toolchain
+      - name: Retain performance samples by macOS version and toolchain
         if: (needs.plan.outputs.tier == 'weekly' || needs.plan.outputs.tier == 'release')
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -41,9 +41,9 @@ For exact supported behavior see [features and limits](docs/FEATURES.md). Depend
 
 ## Release integrity
 
-Use [GitHub Releases](https://github.com/alby-raju/Rill/releases) for published files. Select the app disk image or standalone CLI ZIP for the correct processor and check its SHA-256 digest. Stop if the digest differs or macOS reports an unexpected publisher. Keep the CLI's adjacent libraries and resources with the executable.
+Use [GitHub Releases](https://github.com/alby-raju/Rill/releases) for published files. Select the app disk image or standalone CLI ZIP for Apple silicon and check its SHA-256 digest. Stop if the digest differs or macOS reports an unexpected publisher. Keep the CLI's adjacent libraries and resources with the executable.
 
-The [stable release process](docs/RELEASE.md#stable-distribution-for-the-updater) uses Developer ID signing and Apple notarization. Keep signing keys and notary credentials out of Git and logs. Verify both Mac architectures, Gatekeeper and continued Keychain access after upgrades. Ad hoc CI builds provide development test evidence only.
+The [stable release process](docs/RELEASE.md#stable-distribution-for-the-updater) uses Developer ID signing and Apple notarization. Keep signing keys and notary credentials out of Git and logs. Verify the Apple silicon build, Gatekeeper and continued Keychain access after upgrades. Ad hoc CI builds provide development test evidence only.
 
 ## Automated checks and maintenance
 

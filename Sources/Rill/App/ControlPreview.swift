@@ -178,6 +178,21 @@
             fputs("Control test failed: \(message)\n", stderr)
             return CocoaError(.coderInvalidValue)
         }
+        // A field editor can track mouseDown synchronously until it dequeues mouseUp.
+        // Queue the full click before AppKit starts handling either event.
+        static func selectorClick(at point: NSPoint, in window: NSWindow) async throws {
+            for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                guard
+                    let event = NSEvent.mouseEvent(
+                        with: type, location: point, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+                        clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)
+                else { throw fail("selector mouse event") }
+                NSApp.postEvent(event, atStart: false)
+            }
+            try await Task.sleep(for: .milliseconds(80))
+        }
         static func click(_ name: String, in target: NSWindow, trailing: Bool = false) async throws
         {
             if checkingTools {
@@ -197,6 +212,11 @@
                 NSPoint(
                     x: trailing ? rect.maxX - 4 : checkingTools ? rect.midX : rect.minX + 4,
                     y: rect.midY), to: nil)
+            if checkingLayout {
+                try await selectorClick(at: point, in: target)
+                try await Task.sleep(for: .milliseconds(230))
+                return
+            }
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 guard
                     let event = NSEvent.mouseEvent(

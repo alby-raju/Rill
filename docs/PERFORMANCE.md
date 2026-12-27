@@ -2,7 +2,7 @@
 
 The macOS harness measures native workbench interactions, file discovery, script translation
 and execution. It uses temporary workspaces and ephemeral loopback endpoints. Run the two
-commands separately on each architecture with no other builds or benchmarks active.
+commands separately on Apple silicon with no other builds or benchmarks active.
 
 ## Run the harness
 
@@ -93,9 +93,9 @@ correlated. Use repeated runs before deciding that a change regressed performanc
 
 Apple M5 Pro, 24 GiB RAM, 15 logical CPUs, arm64, macOS 27.2. Optimized packaged CLI;
 three repeated samples after the first invocation. Working tree based on `d9e1be2` plus
-the CLI discovery/packaging increment. This is local development evidence, not an
-exact-source release gate or installed Intel result. Raw JSON is generated under ignored
-`dist`; the harness can regenerate it and records the binary digest.
+the CLI discovery/packaging increment. These local development measurements
+predate the release checks. The harness writes raw JSON and the binary digest under
+the ignored `dist` directory.
 
 | Requests | Operation | Median ms | Sample p95 ms | Maximum RSS MiB |
 | ---: | --- | ---: | ---: | ---: |
@@ -213,5 +213,5 @@ Search and Close All met both cold and warm main-thread targets on this machine.
 overlays lazily while reserving one row. The installation check confirms that the selected
 last tab and the first tab after wrapping are visible.
 
-Native Intel measurements, controlled repeat runs on independent hardware and owner
-workloads remain open on the [roadmap](../ROADMAP.md).
+Controlled repeat runs on independent Apple silicon hardware and owner workloads
+remain open on the [roadmap](../ROADMAP.md).
