@@ -186,9 +186,7 @@ struct RillUpdateView: View {
                 }
             }
             Button("Copy installed version", systemImage: "doc.on.doc") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString(
-                    RillUpdates.currentTag + " (" + RillVersion.build + ")", forType: .string)
+                MessageClipboard.copy(RillUpdates.currentTag + " (" + RillVersion.build + ")")
             }.buttonStyle(RillButtonStyle(size: .compact))
             Toggle("Check automatically once a day", isOn: $discovery.automatic)
             Text(

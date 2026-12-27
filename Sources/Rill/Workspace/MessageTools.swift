@@ -318,6 +318,21 @@ private struct MessageTools: View {
 }
 
 @MainActor enum MessageClipboard {
+    #if DEBUG
+        static let previewBoard = NSPasteboard.withUniqueName()
+    #endif
+    private static var pasteboard: NSPasteboard {
+        #if DEBUG
+            if RillPreview.isRendering { return previewBoard }
+        #endif
+        return .general
+    }
+    private static var pending: Task<Void, Never>?
+    private static var activeWindow: NSWindow? {
+        NSApp.keyWindow ?? NSApp.mainWindow
+            ?? NSApp.windows.first { $0.isVisible && $0.canBecomeMain }
+    }
+
     static func export(_ name: String, bytes: @escaping @Sendable () -> Data) {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = name
@@ -333,21 +348,34 @@ private struct MessageTools: View {
         }
     }
     static func copyBytes(_ bytes: @escaping @Sendable () -> Data) {
-        Task {
+        // A slow formatter must not overwrite a subsequent Copy action.
+        pending?.cancel()
+        let window = activeWindow
+        let revision = pasteboard.changeCount
+        pending = Task { [weak window] in
             let (data, text) = await Task.detached(priority: .userInitiated) {
                 let data = bytes()
                 return (data, String(data: data, encoding: .utf8))
             }.value
+            guard !Task.isCancelled else { return }
             let item = NSPasteboardItem()
-            if let text { item.setString(text, forType: .string) }
-            item.setData(data, forType: NSPasteboard.PasteboardType("public.data"))
-            NSPasteboard.general.clearContents()
-            NSPasteboard.general.writeObjects([item])
+            guard pasteboard.changeCount == revision,
+                item.setData(data, forType: NSPasteboard.PasteboardType("public.data")),
+                text.map({ item.setString($0, forType: .string) }) ?? true
+            else {
+                CopyFeedback.show(false, in: window)
+                return
+            }
+            pasteboard.clearContents()
+            CopyFeedback.show(pasteboard.writeObjects([item]), in: window)
         }
     }
 
-    static func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
+    @discardableResult static func copy(_ text: String) -> Bool {
+        pending?.cancel()
+        pasteboard.clearContents()
+        let success = pasteboard.setString(text, forType: .string)
+        CopyFeedback.show(success, in: activeWindow)
+        return success
     }
 }

@@ -147,6 +147,13 @@ The existing `--verify-installation` path opens only a disposable workspace. It 
 bash scripts/render-ui-previews.sh
 ```
 
+The layout tests rename a request and verify that selecting Stacked, Side by side and
+Automatic keeps the name and leaves focus outside the title. The Checks and preview
+test verifies that all three fields and three masked-summary header rows fit without
+scrolling, edits a multiline match and expands a 43-header request. The response copy
+test uses a private pasteboard to check raw bytes, one value, repeated headers and
+visible confirmation.
+
 The default run exercises the padding on both sides of request tabs, chooses a content
 type by keyboard and by clicking the edge of a row, and checks that a long format list
 scrolls to the selected item when reopened. It also switches Light, Dark and System

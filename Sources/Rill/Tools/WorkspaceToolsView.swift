@@ -144,8 +144,7 @@ struct WorkspaceToolsView: View {
                         }
                     }.disabled(!shareURL.isEmpty)
                     Button("Copy token", systemImage: "doc.on.doc") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(token, forType: .string)
+                        MessageClipboard.copy(token)
                     }.disabled(token.isEmpty)
                     Spacer()
                     Text("Port").foregroundStyle(.secondary)

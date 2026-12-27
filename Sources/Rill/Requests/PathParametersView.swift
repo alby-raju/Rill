@@ -75,7 +75,7 @@ struct PathParameterFields: View {
 
     private func heading(_ title: String, icon: String) -> some View {
         HStack(spacing: 4) {
-            Image(systemName: icon).foregroundStyle(RillPalette.accent).frame(width: 22)
+            Image(systemName: icon).foregroundStyle(RillPalette.info).frame(width: 22)
                 .accessibilityHidden(true)
             Text(title).font(.headline).accessibilityAddTraits(.isHeader)
         }

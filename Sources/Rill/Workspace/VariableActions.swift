@@ -35,8 +35,7 @@ struct VariableActions: View {
             Text("{{\(name)}}").font(.headline).lineLimit(1)
             Spacer()
             Button("Copy reference") {
-                NSPasteboard.general.clearContents()
-                NSPasteboard.general.setString("{{" + name + "}}", forType: .string)
+                MessageClipboard.copy("{{" + name + "}}")
             }
         }
         Text("Rename across workspace").font(.headline)

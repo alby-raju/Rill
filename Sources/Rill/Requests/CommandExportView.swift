@@ -107,8 +107,7 @@ struct CommandExportView: View {
                 ).font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Copy", systemImage: "doc.on.doc") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(output, forType: .string)
+                    MessageClipboard.copy(output)
                 }.disabled(output.isEmpty)
             }
         }.padding(RillSpacing.sheet).frame(width: 850, height: 600).rillToolControls()

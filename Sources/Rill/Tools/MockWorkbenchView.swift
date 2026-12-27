@@ -154,8 +154,10 @@ struct MockWorkbenchContent: View {
                 HStack {
                     Text(url.absoluteString).font(.system(.caption, design: .monospaced))
                         .textSelection(.enabled)
-                    Button("Copy URL", systemImage: "doc.on.doc") { copy(url.absoluteString) }
-                        .buttonStyle(RillButtonStyle(size: .compact))
+                    Button("Copy URL", systemImage: "doc.on.doc") {
+                        MessageClipboard.copy(url.absoluteString)
+                    }
+                    .buttonStyle(RillButtonStyle(size: .compact))
                 }
             }
             Text(
@@ -364,7 +366,8 @@ struct MockWorkbenchContent: View {
                     Button("Copy cURL") {
                         do {
                             if let base = session?.baseURL {
-                                copy(try MockExamples.curl(base: base, route: original))
+                                MessageClipboard.copy(
+                                    try MockExamples.curl(base: base, route: original))
                             }
                         } catch { self.error = "Validate this route before copying an example." }
                     }.disabled(!examples)
@@ -553,9 +556,5 @@ struct MockWorkbenchContent: View {
                     "Could not export. Check route validation, file size and destination permissions."
             }
         }
-    }
-    private func copy(_ text: String) {
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(text, forType: .string)
     }
 }

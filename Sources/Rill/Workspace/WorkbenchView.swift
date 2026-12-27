@@ -21,6 +21,7 @@ struct WorkbenchView: View {
     @ViewState private var launchIntroductionFinished = false
     private var showingLaunch: Bool { store.loading || !launchIntroductionFinished }
     @ViewState private var selector: WorkbenchSelector?
+    @FocusState private var layoutFocused: Bool
     @FocusState private var searching: Bool
     @ViewState private var requestTransfer: RequestTransfer?
     @ViewState<Set<UUID>> private var selectedRows: Set<UUID> = []
@@ -296,7 +297,7 @@ struct WorkbenchView: View {
             }
             Divider()
             VStack(spacing: 6) {
-                NewRequestControl()
+                NewRequestControl(emphasis: .secondary)
                 Button {
                     store.showToolBrowser = true
                 } label: {
@@ -577,6 +578,14 @@ struct WorkbenchView: View {
             Divider().frame(height: 20)
             EnvironmentSwitcher { selector = selector == .environment ? nil : .environment }
             RequestLayoutSelector { selector = selector == .layout ? nil : .layout }
+                .focusable()
+                .focused($layoutFocused)
+                .onChange(of: selector) { previous, current in
+                    // When the focused row disappears, AppKit can otherwise select the
+                    // first editable field in the newly arranged workbench (the title).
+                    if previous == .layout && current == nil { layoutFocused = true }
+                }
+                .rillControlProbe("layout.button")
             Button {
                 store.showPalette = true
             } label: {
@@ -716,7 +725,10 @@ struct RequestEditor: View {
                     Text("REQUEST").font(.system(size: 9, weight: .semibold, design: .monospaced))
                         .foregroundStyle(.secondary)
                     TextField("Request name", text: $request.name).textFieldStyle(.plain).font(
-                        .system(size: 23, weight: .semibold))
+                        .system(size: 23, weight: .semibold)
+                    )
+                    .frame(minHeight: 28)
+                    .rillControlProbe("request.name")
                 }
                 Spacer()
                 Button {
@@ -915,39 +927,7 @@ struct RequestEditor: View {
                         AuthenticationComposer(request: $request)
                     case "GraphQL": GraphQLComposer(request: $request)
                     case "Workflow": WorkflowEditor(request: $request)
-                    default:
-                        RillScrollView {
-                            RillSection(
-                                title: "Response checks",
-                                subtitle: "Validate the result each time you send this request.",
-                                icon: "checkmark.seal"
-                            ) {
-                                HStack {
-                                    Text("Expected status")
-                                    Spacer()
-                                    TextField("e.g. 200", text: $request.expectedStatus)
-                                        .accessibilityLabel("Expected status")
-                                        .frame(width: RillControlWidth.number)
-                                }
-                                VStack(alignment: .leading, spacing: RillSpacing.controls) {
-                                    Text("Response body contains")
-                                    TextField("Text to match", text: $request.bodyContains)
-                                        .accessibilityLabel("Response body contains")
-                                }
-                                HStack {
-                                    Text("Timeout")
-                                    Text("1–300 seconds").font(.caption).foregroundStyle(.secondary)
-                                    Spacer()
-                                    TextField("Seconds", value: $request.timeout, format: .number)
-                                        .accessibilityLabel("Timeout in seconds")
-                                        .frame(width: RillControlWidth.number)
-                                }
-                                RillNotice(
-                                    text:
-                                        "Leave a check empty to skip it. For JSON and header rules, open Workflow."
-                                )
-                            }.padding(RillSpacing.section).frame(maxWidth: 740, alignment: .leading)
-                        }
+                    default: ResponseChecksEditor(request: $request)
                     }
 
                 }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

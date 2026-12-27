@@ -4,6 +4,7 @@ import SwiftUI
 struct NewRequestControl: View {
     @EnvironmentObject private var store: WorkbenchStore
     var collectionID: UUID?
+    var emphasis: RillButtonStyle.Emphasis = .primary
 
     var body: some View {
         Button {
@@ -13,7 +14,7 @@ struct NewRequestControl: View {
                 .fixedSize(horizontal: true, vertical: false)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .buttonStyle(RillButtonStyle(emphasis: .primary))
+        .buttonStyle(RillButtonStyle(emphasis: emphasis))
         .disabled(!store.canEdit)
         .help("Choose a template or start blank. Press ⌘N for a blank request.")
         #if DEBUG

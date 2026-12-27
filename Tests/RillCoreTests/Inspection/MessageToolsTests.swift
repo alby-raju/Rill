@@ -228,13 +228,17 @@ final class MessageToolsTests: XCTestCase {
         request.setValue("PRIVATE", forHTTPHeaderField: "Authorization")
         let summary = PreparedRequestSummary(request)
         XCTAssertFalse(summary.maskedMessage.contains("PRIVATE"))
-        let exchange = Exchange(
+        var exchange = Exchange(
             requestID: UUID(), requestName: "Synthetic", method: .GET,
             url: "https://example.test", status: 200, duration: 0,
             headers: [Field(name: "X-Tag", value: "a"), Field(name: "X-Tag", value: "b")],
             body: Data([0, 255, 42]), checks: [])
+        XCTAssertEqual(exchange.responseHeaderFieldsText, "X-Tag: a\r\nX-Tag: b")
         XCTAssertEqual(
             exchange.responseMessage,
             Data("HTTP 200\r\nX-Tag: a\r\nX-Tag: b\r\n\r\n".utf8) + exchange.body)
+        exchange.headers = []
+        XCTAssertEqual(exchange.responseHeaderFieldsText, "")
+        XCTAssertEqual(exchange.responseHeaderText, "HTTP 200")
     }
 }

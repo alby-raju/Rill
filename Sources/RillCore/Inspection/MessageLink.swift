@@ -159,8 +159,12 @@ public enum ResponseLinkAction: Sendable {
 }
 
 extension Exchange {
+    /// Header rows in display order, including repeated names. Excludes the status line and body.
+    public var responseHeaderFieldsText: String {
+        headers.map { "\($0.name): \($0.value)" }.joined(separator: "\r\n")
+    }
     public var responseHeaderText: String {
-        (["HTTP \(status)"] + headers.map { "\($0.name): \($0.value)" }).joined(separator: "\r\n")
+        "HTTP \(status)" + (headers.isEmpty ? "" : "\r\n" + responseHeaderFieldsText)
     }
     /// This is an inspection transcript, not a byte-for-byte wire capture.
     public var responseMessage: Data {
