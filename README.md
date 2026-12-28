@@ -2,9 +2,13 @@
 
 **An API client for macOS.** Send a request, inspect the reply and save a check you can run again from the Mac app or Terminal. Try it with a local API before connecting to your own server.
 
+<!-- BEGIN published release -->
+
 **[Download for Mac](https://github.com/alby-raju/Rill/releases/download/v1.1.0/Rill-1.1.0-arm64.dmg)** · [Standalone CLI](https://github.com/alby-raju/Rill/releases/download/v1.1.0/RillCLI-1.1.0-arm64.zip) · [Handbook](docs/README.md) · [Release notes](https://github.com/alby-raju/Rill/releases/tag/v1.1.0)
 
 **Rill 1.1.0 · Build 15**　Apple silicon · macOS 15 or later
+
+<!-- END published release -->
 
 [Install](#install-rill-on-mac) · [First request](#send-your-first-request) · [Visual tour](#build-and-organize-requests) · [Ask Rill](#ask-rill) · [Terminal](#use-terminal) · [Support](#feedback-and-support)
 
@@ -22,7 +26,7 @@
 **Terminal only?** Unzip the standalone download, keep the folder intact and [install the command](docs/CLI.md#installation-and-discovery).
 
 <details>
-<summary>Previous release · Rill 1.0.0</summary>
+<summary>Earlier release · Rill 1.0.0</summary>
 
 <a id="download-rill-100"></a>
 

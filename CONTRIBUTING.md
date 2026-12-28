@@ -96,7 +96,7 @@ The test script starts local services that a bare `swift test` can skip. Cover s
 
 Keep each walkthrough in one place. Link to it from the [handbook](docs/README.md) and related guides. Use [synthetic screenshots](docs/TESTING.md#documentation-screenshots) to show where to act or how to recognize the result.
 
-For changes to [handbook](docs/README.md) topics, edit [Help.json](Sources/Rill/Resources/Help.json) and run `python3 scripts/handbook.py` before checking the docs. The Mac Help window and Ask Rill read the same topics. Include a short task description, numbered steps, a useful caution and links to related topics. Use only fictional names and values.
+For changes to [handbook](docs/README.md) topics, edit [Help.json](Sources/Rill/Resources/Help.json) and run `python3 scripts/refresh_docs.py` before checking the docs. This rebuilds the handbook, updates source build examples and checks command coverage. It works offline. The Mac Help window and Ask Rill read the same topics. Include a short task description, numbered steps, a useful caution and links to related topics. Use only fictional names and values.
 
 Update user guidance when behavior changes. Preserve the 122 original IDs and historical evidence in [the capability checklist](docs/CAPABILITIES.csv).
 

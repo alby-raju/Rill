@@ -84,7 +84,7 @@ Build from a clean checkout of the reviewed revision on Apple silicon. Verify th
 
 ## Stable distribution for the updater
 
-Rill 1.1.0 (build 15) is published. Preserve all existing tags and downloads. For the next release, update the [source version and build](../Sources/RillCore/Support/RillVersion.swift) and set `TAG` to the matching unused tag in the form `vX.Y.Z`. Use the same Terminal session for the commands below.
+Check the [latest published release](https://github.com/alby-raju/Rill/releases/latest) and preserve all existing tags and downloads. For the next release, update the [source version and build](../Sources/RillCore/Support/RillVersion.swift) and set `TAG` to the matching unused tag in the form `vX.Y.Z`. Use the same Terminal session for the commands below.
 
 Start with an offline plan and the [release tests](../scripts/tests/test_stable_release.py). These commands use no signing credentials.
 
@@ -124,7 +124,7 @@ python3 scripts/stable-release.py draft "$TAG" --commit "$COMMIT" --team "$TEAM"
 
 The script rechecks the disk image and its sidecars. It assembles the standalone CLI from the signed app and includes its checksum and provenance, the verification kit, license, notices, dependency pins and `SHA256SUMS`. Keep `--include-cli-and-kit` for the full release. The script compares each uploaded digest with the local file. If interrupted, inspect the draft and preserve any partial outputs before retrying.
 
-Review the exact revision, notes and downloads before publishing. Match the DMG and CLI filenames with the links in the [README](../README.md). Run [Verify signed Mac app and CLI](../.github/workflows/verify-stable.yml) on the same `main` revision with the team ID, asset IDs and reviewed digests. Follow the [draft verification procedure](TESTING.md#verify-the-standalone-release) and require the check to pass.
+Review the exact revision, notes and downloads before publishing. Check that the draft contains `Rill-X.Y.Z-arm64.dmg` and `RillCLI-X.Y.Z-arm64.zip` for the new version. The [README](../README.md) download links follow the latest published stable release. The [documentation refresh](../scripts/docs_release.py) checks both uploads and reads the build and macOS requirement from the published tag. Run [Verify signed Mac app and CLI](../.github/workflows/verify-stable.yml) on the same `main` revision with the team ID, asset IDs and reviewed digests. Follow the [draft verification procedure](TESTING.md#verify-the-standalone-release) and require the check to pass.
 
 Publication freezes the assets and tag. Confirm the release is immutable and test update discovery, installation and rollback on Apple silicon. The updater depends on stable filenames, GitHub SHA-256 digests and a consistent Apple team.
 

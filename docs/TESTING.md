@@ -1,5 +1,7 @@
 # Testing and validation
 
+**Source version** · Rill 1.1.0 (build 15)
+
 To compare offline request preparation with a separately installed HTTPie 3.2.4, run
 `python3 scripts/compare-httpie.py --rill "$(swift build --show-bin-path)/RillCLI" --httpie /path/to/http`.
 The initial synthetic cases compare method, target, explicit headers and body bytes.
@@ -274,32 +276,31 @@ The Close All interaction fix was retested successfully by the owner in installe
 
 ### Documentation screenshots
 
-Use the Debug app’s built-in previews with sample data. Capture just the app window. A real workspace can expose private requests, URLs and credentials. From the repository root, try this on a Mac with an active desktop.
+A local Codex task checks changes on `main` and the latest stable release. It reviews the affected instructions, runs the refresh in a separate checkout and opens a pull request for meaningful changes. It leaves review and merging to maintainers. You can reproduce the same refresh locally.
+
+| To update | Source of truth |
+| --- | --- |
+| Mac Help, Ask Rill and the handbook | [Help topics](../Sources/Rill/Resources/Help.json) and [chapter layout and captions](../scripts/handbook.py) |
+| Source build numbers and test commands | [RillVersion.swift](../Sources/RillCore/Support/RillVersion.swift) |
+| CLI reference | Compare the [goal table](CLI-REFERENCE.md) with [command discovery](../Sources/RillCLI/DiscoveryCommands.swift). The refresh lists missing and obsolete commands. |
+| Mac and browser screenshots | [Preview states, themes and sizes](../scripts/docs_capture.py) and [view selection](../scripts/refresh_docs.py) |
+| README downloads | The latest published stable tag and its uploaded files, checked with GitHub CLI when you pass `--published` |
+
+Run `python3 scripts/refresh_docs.py` to refresh text offline. To preview a larger change, set `base` to the last reviewed commit. The example below compares the current checkout with its first parent.
 
 ```sh
-export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-swift build --product Rill
-app="$(swift build --show-bin-path)/Rill"
-mkdir -p dist/ui-review
-"$app" --ui-state welcome-demo --ui-appearance light --ui-width 1050 --ui-height 700 \
-  --ui-window-preview yes --ui-snapshot "$PWD/dist/ui-review/sample-passing-light.png"
+base="$(git rev-parse HEAD^)"
+python3 scripts/refresh_docs.py --since "$base" --published --plan
+python3 scripts/refresh_docs.py --since "$base" --published
+python3 scripts/check-docs.py
+git diff --check
 ```
 
-Choose the state that shows the decision or result. Use the same window size for images readers will compare.
+`--plan` lists tracked changes, outdated documents and proposed captures without building or writing. Shared desktop changes select every Mac view. Use `--screenshot graphql.png` to include a particular view, for example when a shared model changes the visible result. Repeat the flag for more views or use `--all-screenshots` for a complete pass.
 
-| Task | Preview state | Appearance and size |
-| --- | --- | --- |
-| Find the first request | `empty` | Light and dark, 1050 × 700 |
-| Return to the sample | `welcome-returning` | Light, 1050 × 700 |
-| Compare checks | `welcome-demo` and `welcome-failure` | Light pass and dark failure, 1050 × 700 |
-| Review a Postman import or locate the GraphQL toggle | `import-review` or `graphql` | Dark, 1050 × 750 |
-| Find a tool | `workspace-tools` | Light, 1050 × 780 |
-| Edit a mock route | `mock-routes` | Dark, 1080 × 795 |
-| Select a collection to run | `runner` | Light, 1080 × 790 |
-| Review a collection in chat | `collection-review` | Light, 1050 × 740 |
-| Search offline Help | `offline-help` | Light and dark, 1050 × 790 |
+Mac previews require full Xcode, an active desktop and permission to capture the Debug app’s window. Browser previews use the [web test setup](../web/package.json) with Chromium. Install dependencies with `npm ci --prefix web --ignore-scripts` and run `web/node_modules/.bin/playwright install chromium` if needed. Both use disposable sample data. Never capture a real workspace.
 
-Inspect the capture at reading size. Check names, controls, counts and expected results against the surrounding steps. Copy only the reviewed PNG into `docs/images/`. Keep light and dark versions of the same view aligned. For generated chapters, update the image caption and alternative text in [the handbook generator](../scripts/handbook.py), regenerate and run `python3 scripts/check-docs.py`.
+The refresh stages and checks the entire batch before replacing files. If capture fails, restore desktop access or fix the reported problem and rerun the same command. Review images at reading size against the instructions and alternative text. Leave out differences caused only by timing, temporary ports or window focus.
 
 ### Independent local brokers
 

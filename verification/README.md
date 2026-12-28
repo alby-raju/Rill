@@ -13,7 +13,9 @@ Test Rill on your Mac with a local API, four collections and a checklist. All ex
 
 ## Start here
 
-For Rill 1.1.0, use an Apple silicon Mac with macOS 15 or later and Python 3. The basic server and self-check need only the Python standard library.
+**Source version** · Rill 1.1.0 (build 15)
+
+Use an Apple silicon Mac with macOS 15 or later and Python 3. The basic server and self-check need only the Python standard library.
 
 Download `Rill-Verification-Kit.zip` from [GitHub Releases](https://github.com/alby-raju/Rill/releases/latest) and unzip it in Downloads. Open Terminal and run these commands. From the repository root, replace the first line with `cd verification`.
 
