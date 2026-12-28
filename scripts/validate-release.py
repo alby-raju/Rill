@@ -30,9 +30,11 @@ def main():
         raise ValueError("Release workflow must run on main")
     repository = os.environ["GITHUB_REPOSITORY"]
     sha = os.environ["GITHUB_SHA"]
+    if not re.fullmatch(r"[0-9a-f]{40}", sha):
+        raise ValueError("Expected a full commit SHA")
     if args.stable:
-        if repository != "alby-raju/Rill" or not re.fullmatch(r"[0-9a-f]{40}", sha):
-            raise ValueError("Expected Rill's canonical repository and full commit")
+        if repository != "alby-raju/Rill":
+            raise ValueError("Expected Rill's canonical repository")
         if api(f"repos/{repository}/commits/main")["sha"] != sha:
             raise ValueError("Stable release requires the current main revision")
         if api(f"repos/{repository}/immutable-releases")["enabled"] is not True:
@@ -50,18 +52,26 @@ def main():
             break
         page += 1
     runs = api(f"repos/{repository}/commits/{sha}/check-runs?per_page=100")["check_runs"]
-    required = {
+    required = (
         "PR validation",
         "Release compatibility",
         "Dependency vulnerability scan",
-        "CodeQL / swift",
-        "CodeQL / python",
-    }
+        "Security scan / swift",
+        "Security scan / python",
+    )
     for name in required:
+        # Match the GitHub Actions app pinned in the default branch ruleset.
+        # A pending or failed rerun supersedes an earlier success for this commit.
         matches = [
-            run for run in runs if run["name"] == name and run["app"]["slug"] == "github-actions"
+            run
+            for run in runs
+            if run["name"] == name
+            and run.get("head_sha") == sha
+            and (run.get("app") or {}).get("id") == 15368
+            and run["app"].get("slug") == "github-actions"
         ]
-        if not matches or matches[0]["conclusion"] != "success":
+        latest = max(matches, key=lambda run: run["id"], default={})
+        if latest.get("status") != "completed" or latest.get("conclusion") != "success":
             raise ValueError("Required successful check missing: " + name)
     print("Validated new release tag, main revision and CI/security checks.")
 

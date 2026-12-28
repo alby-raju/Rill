@@ -1,0 +1,5 @@
+let trust = SecTrustEvaluateWithError(policy, nil)
+try number(CURLOPT_SSL_VERIFYPEER, 1)
+web.evaluateJavaScript("ready()")
+log.info("Value \(password, privacy: .private)")
+defaults.set(size, forKey: "fontSize")

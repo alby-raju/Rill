@@ -16,7 +16,7 @@ The [stable workflow](#stable-distribution-for-the-updater) uses Developer ID si
 
 Confirm ownership of the new code, documentation and artwork and have counsel review the [license and branding terms](../LICENSE). Record the first revision that includes them. Preserve existing MIT grants, notices and published downloads.
 
-Before pushing a revision that triggers code scanning, confirm coverage for the source-available project under the [CodeQL terms](https://github.com/github/codeql-cli-binaries/blob/main/LICENSE.md). The free open-source grant depends on an OSI-approved license. Public visibility alone does not establish eligibility. Resolve coverage before running those workflows and keep the required checks in place.
+Check that the [Security workflow](../.github/workflows/security.yml), [default branch requirements](../SECURITY.md#automated-checks-and-maintenance) and [release validator](../scripts/validate-release.py) agree on the Swift and Python scan names. Review the [scanner coverage and limits](TESTING.md#security-scans) and tool licenses when changing a scanner or its rules.
 
 Compare the signed app’s `Contents/Resources/LICENSE` and `THIRD_PARTY_NOTICES.txt` with the source revision. Verify both files at the root and in the resources of the extracted standalone CLI as well. Check the license and notices from **Rill → About Rill** offline.
 
@@ -77,7 +77,7 @@ python3 -m unittest discover -s scripts/tests -v
 ### Prepare the revision
 
 1. Use the approved 40-character `COMMIT` at the tip of `main`. Leave `v1.0.0` available. An existing tag or draft blocks preparation.
-2. Dispatch **Swift CI** with the **release** tier and **Security** on that revision. The [release tests](TESTING.md#ci-and-distribution) run on Apple silicon with macOS 15 and Xcode 26.2 and 26.3. Wait for **PR validation**, **Release compatibility**, **Dependency vulnerability scan**, **CodeQL / swift** and **CodeQL / python** to pass.
+2. Dispatch **Swift CI** with the **release** tier and **Security** on that revision. The [release tests](TESTING.md#ci-and-distribution) run on Apple silicon with macOS 15 and Xcode 26.2 and 26.3. Both development and stable releases require **PR validation**, **Release compatibility**, **Dependency vulnerability scan**, **Security scan / python** and **Security scan / swift**. For each check, the latest GitHub Actions run on the exact commit must finish with `success`. Missing, skipped, cancelled, pending and failed checks block release.
 3. On the signing Mac, authenticate GitHub CLI to `github.com` with access to checks and the [immutable releases setting](https://docs.github.com/en/rest/repos/repos#check-if-immutable-releases-are-enabled-for-a-repository). Immutability must be enabled. Draft creation requires release write access.
 4. Use a fresh, clean `main` checkout on the Apple silicon signing Mac. Set `TEAM` to the reviewed 10-character Apple team ID. Export `RILL_SIGN_IDENTITY` and `RILL_NOTARY_PROFILE` for the [configured signing identity and Keychain profile](#set-up-developer-id-on-a-mac).
 

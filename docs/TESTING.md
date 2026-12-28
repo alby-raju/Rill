@@ -126,6 +126,31 @@ Formatting tools and setup are in [CONTRIBUTING.md](../CONTRIBUTING.md). The doc
 
 The offline release tests use synthetic inputs to check version and build consistency, arm64 CLI packaging, signing order and draft checksums. The plan reads the source version and names the expected arm64 disk image without submitting anything to Apple or GitHub.
 
+### Security scans
+
+Run both scans from the repository root. Use the pinned Ruff from [the development environment](../CONTRIBUTING.md) and a Swift toolchain with the SwiftParser and SwiftSyntax host libraries. On a Mac, select full Xcode before running the Swift scan.
+
+```sh
+export PATH="$PWD/.venv/bin:$PATH"
+ruff --version
+swiftc --version
+python3 scripts/security-scan.py python
+python3 scripts/security-scan.py swift
+```
+
+The runner downloads the pinned Opengrep executable for the host. To use a copy you’ve already downloaded, set `RILL_OPENGREP` to its executable path. The runner checks the SHA-256 digest in either case.
+
+Both scans exercise positive and negative examples and check all Git-tracked files for their language, including tests. Stage new files so Git includes them. Inspect the job logs for the rule, file and line when a scan reports a finding.
+
+| Required check | What it checks |
+| --- | --- |
+| **Security scan / python** | Ruff security rules (the `S` family), Python syntax-tree checks and Opengrep rules, including taint analysis that follows selected inputs to sensitive operations. |
+| **Security scan / swift** | The toolchain’s SwiftParser and SwiftSyntax parse every file and check syntax trees, local assignments and direct returns from uniquely named functions across files. Opengrep also checks the original source text, including inactive build branches. |
+
+The [Python checker](../scripts/python_security.py) records reviewed exceptions for test assertions, synthetic values and specific calls. A changed subprocess call can invalidate the recorded fingerprint for that file. Review the executable, arguments, environment and input sources before accepting a new exception.
+
+We chose the native parser because Opengrep 2.2.0’s Swift mode misparsed 26 of the 423 Swift files in the migration trial. The scans cover selected patterns and data flows. The Swift analysis follows one call across files. Overloads, longer call chains, runtime configuration and full type resolution require separate review. The CLI’s two opt-out settings match only the reviewed explicit flag branch with verification enabled by default. The [dependency audit](../SECURITY.md#automated-checks-and-maintenance) checks known advisories independently.
+
 ## Manual verification
 
 ```sh
@@ -260,20 +285,20 @@ These tests exercise the native libraries on plaintext loopback. Broker TLS and 
 
 | Tier | Trigger | Coverage |
 |---|---|---|
-| Fast | PRs to main and pushes to main | Swift syntax, docs, Python tests and formatting, web formatting and JavaScript tests, Firefox, workflow lint, dependency audit and Python CodeQL. All jobs use Ubuntu. The target is under five minutes. |
+| Fast | PRs to main and pushes to main | Swift syntax, docs, Python tests and formatting, web formatting and JavaScript tests, Firefox, workflow lint, dependency audit and both [security scans](#security-scans). All jobs use Ubuntu. The target is under five minutes. |
 | Nightly | Monday through Saturday at 03:41 UTC | Apple silicon, Xcode 26.3, Debug desktop and CLI, fixture-backed Swift tests, terminal mTLS, HTTPie comparisons, formatting, notices, project and migration checks, script conformance, manual kit, Chromium and native interoperability |
-| Weekly | Sunday at 03:41 UTC in place of the nightly run | Nightly tests across the compatibility matrix, optimized app packaging and installed app checks, packaged CLI and browser interoperability, both UI resize runs and selector previews, desktop and CLI benchmarks, all 81 executable generated-client cases. Security runs deep Swift CodeQL on Sunday at 02:23 UTC. |
-| Before release | Dispatch **Swift CI** with the **release** tier and **Security** on the same revision | Full weekly coverage plus mounted DMG, CLI ZIP, shell and installed mTLS tests on each configuration. Both development and stable releases require **Release compatibility**, **PR validation**, the dependency scan and both CodeQL results on that commit. |
+| Weekly | Sunday at 03:41 UTC in place of the nightly run | Nightly tests across the compatibility matrix, optimized app packaging and installed app checks, packaged CLI and browser interoperability, both UI resize runs and selector previews, desktop and CLI benchmarks, all 81 executable generated-client cases. Security repeats the dependency audit and both language scans on Sunday at 02:23 UTC. |
+| Before release | Dispatch **Swift CI** with the **release** tier and **Security** on the same revision | Full weekly coverage plus mounted DMG, CLI ZIP, shell and installed mTLS tests on each configuration. Development and stable releases require [all five checks](RELEASE.md#prepare-the-revision) on the exact candidate commit. |
 
 All Mac jobs run on Apple silicon. Nightly uses macOS 26 with Xcode 26.3. Weekly tests both Xcode 26.2 and 26.3 on macOS 26. The release matrix tests the same two toolchains on macOS 15. Browser integration and the HTTPie reference comparison run on the primary toolchain. Manual **nightly** and **weekly** runs use the same jobs as the matching schedules.
 
-Weekly and release Mac jobs have a three-hour limit, including up to 75 minutes for benchmarks. Deep Swift CodeQL has a two-hour limit. If GitHub reports that no hosted runner acquired the job, retry the affected jobs on the same revision once capacity returns. Check the failing step and its log before retrying a test failure.
+Weekly and release Mac jobs have a three-hour limit, including up to 75 minutes for benchmarks. Each security scan has a ten-minute limit on Ubuntu 24.04. If GitHub reports that no hosted runner acquired the job, retry the affected jobs on the same revision once capacity returns. Check the failing step and its log before retrying a test failure.
 
-The required **PR validation** aggregate checks the planner and expected web results. Fast runs do not allocate macOS runners, build Swift binaries or wait for client SDKs. Successful PR validation alone gives no evidence about native compilation or runtime behavior. The **Build and test on macOS** aggregate requires the native tests on nightly and weekly runs. Weekly and release runs also require generated-client execution.
+The required **PR validation** aggregate checks the planner and expected web results. Fast runs compile the Swift scanner on Linux. The app and CLI build and run separately on macOS. The **Build and test on macOS** aggregate requires the native tests on nightly and weekly runs. Weekly and release runs also require generated-client execution.
 
-Only PRs limited to the explicit root-documentation allowlist, `docs/` Markdown/CSV/PNG, direct Discussion/Issue YAML forms, or the CI planner/docs validator and their dedicated regression tests skip browser and Swift syntax checks. These changes still receive repository checks, workflow linting and Python CodeQL. The planner checks both sides of renamed/deleted paths. Empty lists, unrecognized paths and mixed changes require the full fast checks. The aggregate rejects unexpected skips.
+Only PRs limited to the explicit root-documentation allowlist, `docs/` Markdown/CSV/PNG, direct Discussion/Issue YAML forms, or the CI planner/docs validator and their dedicated regression tests skip browser checks and the planner’s Swift syntax check. These changes still receive repository checks, workflow linting, the dependency audit and both security scans. The planner checks both sides of renamed/deleted paths. Empty lists, unrecognized paths and mixed changes require the full fast checks. The aggregate rejects unexpected skips.
 
-Only successful scheduled nightly jobs save Debug builds and source repositories. Compiled caches require matching runner image, CPU, Xcode/Swift/SDK fingerprint and package manifests. Cold builds can reuse just the pinned SwiftPM repositories. Release preflight always compiles from source. CodeQL prepares upstream targets for arm64 and rejects pre-existing first-party modules before tracing a Debug build. Cache eviction, queue load and toolchain changes affect timings.
+Only successful scheduled nightly jobs save Debug builds and source repositories. Compiled caches require matching runner image, CPU, Xcode/Swift/SDK fingerprint and package manifests. Cold builds can reuse just the pinned SwiftPM repositories. Release preflight always compiles from source. Cache eviction, queue load and toolchain changes affect timings.
 
 Generated-client validation uses the stable Ubuntu 24.04 image and selects an installed stable .NET 10 SDK, recording the version and pinning it per temporary C# fixture. Missing SDKs fail clearly; no rolling installer or blob-origin download is used. Python automation formatting runs in the fast planner job even when native work is unnecessary.
 

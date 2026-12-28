@@ -1,0 +1,38 @@
+# Scan the original bytes, including inactive conditional compilation branches.
+# SwiftSyntax independently parses and visits every file.
+rules:
+  - id: swift.embedded-private-key
+    languages: [regex]
+    severity: ERROR
+    message: Do not commit private keys.
+    pattern-regex: '-----BEGIN (?:[A-Z0-9]+ )*PRIVATE KEY-----\s*(?:\\n)?[A-Za-z0-9+/=]{48,}'
+  - id: swift.embedded-service-token
+    languages: [regex]
+    severity: ERROR
+    message: Do not embed provider credentials.
+    pattern-regex: '\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{40,}|AKIA[A-Z0-9]{16}|sk-(?:proj-)?[A-Za-z0-9_-]{40,})\b'
+  - id: swift.trust-bypass
+    languages: [regex]
+    severity: ERROR
+    message: Never override certificate evaluation globally or persist a trust exception.
+    pattern-regex: '\b(?:setAllowsAnyHTTPSCertificate|allowsAnyHTTPSCertificateForHost|SecTrustSetExceptions|SecTrustCopyExceptions|ServerTrustPolicy\.disableEvaluation|DisabledTrustEvaluator)\s*\('
+  - id: swift.transport-verification
+    languages: [regex]
+    severity: ERROR
+    message: Preserve certificate and hostname validation.
+    pattern-regex: '\b(?:CURLOPT_SSL_VERIFY(?:HOST|PEER)\s*,\s*(?:false|0)\b|(?:validateHost|validateCertificateChain|kCFStreamSSLValidatesCertificateChain)\s*[:=]\s*(?:false|kCFBooleanFalse)\b)'
+  - id: swift.unsafe-script
+    languages: [regex]
+    severity: ERROR
+    message: Do not evaluate scripts assembled with string interpolation.
+    pattern-regex: '\b(?:evaluateJavaScript|evaluateScript|NSAppleScript|NSExpression)\s*\(\s*(?:(?:source|format)\s*:\s*)?#*"[^"\n]*\\#*\('
+  - id: swift.secret-log
+    languages: [regex]
+    severity: ERROR
+    message: Keep sensitive values out of public logging fields.
+    pattern-regex: '(?i)\\#*\([^()\n,]*(?:token|password|secret|passphrase|authorization|apiKey|cookie|credential)[^()\n,]*,\s*privacy:\s*\.public\b'
+  - id: swift.unsafe-key-storage
+    languages: [regex]
+    severity: ERROR
+    message: Keep credentials in Keychain and out of preferences.
+    pattern-regex: '(?i)\b(?:UserDefaults\.standard|defaults|preferences)\s*\.\s*set\s*\([^(),]+,\s*forKey:\s*"(?:password|passphrase|clientSecret|privateKey|apiKey|accessToken|refreshToken)"'

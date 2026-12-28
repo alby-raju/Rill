@@ -114,4 +114,6 @@ The [item-by-item evidence and limits](docs/HTTPIE-COVERAGE.md) distinguish nati
 
 ## Delivery and acceptance policy
 
-Use focused PRs with fixtures, relevant performance evidence, and help and documentation updates. Preserve the [122 original capability criteria](docs/CAPABILITIES.csv) and their independent acceptance states. Follow the [stable release checks](docs/RELEASE.md#prepare-the-revision) for the exact main revision. Verify the Apple silicon package, relocated app launch, standalone CLI resources, signatures, notarization and provenance before publication. Keep the owner's workspace and credentials out of published fixtures.
+Use focused PRs with fixtures, relevant performance evidence, and help and documentation updates. Preserve the [122 original capability criteria](docs/CAPABILITIES.csv) and their independent acceptance states. Require PR validation, the dependency audit and both [Python and Swift security scans](docs/TESTING.md#security-scans) on every PR to `main`. Review coverage gaps when changing scanners or rules.
+
+Follow the [release checks](docs/RELEASE.md#prepare-the-revision) for the exact main revision, including the full compatibility matrix. Verify the Apple silicon package, relocated app launch, standalone CLI resources, signatures, notarization and provenance before publication. Keep the owner's workspace and credentials out of published fixtures.

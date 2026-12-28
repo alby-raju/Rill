@@ -1,0 +1,111 @@
+rules:
+  - id: python.external-execution
+    message: Do not interpret untrusted data as a command or program.
+    severity: ERROR
+    languages: [python]
+    mode: taint
+    options:
+      taint_interfile: true
+    pattern-sources:
+      - pattern-either:
+          - pattern: input(...)
+          - pattern: os.getenv(...)
+          - pattern: os.environ[...]
+          - pattern: sys.argv[...]
+          - pattern: $REQ.rfile.read(...)
+          - pattern: $REQ.headers.get(...)
+          - pattern: $REQ.path
+          - pattern: $REQ.args.get(...)
+          - pattern: $REQ.form[...]
+          - pattern: $R.json()
+    pattern-sinks:
+      - pattern-either:
+          - pattern: os.system($TAINT)
+          - pattern: os.popen($TAINT, ...)
+          - pattern: eval($TAINT, ...)
+          - pattern: exec($TAINT, ...)
+          - pattern: subprocess.$EXEC($TAINT, ..., shell=True, ...)
+          - pattern: $DB.execute($TAINT, ...)
+          - pattern: $DB.executescript($TAINT)
+          - pattern: $DB.executemany($TAINT, ...)
+          - pattern: yaml.unsafe_load($TAINT)
+          - pattern: pickle.loads($TAINT, ...)
+          - pattern: subprocess.$EXEC(["/bin/sh", "-c", $TAINT], ...)
+          - pattern: subprocess.$EXEC(["bash", "-c", $TAINT], ...)
+      - pattern: importlib.import_module(...)
+  - id: python.private-data-output
+    message: Avoid sending credentials to a console, log or report.
+    severity: ERROR
+    languages: [python]
+    mode: taint
+    options:
+      taint_interfile: true
+    pattern-sources:
+      - patterns:
+          - pattern-either:
+              - pattern: os.environ[$NAME]
+              - pattern: os.getenv($NAME, ...)
+              - pattern: os.environ.get($NAME, ...)
+              - pattern: $REQ.headers.get($NAME, ...)
+              - pattern: $REQ.headers[$NAME]
+          - metavariable-regex:
+              metavariable: $NAME
+              regex: '(?i)^["''].*(token|password|passphrase|secret|key|authorization|cookie).*["'']$'
+      - pattern: getpass.getpass(...)
+    pattern-sinks:
+      - pattern-either:
+          - pattern: print(...)
+          - pattern: logging.$METHOD(...)
+          - pattern: sys.stdout.write(...)
+          - pattern: sys.stderr.write(...)
+          - pattern: $LOGGER.info(...)
+          - pattern: $LOGGER.error(...)
+          - pattern: $LOGGER.debug(...)
+  - id: python.unsafe-archive
+    message: Restrict extraction to checked paths and safe file types.
+    severity: ERROR
+    languages: [python]
+    patterns:
+      - pattern: $ARCHIVE.extractall(...)
+      - pattern-not: $ARCHIVE.extractall(..., filter="data", ...)
+  - id: python.untrusted-object
+    message: Use a data-only parser with untrusted input.
+    severity: ERROR
+    languages: [python]
+    pattern-either:
+      - pattern: yaml.unsafe_load(...)
+      - pattern: yaml.full_load(...)
+      - pattern: pickle.load(...)
+      - pattern: pickle.loads(...)
+      - pattern: dill.load(...)
+      - pattern: dill.loads(...)
+      - pattern: shelve.open(...)
+      - pattern: jsonpickle.decode(...)
+      - pattern: marshal.loads(...)
+  - id: python.disabled-verification
+    message: Keep certificate and hostname verification enabled.
+    severity: ERROR
+    languages: [python]
+    pattern-either:
+      - pattern: $SESSION.$METHOD(..., verify=False, ...)
+      - pattern: ssl._create_unverified_context(...)
+      - pattern: $CTX.verify_mode = ssl.CERT_NONE
+      - pattern: $CTX.check_hostname = False
+      - pattern: $PROGRAM(..., ssl=False, ...)
+  - id: python.unsafe-template
+    message: Avoid dynamic templates and disabled HTML escaping.
+    severity: ERROR
+    languages: [python]
+    pattern-either:
+      - pattern: jinja2.Environment(..., autoescape=False, ...)
+      - pattern: flask.render_template_string($X + $Y, ...)
+      - pattern: flask.render_template_string($X.format(...), ...)
+  - id: python.shell-wrapper
+    message: Call executables directly instead of invoking a shell.
+    severity: ERROR
+    languages: [python]
+    pattern-either:
+      - pattern: subprocess.$METHOD(..., shell=True, ...)
+      - pattern: os.system(...)
+      - pattern: os.popen(...)
+      - pattern: asyncio.create_subprocess_shell(...)

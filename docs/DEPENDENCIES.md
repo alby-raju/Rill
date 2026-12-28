@@ -24,6 +24,18 @@ On macOS 15 and newer the terminal sender links the system libcurl and zlib thro
 
 SwiftPM resolves 26 pinned packages. Not every transitive source component is linked into every artifact. Kafka uses the stable 1.0 API and is isolated behind an adapter. No office/reference runtime or Java bundle is shipped. MQTT/AMQP use first-party bounded codecs and Apple's Network framework; HTTP and native UI use Apple platform APIs.
 
+## Security tools
+
+The [security checks](TESTING.md#security-scans) run separately from Rill. None of these tools, their runtimes or the test cases for security rules ship with the app or CLI.
+
+| Tool | Use and license |
+| --- | --- |
+| [Opengrep 2.2.0](https://github.com/opengrep/opengrep/releases/tag/v2.2.0) | [LGPL 2.1](https://github.com/opengrep/opengrep/blob/v2.2.0/LICENSE). The [runner](../scripts/security-scan.py) pins the SHA-256 digest for each supported release binary. It uses [Rill’s own rules](../scripts/security-rules) and local files. It never requests an external rule registry. |
+| [SwiftSyntax](https://github.com/swiftlang/swift-syntax) | [Apache 2.0 with Swift runtime library exception](https://github.com/swiftlang/swift-syntax/blob/main/LICENSE.txt). The active Swift toolchain supplies SwiftParser, SwiftParserDiagnostics and SwiftSyntax. Missing modules, parser errors and incomplete source round trips fail the check. |
+| [Ruff](https://github.com/astral-sh/ruff) | [MIT](https://github.com/astral-sh/ruff/blob/main/LICENSE). The Python job uses the existing [development pin](../requirements-dev.txt) for its security rules. The OSV audit covers that pin. |
+
+Before changing the Opengrep version, review upstream security advisories, the binary license and release digests for each supported platform. Test the local controls and the full inventory on macOS and Linux. The OSV package audit does not cover standalone scanner binaries or the compiler toolchain. Keep each check required when replacing a scanner. Verify the replacement on the proposed revision before switching the branch rule and keep both language checks in the release validator.
+
 ## Parser and transport review boundaries
 
 - YAML uses a bounded event preflight before constructing a tree: duplicate/tag/multi-document/recursive/oversized inputs reject. Workspace imports disallow aliases; API definitions allow bounded prior anchors/aliases but not merge keys. Upgrades must preserve that separation and the CYaml module integration.

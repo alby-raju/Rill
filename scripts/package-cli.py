@@ -51,13 +51,14 @@ def main() -> None:
         run("ditto", "-x", "-k", str(staged_archive), str(relocated.parent))
         verify_cli_notices(ROOT, relocated)
         executable = str(relocated / "bin" / "rill")
-        assert run(executable, "--version").decode().strip() == version
+        if run(executable, "--version").decode().strip() != version:
+            raise RuntimeError("Relocated CLI version mismatch")
         diagnostics = json.loads(run(executable, "doctor", "--json"))
-        assert diagnostics["passed"]
-        assert any(
+        if not diagnostics["passed"] or not any(
             check["id"] == "protobufCompiler" and check["status"] == "passed"
             for check in diagnostics["checks"]
-        )
+        ):
+            raise RuntimeError("Relocated CLI or Protobuf compiler check failed")
         run("codesign", "--verify", "--strict", executable)
         source = stage / "fixture.proto"
         source.write_text(
@@ -81,7 +82,8 @@ def main() -> None:
                     executable, "request", "GET", f"http://127.0.0.1:{server.server_port}", "--json"
                 )
             )
-            assert result["status"] == 200
+            if result["status"] != 200:
+                raise RuntimeError("Relocated CLI failed its loopback request")
         finally:
             server.shutdown()
             server.server_close()
