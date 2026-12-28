@@ -96,6 +96,22 @@ The first check needs only Python and the read-only project tools. It exercises 
 
 After packaging, run `python3 scripts/verify-tab-resizing.py` at the default size and again with `--width 1050 --height 700`. Each size covers 252 combinations per orientation with the Preview tab, selectable formatted JSON and response restoration. The CLI benchmark also times inventory and translation of 600 separate status scripts. Compare only like workloads.
 
+## Home and About
+
+Run the DEBUG preview states `welcome-demo` (1050 × 700, light) and `welcome-failure` (1440 × 920, dark) with a WindowServer. Each clicks **Send sample request**, checks both **Checks** panes, changes the expectation to 201, sends again and verifies both status values. The first also restores the passing check. Look for `RILL_WELCOME_OK HTTP=200`. The `request-autosave` state tests a missing workspace, cancellation, repeat clicks, saving, shutdown and restart using disposable storage.
+
+Run `welcome-returning` at both sizes with two saved requests. It checks that the sample action is visible, opens **Ask Rill** with an empty prompt, visits the Library and returns to Home with the same saved requests. Look for `RILL_RETURNING_HOME_OK`.
+
+The `library-actions` state opens **Ask Rill** and both suggested prompts. It checks that no message is sent, an existing draft survives and the saved requests remain intact. It also opens both row menus, clicks near the edge of a request and uses **Test with AI** on an unfiled request. Look for `RILL_LIBRARY_OK`.
+
+In light and dark mode, hover over a collection and a request. The tint and fine outline should follow the rounded edge of the whole row. Check the gap between rows, then move over **Settings**, **Test with AI** and the ellipsis. Each control should respond independently. With keyboard navigation enabled, tab to the main action and check for a stronger outline.
+
+Check the four illustrations in light and dark appearances. Home shows a boat, the Library an open book, the collection a lighthouse and the chat a paper plane. Use `collection-home`, `collection-empty`, `collection-chat` and `collection-review` to check the controls at minimum size. The last opens a review without approval and prints `RILL_COLLECTION_REVIEW_OK`.
+
+Run `collection-actions-ai` with the DEBUG app. It opens a collection with a duplicate name and a legacy tab alias, filters down to one row and preserves an existing chat draft. It verifies both shortcuts, rejects a stale approval, cancels a review and checks that only the approved run reaches the loopback server. Look for `RILL_COLLECTION_ACTIONS_OK` with `approved=2` and the history check.
+
+The `about` state opens the real menu command and compares both read-only documents with the bundled text. Look for `RILL_ABOUT_OK`. The [preview script](../scripts/render-ui-previews.sh) includes both appearances. Production builds ignore these preview arguments.
+
 ## Repository checks
 
 ```sh
@@ -106,7 +122,7 @@ python3 -m unittest discover -s scripts/tests -v
 python3 scripts/stable-release.py plan v1.0.0
 ```
 
-Formatting tools and setup are in [CONTRIBUTING.md](../CONTRIBUTING.md). The docs check validates local links/screenshots, MIT/license packaging inputs and the preserved capability checklist. Dependency notices are generated from exact pinned clean checkouts; do not hand-edit the collected license text.
+Formatting tools and setup are in [CONTRIBUTING.md](../CONTRIBUTING.md). The docs check validates local links/screenshots, the Rill license and preserved MIT notice and the preserved capability checklist. Dependency notices are generated from exact pinned clean checkouts; do not hand-edit the collected license text.
 
 The offline release tests use synthetic inputs to check version and build consistency, arm64 CLI packaging, signing order and draft checksums. The plan reads the source version and names the expected arm64 disk image without submitting anything to Apple or GitHub.
 
@@ -181,7 +197,7 @@ Expect version `1.0.0`, successful diagnostics, four passing requests and an int
 
 ## Installed application checks
 
-The existing `--verify-installation` path opens only a disposable workspace. It verifies the real window and packaged help, reopens a synthetic 0.4.5 workspace through fresh session actors, exercises draft recovery, conflicts, failed checksums and retained backups, and uses in-memory credential stores for recovery. It locates Local Mocks through the tool registry, presents the sheet and starts the workbench listener. Closing the sheet leaves the listener available. The check verifies a port conflict, response sequence and reset, then flushes pending changes and checks shutdown. The external Python driver replays the exported project through the CLI, including an oversized request. The final in-memory benchmark runs on production views. No owner workspace is opened. This is automated installed behavior. Keyboard, visual appearance, VoiceOver and an actual machine upgrade remain separate.
+The existing `--verify-installation` path opens only a disposable workspace. It verifies the real window, packaged help and both offline legal documents, reopens a synthetic 0.4.5 workspace through fresh session actors, exercises draft recovery, conflicts, failed checksums and retained backups, and uses in-memory credential stores for recovery. It locates Local Mocks through the tool registry, presents the sheet and starts the workbench listener. Closing the sheet leaves the listener available. The check verifies a port conflict, response sequence and reset, then flushes pending changes and checks shutdown. The external Python driver replays the exported project through the CLI, including an oversized request. The final in-memory benchmark runs on production views. No owner workspace is opened. This is automated installed behavior. Keyboard, visual appearance, VoiceOver and an actual machine upgrade remain separate.
 
 ## Visual and performance diagnostics
 
@@ -281,7 +297,7 @@ Run the debug app on a Mac with an active display. These states use a synthetic 
 swift build --product Rill
 app="$(swift build --show-bin-path)/Rill"
 out="$(mktemp -d)"
-for state in agent-navigation agent-chat agent-expanded agent-choice agent-select agent-collection agent-named agent-home agent-explain agent-review agent-edit agent-results agent-history agent-history-expanded agent-history-check settings-agents settings-bob; do
+for state in agent-navigation agent-chat agent-expanded agent-choice agent-select agent-collection agent-named agent-home agent-explain agent-review agent-edit agent-results agent-application agent-app-actions agent-history agent-history-expanded agent-history-check settings-agents settings-bob; do
     "$app" --ui-state "$state" --ui-snapshot "$out/$state.png" --ui-window-preview yes || exit 1
 done
 ```
@@ -294,18 +310,26 @@ Check for `RILL_NAMED_REQUEST_OK` after choosing between two similarly named req
 
 Look for `RILL_CHAT_HISTORY_OK` after cancelling a question, opening a saved conversation, deleting it, returning to an unsent draft, pausing recording and clearing the archive. The preview uses memory only. `ChatHistoryArchiveTests` exercises encrypted files in temporary directories with a test credential store.
 
-For optional live integration checks, use the same debug executable on a Mac with Apple Intelligence enabled. The first three checks send synthetic questions to the on-device model and stop before approval. The receipt check approves one GET to an isolated loopback server.
+For `agent-application`, look for `RILL_AGENT_CONTEXT_OK live=false`. It checks scope, named edits with closed tabs, stale references, TLS profiles, preferences, local inventory and collection creation. For `agent-app-actions`, look for `RILL_AGENT_APP_ACTIONS_OK` after environment and request changes, attachment conflicts, settings, cancellation, and stale or repeated approvals. Both use synthetic provider replies, disposable workspace data and isolated preferences.
+
+For optional live integration checks, use the same debug executable on a Mac with Apple Intelligence enabled. The on-device model interprets synthetic messages. The checks can apply changes inside the disposable workspace. Only the receipt checks approve traffic, and all traffic goes to isolated loopback servers.
 
 ```sh
 "$app" --ui-state agent-device --ui-snapshot "$out/agent-device.png" --ui-window-preview yes
 "$app" --ui-state agent-typing --ui-snapshot "$out/agent-typing.png" --ui-window-preview yes
 "$app" --ui-state agent-language --ui-snapshot "$out/agent-language.png" --ui-window-preview yes
+"$app" --ui-state agent-context --ui-snapshot "$out/agent-context.png" --ui-window-preview yes
 "$app" --ui-state agent-receipt --ui-snapshot "$out/agent-receipt.png" --ui-window-preview yes
+"$app" --ui-state agent-all-receipt --ui-snapshot "$out/agent-all-receipt.png" --ui-window-preview yes
 ```
+
+For `agent-context`, look for `RILL_AGENT_CONTEXT_OK live=true`. Check that “lets run the collection” reviews the three Store API requests. From Home, a named collection must resolve with no tabs open, an ambiguous collection must offer only collections and the combined review must include four requests. The check also covers changing a closed request, selecting a TLS profile, opening the review for Local Mocks and creating a collection by name.
 
 For `agent-language`, look for `RILL_WORKSPACE_CHAT_OK` with `live=true`. Check that “Send” offers a choice, both “Hit Ahaa request” and “can we execute Ahaa API” resolve the right request and “What happened with Ahaa?” reports no completed run. Inspect the step destinations for “Execute Boobo” and “Execute Boobo collection”.
 
 For `agent-receipt`, look for `RILL_DEVICE_RECEIPT_OK`. After one approved request, both a named question and a pronoun follow-up must retrieve the same HTTP 200 receipt without further traffic.
+
+For `agent-all-receipt`, look for `RILL_ALL_RECEIPT_OK`. From Home, the model must prepare all four GETs across two collections. The server must receive no calls before approval and exactly four afterward. An unfiled request stays out of the plan.
 
 Look for `RILL_DEVICE_CHAT_OK` and `RILL_CHAT_TYPING_OK`. The typing check tries two messages with an unavailable provider, retries on Apple, starts a new chat and sends three on-device turns via Return and the arrow button. On macOS 27 with its SDK it also checks streamed and final token counts. Add `--ui-chat usage` to capture the usage panel in Settings. The exact words and example JSON may vary by model version. Provider availability, on-topic reasoning and the quality of generated payloads still need review.
 
@@ -328,6 +352,8 @@ done
 The deletion checks verify that long titles wrap at the standard width and that the buttons sit 20 points below the message. The `dialog-actions` state tests Cancel and confirmation with a long message, choosing a backup option and reviewing a synthetic ZIP selection. These actions run in an isolated test window without changing files.
 
 The import states check the destination selector and both review columns with 36 synthetic Postman requests. They exercise Cancel and Apply without writing the import. For visual inspection, use a signed debug bundle with `--ui-window-preview yes`. Capture `request-rename` to inspect the inline sidebar editor. The `collection-actions` state checks that typing replaces the name immediately after a context menu action, double-click or Return. It also checks Escape, rejecting a blank name and saving to the original row when you click another request. Look for `RILL_REQUEST_RENAME_OK`.
+
+The `library-actions` state checks that the sidebar selection moves from the opened collection to its request. In both appearances, select a collection and hover over a request, then reverse the roles. Check that the selected row stays distinct when the pointer crosses it. Hover should leave the active tab, selected items and inline rename field alone.
 
 Capture `bulk-requests` to inspect selected rows and check for `RILL_BULK_SELECTION_OK` with the active tab and open tabs unchanged. In `collection-actions`, look for `RILL_BULK_ACTIONS_OK`. It exercises Command-click across collections, the selection’s context menu, copying to a new collection and handling single and multiple drop providers. It checks that stale drags and incomplete transfers are rejected. For a manual check, drag from the second selected row onto **Unfiled**, then onto a collection. Verify both requests move together. Check that **Delete requests…** shows the correct count and Cancel keeps both rows.
 

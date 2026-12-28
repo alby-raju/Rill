@@ -88,13 +88,15 @@ public enum AgentPlanner {
                     text, executable: program,
                     key: bobKey.isEmpty ? environment["BOB_API_KEY"] ?? "" : bobKey,
                     team: teamID.isEmpty ? environment["BOB_TEAM_ID"] ?? "" : teamID,
-                    home: FileManager.default.homeDirectoryForCurrentUser)
+                    home: FileManager.default.homeDirectoryForCurrentUser,
+                    capabilities: turn.capabilities)
             case .device:
                 guard #available(macOS 26.0, *),
                     case .available = SystemLanguageModel.default.availability
                 else { throw Failure.device }
                 reply = try await AgentDeviceModel.respond(
-                    to: text, usage: usage)
+                    to: text, capabilities: turn.capabilities, mentions: turn.mentions, usage: usage
+                )
             }
             try Task.checkCancellation()
             return try turn.interpret(reply)
@@ -320,6 +322,14 @@ public enum AgentPlanner {
             if proposed != nil {
                 // Method compatibility is checked against the locally resolved request.
                 unsupported.subtract(["post", "patch", "put", "head", "options"])
+                // A quantifier for a group does not specify an interval. Only
+                // exempt a scope noun here, so schedules still fail preflight.
+                let scopes = ["request", "collection", "saved", "api", "endpoint"]
+                if words.indices.filter({ words[$0] == "every" }).allSatisfy({
+                    scopes.contains(words.dropFirst($0 + 1).first ?? "")
+                }) {
+                    unsupported.remove("every")
+                }
             }
             guard unsupported.isDisjoint(with: words),
                 proposed != nil
@@ -449,7 +459,8 @@ public enum AgentPlanner {
     }
 
     static func bob(
-        _ prompt: String, executable: URL, key: String, team: String, home: URL
+        _ prompt: String, executable: URL, key: String, team: String, home: URL,
+        capabilities: [AgentCapability] = []
     ) async throws -> String {
         guard (1...8192).contains(key.utf8.count), key.utf8.allSatisfy({ (33...126).contains($0) }),
             team.isEmpty || team.wholeMatch(of: #/[A-Za-z0-9][A-Za-z0-9_.-]{0,127}/#) != nil
@@ -480,9 +491,21 @@ public enum AgentPlanner {
         ]
         if !team.isEmpty { arguments += ["--team-id", team] }
         let path = executable.deletingLastPathComponent().path
+        let catalog =
+            capabilities.isEmpty
+            ? ""
+            : """
+
+            For app management, inspection or navigation, propose exactly one available capability:
+            {"action":"application","tool":"<id>","target":"","value":""}
+            Copy any named target or new title exactly from the latest message. Leave unused arguments empty.
+            Open tools only hand off to the native editor. No action is complete until reviewed.
+            Available Rill actions:
+            \(AgentCapability.catalog(capabilities))
+            """
         let result = try await BoundedProcess.run(
             executable: executable, arguments: arguments, directory: directory,
-            input: Data((instructions + "\nConversation data: " + prompt + "\n").utf8),
+            input: Data((instructions + catalog + "\nConversation data: " + prompt + "\n").utf8),
             timeout: 60, outputLimit: 128 * 1024, diagnosticsLimit: 16 * 1024,
             environment: [
                 "HOME": home.path, "PATH": "/usr/bin:/bin:\(path):/opt/homebrew/bin:/usr/local/bin",

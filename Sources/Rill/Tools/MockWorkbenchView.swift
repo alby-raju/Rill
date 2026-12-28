@@ -82,7 +82,11 @@ struct MockWorkbenchContent: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onAppear { selection = projects.first?.id }
+            .onAppear {
+                selection =
+                    projects.first { $0.id == store.welcomeDemoProjectID }?.id
+                    ?? projects.first?.id
+            }
             .task(id: selection) {
                 tab = "Routes"
                 session = nil
@@ -189,6 +193,7 @@ struct MockWorkbenchContent: View {
                     .disabled(busy || session?.starting == true)
                 Button("Stop", systemImage: "stop.fill") {
                     let id = original.id
+                    store.mockListenerWillChange(id)
                     Task {
                         await store.mockSessions.stop(id)
                         if selection == id { session = nil }
@@ -524,6 +529,7 @@ struct MockWorkbenchContent: View {
                 guard store.canEdit, projects.contains(where: { $0.id == project.id }) else {
                     return
                 }
+                store.mockListenerWillChange(project.id)
                 try await store.mockSessions.start(project)
                 if selection == project.id {
                     session = await store.mockSessions.snapshot(project.id)

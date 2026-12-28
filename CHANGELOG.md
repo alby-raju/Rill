@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Ask Rill to work across the workspace from any tab. Review all saved collections together, change a closed request, assign a saved TLS profile, create or switch environments, adjust preferences and open workspace tools.
+- Open a new Mac workspace on Home and send a local sample request in one click. Change the expected status in **Checks** and compare it with the reply.
+- Keep the illustrated Home screen after saving your first request. Open the Library or use the smaller **Ask Rill** shortcut beside the request actions.
+- Use **Ask Rill** in the Library to start a conversation or prepare a load test while keeping your saved requests in view.
+- Review every request in an open collection with **Test collection with Ask Rill**. Check each destination before approving the run. Home, Library, collection tabs and chat each have their own illustration.
+- Open **About Rill** for the version, build and searchable offline license and third-party notices.
+- Apply the [Rill Source-Available License](LICENSE) to new material. Existing MIT grants, including the published 1.0.0 release, remain intact.
+
 ## 1.0.0
 
 These notes describe Rill 1.0.0 for macOS 15 and later. Check [GitHub Releases](https://github.com/alby-raju/Rill/releases) for published downloads and their checksums.

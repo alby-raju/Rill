@@ -92,10 +92,49 @@
             && CommandLine.arguments.contains(
                 where: [
                     "control-clicks", "collection-actions", "request-rename", "method-colors",
+                    "about", "welcome-demo", "welcome-failure", "welcome-returning",
+                    "library-actions", "collection-actions-ai", "collection-review",
                     "tls-dropdown",
                     "dropdown-edge", "checks-preview", "preview-format", "rail-actions",
                 ]
                 .contains)
+
+        static func verifyAbout(in window: NSWindow) async throws -> NSWindow {
+            if NSApp.activationPolicy() == .prohibited { NSApp.setActivationPolicy(.regular) }
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            try await Task.sleep(for: .milliseconds(250))
+            guard let menu = NSApp.mainMenu?.items.first?.submenu,
+                let index = menu.items.firstIndex(where: { $0.title == "About Rill" })
+            else { throw fail("About Rill command") }
+            menu.performActionForItem(at: index)
+            try await Task.sleep(for: .milliseconds(500))
+            guard
+                let panel = NSApp.windows.first(where: { $0.title == "About Rill" && $0.isVisible }
+                ),
+                panel.frame.width < 400, panel.frame.height < 350
+            else { throw fail("compact About window") }
+            func reader(in view: NSView) -> NSTextView? {
+                if let text = view as? MessageTextView { return text }
+                for child in view.subviews {
+                    if let text = reader(in: child) { return text }
+                }
+                return nil
+            }
+            for document in RillLegalDocument.allCases {
+                let expected = try await document.read()
+                try await click("about." + document.rawValue, in: panel)
+                try await Task.sleep(for: .milliseconds(250))
+                guard let sheet = panel.attachedSheet, let root = sheet.contentView,
+                    let text = reader(in: root), !text.isEditable, text.string == expected
+                else { throw fail("About reader for " + document.rawValue) }
+                try await key("\u{1b}", 53, in: sheet)
+                try await Task.sleep(for: .milliseconds(250))
+            }
+            guard panel.attachedSheet == nil else { throw fail("About reader dismissal") }
+            print("RILL_ABOUT_OK window=\(panel.frame.size) documents=2")
+            return panel
+        }
 
         static func verifyRail(in window: NSWindow, store: WorkbenchStore) async throws {
             window.makeKeyAndOrderFront(nil)

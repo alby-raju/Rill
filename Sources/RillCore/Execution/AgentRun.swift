@@ -11,6 +11,49 @@ public enum AgentSource: Sendable {
         requests: [RequestDraft], environment: Environment?,
         profiles: [AuthenticationProfile] = [], tlsProfiles: [TLSProfile] = [],
         definitions: [APIDefinitionSource] = [])
+
+    public enum CollectionScope: Sendable {
+        case one(UUID), all
+    }
+
+    /// Resolve saved membership in sidebar order before applying draft contents.
+    /// Pass the entire result to one collection plan so every step shares the same
+    /// preflight, resource budget and single-use approval.
+    public static func savedRequests(
+        in workspace: Workspace, drafts: [RequestDraft], scope: CollectionScope
+    ) throws -> [RequestDraft] {
+        let collections: [RequestCollection]
+        switch scope {
+        case .one(let id):
+            guard let group = workspace.collections.first(where: { $0.id == id }) else {
+                throw AgentMessageInput.Failure.changed
+            }
+            collections = [group]
+        case .all:
+            collections = workspace.collections
+        }
+        let edits = Dictionary(drafts.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        var members: [UUID: [Int]] = [:]
+        for (index, request) in workspace.requests.enumerated() {
+            guard let id = request.collectionID else { continue }
+            if case .one(let selected) = scope, id != selected { continue }
+            members[id, default: []].append(index)
+        }
+        var requests: [RequestDraft] = []
+        for collection in collections {
+            for index in members.removeValue(forKey: collection.id) ?? [] {
+                let saved = workspace.requests[index]
+                var draft = edits[saved.id] ?? saved
+                guard draft.collectionID == collection.id else {
+                    throw AgentMessageInput.Failure.changed
+                }
+                draft.updateInheritedProfile(collection.authProfileID)
+                requests.append(draft)
+            }
+        }
+        guard members.isEmpty else { throw AgentMessageInput.Failure.changed }
+        return requests
+    }
 }
 
 public struct AgentReceipt: Sendable {
@@ -45,7 +88,7 @@ private enum AgentRunError: LocalizedError {
         case .loadMethod:
             "Load tests accept only GET and HEAD without method overrides."
         case .emptyCollection:
-            "This collection is empty. Add a request before running it."
+            "No requests to run. Add a request to a collection and try again."
         case .invalidInput:
             "Check the request URLs, environment variables and response checks."
         case .invalidAttachment:

@@ -3,13 +3,15 @@ import Foundation
 /// Relocatable app/SwiftPM resource lookup without the generated accessor's fatal fallback.
 public enum RillResources {
     public static func url(
-        forResource name: String, withExtension ext: String, bundle: Bundle = .main
+        forResource name: String, withExtension ext: String? = nil, bundle: Bundle = .main
     ) -> URL? {
         let allowed = CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "_-"))
-        guard !name.isEmpty, !ext.isEmpty,
-            [name, ext].allSatisfy({ $0.unicodeScalars.allSatisfy(allowed.contains) })
-        else { return nil }
+        func valid(_ part: String) -> Bool {
+            !part.isEmpty && part.unicodeScalars.allSatisfy(allowed.contains)
+        }
+        guard valid(name), ext.map(valid) ?? true else { return nil }
         if let direct = bundle.url(forResource: name, withExtension: ext) { return direct }
+        let filename = name + (ext.map { "." + $0 } ?? "")
         let roots = [
             bundle.resourceURL, bundle.bundleURL, bundle.executableURL?.deletingLastPathComponent(),
         ]
@@ -19,7 +21,7 @@ public enum RillResources {
             for directory in [
                 resourceBundle, resourceBundle.appendingPathComponent("Contents/Resources"),
             ] {
-                let candidate = directory.appendingPathComponent(name).appendingPathExtension(ext)
+                let candidate = directory.appendingPathComponent(filename)
                 var isDirectory: ObjCBool = false
                 if FileManager.default.fileExists(
                     atPath: candidate.path, isDirectory: &isDirectory), !isDirectory.boolValue

@@ -4,11 +4,19 @@ A **request** is a message you send to a server. Its **method** describes the ac
 
 Choose the wave logo at the top left to go Home and keep your tabs open. The grid below it opens **Workspace tools**. The clock opens **Response history**, the play button opens the collection runner and the tray opens **Cookie Manager**. These shortcuts stay visible when you hide Collections. Help and Settings are at the bottom left.
 
-On Home, open **Library** to return to your requests, **Response history** to compare results or **Environments** to manage variables. **Browse all** opens the full tools list.
+Once you’ve saved a request, choose **Open Library** on Home to see your requests and collections. Under **Quick actions**, choose **New request**, **Import request** or **Ask Rill**. You can also send a sample, open **Response history** or **Environments**, or choose **Explore the guide** for offline help.
 
 ![Home screen with request actions, Ask Rill and workspace shortcuts](images/welcome-light.png)
 
 ## Send a first request
+
+In a build with **Send sample request**, choose it on Home. Rill saves **Local health check** under **Unfiled** and starts **Rill sample API** on this Mac. It sends `GET /health` and opens **Checks** on both sides of the editor. The status is `200` and the check passes. **View reply** shows the JSON body.
+
+Choose **Try 201** to change what you expect, then **Send**. The API still returns `200`. The failed check displays both numbers. Choose **Use 200 → Send** to restore the passing check. **Local Mocks** opens the project so you can inspect calls or choose **Stop**. Rill shuts the server down on quit or a workspace switch. **Restart sample** starts it on an available port and sends again.
+
+## Set up a mock by hand
+
+For the published 1.0.0 app or your own routes, create the server yourself.
 
 1. Start a [local health check](wiki/Workbench-Quick-Start.md#create-a-local-api) and copy its address. Everything runs on your Mac.
 2. Choose **New request → Blank request**. If prompted for a collection, choose **Unfiled**. Select **GET**, paste the address and add `/health`.
@@ -21,7 +29,7 @@ If the server returns **404**, compare the method and path with the mock route. 
 
 Press ⌘L to focus the address. Try `http://127.0.0.1:8080/health?detail=full` to see how the scheme, host, port, path and query are distinguished. Colors leave the text intact. A long or complex URL, a request description or Increase Contrast can use plain text.
 
-Use the layout control to stack the panes or show them side by side. The same shades identify navigation, the request and the response in both layouts. A new response opens on **Body**. After inspecting **Headers** in request A, switch to B and back to A. A’s response reopens on **Body** if the session still holds it. Changing the request, environment or saved credentials clears its current response. **Response history** keeps earlier results within your retention settings.
+Use the layout control to stack the panes or show them side by side. The same shades identify navigation, the request and the response in both layouts. Responses open on **Body** except for the guided sample, which opens on **Checks**. After inspecting **Headers** in request A, switch to B and back to A. A’s response reopens on **Body** if the session still holds it. Changing the request, environment or saved credentials clears its current response. **Response history** keeps earlier results within your retention settings.
 
 In **Workflow**, review the proposed assertion or capture before adding it. For example, a small JSON response containing `{"ok":true}` can suggest checking `$.ok` or capturing it as `isHealthy`. Adding a rule edits the saved request. Send again to run the check.
 
@@ -35,9 +43,13 @@ URLs, headers, payloads and ordinary variables can contain plain text. Use [auth
 
 ## Plan a test in chat
 
-[Ask Rill](ASK-RILL.md) defaults to on-device Apple Intelligence on compatible Macs. You can [connect IBM Bob](ASK-RILL.md#connect-ibm-bob) in **Settings → AI agents**. Ask “What should I check on a health endpoint?” You can also ask for a change to the open request and review it before applying it.
+[Ask Rill](ASK-RILL.md) defaults to on-device Apple Intelligence on compatible Macs. You can [connect IBM Bob](ASK-RILL.md#connect-ibm-bob) in **Settings → AI agents**. Ask “What should I check on a health endpoint?” Name a saved request to review changes from any tab. You can also [change settings and open tools](ASK-RILL.md#work-across-rill).
 
 On the open `/health` request, choose **Test with AI**. The chat floats over Workbench. Press **Return** to send the suggested message. Check the server and path, then choose **Approve & Run**.
+
+To test a collection once, open it in the Library and choose **Test collection with Ask Rill**. Review the count and each destination, including requests hidden by the filter. Choose **Approve & Run** when you’re ready.
+
+From Home, you can ask for a collection by name. “Run all collections” prepares a single review of all filed requests in this workspace.
 
 From Home you can [ask for a saved request](ASK-RILL.md#run-a-saved-request-by-name) or [run a saved collection](ASK-RILL.md#run-a-saved-collection) with all tabs closed. Try “Run the Practice collection”. If prompted, pick the collection by name and request count. Check every destination before approving. Ask “What happened with Practice?” to see the last run in this chat without sending it again.
 

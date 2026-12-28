@@ -1,3 +1,82 @@
+Rill Source-Available License 1.0
+Copyright (c) 2026 Rill contributors
+
+1. Scope
+
+This license covers original additions to Rill's code, documentation and
+assets first distributed under these terms, including those additions in
+compiled form ("Covered Material"). It takes effect with the first revision
+of Rill containing this license after Git commit
+cc7d536003906d3d6f2791dbcd1215cdb3e8413f.
+
+Rill material released under MIT through that commit, including version
+1.0.0, remains available under the MIT notice below. This license does not
+limit any rights in that material, even when it appears in a newer file.
+Third-party material remains under its own terms. See THIRD_PARTY_NOTICES.txt.
+
+2. Free use and private changes
+
+Each copyright holder grants you a worldwide, nonexclusive, royalty-free
+license for the duration of copyright to inspect, use, copy, build, run
+and modify the Covered Material for any purpose, subject to these terms.
+This includes personal, educational and commercial work, testing for clients
+and use on build servers. No registration or payment is required.
+
+You may share copies, including private changes, within your organization
+and with contractors working on your behalf who must keep them private
+and use them only for your work. Keep this license and all applicable
+copyright and attribution notices with your copies.
+
+These terms do not restrict your requests, tests, workspaces, results,
+reports or generated client snippets. They do not override the rights
+of others in any content you supply or receive.
+
+3. Sharing outside your organization
+
+You may redistribute unchanged copies of the project's published source
+or official release packages. You may also share builds made from the
+unchanged published source, clearly identified as unofficial and labeled
+with the source revision. Include this license and all applicable notices.
+
+Except as provided here or by applicable law, you need prior written
+permission from the relevant rights holders to distribute any modified
+Covered Material, including modified or rebranded source or builds. You may
+request permission through https://github.com/alby-raju/Rill/discussions.
+A request or the absence of a response is not permission.
+
+Nothing here limits rights granted independently by GitHub's terms for
+public repositories, including viewing and forking on GitHub. Invited
+collaborators may also publish the changes needed to propose and review
+a contribution to the official Rill repository.
+
+4. Contributions and branding
+
+When you intentionally submit a contribution for inclusion in Rill under
+these terms, you retain ownership and grant the project maintainers a
+worldwide, nonexclusive, perpetual, irrevocable, royalty-free license to
+use, copy, modify, build and distribute it as part of Rill, including
+modified releases, and to license it to recipients under these terms.
+You must have authority to grant these rights. Separately identified
+third-party material retains its own license.
+
+You may refer to Rill accurately and preserve its branding in permitted
+copies. This license grants no other trademark rights. Do not imply
+endorsement or present an unofficial build as an official Rill release.
+
+5. Warranty and liability
+
+To the extent permitted by applicable law, the Covered Material is
+provided as is, without express or implied warranties, including
+merchantability, fitness for a particular purpose and noninfringement.
+The authors and copyright holders are not liable for claims, damages or
+other liability arising from its use or distribution, whether in contract,
+tort or otherwise. Rights that cannot be waived remain in effect.
+
+All rights not expressly granted are reserved.
+
+Legacy notice for the MIT material described in section 1
+--------------------------------------------------------
+
 MIT License
 
 Copyright (c) 2026 Rill contributors

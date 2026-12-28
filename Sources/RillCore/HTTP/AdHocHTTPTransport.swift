@@ -13,6 +13,8 @@ public struct HTTPRedirectHop: Sendable {
 }
 
 public struct AdHocHTTPTransport: Sendable {
+    // The in-app sample uses its own loopback listener, never a system proxy.
+    var directLoopback = false
     public var proxy: ProxyConfiguration?
     public var maximumRedirects: Int?
     public var traceRedirect: (@Sendable (HTTPRedirectHop) -> Void)?

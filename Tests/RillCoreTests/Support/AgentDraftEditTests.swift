@@ -72,8 +72,120 @@ final class AgentDraftEditTests: XCTestCase {
         XCTAssertEqual(workspace.requests, [original])
     }
 
+    func testTLSAssignmentUsesOnlySavedProfileIDAndRemovalRestoresSystemDefaults() throws {
+        var original = RequestDraft(collectionID: UUID())
+        original.url = "{{service}}/orders?token={{secret:fixture}}"
+        original.headers = [Field(name: "Authorization", value: "{{secret:fixture}}")]
+        original.authProfileID = UUID()
+        var environment = Environment(name: "Test")
+        environment.variables = [Field(name: "service", value: "https://example.test")]
+        var client = TLSProfile()
+        client.name = "Test Client"
+        client.requiresClientIdentity = true
+        client.identityReference = Data("synthetic-reference".utf8)
+        client.identityLabel = "private label"
+        let set = try edit(#"{"kind":"setTLSProfile","name":"test client"}"#)
+        let updated = try set.applying(
+            to: original, tlsProfiles: [client], environment: environment)
+        var expected = original
+        expected.tlsProfileID = client.id
+        XCTAssertEqual(updated, expected)
+        XCTAssertThrowsError(
+            try set.applying(to: updated, tlsProfiles: [client], environment: environment))
+        let remove = try edit(#"{"kind":"removeTLSProfile"}"#)
+        XCTAssertEqual(
+            try remove.applying(to: updated, tlsProfiles: [client], environment: environment),
+            original)
+        XCTAssertThrowsError(try remove.applying(to: updated, environment: environment))
+        XCTAssertThrowsError(try remove.applying(to: original, environment: environment))
+        environment.variables[0].isMasked = true
+        XCTAssertThrowsError(
+            try set.applying(to: original, tlsProfiles: [client], environment: environment))
+    }
+
+    func testTLSPickerRequiresACompatibleLocalChoiceAndRejectsAmbiguousTitles() throws {
+        var draft = RequestDraft()
+        draft.url = "https://example.test"
+        var secure = TLSProfile()
+        secure.name = "Verified"
+        var other = TLSProfile()
+        other.name = "verified"
+        var insecure = TLSProfile()
+        insecure.name = "Development"
+        insecure.mode = .insecure
+        var missing = TLSProfile()
+        missing.requiresClientIdentity = true
+        var invalid = TLSProfile()
+        invalid.mode = .custom
+        let profiles = [secure, other, insecure, missing, invalid]
+        let choose = try edit(#"{"kind":"chooseTLSProfile"}"#)
+        XCTAssertEqual(try choose.tlsChoices(for: draft, profiles: profiles), [secure, other])
+        XCTAssertThrowsError(try choose.applying(to: draft, tlsProfiles: profiles))
+        let updated = try choose.applying(
+            to: draft, tlsProfiles: profiles, selectedTLSProfileID: secure.id)
+        XCTAssertEqual(updated.tlsProfileID, secure.id)
+        XCTAssertEqual(try choose.tlsChoices(for: updated, profiles: profiles), [other])
+        for id in [UUID(), insecure.id, missing.id, invalid.id] {
+            XCTAssertThrowsError(
+                try choose.applying(to: draft, tlsProfiles: profiles, selectedTLSProfileID: id))
+        }
+        let named = try edit(#"{"kind":"setTLSProfile","name":"Verified"}"#)
+        XCTAssertThrowsError(try named.applying(to: draft, tlsProfiles: profiles))
+        XCTAssertThrowsError(try named.applying(to: draft, tlsProfiles: [secure, secure]))
+        XCTAssertThrowsError(try named.applying(to: draft, tlsProfiles: []))
+        XCTAssertThrowsError(
+            try edit(#"{"kind":"setTLSProfile","name":"Development"}"#)
+                .applying(to: draft, tlsProfiles: profiles))
+        for url in ["http://example.test", "{{unresolved}}/orders", "https://user:pw@example.test"]
+        {
+            draft.url = url
+            XCTAssertThrowsError(try named.applying(to: draft, tlsProfiles: [secure]))
+            XCTAssertThrowsError(try choose.tlsChoices(for: draft, profiles: [secure]))
+        }
+    }
+
+    func testTLSCustomTrustCannotBeBroadenedThroughChat() throws {
+        guard let directory = ProcessInfo.processInfo.environment["RILL_TEST_TLS_DIR"] else {
+            throw XCTSkip("Run scripts/test.sh to generate the TLS fixture.")
+        }
+        let root = URL(fileURLWithPath: directory)
+        var privateCA = TLSProfile()
+        privateCA.name = "Internal"
+        privateCA.mode = .custom
+        privateCA.includeSystemRoots = false
+        privateCA.anchors = [try Data(contentsOf: root.appendingPathComponent("ca.der"))]
+        var draft = RequestDraft()
+        draft.url = "https://example.test"
+        let restricted = try edit(#"{"kind":"setTLSProfile","name":"Internal"}"#)
+            .applying(to: draft, tlsProfiles: [privateCA])
+        XCTAssertEqual(restricted.tlsProfileID, privateCA.id)
+        var broader = privateCA
+        broader.id = UUID()
+        broader.name = "Broader"
+        broader.includeSystemRoots = true
+        var same = privateCA
+        same.id = UUID()
+        same.name = "Same trust"
+        let profiles = [privateCA, broader, TLSProfile(), same]
+        let choose = try edit(#"{"kind":"chooseTLSProfile"}"#)
+        XCTAssertEqual(try choose.tlsChoices(for: restricted, profiles: profiles), [same])
+        XCTAssertThrowsError(
+            try edit(#"{"kind":"setTLSProfile","name":"Broader"}"#)
+                .applying(to: restricted, tlsProfiles: profiles))
+        XCTAssertThrowsError(
+            try edit(#"{"kind":"removeTLSProfile"}"#)
+                .applying(to: restricted, tlsProfiles: profiles))
+    }
+
     func testMalformedAndUnsafeProposals() {
         for raw in [
+            #"{"kind":"setTLSProfile","name":""}"#,
+            #"{"kind":"setTLSProfile","name":"/tmp/client.p12"}"#,
+            #"{"kind":"setTLSProfile","name":"{{secret:name}}"}"#,
+            #"{"kind":"setTLSProfile","name":"demo\ntrusted"}"#,
+            #"{"kind":"setTLSProfile","name":"demo","value":"private key"}"#,
+            #"{"kind":"chooseTLSProfile","id":"arbitrary"}"#,
+            #"{"kind":"removeTLSProfile","name":"demo"}"#,
             #"{"kind":"method","value":"CONNECT"}"#,
             #"{"kind":"method","value":"POST","url":"https://example.test"}"#,
             #"{"kind":"removeBody","value":null}"#,

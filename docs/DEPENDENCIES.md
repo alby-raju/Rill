@@ -1,6 +1,10 @@
 # Dependencies and licensing
 
-Rill's original code is MIT licensed. Third-party libraries, vendored components, compiler resources and runtime compatibility libraries retain their own terms. The authoritative collected texts are [THIRD_PARTY_NOTICES.txt](../THIRD_PARTY_NOTICES.txt), generated from clean checkouts at the exact revisions in [Package.resolved](../Package.resolved). The app bundles both its own LICENSE and third-party notices.
+The [Rill Source-Available License 1.0](../LICENSE) applies to new first-party material starting with the first revision that includes it after [cc7d536](https://github.com/alby-raju/Rill/commit/cc7d536003906d3d6f2791dbcd1215cdb3e8413f). The [MIT terms at that revision](https://github.com/alby-raju/Rill/blob/cc7d536003906d3d6f2791dbcd1215cdb3e8413f/LICENSE) remain in the license file and still cover the original MIT material, including [Rill 1.0.0](https://github.com/alby-raju/Rill/releases/tag/v1.0.0). Check the license shipped with a copy, since development builds can share a version number with a release.
+
+You can use Rill for commercial work and make private changes. You can share unchanged official packages with their notices. Label builds from unmodified source as unofficial and include the revision and notices. For permission to distribute modified or rebranded versions containing new Rill material, [contact the maintainers](https://github.com/alby-raju/Rill/discussions). Public forks retain the rights granted by [GitHub's terms](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#5-license-grant-to-other-users). See [contribution terms](../CONTRIBUTING.md#contribution-terms) for invited changes.
+
+Third-party libraries, vendored components, compiler resources and runtime compatibility libraries retain their own terms. The authoritative collected texts are [THIRD_PARTY_NOTICES.txt](../THIRD_PARTY_NOTICES.txt), generated from clean checkouts at the exact revisions in [Package.resolved](../Package.resolved). The app bundles both its own LICENSE and third-party notices.
 
 ## System libraries
 

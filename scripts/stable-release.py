@@ -16,6 +16,8 @@ import tempfile
 from contextlib import contextmanager
 from pathlib import Path
 
+from package_notices import verify_app_notices, verify_cli_notices
+
 ROOT = Path(__file__).resolve().parents[1]
 REPOSITORY = "alby-raju/Rill"
 ARCH = "arm64"
@@ -125,8 +127,7 @@ def verify_app(app, args):
         path = contents / binary
         require(path.is_file() and not path.is_symlink(), f"Missing {binary}")
         require(output("/usr/bin/lipo", "-archs", path) == ARCH, f"Wrong architecture in {binary}")
-    for name in ("LICENSE", "THIRD_PARTY_NOTICES.txt"):
-        require(digest(contents / "Resources" / name) == digest(ROOT / name), f"Stale {name}")
+    verify_app_notices(ROOT, app)
 
 
 @contextmanager
@@ -286,6 +287,7 @@ def standalone_archive(args, images):
         extracted = stage / "unpacked"
         run("/usr/bin/ditto", "-x", "-k", archive, extracted)
         relocated = extracted / name
+        verify_cli_notices(ROOT, relocated)
         for path in [
             relocated / "bin/rill",
             relocated / "Resources/protoc",

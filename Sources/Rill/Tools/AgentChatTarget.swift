@@ -7,16 +7,21 @@ import RillCore
 struct AgentChatTarget {
     typealias Item = AgentWorkspaceContext.Target
     enum Identity: Equatable {
-        case saved(Item), address(String?), attachment(String?)
+        case saved(Item), allCollections([UUID]), address(String?), attachment(String?)
     }
 
     var identity: Identity {
+        if allCollections { return .allCollections(collections.map(\.id)) }
         if let item { return .saved(item) }
         return file ? .attachment(address?.origin) : .address(address?.address)
     }
 
     let item: Item?
-    let group: RequestCollection?
+    let allCollections: Bool
+    private let collections: [RequestCollection]
+    var group: RequestCollection? { allCollections ? nil : collections.first }
+    var isCollection: Bool { allCollections || group != nil }
+    var isSaved: Bool { allCollections || item != nil }
     let requests: [RequestDraft]
     let environment: RillCore.Environment?
     let file: Bool
@@ -26,13 +31,45 @@ struct AgentChatTarget {
     private let selection: UUID?
     private let drafts: [RequestDraft]
 
-    var original: RequestDraft? { group == nil ? requests.first : nil }
-    var standalone: Bool { item == nil && !file }
+    var original: RequestDraft? { isCollection ? nil : requests.first }
+    var standalone: Bool { !isSaved && !file }
     var title: String {
-        RunConsole.label(group?.name ?? original?.name ?? (file ? "Attached collection" : "URL"))
+        if allCollections { return "All saved collections" }
+        return RunConsole.label(
+            group?.name ?? original?.name ?? (file ? "Attached collection" : "URL"))
     }
 
-    init(_ store: WorkbenchStore, item: Item? = nil, file: Bool = false) throws {
+    var collectionScope: String? {
+        guard allCollections else { return nil }
+        let count = collections.count
+        let empty = count - Set(requests.compactMap(\.collectionID)).count
+        var scope = count == 1 ? "1 collection" : "\(count) collections"
+        if empty > 0 { scope += " · \(empty) empty" }
+        scope += " · Unfiled requests excluded"
+        let edits = Set(drafts.map(\.id))
+        if requests.contains(where: { edits.contains($0.id) }) {
+            scope += " · Includes draft changes"
+        }
+        return scope
+    }
+
+    /// Workspace order distinguishes different collections with the same title.
+    func collectionLabel(for request: RequestDraft) -> String? {
+        guard allCollections,
+            let index = collections.firstIndex(where: { $0.id == request.collectionID })
+        else { return nil }
+        let name = RunConsole.label(collections[index].name)
+        return "Collection \(index + 1) · \(name.isEmpty ? "Untitled collection" : name)"
+    }
+
+    init(
+        _ store: WorkbenchStore, item: Item? = nil, file: Bool = false,
+        allCollections: Bool = false
+    ) throws {
+        guard !allCollections || (item == nil && !file) else {
+            throw AgentMessageInput.Failure.conflict
+        }
+        self.allCollections = allCollections
         self.item = item
         self.file = file
         self.owner = ObjectIdentifier(store)
@@ -41,33 +78,28 @@ struct AgentChatTarget {
         self.drafts = store.editor.drafts
         self.environment = store.environment
         let workspace = store.workspace
-        switch item {
-        case .collection(let id):
-            guard let collection = workspace.collections.first(where: { $0.id == id }) else {
-                throw AgentMessageInput.Failure.changed
-            }
-            group = collection
-            let edits = Dictionary(drafts.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-            requests = workspace.requests.compactMap { saved in
-                guard saved.collectionID == id else { return nil }
-                var draft = edits[saved.id] ?? saved
-                draft.updateInheritedProfile(collection.authProfileID)
-                return draft
-            }
-        case .request(let id):
+        switch (item, allCollections) {
+        case (.collection(let id), _):
+            collections = workspace.collections.filter { $0.id == id }
+            requests = try AgentSource.savedRequests(
+                in: workspace, drafts: drafts, scope: .one(id))
+        case (nil, true):
+            collections = workspace.collections
+            requests = try AgentSource.savedRequests(in: workspace, drafts: drafts, scope: .all)
+        case (.request(let id), _):
             guard let draft = store.editor.request(id, in: workspace) else {
                 throw AgentMessageInput.Failure.changed
             }
             requests = [draft]
-            group = nil
-        case nil:
+            collections = []
+        case (nil, false):
             requests = []
-            group = nil
+            collections = []
         }
     }
 
     func checkUnchanged(in store: WorkbenchStore) throws {
-        guard item != nil else { return }
+        guard isSaved else { return }
         guard owner == ObjectIdentifier(store), generation == store.syncGeneration,
             store.localSpaces == nil || store.localSpaces?.store === store,
             store.canEdit, store.selection == selection, drafts == store.editor.drafts
@@ -89,12 +121,14 @@ struct AgentChatTarget {
                 ]
                 .joined(separator: "\n\n")
         }
-        guard group != nil else { return "Choose a saved request or collection to explain." }
+        guard isCollection else { return "Choose a saved request or collection to explain." }
         var lines = ["\(title) · \(requests.count) \(requests.count == 1 ? "request" : "requests")"]
+        if let collectionScope { lines.append(collectionScope) }
         if let insight { lines.append(insight) }
         for draft in requests.prefix(10) {
             let summary = AgentRequestSummary(
                 draft, environment: environment, origin: address?.origin)
+            if let label = collectionLabel(for: draft) { lines.append(label) }
             lines.append("\(RunConsole.label(draft.name))\n\(summary.endpoint)\n\(summary.purpose)")
         }
         if requests.count > 10 { lines.append("And \(requests.count - 10) more requests.") }

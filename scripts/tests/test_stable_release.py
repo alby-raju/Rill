@@ -20,7 +20,8 @@ def load(name):
     path = Path(__file__).resolve().parents[1] / (name + ".py")
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    with patch.object(sys, "path", [str(path.parent), *sys.path]):
+        spec.loader.exec_module(module)
     return module
 
 
@@ -286,6 +287,8 @@ class StableReleaseTests(unittest.TestCase):
             binary = app / "Contents" / file
             binary.parent.mkdir(parents=True)
             binary.write_text("arm64")
+        for name in ("LICENSE", "THIRD_PARTY_NOTICES.txt"):
+            (app / "Contents/Resources" / name).write_bytes((release.ROOT / name).read_bytes())
         native = app / "Contents/Helpers/rill"
 
         def complete(command, **kwargs):

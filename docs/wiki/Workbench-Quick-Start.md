@@ -1,6 +1,17 @@
 # Your first request on a Mac
 
-A request tells a server what to do. A response contains its answer. You'll create a mock server on this Mac so you can try both sides without a real API, credentials or Terminal.
+A request tells a server what to do. A response contains its answer. You can try both on your Mac without an API account, credentials or Terminal.
+
+## Try the sample
+
+Choose the wave icon at the top left to go Home. If you have the published 1.0.0 app, skip to **Create a local API** below.
+
+1. Choose **Send sample request**. Rill saves a sample API and a request in this workspace. It starts the API on this Mac and sends `GET /health`.
+2. Look at **Checks**. The reply is `200 OK`, just as the request expected. **View reply** opens the JSON body. Select **Checks** in the response to return.
+3. Choose **Try 201** or change **Expected status** to `201`. Choose **Send**. The server still returns `200`, so Rill shows **Expected 201, received 200**.
+4. Choose **Use 200** and **Send**. The check passes again.
+
+Choose **Local Mocks** to see the calls or stop the sample. The server also stops when you quit or switch workspaces. The saved **Local health check** offers **Restart sample**. If you only change the expected status, Rill remembers it. After other edits, the Home action preserves your customized work and creates a new example as needed.
 
 ## Create a local API
 

@@ -75,7 +75,15 @@ struct ResponseChecksEditor: View {
     }
 
     private var hint: some View {
-        Text("Leave a check blank to skip it.").font(.callout).foregroundStyle(.secondary)
+        Text(hintText).font(.callout).foregroundStyle(.secondary)
+    }
+
+    private var hintText: String {
+        if store.welcomeDemoNeedsRestart { return "Restart the sample to run it again." }
+        if store.isWelcomeDemo && store.response == nil && !store.running {
+            return "Choose Send to test your change."
+        }
+        return "Leave a check blank to skip it."
     }
 
     private var workflowLink: some View {

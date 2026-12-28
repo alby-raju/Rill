@@ -5,7 +5,6 @@ import hashlib
 import json
 import platform
 import plistlib
-import shutil
 import subprocess
 import tempfile
 import threading
@@ -13,6 +12,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
 from cli_layout import assemble
+from package_notices import verify_app_notices, verify_cli_notices
 
 ROOT = Path(__file__).resolve().parent.parent
 DIST = ROOT / "dist"
@@ -36,6 +36,7 @@ class Fixture(BaseHTTPRequestHandler):
 def main() -> None:
     if platform.machine() != "arm64":
         raise SystemExit("Rill CLI packaging requires an Apple silicon Mac.")
+    verify_app_notices(ROOT, APP.parent)
     with (APP / "Info.plist").open("rb") as handle:
         version = plistlib.load(handle)["CFBundleShortVersionString"]
     name = f"RillCLI-{version}-{platform.machine()}-development"
@@ -43,10 +44,12 @@ def main() -> None:
         stage = Path(temporary)
         installation = stage / name
         assemble(ROOT, APP, installation)
-        # Relocation with spaces exercises resource lookup independently of the app layout.
+        # Exercise the actual ZIP in a path with spaces, away from the app layout.
+        staged_archive = stage / (name + ".zip")
+        run("ditto", "-c", "-k", "--keepParent", str(installation), str(staged_archive))
         relocated = stage / "relocated CLI with spaces" / name
-        relocated.parent.mkdir()
-        shutil.copytree(installation, relocated)
+        run("ditto", "-x", "-k", str(staged_archive), str(relocated.parent))
+        verify_cli_notices(ROOT, relocated)
         executable = str(relocated / "bin" / "rill")
         assert run(executable, "--version").decode().strip() == version
         diagnostics = json.loads(run(executable, "doctor", "--json"))
@@ -83,8 +86,7 @@ def main() -> None:
             server.shutdown()
             server.server_close()
             worker.join(timeout=5)
-        archive = DIST / (name + ".zip")
-        run("ditto", "-c", "-k", "--keepParent", str(installation), str(archive))
+        archive = staged_archive.replace(DIST / staged_archive.name)
         (DIST / (archive.name + ".sha256")).write_text(
             f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {archive.name}\n",
             encoding="utf-8",

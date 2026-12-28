@@ -14,7 +14,9 @@ The disk image includes the app and CLI. Open the DMG, drag **Rill** to **Applic
 
 ## Send your first request
 
-Click the wave logo to go Home. The grid below it opens **Workspace tools**. Use **Import request** for an existing command or follow these steps to start from scratch.
+Click the wave logo to go Home. In a build from this branch, choose **Send sample request**. Rill starts a local API and sends `GET /health`. In **Checks**, choose **Try 201 → Send**, then **Use 200 → Send** to see why the result changes.
+
+In **1.0.0**, the grid below the logo opens **Workspace tools**. Use **Import request** for an existing command or follow these steps to start from scratch.
 
 1. Use a test URL you have permission to call, or [create a practice API on your Mac](docs/wiki/Workbench-Quick-Start.md).
 2. Choose **New request → Blank request**. Keep **GET** and paste the URL.
@@ -22,18 +24,20 @@ Click the wave logo to go Home. The grid below it opens **Workspace tools**. Use
 
 ![Rill showing a successful GET request, its status check and the JSON reply](docs/images/workbench-dark.png)
 
-## Ask about an API
+## Ask Rill
 
 Open [Ask Rill](docs/ASK-RILL.md) from the home screen or request toolbar, or press **⇧⌘J**. The chat floats over Workbench. It defaults to on-device Apple Intelligence, which requires a compatible Mac running macOS 26 or later. To [connect IBM Bob](docs/ASK-RILL.md#connect-ibm-bob), open **Settings → AI agents** and choose **Use IBM Bob** after setup.
 
+With every tab closed, try “List my collections”, “Run all collections” or “Create a collection called Receipts”. You can [work across Rill](docs/ASK-RILL.md#work-across-rill) by naming a saved request, changing an environment or opening a tool. Review one action at a time.
+
 Try “What does this request do?” or “What should I check in the response?” Ask for a sample JSON body and review it before applying it. Rill saves an approved edit locally. Keep secrets out of chat. The clock opens [encrypted local history](docs/ASK-RILL.md#find-a-previous-answer). Turn off **Save chats** there to pause recording.
 
-To send the open request, choose **Test with AI** and press **Return**. Check the destination and request count, then choose **Approve & Run**. Ask a follow-up like “Why might that check have failed?”
+For an open request, choose **Test with AI** and press **Return**. For a [saved collection](docs/ASK-RILL.md#run-a-saved-collection), choose **Test collection with Ask Rill** on its tab. Check the destinations and request count, then choose **Approve & Run**. Ask a follow-up like “Why might that check have failed?”
 
 <details>
 <summary>See the Ask Rill workspace</summary>
 
-![Ask Rill chat with a welcome wave and a message box for instructions and attachments](docs/images/agent-chat.png)
+![Ask Rill chat with a paper plane above the message box for instructions and attachments](docs/images/agent-chat.png)
 
 </details>
 
@@ -56,6 +60,12 @@ Remove `--dry-run` when the destination and selection are correct. Watch progres
 | Automate a test or troubleshoot a failure | [Command reference](docs/CLI-REFERENCE.md) · [Troubleshooting](docs/CLI.md#troubleshooting) |
 | Explore the rest of Rill | [Features and limits](docs/FEATURES.md) · [Wiki](https://github.com/alby-raju/Rill/wiki) |
 
+## License
+
+Rill is free to use at home and at work. The [Rill Source-Available License](LICENSE) lets you inspect the source and make private changes. You can share unchanged official packages. Distributing modified or rebranded versions that include new Rill material requires written permission.
+
+The published **1.0.0** downloads above and earlier MIT material keep their MIT terms. See [licensing and dependencies](docs/DEPENDENCIES.md) for the exact boundary.
+
 ## Feedback and support
 
 **[Report a bug](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml)** · **[Request an enhancement](https://github.com/alby-raju/Rill/issues/new?template=feature_request.yml)** · [Ask a question](https://github.com/alby-raju/Rill/discussions/categories/q-a)
@@ -66,4 +76,4 @@ Issues are public. Use sample data and [report security vulnerabilities privatel
 
 ---
 
-[Support](SUPPORT.md) · [Security](SECURITY.md) · [Roadmap](ROADMAP.md) · [MIT license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.txt)
+[Support](SUPPORT.md) · [Security](SECURITY.md) · [Roadmap](ROADMAP.md) · [Rill license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.txt)

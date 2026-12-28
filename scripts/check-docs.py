@@ -2,6 +2,7 @@
 """Validate the compact MVP documentation and preserved acceptance checklist."""
 
 import csv
+import hashlib
 import re
 from pathlib import Path
 from urllib.parse import unquote
@@ -28,12 +29,24 @@ REQUIRED = [
 ]
 
 
+def check_license(contents):
+    terms, heading, legacy = contents.partition(b"MIT License\n")
+    if not terms.startswith(b"Rill Source-Available License 1.0\n") or (
+        b"cc7d536003906d3d6f2791dbcd1215cdb3e8413f" not in terms
+    ):
+        raise ValueError("Missing Rill license or its revision boundary")
+    # The published v1.0.0 notice must be carried forward verbatim.
+    if hashlib.sha256(heading + legacy).hexdigest() != (
+        "4fec4e95e82e7dbe7e93b3ce135ac1cbf816b649ff08672550215dd2809a549b"
+    ):
+        raise ValueError("Missing or altered historical MIT notice")
+
+
 def check():
     for name in REQUIRED:
         if not (ROOT / name).is_file():
             raise ValueError("Missing documentation input: " + name)
-    if not (ROOT / "LICENSE").read_text().startswith("MIT License\n"):
-        raise ValueError("Expected the owner-selected MIT license")
+    check_license((ROOT / "LICENSE").read_bytes())
     documents = [
         p
         for p in ROOT.rglob("*.md")

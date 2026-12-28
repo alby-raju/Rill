@@ -51,13 +51,22 @@ class RepositoryChecks(unittest.TestCase):
                         preview.capture(app, "selector-layout", [], expected)
             self.assertEqual(len(set(captures)), 3)
 
+    def test_license_check_requires_new_terms_and_complete_historical_grant(self):
+        checker = load("check-docs")
+        license_text = (checker.ROOT / "LICENSE").read_bytes()
+        checker.check_license(license_text)
+        original = license_text.index(b"MIT License\n")
+        for broken in (license_text[original:], license_text[:original], license_text[:-12]):
+            with self.assertRaises(ValueError):
+                checker.check_license(broken)
+
     def test_docs_check_excludes_installed_dependencies_but_still_checks_first_party_links(self):
         checker = load("check-docs")
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "docs").mkdir()
             shutil.copy2(checker.ROOT / "docs/CAPABILITIES.csv", root / "docs/CAPABILITIES.csv")
-            (root / "LICENSE").write_text("MIT License\n")
+            shutil.copy2(checker.ROOT / "LICENSE", root / "LICENSE")
             (root / "README.md").write_text("First-party documentation.\n")
             dependency = root / "scripts/conformance/node_modules/example"
             dependency.mkdir(parents=True)
