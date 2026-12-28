@@ -78,7 +78,7 @@ For model-assisted actions, use [Apple Intelligence](docs/ASK-RILL.md#use-apple-
 | Run several tests together | [Mac collection runner](docs/WORKBENCH-TOOLS.md#run-a-saved-collection) · [CLI file runs](docs/CLI.md#run-your-first-collection) |
 | Find out why a test failed | [Inspect a response](docs/WORKBENCH-TOOLS.md#inspect-and-transform-messages) · [Compare reports](docs/RUN-INVESTIGATION.md) |
 
-Browse [features and limits](docs/FEATURES.md), [Ask Rill examples](docs/ASK-RILL.md) or the [Wiki](https://github.com/alby-raju/Rill/wiki).
+Browse the [handbook](docs/README.md), [features and limits](docs/FEATURES.md) or [Ask Rill examples](docs/ASK-RILL.md).
 
 ## Use Terminal
 

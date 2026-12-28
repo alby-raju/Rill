@@ -94,7 +94,9 @@ Format only first-party code. Leave dependency checkouts and third-party license
 
 The test script starts local services that a bare `swift test` can skip. Cover success, failure, cancellation and resource limits where relevant. Protocol changes also need independent evidence from a real service. Record any manual checks still outstanding. See [testing and validation](docs/TESTING.md).
 
-For changes to the [handbook](docs/README.md), edit [Help.json](Sources/Rill/Resources/Help.json) and run `python3 scripts/handbook.py` before checking the docs. The Mac Help window and Ask Rill read the same topics. Include a short task description, numbered steps, a useful caution and links to related topics. Use only fictional names and values.
+Keep each walkthrough in one place. Link to it wherever readers need it.
+
+For changes to [handbook](docs/README.md) topics, edit [Help.json](Sources/Rill/Resources/Help.json) and run `python3 scripts/handbook.py` before checking the docs. The Mac Help window and Ask Rill read the same topics. Include a short task description, numbered steps, a useful caution and links to related topics. Use only fictional names and values.
 
 Update user guidance when behavior changes. Preserve the 122 original IDs and historical evidence in [the capability checklist](docs/CAPABILITIES.csv).
 

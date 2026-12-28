@@ -80,4 +80,4 @@ An API definition describes operations and response shapes. A linked contract ch
 
 ---
 
-[All topics](../README.md) · [Local Mocks](../wiki/Local-Mocks.md) · [Investigate a run](../RUN-INVESTIGATION.md)
+[All topics](../README.md) · [Local Mocks](../LOCAL-MOCKS.md) · [Investigate a run](../RUN-INVESTIGATION.md)

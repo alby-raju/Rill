@@ -146,8 +146,8 @@ To direct every step to one server, try “Run Checkout against https://staging.
 
 ## Try one request
 
-1. [Start a local health endpoint](wiki/Workbench-Quick-Start.md#create-a-local-api) and copy its address. Leave the mock running.
-2. Open a GET request to that address with `/health` appended. Choose **Test with AI**. It fills the empty message field with `Run my current request`. You can change that message before sending it.
+1. [Set up a local health check](WORKBENCH-TOOLS.md#set-up-a-mock-by-hand). Leave the mock running and the GET request open.
+2. Choose **Test with AI**. It fills the empty message field with `Run my current request`. You can change that message before sending it.
 3. Press **Return**. Check that the plan shows your local server and one request. Choose **Edit** to revise the message or **Approve & Run** to send the request.
 4. Expect **HTTP 200 × 1** and one pass. Ask “What does that status tell me?” Keep the mock running for a [load test](#repeat-a-test-and-read-the-results), or stop it in **Local Mocks**.
 

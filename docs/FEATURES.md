@@ -8,7 +8,7 @@ Start with the [step-by-step handbook](README.md). This page covers **Rill 1.1.0
 
 | Task | Where to start |
 | --- | --- |
-| Try a request with a passing check, then make it fail | [Send the sample from Home](wiki/Workbench-Quick-Start.md#try-the-sample). |
+| Try a request with a passing check, then make it fail | [Send the sample from Home](WORKBENCH-TOOLS.md#send-a-first-request). |
 | Find instructions without a model | Search [offline help](WORKBENCH-TOOLS.md#use-the-offline-guide) or [ask a how-to question](ASK-RILL.md#find-instructions-offline) and open the source topic. |
 | Start a new project | Ask Rill to [create a named workspace and collection](ASK-RILL.md#create-a-workspace-and-a-collection). Review each separately. |
 | Organize a library or test a group | [Rename and move requests](WORKBENCH-TOOLS.md#rename-and-organize-requests-in-110) or [review a collection run](ASK-RILL.md#run-a-saved-collection). |
@@ -18,7 +18,7 @@ Start with the [step-by-step handbook](README.md). This page covers **Rill 1.1.0
 
 | I want to… | Start here |
 | --- | --- |
-| Try Rill without a real API | [Create a local server and send a GET](wiki/Workbench-Quick-Start.md) |
+| Try Rill without a real API | [Create a local server and send a GET](WORKBENCH-TOOLS.md#set-up-a-mock-by-hand) |
 | Group requests and run them together | [Mac collection runner](WORKBENCH-TOOLS.md#run-a-saved-collection) |
 | Use different servers or sign in | [Environments](DESKTOP-EXCHANGE.md#variables-and-paths), [authentication](DESKTOP-EXCHANGE.md#add-authentication) and [certificate setup](DESKTOP-EXCHANGE.md#test-an-internal-https-server) |
 | Import another tool's requests | [Desktop exchange](DESKTOP-EXCHANGE.md) and [migration checks](PROJECT-REVIEW.md) |
@@ -87,7 +87,7 @@ Both support JSON or CSV data rows, process-only secrets, scoped private CAs and
 - **Reports** include redacted JSON, Markdown, JUnit, Allure and offline HTML. Allure needs a viewer. Empty, canceled or exhausted runs cannot pass. [Run investigation](RUN-INVESTIGATION.md) covers comparisons, CI annotations and explicit raw snapshots.
 - **Native hooks** use finite `json-operations-v1` operations for request edits, checks, branching, logging and values. Limits include 256 KiB of source, 16 nesting levels and 1,024 operations. Imported JavaScript stays disabled. See [script compatibility](COMPATIBILITY.md).
 - **API definitions** accept Swagger 2 and OpenAPI 3 JSON or YAML, local references, generated requests and previewed refresh. Rill does not automatically fetch external references. Schema checks cover selected types, required fields, properties, arrays, ranges, combinations and local references. Full dialect conformance remains unverified.
-- **Local Mocks** simulates responses, delays, failures and scenarios on this Mac. [Reuse mock projects](wiki/Local-Mocks.md) between the app and CLI. Review examples before sharing them. Header indicators and opt-in active probes cannot establish that a service is secure.
+- **Local Mocks** simulates responses, delays, failures and scenarios on this Mac. [Reuse mock projects](LOCAL-MOCKS.md) between the app and CLI. Review examples before sharing them. Header indicators and opt-in active probes cannot establish that a service is secure.
 - **Client examples** include cURL, HTTPie, Python, Node, Java, Go, Rust and C#. Review generated source and unsupported TLS or body combinations before using it.
 
 ## Live and broker protocols

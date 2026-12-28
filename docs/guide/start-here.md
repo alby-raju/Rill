@@ -84,4 +84,4 @@ Look for the sample on Home, a searchable offline guide, expanded Ask Rill actio
 
 ---
 
-[All topics](../README.md) · [Mac walkthrough](../wiki/Workbench-Quick-Start.md) · [Release notes](../../CHANGELOG.md)
+[All topics](../README.md) · [Mac walkthrough](../WORKBENCH-TOOLS.md#send-a-first-request) · [Release notes](../../CHANGELOG.md)
