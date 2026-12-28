@@ -1,45 +1,78 @@
 # Rill manual verification kit
 
-Use this kit to try Rill 1.1.0 on a Mac with Apple silicon running macOS 15 or later. The sample data, credentials and services are synthetic. You need Python 3 (`python3 --version`). The basic server and self-check need no extra packages, Docker or system trust changes.
+Test Rill on your Mac with a local API, four collections and a checklist. All examples use synthetic data and test credentials. To try just one request, follow the [Rill handbook](https://github.com/alby-raju/Rill/blob/main/docs/README.md) and use **Send sample request** on Home.
 
-For **CLI only**, start the server in step 1 and jump to [CLI examples](#cli-examples). For **manual app tests**, use a disposable workspace. Applying an import changes the selected workspace. Creating a named credential or importing a test identity can change your Keychain.
+| I want to… | Start here |
+| --- | --- |
+| Check the kit or an installed CLI automatically | [Quick self-check](#quick-self-check-separate-from-manual-acceptance) |
+| Try the Mac app | [Start the server](#start-the-local-server) and [import the sample workspace](#run-the-four-collections-in-the-mac-app) |
+| Run commands without importing anything in the app | [Start the server](#start-the-local-server) and [open a second Terminal window](#cli-examples) |
+| Check a specific feature | [Ask Rill](#try-ask-rill-with-the-local-server) · [Endpoints](#endpoint-directory) · [Editors](#bodies-editors-and-persistence) · [Imports](#importexport-definitions-and-negative-files) · [Sharing](#disposable-git-sharing-and-extensions) |
+| Test other protocols | [GraphQL and streams](#graphql-sse-and-websocket) · [Brokers](#mqtt-amqp-cloudevents) · [gRPC](#optional-grpc--real-http2-server) · [TLS](#optional-http-tlsmtls) |
+| Record manual results | [Checklist](CHECKLIST.csv) · [Reporting findings](#reporting-findings) |
 
 ## Start here
 
-1. Unzip `Rill-Verification-Kit.zip` in Downloads. Open Terminal and run the following commands.
+For Rill 1.1.0, use an Apple silicon Mac with macOS 15 or later and Python 3. The basic server and self-check need only the Python standard library.
 
-   ```sh
-   cd ~/Downloads/Rill-Verification-Kit
-   mkdir -p results
-   python3 server.py
-   ```
+Download `Rill-Verification-Kit.zip` from [GitHub Releases](https://github.com/alby-raju/Rill/releases/latest) and unzip it in Downloads. Open Terminal and run these commands. From the repository root, replace the first line with `cd verification`.
 
-   In a repository checkout, replace the first line with `cd verification`. Leave this Terminal window open. Startup must print **Rill verification kit ready**. If any port is occupied, startup fails and releases its other ports. All listeners bind to 127.0.0.1. Ctrl+C stops them.
-
-2. Open Rill. Choose **Workspace tools → Files and integrations → Import Rill Workspace** and select `materials/rill-workspace.json`. **Do not select Import HTTPie Desktop JSON, Postman, or command import for this native file.** Review the preview and apply. It contains 19 requests in four clearly named `Kit — …` collections. Existing requests should remain intact. Choose the imported **Verification local** environment so `{{base_url}}` resolves.
-3. Run **Kit — Smoke**: every request should pass. Run **Kit — Workflow** in saved order: session creation returns 201; extraction makes the next authenticated profile request pass. Sending the second request alone has no run-local token and should fail before sending.
-4. Reset retry state by sending **POST http://127.0.0.1:18990/reset** with body `{}`. Run **Kit — Retry** with **one retry**: attempt 1 returns 503, attempt 2 returns 200; the final run passes with one recovered retry.
-5. **Kit — Expected failures is supposed to fail.** It contains a wrong expected status, short timeout, missing authentication and oversized response. Test separately before trying continue-on-failure. A passing **check result** for these unchanged cases is a problem. HTTP 200 can still be correct for the intentional assertion failure: it expects 201, so its response check must fail. Use the failed-check status and **Review checks** to inspect this independently of the HTTP badge.
-6. Copy `CHECKLIST.csv` to `results/` and record pass/fail, Rill version, macOS/CPU and notes/screenshots. Close/reopen Rill and retest persistence. Synthetic fixtures exercise functionality; they do not establish full standards conformance or independent broker acceptance.
+```sh
+cd ~/Downloads/Rill-Verification-Kit
+python3 --version
+mkdir -p results
+```
 
 ### Quick self-check (separate from manual acceptance)
 
-Stop `server.py` first. The self-check owns the same ports and stops its services afterward. Choose the first command for the server alone or the second to include the app’s CLI.
+Stop `server.py` first. The self-check starts and stops its own services on ports 18990–18993. Choose **one** command from the [kit folder](#start-here).
+
+| Check | Command | Expected result |
+| --- | --- | --- |
+| Local services | `python3 verify.py` | One `PASS` line for the HTTP, GraphQL and SSE tests |
+| Local services and the installed CLI | `python3 verify.py --cli /Applications/Rill.app/Contents/Helpers/rill` | A second `PASS` line for runs, retries, imports, extensions and reports |
+
+For a standalone CLI, supply the full path to its extracted `bin/rill`. From a packaged checkout, use `../dist/Rill.app/Contents/Helpers/rill`. The CLI check uses a temporary workspace. You still need to test the app by hand and record results in your checklist.
+
+### Start the local server
+
+From the [kit folder](#start-here), run the following command and leave the window open.
 
 ```sh
-python3 verify.py
-python3 verify.py --cli /Applications/Rill.app/Contents/Helpers/rill
+python3 server.py
 ```
 
-Use the actual installation path. For the standalone ZIP, supply the full path to its extracted `bin/rill`. From a packaged checkout, use `../dist/Rill.app/Contents/Helpers/rill`. The optional CLI check writes only to a disposable temporary workspace. It does not validate the UI or automatically complete your checklist.
+Look for **Rill verification kit ready** and four addresses on `127.0.0.1`. If a port is busy, startup fails and releases the other ports. Press **Control-C** to stop all four services when finished.
+
+For Terminal only, skip to [CLI examples](#cli-examples). For the app, continue below.
+
+### Run the four collections in the Mac app
+
+1. Use a disposable workspace. Importing changes the selected workspace. Creating a named credential or importing a test identity can also change your Keychain.
+2. Choose **Workspace tools → Files and integrations → Import Rill Workspace**. Select `materials/rill-workspace.json`. Review the preview for **19 requests in four collections**, then apply. Confirm existing requests remain intact.
+3. Select **Verification local**. Check that `{{base_url}}` resolves to `http://127.0.0.1:18990`.
+4. Open **Workspace tools → Sessions and testing → Collection Runner**. On the **Collection** tab, select one named collection at a time and choose **Run selected targets**.
+
+| Collection | How to run it | What to expect |
+| --- | --- | --- |
+| Kit — Smoke | Run all 12 requests. | All 12 pass. |
+| Kit — Workflow | Keep the two requests in saved order. | `POST /session` returns 201. The second request uses the extracted token and returns 200. On its own, it should fail before sending. |
+| Kit — Retry | Send `POST http://127.0.0.1:18990/reset` with body `{}` first. Set **Retries** to `1`. | The first attempt returns 503. The second returns 200 and the run reports one recovered retry. |
+| Kit — Expected failures | Reset **Retries** to `0`. Try each request separately, then turn off **Stop on failure** to run the group. | All four should fail. Expect a status mismatch, a timeout, a 401 and a response over the size limit. |
+
+Open **Intentional assertion failure** in the request editor and choose **Send**. The server returns **200** but the check expects **201**. Choose **Review checks** to see why the check failed. Close and reopen Rill to check persistence, then [record your results](#reporting-findings).
 
 ### If import says “Expected a bounded HTTPie Desktop 1.0.0 JSON …”
 
-The HTTPie Desktop importer was selected for a different file format. For the kit workspace use **Workspace tools → Files and integrations → Import Rill Workspace**. Select `materials/rill-workspace.json` and apply the preview, then select **Verification local**. Importer validation errors occur before incoming changes are applied. The welcome screen's **Import request** action is for commands/HAR, not native workspaces.
+You selected the HTTPie Desktop importer. It rejects the file before applying changes. Return to [Import Rill Workspace](#run-the-four-collections-in-the-mac-app). **Import request** on Home opens the cURL, HTTPie command and HAR importer.
 
 ## Try Ask Rill with the local server
 
-Leave `server.py` running. These optional checks require [Ask Rill setup](https://github.com/alby-raju/Rill/blob/main/docs/ASK-RILL.md). Use synthetic chat and request data only.
+Keep `server.py` running for the request tests. Use synthetic chat and request data only.
+
+### Check the built-in guide without a model
+
+Press **⇧⌘J**, choose **New chat** and ask “How do I create a workspace?” Choose **Read in Rill Help** and compare the instructions. Check that the active workspace stays the same. For the conversation and request tests below, set up [Apple Intelligence](https://github.com/alby-raju/Rill/blob/main/docs/ASK-RILL.md#use-apple-intelligence) or [IBM Bob](https://github.com/alby-raju/Rill/blob/main/docs/ASK-RILL.md#connect-ibm-bob).
 
 ### Settings and provider choice
 
@@ -72,13 +105,13 @@ Choose **New chat**, then **Test with AI** on the open GET request. Expect `Run 
 
 ## Endpoint directory
 
-Main base URL: **http://127.0.0.1:18990**.
+Use `http://127.0.0.1:18990` as the base URL while the [kit server](#start-the-local-server) is running.
 
 | Method and path | What to verify | Expected result |
 |---|---|---|
 | GET `/health` | Basic connectivity | 200, `ok: true` |
 | GET `/json` | JSON tree/pretty/raw, checks, search/copy | 200; id 42, two items, Unicode |
-| Any supported HTTP method `/echo?tag=one&tag=two&empty=` | Repeated query, enabled headers, URL encoding | Returns method, query arrays, headers, body text/base64/byte count |
+| GET `/echo?tag=one&tag=two&empty=` | Repeated query, enabled headers, URL encoding | Returns method, query arrays, headers, body text/base64/byte count |
 | POST `/echo` | Raw JSON, form, multipart and binary bodies | Inspect exact body/base64 and Content-Type; server doesn't parse multipart into fields |
 | POST `/session` | Start chained workflow | 201; token `rill-demo-token`, user id `user-42` |
 | GET `/profile` | Extraction/substitution | 200 with `Authorization: Bearer rill-demo-token`; 401 without |
@@ -97,29 +130,44 @@ Main base URL: **http://127.0.0.1:18990**.
 | GET `/redirect` | Explicit redirect policy | Native HTTP follows this same-origin redirect to `/json` (200); inspect the effective URL. Cross-origin redirects are refused; generated clients conservatively disable redirects. |
 | GET `/unknown` | Error inspection | 404 JSON |
 
-All credentials above are deliberately public dummy strings. Auth requests in the supplied collection use literal headers to stay portable. **To verify the actual auth UX**, duplicate those requests, remove the explicit Authorization/X-API-Key header and configure the corresponding Auth controls. Test correct, incorrect and missing credentials. Use a uniquely named demo Keychain secret if testing reusable profiles; delete it yourself afterward.
+All credentials above are public test values. The supplied requests use literal headers. To test the **Auth** controls, duplicate those requests, remove the explicit `Authorization` or `X-API-Key` header and configure authentication in the app. Test correct, incorrect and missing credentials. For reusable profiles, create a uniquely named test secret and delete it from Keychain afterward.
 
 For OAuth client-credentials UI testing use token endpoint `http://127.0.0.1:18990/oauth/token`, client ID `rill` and a demo named secret containing `demo-password`. Browser PKCE is not provided by this kit and still needs a separate provider.
 
 ## Bodies, editors and persistence
 
-- Close all tabs. Check that the home screen fills the main pane, **Library** reopens the workspace, and **Browse all** opens the tools list. Verify the keyboard shortcuts for Find Request and Ask Rill with no tabs open.
+### Navigation and responses
+
+- With the kit imported, close all tabs. On Home, **Open Library** should show your saved requests and **Browse all tools** should open the tools list. Check **⌘K** for Find Request and **⇧⌘J** for Ask Rill with no tabs open.
 - Paste the local server URL with a port and repeated query fields. Compare the host, port, path and parameters in light and dark mode. Use ⌘L, edit a query value, undo it, then compare the actual request with the preview. Repeat in stacked and side-by-side layouts.
 - Send a request, select **Headers** on its response, switch to another request and return. Confirm **Body** opens. Select **Headers** again and resend. Confirm the new body appears and the divider stays put.
 
-- POST `/echo`, raw JSON: paste `materials/payload.json`, format, search, wrap, zoom, undo and send. Check Unicode and exact body bytes.
-- Form fields: `name=Rill demo`, `tag=one`, `tag=two`, plus a disabled field. Echo must show form Content-Type and only enabled values.
-- Multipart: add a text field and select `uploads/sample.txt` plus `uploads/sample.bin` through Rill's file picker. Inspect boundary/content-disposition and body size in the echo. Files are not automatically attached by import.
-- Binary: select `uploads/sample.bin`; echoed `bodyBytes` must be **1024**. Rename/change the file after selecting it; Rill must require reselection instead of silently sending different content.
-- XML: use `uploads/sample.xml`; choose application/xml.
-- Schema: `payload.schema.json` accepts `payload.json` and rejects `payload-invalid-schema.json` (wrong name type/negative quantity). For response validation use a schema matching `/json`, or import the OpenAPI definition.
-- Hooks: paste the contents of `pre-hook.json` / `post-hook.json` into the corresponding hook editor and enable explicitly. The pre-hook adds an `X-Request-ID` UUID. These files are Rill JSON operations, not JavaScript or Postman SDK scripts.
+### Request bodies and checks
+
+Send each body to `POST /echo` and compare the returned fields to your input.
+
+| Body | Try this | Check the reply |
+| --- | --- | --- |
+| Raw JSON | Paste `materials/payload.json`. Format, search, wrap, zoom and undo. | Compare Unicode and exact body bytes. |
+| Form | Enter `name=Rill demo`, `tag=one`, `tag=two` and a disabled field. | Look for the form content type and only the enabled fields. |
+| Multipart | Add a text field, then select `uploads/sample.txt` and `uploads/sample.bin` in the file picker. Importing leaves files unattached. | Inspect the boundary, content disposition and body size. |
+| Binary | Select `uploads/sample.bin`. Repeat with a copy that you rename or change after selection. | Expect `bodyBytes` to be `1024`. Rill should require reselection for a changed file. |
+| XML | Use `uploads/sample.xml` and select `application/xml`. | Check the echoed `Content-Type` and XML. |
+
+In `materials/`, check that `payload.schema.json` accepts `payload.json` and rejects `payload-invalid-schema.json` (wrong name type and negative quantity). For response validation use a schema matching `/json`, or import the OpenAPI definition.
+
+To test native hooks, paste `materials/pre-hook.json` and `materials/post-hook.json` into the corresponding editors and enable them explicitly. The pre-hook adds an `X-Request-ID` UUID. Both files contain Rill JSON operations.
+
+### Saving and recovery
+
 - Create a blank request, close its tab immediately and confirm the request remains in the workspace. Reopen it, change a header and quit immediately. Relaunch and check the header. Successful saves should require no confirmation on close or quit. Verify ordering, search, resize, appearance and keyboard navigation after restart.
-- Right-click a request tab or use the Request menu for **Close All Tabs**, **Close Tabs to the Left** and **Close Tabs to the Right**. Left and right are relative to the clicked tab. The Request menu uses the active tab. Edit multiple requests, including a pinned one. Explicit bulk close should include pinned tabs, keep the latest changes and leave saved requests intact. **Reopen Closed Tab** retains the last 20 tabs.
+- Right-click a request tab or choose **Request → Tabs** for **Close All Tabs**, **Close Tabs to the Left** and **Close Tabs to the Right**. Left and right are relative to the clicked tab. The Request menu uses the active tab. Edit multiple requests, including a pinned one. Explicit bulk close should include pinned tabs, keep the latest changes and leave saved requests intact. **Reopen Closed Tab** retains the last 20 tabs.
 - If a save fails, verify that **Save failed** is visible and the edits remain available. Resolve a temporary storage error and choose **Retry saving**. Check the result after relaunch. A competing revision must block an overwrite.
 - Use disposable data for deletion and backup restoration. Check that cancelling import or restore leaves existing requests intact. When opening a workspace containing legacy draft checkpoints, verify the recovery review and confirm that conflicting recovered edits become separate copies.
 
 ## Import/export, definitions and negative files
+
+Find these files in `materials/`. For API definitions, open **Workspace tools → Sessions and testing → API Definitions and Tools**.
 
 | File | How to use | Expected |
 |---|---|---|
@@ -133,13 +181,13 @@ For OAuth client-credentials UI testing use token endpoint `http://127.0.0.1:189
 | `openapi-updated.json` | Refresh the same source using replacement contents/location | Adds POST /echo; existing unchanged operations retain IDs/local edits |
 | `invalid-json.json` | Native import/JSON editor | Clear rejection; existing workspace unchanged |
 | `invalid-duplicate-ids.json` | Native import | Duplicate identity rejection; existing workspace unchanged |
-| `mock-routes.json` | Mock tool route import / CLI --routes | GET /demo returns mocked=true; POST /orders returns 201/id42 |
+| `mock-routes.json` | Paste the route array into **Local Mocks → JSON** and choose **Apply JSON**, or use `rill mock-serve --routes`. | GET `/demo` returns `{"mocked":true}`. POST `/orders` returns 201 with ID 42. |
 
 Export the sample requests to each supported format, then import into a separate empty workspace. Compare enabled fields, bodies, auth policy, Unicode and grouping; read every omission warning. Back up before testing restore. Backup/restore and malformed-file tests should never overwrite the original on failure. No hostile executable or foreign script is included.
 
 ## GraphQL, SSE and WebSocket
 
-These run on **port 18991**, not the main API port.
+Use **port 18991** for these tests. The query and variables files are in `materials/`.
 
 | Tool | Endpoint / input | Expected |
 |---|---|---|
@@ -152,11 +200,11 @@ These run on **port 18991**, not the main API port.
 | SSE | `http://127.0.0.1:18991/sse` | Named update event, Unicode, persistent/reset IDs, multi-line data |
 | SSE negatives | `/sse-bad`, `/sse-stall` | MIME rejection; cancel a stalled stream |
 
-The GraphQL fixture is a synthetic protocol responder, **not a general GraphQL execution engine**. Its schema/query behavior intentionally exercises Rill's plumbing rather than GraphQL business logic. Stream payloads are synthetic and may be displayed safely.
+The GraphQL service returns synthetic replies to test how Rill handles protocol messages. Check application-specific queries against an independent GraphQL service.
 
 ## MQTT, AMQP, CloudEvents
 
-These are **wire-level fixtures, not production brokers**. They test local controls, frame handling and timelines; persistence, cluster behavior, independent interoperability and real TLS/auth must still be checked separately.
+These local services exercise controls, frame handling and timelines. Test persistence, cluster behavior, interoperability, TLS and authentication separately with real brokers.
 
 - MQTT: `mqtt://127.0.0.1:18992`, version 3.1.1 or 5. Subscribe and publish on `rill/demo` **in the same connection**. Test QoS0/1/2, retained flag and payload `{"hello":"Rill"}`. `reject/#` is an intentional subscription rejection. WS transport: `ws://127.0.0.1:18991/mqtt`.
 - AMQP: `amqp://127.0.0.1:18993`, vhost `/`, username/password `demo`/`demo`, existing queue **existing**, default exchange. Subscribe then publish in the same session. Queue **missing** must fail; a credential containing `reject` deliberately fails authentication. No queue creation occurs.
@@ -232,7 +280,7 @@ In the app, create a custom-trust profile using `results/tls/ca.der` or `ca.pem`
 
 ## CLI examples
 
-Use [the CLI setup guide](https://github.com/alby-raju/Rill/blob/main/docs/CLI.md#installation-and-discovery) to make `rill` available, or replace `rill` with the full path to `/Applications/Rill.app/Contents/Helpers/rill` or the extracted standalone `bin/rill`. Keep `server.py` running in the first window. Open a second Terminal in the same kit folder. The examples explicitly select kit files and need no desktop import.
+[Install the CLI](https://github.com/alby-raju/Rill/blob/main/docs/CLI.md#installation-and-discovery), or replace `rill` with `/Applications/Rill.app/Contents/Helpers/rill` or the full path to the extracted standalone `bin/rill`. Keep [the kit server](#start-the-local-server) running in the first window. Open a second Terminal in the [same kit folder](#start-here). Run the examples in order so the shell keeps the `api` variable. They use kit files directly and need no desktop import.
 
 ### Send a request and test authentication
 
@@ -270,7 +318,7 @@ Expect one passing request followed by three passing requests. Open `results/smo
 
 ### Run saved requests from the supplied workspace
 
-Use this workspace for the following commands. The reset request clears the local retry counter.
+Run the smoke and workflow collections, then clear the server’s retry counter before testing recovery. Expect three passing runs. The last one should recover after a single retry.
 
 ```sh
 rill list --workspace materials/rill-workspace.json
@@ -278,11 +326,22 @@ rill run-collection 'Kit — Smoke' --workspace materials/rill-workspace.json --
 rill run-collection 'Kit — Workflow' --workspace materials/rill-workspace.json --detail
 curl -X POST http://127.0.0.1:18990/reset -d '{}'
 rill run-collection 'Kit — Retry' --workspace materials/rill-workspace.json --retries 1 --detail
+```
+
+Next, check that a failed assertion produces exit code **4**. The server returns 200, while the saved request expects 201.
+
+```sh
 rill run-request 'Intentional assertion failure' --workspace materials/rill-workspace.json --detail
+echo $?
+```
+
+Finally, send 20 health requests with up to two in flight at a time.
+
+```sh
 rill perf Health --workspace materials/rill-workspace.json --count 20 --concurrency 2 --detail
 ```
 
-The intentional assertion failure should exit 4. Check with `echo $?` immediately after the command. Timeouts, transport errors and response limits exit 3, usage errors exit 2, Ctrl+C exits 130 and successful runs exit 0. Add `--report results/run.json`, `--report results/run.xml --report-format junit`, `--report results/run.md --report-format markdown`, `--allure results/allure` or `--json` to a saved test run as needed. Output files refuse overwrite unless explicit.
+See [run exit codes](https://github.com/alby-raju/Rill/blob/main/docs/CLI.md#terminal-run-experience) for other outcomes. To save a [run report](https://github.com/alby-raju/Rill/blob/main/docs/RUN-INVESTIGATION.md), add `--report results/run.json`, `--report results/run.xml --report-format junit`, `--report results/run.md --report-format markdown` or `--allure results/allure` to a saved collection run. Use a fresh output path. For JSON in Terminal, add `--json`.
 
 `rill mock-serve --routes materials/mock-routes.json --port 18995` starts a separate mock endpoint. It stops with Ctrl+C.
 
@@ -296,6 +355,8 @@ Select `materials/plugins` as the extension root. The `rill-kit` extension offer
 
 ## Reporting findings
 
-Record the request name, steps, expected and actual results, app version, macOS version, CPU, screenshot or redacted report and whether the issue survives restart. Use CHECKLIST.csv as a template. **Nothing is pre-marked passed.** Fresh-machine, real-provider, format conformance and accessibility checks require separate evidence.
+Copy [CHECKLIST.csv](CHECKLIST.csv) to `results/` before recording results. For each check, record the request name, steps, expected and actual results, app version, macOS version, chip and whether the issue survives a restart. Include a screenshot with synthetic data or a redacted report. Follow the [reporting guide](https://github.com/alby-raju/Rill/blob/main/SUPPORT.md) before sharing anything publicly.
+
+**Nothing is pre-marked passed.** Fresh-machine, real-provider, format conformance and accessibility checks require separate evidence.
 
 For [release verification](https://github.com/alby-raju/Rill/blob/main/docs/RELEASE.md), record the revision and SHA-256 digests of the app disk image and standalone CLI ZIP. Check the downloaded files against `SHA256SUMS`. Test both the installed app and the extracted CLI, including their bundled resources. Keep **A18** open until the Developer ID signed, notarized release artifacts pass Gatekeeper and upgrades preserve Keychain access on Apple silicon. Ad hoc CI builds cannot establish that result.

@@ -1,18 +1,10 @@
 <!-- Generated from Sources/Rill/Resources/Help.json by scripts/handbook.py -->
 
-[← Rill handbook](../README.md)
-
 # Help and support
 
-<details>
-<summary>Browse all 4 topics in this chapter</summary>
+[← Handbook](../README.md) · [Support](../../SUPPORT.md) · [Security](../../SECURITY.md) · [License](../../LICENSE)
 
-- [Use the keyboard and appearance settings](help-and-support.md#use-the-keyboard-and-appearance-settings)
-- [Check your version and updates](help-and-support.md#check-your-version-and-updates)
-- [Read the license and notices](help-and-support.md#read-the-license-and-notices)
-- [Contact & feedback](help-and-support.md#contact--feedback)
-
-</details>
+[Shortcuts](help-and-support.md#use-the-keyboard-and-appearance-settings) · [Updates](help-and-support.md#check-your-version-and-updates) · [License](help-and-support.md#read-the-license-and-notices) · [Contact and feedback](help-and-support.md#contact--feedback)
 
 ## Use the keyboard and appearance settings
 
@@ -34,7 +26,7 @@ Use Tab and Shift-Tab to move between controls. Rill follows the system appearan
 
 Use the version and build together when reporting a problem. Local development builds and official signed downloads may display the same version.
 
-[Official releases and checksums](https://github.com/alby-raju/Rill/releases)
+[Official releases and checksums](https://github.com/alby-raju/Rill/releases) · [Verify a download](../RELEASE.md#verify-a-download)
 
 1. Choose Rill → **About Rill** or Rill → **Copy Rill version**.
 2. In Terminal, run `rill --version` to check the CLI on your path.
@@ -83,4 +75,4 @@ Choose a GitHub form for bugs, suggestions or a request to talk privately. You c
 
 ---
 
-[All topics](../README.md) · [Support](../../SUPPORT.md) · [Security](../../SECURITY.md) · [License](../../LICENSE)
+[Back to chapter links](#help-and-support) · [All topics](../README.md)

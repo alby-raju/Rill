@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Validate the compact MVP documentation and preserved acceptance checklist."""
+"""Check handbook navigation, local documentation, screenshots and the acceptance checklist."""
 
 import csv
 import hashlib
@@ -44,6 +44,46 @@ def check_license(contents):
         raise ValueError("Missing or altered historical MIT notice")
 
 
+def markdown_anchors(text):
+    """IDs for the ATX headings and explicit anchors used in the repository guides."""
+    headings = set()
+    for title in re.findall(r"^#{1,6} +(.+)$", text, re.MULTILINE):
+        title = re.sub(r"<[^>]*>", "", title.strip())
+        base = re.sub(r"[^\w -]", "", title.lower()).replace(" ", "-")
+        name = base
+        index = 0
+        while name in headings:
+            index += 1
+            name = f"{base}-{index}"
+        headings.add(name)
+    headings.update(re.findall(r'<a (?:id|name)="([^"]+)"', text))
+    return headings
+
+
+def check_links(documents):
+    texts = {
+        p.resolve(): re.sub(r"```.*?```", "", p.read_text(), flags=re.DOTALL) for p in documents
+    }
+    anchors = {p: markdown_anchors(text) for p, text in texts.items()}
+    links = 0
+    for document, text in texts.items():
+        targets = re.findall(r"!?\[[^\]]*\]\(([^)]+)\)", text)
+        # GitHub's light/dark pictures use HTML instead of Markdown image links.
+        targets.extend(re.findall(r'<(?:img|source)\b[^>]*?\bsrc(?:set)?="([^"]+)"', text))
+        for target in targets:
+            target = target.strip().strip("<>")
+            if target.startswith(("https://", "http://", "mailto:")):
+                continue
+            name, _, fragment = target.partition("#")
+            path = (document.parent / unquote(name)).resolve() if name else document
+            if not path.exists() or (
+                fragment and path in anchors and unquote(fragment) not in anchors[path]
+            ):
+                raise ValueError(f"Broken link in {document.relative_to(ROOT.resolve())}: {target}")
+            links += 1
+    return links
+
+
 def check():
     for name in REQUIRED:
         if not (ROOT / name).is_file():
@@ -57,18 +97,7 @@ def check():
             for part in p.relative_to(ROOT).parts
         )
     ]
-    links = 0
-    for document in documents:
-        text = re.sub(r"```.*?```", "", document.read_text(), flags=re.DOTALL)
-        for target in re.findall(r"!?\[[^\]]*\]\(([^)]+)\)", text):
-            target = target.strip().strip("<>")
-            if target.startswith(("https://", "http://", "mailto:", "#")):
-                continue
-            target = unquote(target.split("#", 1)[0])
-            path = document.parent / target
-            if not path.exists():
-                raise ValueError(f"Broken link in {document.relative_to(ROOT)}: {target}")
-            links += 1
+    links = check_links(documents)
     with (ROOT / "docs/CAPABILITIES.csv").open(newline="") as stream:
         reader = csv.DictReader(stream)
         if reader.fieldnames != ["id", "area", "status", "capability", "acceptance", "evidence"]:

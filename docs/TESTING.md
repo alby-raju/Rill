@@ -206,7 +206,7 @@ Run [Verify signed Mac app and CLI](../.github/workflows/verify-stable.yml) on t
 
 The workflow checks both digests before use. On a fresh Apple silicon runner it verifies the DMG and app signatures, notarization, Gatekeeper assessments and source commit. It launches a relocated copy and exercises the signed CLI with mutual TLS. Only the download step receives the token. Compare the reported revision and archive digest with the signing records. A failed download or skipped job leaves the release unverified.
 
-To test the draft locally on Apple silicon, quit Rill and place the trusted ZIP, `.zip.sha256` and `.provenance.json` files in `dist/stable/v1.1.0/`. From the release checkout, use the reviewed commit and Apple team ID to repeat the 600-request mTLS check on the final archive.
+To test a draft locally on Apple silicon, quit Rill and place the trusted ZIP, `.zip.sha256` and `.provenance.json` files in `dist/stable/$TAG/`. The example below uses the filenames from the published 1.1.0 release. For a new draft, substitute its version and tag throughout. From the release checkout, use the reviewed commit and Apple team ID to repeat the 600-request mTLS check on the final archive.
 
 ```sh
 archive="RillCLI-1.1.0-arm64"
@@ -268,9 +268,38 @@ use disposable data and do not start connections or send requests.
 
 After packaging, run `bash scripts/render-ui-previews.sh --selectors` to check keyboard focus and dismissal. The selector and tab checks launch a disposable Debug app through Launch Services. Each case has 90 seconds to produce a new snapshot and the expected interaction log. A previous capture cannot satisfy a new check.
 
-Run `bash scripts/render-ui-previews.sh --services` to refresh the chat, settings, account, suggestion and environment screenshots using only the synthetic app window. A local WindowServer is required. The actual app renders isolated synthetic light/dark, compact/wide, welcome/loading/body/auth/workflow/response states into ignored `dist/ui-review`. The 100-tab diagnostics check bulk-close stability and one native menu build while 30 store updates occur during active menu tracking. Debug arguments are excluded from release builds. The expanded/collapsed collection captures also check the sidebar disclosure presentation. Layout/environment selector captures use compact and wide windows at minimum requested height, assert the panel stays inside the window with bounded height, and verify native Escape and click-away dismissal. The layout test selects each persisted value. The environment test checks initial search focus, ambiguous Return and unique-match Return. Additional DEBUG-only opaque/reduced-motion selector states exercise the accessibility fallback without changing system preferences; animated dismissal waits are bounded until the panel is removed. View-only bitmap captures cannot reproduce WindowServer glass/material compositing and may contain transparent regions or omit composited content. Use the opaque accessibility states for raster contrast/layout inspection and the live native states for interaction/containment checks; inspect glass appearance in the running app. These captures are not a substitute for VoiceOver, input/focus or owner acceptance. Run `bash scripts/render-ui-previews.sh --screenshots` to refresh the two tracked README screenshots from the current app build.
+Run `bash scripts/render-ui-previews.sh --services` to refresh the chat, settings, account, suggestion and environment screenshots using only the synthetic app window. A local WindowServer is required. The actual app renders isolated synthetic light/dark, compact/wide, welcome/loading/body/auth/workflow/response states into ignored `dist/ui-review`. The 100-tab diagnostics check bulk-close stability and one native menu build while 30 store updates occur during active menu tracking. Debug arguments are excluded from release builds. The expanded/collapsed collection captures also check the sidebar disclosure presentation. Layout/environment selector captures use compact and wide windows at minimum requested height, assert the panel stays inside the window with bounded height, and verify native Escape and click-away dismissal. The layout test selects each persisted value. The environment test checks initial search focus, ambiguous Return and unique-match Return. Additional DEBUG-only opaque/reduced-motion selector states exercise the accessibility fallback without changing system preferences; animated dismissal waits are bounded until the panel is removed. View-only bitmap captures cannot reproduce WindowServer glass/material compositing and may contain transparent regions or omit composited content. Use the opaque accessibility states for raster contrast/layout inspection and the live native states for interaction/containment checks; inspect glass appearance in the running app. These captures are not a substitute for VoiceOver, input/focus or owner acceptance. Run `bash scripts/render-ui-previews.sh --screenshots` to refresh the Workbench and light Home images. See [the documentation screenshots](#documentation-screenshots) for the other views.
 
 The Close All interaction fix was retested successfully by the owner in installed 0.3.3. Its live sample traced the stall to repeated active context-menu rebuilding, not the ~1–2 ms tab-state operation. Raw process samples remain private and are not release assets. Detailed historical evidence is linked from the performance PR and capability checklist.
+
+### Documentation screenshots
+
+Use the Debug app’s built-in previews with sample data. Capture just the app window. A real workspace can expose private requests, URLs and credentials. From the repository root, try this on a Mac with an active desktop.
+
+```sh
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+swift build --product Rill
+app="$(swift build --show-bin-path)/Rill"
+mkdir -p dist/ui-review
+"$app" --ui-state welcome-demo --ui-appearance light --ui-width 1050 --ui-height 700 \
+  --ui-window-preview yes --ui-snapshot "$PWD/dist/ui-review/sample-passing-light.png"
+```
+
+Choose the state that shows the decision or result. Use the same window size for images readers will compare.
+
+| Task | Preview state | Appearance and size |
+| --- | --- | --- |
+| Find the first request | `empty` | Light and dark, 1050 × 700 |
+| Return to the sample | `welcome-returning` | Light, 1050 × 700 |
+| Compare checks | `welcome-demo` and `welcome-failure` | Light pass and dark failure, 1050 × 700 |
+| Review a Postman import or locate the GraphQL toggle | `import-review` or `graphql` | Dark, 1050 × 750 |
+| Find a tool | `workspace-tools` | Light, 1050 × 780 |
+| Edit a mock route | `mock-routes` | Dark, 1080 × 795 |
+| Select a collection to run | `runner` | Light, 1080 × 790 |
+| Review a collection in chat | `collection-review` | Light, 1050 × 740 |
+| Search offline Help | `offline-help` | Light and dark, 1050 × 790 |
+
+Inspect the capture at reading size. Check names, controls, counts and expected results against the surrounding steps. Copy only the reviewed PNG into `docs/images/`. Keep light and dark versions of the same view aligned. For generated chapters, update the image caption and alternative text in [the handbook generator](../scripts/handbook.py), regenerate and run `python3 scripts/check-docs.py`.
 
 ### Independent local brokers
 

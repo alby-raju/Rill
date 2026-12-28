@@ -1,25 +1,10 @@
 <!-- Generated from Sources/Rill/Resources/Help.json by scripts/handbook.py -->
 
-[← Rill handbook](../README.md)
-
 # Send and inspect
 
-<details>
-<summary>Browse all 11 topics in this chapter</summary>
+[← Handbook](../README.md) · [Request editor](../WORKBENCH-TOOLS.md) · [Authentication and certificates](../DESKTOP-EXCHANGE.md)
 
-- [Build and send a request](send-and-inspect.md#build-and-send-a-request)
-- [Add a header](send-and-inspect.md#add-a-header)
-- [Send a JSON body](send-and-inspect.md#send-a-json-body)
-- [Add a check or capture a value](send-and-inspect.md#add-a-check-or-capture-a-value)
-- [Set up environment variables](send-and-inspect.md#set-up-environment-variables)
-- [Use a token or authentication profile](send-and-inspect.md#use-a-token-or-authentication-profile)
-- [Set up OAuth](send-and-inspect.md#set-up-oauth)
-- [Fix certificate and mutual TLS errors](send-and-inspect.md#fix-certificate-and-mutual-tls-errors)
-- [Read and search a response](send-and-inspect.md#read-and-search-a-response)
-- [Compare earlier responses](send-and-inspect.md#compare-earlier-responses)
-- [Inspect cookies](send-and-inspect.md#inspect-cookies)
-
-</details>
+[Build a request](send-and-inspect.md#build-and-send-a-request) · [Headers](send-and-inspect.md#add-a-header) · [JSON](send-and-inspect.md#send-a-json-body) · [Checks and captures](send-and-inspect.md#add-a-check-or-capture-a-value) · [Variables](send-and-inspect.md#set-up-environment-variables) · [Authentication](send-and-inspect.md#use-a-token-or-authentication-profile) · [OAuth](send-and-inspect.md#set-up-oauth) · [Certificates](send-and-inspect.md#fix-certificate-and-mutual-tls-errors) · [Responses](send-and-inspect.md#read-and-search-a-response) · [Compare replies](send-and-inspect.md#compare-earlier-responses) · [Cookies](send-and-inspect.md#inspect-cookies)
 
 ## Build and send a request
 
@@ -32,6 +17,13 @@ A request tells a server what to do. Its method selects the operation, its URL p
 
 > [!NOTE]
 > Preview masks sensitive fields and defers file reads. GET and HEAD with a body can fail on some servers. Reselect an upload if its file changes.
+
+<details>
+<summary>Screenshot · Choose a template or a blank request</summary>
+
+[![New request offers REST, JSON, bearer token and GraphQL templates and a Blank request button.](../images/request-templates-dark.png)](../images/request-templates-dark.png)
+
+</details>
 
 **Try in Ask Rill**　“How do I add a status check?”
 
@@ -75,11 +67,18 @@ A check compares the reply with a rule. A capture saves a response value for a l
 
 1. Open a request and set an expected status in **Checks**. For the sample use 200.
 2. **Send** again. Compare the actual and expected values on the response side.
-3. In **Workflow**, review suggested assertions or captures. For a reply with an ok field, use `$.ok` and a variable such as isHealthy.
+3. In **Workflow**, review the suggested rules. For the Home sample, capture `$.status` as healthStatus. For the manual mock with an ok field, use `$.ok`.
 4. Add the rule and run the workflow again to verify it.
 
 > [!NOTE]
 > Rill’s finite native hooks start disabled on import. They cannot execute arbitrary JavaScript. Values extracted during a run stay in that workflow.
+
+<details>
+<summary>Screenshot · Compare expected and actual status</summary>
+
+[![The sample expects 200. The response confirms HTTP 200 and one passing check.](../images/sample-passing-light.png)](../images/sample-passing-light.png)
+
+</details>
 
 **Try in Ask Rill**　“How do I run a collection?”
 
@@ -89,15 +88,20 @@ A check compares the reply with a rule. A capture saves a response value for a l
 
 An environment gives names to values that can change between servers. Change a base address once and reuse it across requests.
 
-![Environment editor with variable names and values](../images/environment-editor.png)
-
-1. Open **Workspace tools** → Request setup → Environments. Choose **New environment** and name it Local.
-2. Add a variable named base. Paste the mock server address without a trailing slash and choose Done.
-3. Select Local and set the request URL to `{{base}}/health`. Verify the destination in **Preview**.
+1. Open **Workspace tools** → Request setup → Environments. Choose **New environment** and name it Local development.
+2. Add a variable named `base_url`. Paste the mock server address without a trailing slash and choose Done.
+3. Select Local development and set the request URL to `{{base_url}}/health`. Verify the destination in **Preview**.
 4. Use All variables… to inspect overrides or rename a variable. No environment leaves out environment variables.
 
 > [!NOTE]
 > A missing value or circular reference can block sending. Masking hides text on screen but ordinary values can still be stored in plain text.
+
+<details>
+<summary>Screenshot · Check which environment is active</summary>
+
+[![Local development is active and defines base_url and api_version.](../images/environment-editor.png)](../images/environment-editor.png)
+
+</details>
 
 **Try in Ask Rill**　“Create an environment called Local”
 
@@ -201,4 +205,4 @@ Workbench automatically reuses matching cookies during the current session.
 
 ---
 
-[All topics](../README.md) · [Request editor](../WORKBENCH-TOOLS.md) · [Authentication and certificates](../DESKTOP-EXCHANGE.md)
+[Back to chapter links](#send-and-inspect) · [All topics](../README.md)

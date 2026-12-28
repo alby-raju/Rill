@@ -5,14 +5,14 @@
     "icon": "paperplane",
     "title": "Send your first request",
     "keywords": "sample demo local health check beginner first request getting started tutorial quick start 200 201",
-    "body": "Try a real API on your Mac. The sample returns 200 OK. A check compares that response with the status you expected.",
+    "body": "Run a local API on your Mac. A check compares the HTTP status you expect with the one the server returns.",
     "steps": [
-      "Choose the wave icon to go Home, then Send sample request. Rill starts a local API and sends GET /health.",
-      "In Checks, compare expected 200 with actual 200. Choose View reply to see the JSON.",
-      "Choose Try 201, then Send. The server still returns 200, so the check fails.",
-      "Choose Use 200 → Send to see it pass again."
+      "Go Home with the wave icon. Choose Send sample request. If you have saved requests, look beside Quick actions.",
+      "Rill sends GET /health. In Checks, expected 200 matches actual 200. Choose View reply for the JSON, then return to Checks.",
+      "Choose Try 201, then Send. The server still returns 200. Only the check fails.",
+      "Choose Use 200, then Send. The check passes again."
     ],
-    "note": "The sample stops when you quit or switch workspaces. Restart sample starts it again. For the published 1.0.0 app, create the health route in Local Mocks.",
+    "note": "Stop the server in Local Mocks. Quitting or switching workspaces also stops it. To try again, open Local health check and choose Restart sample.",
     "related": [
       "checks",
       "mocks",
@@ -36,7 +36,7 @@
       "Open Apple menu → About This Mac. Check the chip and macOS version.",
       "From the Rill GitHub Releases page, download the signed arm64 DMG and its matching checksum.",
       "Open the disk image. Drag Rill to Applications, then open it from Applications.",
-      "Choose Send sample request on Home if available. For Terminal, follow the CLI setup guide."
+      "Choose Send sample request on Home. To use Terminal, open the related CLI installation guide."
     ],
     "note": "If macOS reports a security problem, stop and check the download and signature. Keep Gatekeeper enabled.",
     "related": [
@@ -54,7 +54,7 @@
     "keywords": "intro basics explain learn beginner client overview api http meaning definition",
     "body": "Rill is an API workbench. An API is a way for two programs to exchange data. Use Rill to try a request, inspect what the server returns and check whether it behaves as expected.",
     "steps": [
-      "Open Home to start a sample API on this Mac. A mock is a server whose replies you control.",
+      "On Home, choose Send sample request to start a local API. This server is a mock, which means you control its replies.",
       "Look at GET /health. GET asks for data and /health is the path on this server.",
       "Check the response. The status 200 means OK. The body contains the data that came back.",
       "Add a check for the status you expect. Group requests in a collection to run those checks together."
@@ -80,7 +80,7 @@
       "Ask Rill how to use a feature or request a new workspace. Review changes before applying them.",
       "Open Rill → About Rill for the version, license and third-party notices."
     ],
-    "note": "Looking for Save? Mac request edits already save automatically in 1.0.0. The Mac chat offers Apple Intelligence and IBM Bob. Ollama is a separate web option.",
+    "note": "Rill saves request edits automatically on this Mac. The Mac chat offers Apple Intelligence and IBM Bob. Ollama is a separate web option.",
     "related": [
       "saving",
       "ask-rill",
@@ -347,7 +347,7 @@
     "steps": [
       "Open a request and set an expected status in Checks. For the sample use 200.",
       "Send again. Compare the actual and expected values on the response side.",
-      "In Workflow, review suggested assertions or captures. For a reply with an ok field, use $.ok and a variable such as isHealthy.",
+      "In Workflow, review the suggested rules. For the Home sample, capture $.status as healthStatus. For the manual mock with an ok field, use $.ok.",
       "Add the rule and run the workflow again to verify it."
     ],
     "note": "Rill’s finite native hooks start disabled on import. They cannot execute arbitrary JavaScript. Values extracted during a run stay in that workflow.",
@@ -372,9 +372,9 @@
     "keywords": "environments environment env variable variables base url path inherited masking defaults template substitution",
     "body": "An environment gives names to values that can change between servers. Change a base address once and reuse it across requests.",
     "steps": [
-      "Open Workspace tools → Request setup → Environments. Choose New environment and name it Local.",
-      "Add a variable named base. Paste the mock server address without a trailing slash and choose Done.",
-      "Select Local and set the request URL to {{base}}/health. Verify the destination in Preview.",
+      "Open Workspace tools → Request setup → Environments. Choose New environment and name it Local development.",
+      "Add a variable named base_url. Paste the mock server address without a trailing slash and choose Done.",
+      "Select Local development and set the request URL to {{base_url}}/health. Verify the destination in Preview.",
       "Use All variables… to inspect overrides or rename a variable. No environment leaves out environment variables."
     ],
     "note": "A missing value or circular reference can block sending. Masking hides text on screen but ordinary values can still be stored in plain text.",
@@ -695,7 +695,7 @@
     "keywords": "openapi swagger contract schema drift inspection generate examples mocks api definitions specification",
     "body": "An API definition describes operations and response shapes. A linked contract checks a prepared request and its reply against that description.",
     "steps": [
-      "Open Workspace tools → API Definitions and Tools. Load an OpenAPI 3.x or Swagger 2 JSON or YAML file with local references.",
+      "Open Workspace tools → Sessions and testing → API Definitions and Tools. Load an OpenAPI 3.x or Swagger 2 JSON or YAML file with local references.",
       "Review operations and warnings. Generate editable examples or mock routes, then inspect the generated values.",
       "Link the intended operation and check the response against its schema. Review unsupported assertions separately.",
       "When the definition changes, preview the differences before applying a refresh."
@@ -716,7 +716,7 @@
     "keywords": "graphql query introspection schema completion variables json operation",
     "body": "Use the GraphQL tab to build a JSON POST request. A schema can help check names, fields and types.",
     "steps": [
-      "Enter the endpoint and select GraphQL. Write the query and an operation name if needed.",
+      "Enter the endpoint, select GraphQL and turn on Use GraphQL JSON POST. Write the query and an operation name if needed.",
       "Enter variables as a JSON object. Load a saved schema offline or explicitly request introspection from an authorized endpoint.",
       "Use Control-Space for completion and Escape to dismiss it. Review validation messages.",
       "Check the destination and Auth, then send. Inspect the response for both data and errors."

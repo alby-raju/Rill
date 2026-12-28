@@ -1,30 +1,29 @@
 <!-- Generated from Sources/Rill/Resources/Help.json by scripts/handbook.py -->
 
-[← Rill handbook](../README.md)
-
 # Protocols
 
-<details>
-<summary>Browse all 4 topics in this chapter</summary>
+[← Handbook](../README.md) · [Protocol support and limits](../FEATURES.md)
 
-- [Write a GraphQL query](protocols.md#write-a-graphql-query)
-- [Watch a live stream](protocols.md#watch-a-live-stream)
-- [Call a gRPC service](protocols.md#call-a-grpc-service)
-- [Connect to a message broker](protocols.md#connect-to-a-message-broker)
-
-</details>
+[GraphQL](protocols.md#write-a-graphql-query) · [Live streams](protocols.md#watch-a-live-stream) · [gRPC](protocols.md#call-a-grpc-service) · [Message brokers](protocols.md#connect-to-a-message-broker)
 
 ## Write a GraphQL query
 
 Use the GraphQL tab to build a JSON POST request. A schema can help check names, fields and types.
 
-1. Enter the endpoint and select GraphQL. Write the query and an operation name if needed.
+1. Enter the endpoint, select GraphQL and turn on **Use GraphQL JSON POST**. Write the query and an operation name if needed.
 2. Enter variables as a JSON object. Load a saved schema offline or explicitly request introspection from an authorized endpoint.
 3. Use Control-Space for completion and Escape to dismiss it. Review validation messages.
 4. Check the destination and Auth, then send. Inspect the response for both data and errors.
 
 > [!NOTE]
 > Automatic schema loading on endpoint changes is optional. Imports turn that setting off. Use Live Protocols for subscriptions.
+
+<details>
+<summary>Screenshot · Locate the GraphQL switch and editors</summary>
+
+[![Use GraphQL JSON POST is off above the Query and Variables editors. Turn it on to send the query.](../images/graphql.png)](../images/graphql.png)
+
+</details>
 
 **Try in Ask Rill**　“How do I use live streams?”
 
@@ -80,4 +79,4 @@ Use Message Brokers to inspect or publish messages with a broker you are authori
 
 ---
 
-[All topics](../README.md) · [Protocol support and limits](../FEATURES.md)
+[Back to chapter links](#protocols) · [All topics](../README.md)

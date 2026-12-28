@@ -1,19 +1,10 @@
 <!-- Generated from Sources/Rill/Resources/Help.json by scripts/handbook.py -->
 
-[← Rill handbook](../README.md)
-
 # Share and connect
 
-<details>
-<summary>Browse all 5 topics in this chapter</summary>
+[← Handbook](../README.md) · [Terminal](../CLI.md) · [Account Sync](../ACCOUNT-SYNC.md) · [Web](../WEB.md)
 
-- [Sync two workspaces](share-and-connect.md#sync-two-workspaces)
-- [Share files, Git changes or extensions](share-and-connect.md#share-files-git-changes-or-extensions)
-- [Install the CLI in Terminal](share-and-connect.md#install-the-cli-in-terminal)
-- [Preview a CLI run](share-and-connect.md#preview-a-cli-run)
-- [Use Rill Web](share-and-connect.md#use-rill-web)
-
-</details>
+[Account sync](share-and-connect.md#sync-two-workspaces) · [Files and Git](share-and-connect.md#share-files-git-changes-or-extensions) · [Install the CLI](share-and-connect.md#install-the-cli-in-terminal) · [Preview a run](share-and-connect.md#preview-a-cli-run) · [Rill Web](share-and-connect.md#use-rill-web)
 
 ## Sync two workspaces
 
@@ -83,8 +74,6 @@ Check a file and its destinations without sending traffic. In Terminal, change t
 
 Open the private HTTPS address your team provides. There is no public Rill Web account service. Browser data lives separately from the Mac app.
 
-![The web workbench in a narrow browser](../images/rill-web-narrow.png)
-
 1. Choose **New request**. On a phone, open ☰ to see the library.
 2. Choose GET and enter a test URL. **Preview** it locally. Check authentication and destination before **Send**.
 3. Choose Save and name your request. Use Export → Local backup before clearing site data.
@@ -93,10 +82,17 @@ Open the private HTTPS address your team provides. There is no public Rill Web a
 > [!NOTE]
 > A server sender receives request data including credentials. Optional web model settings such as Ollama are separate from Mac chat settings.
 
+<details>
+<summary>Screenshot · See the phone layout</summary>
+
+[![Rill Web shows the request editor above the response on a narrow screen.](../images/rill-web-narrow.png)](../images/rill-web-narrow.png)
+
+</details>
+
 **Try in Ask Rill**　“How do I sync my workspace?”
 
 **Related**　[Sync two workspaces](share-and-connect.md#sync-two-workspaces) · [Back up and restore a workspace](organize-work.md#back-up-and-restore-a-workspace) · [Build and send a request](send-and-inspect.md#build-and-send-a-request)
 
 ---
 
-[All topics](../README.md) · [Terminal](../CLI.md) · [Account Sync](../ACCOUNT-SYNC.md) · [Web](../WEB.md)
+[Back to chapter links](#share-and-connect) · [All topics](../README.md)

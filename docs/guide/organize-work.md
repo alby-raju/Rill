@@ -1,21 +1,10 @@
 <!-- Generated from Sources/Rill/Resources/Help.json by scripts/handbook.py -->
 
-[← Rill handbook](../README.md)
-
 # Organize work
 
-<details>
-<summary>Browse all 7 topics in this chapter</summary>
+[← Handbook](../README.md) · [Import formats and limits](../DESKTOP-EXCHANGE.md) · [Workbench](../WORKBENCH-TOOLS.md)
 
-- [Create or switch a workspace](organize-work.md#create-or-switch-a-workspace)
-- [Create a collection](organize-work.md#create-a-collection)
-- [Rename, move or copy requests](organize-work.md#rename-move-or-copy-requests)
-- [Save changes and recover drafts](organize-work.md#save-changes-and-recover-drafts)
-- [Import a Postman collection](organize-work.md#import-a-postman-collection)
-- [Export a collection](organize-work.md#export-a-collection)
-- [Back up and restore a workspace](organize-work.md#back-up-and-restore-a-workspace)
-
-</details>
+[Workspaces](organize-work.md#create-or-switch-a-workspace) · [Collections](organize-work.md#create-a-collection) · [Move or copy](organize-work.md#rename-move-or-copy-requests) · [Recover edits](organize-work.md#save-changes-and-recover-drafts) · [Postman import](organize-work.md#import-a-postman-collection) · [Export](organize-work.md#export-a-collection) · [Backups](organize-work.md#back-up-and-restore-a-workspace)
 
 ## Create or switch a workspace
 
@@ -40,10 +29,17 @@ A collection groups requests inside one workspace. You can run them together or 
 1. Choose File → **New Collection**. Give it a name such as Practice.
 2. Choose **New request**, select Practice as the destination and choose **Blank request**.
 3. For an existing request, drag its sidebar row onto Practice.
-4. Open the collection to review its members. Choose Test collection with Ask Rill to prepare a run.
+4. Open the collection to review its members. Choose **Test collection with Ask Rill** to prepare a run.
 
 > [!NOTE]
 > Moving a request can change inherited authentication. Check Auth and the destination before sending.
+
+<details>
+<summary>Screenshot · Review the requests in a collection</summary>
+
+[![Store API lists two requests under its shared authentication settings.](../images/collection-dark.png)](../images/collection-dark.png)
+
+</details>
 
 **Try in Ask Rill**　“Create a collection called Practice”
 
@@ -53,8 +49,6 @@ A collection groups requests inside one workspace. You can run them together or 
 
 Use the sidebar to organize several requests at once, even across collections.
 
-![The selection menu for three requests in the sidebar](../images/sidebar-selection.png)
-
 1. Double-click a request name or select one row and press Return. Type the new name. Return saves it and Escape cancels.
 2. Command-click individual requests or Shift-click a range.
 3. Drag a selected row onto a collection or Unfiled to move the group.
@@ -62,6 +56,13 @@ Use the sidebar to organize several requests at once, even across collections.
 
 > [!NOTE]
 > Select all visible requests only includes rows that match the current filter. Press Escape to clear a multi-selection.
+
+<details>
+<summary>Screenshot · Check your selection before moving requests</summary>
+
+[![Three requests are selected in the sidebar. The selection count appears at the bottom.](../images/sidebar-selection.png)](../images/sidebar-selection.png)
+
+</details>
 
 **Try in Ask Rill**　“How do I create a collection?”
 
@@ -133,4 +134,4 @@ Use a private backup before a large import or other changes you may need to undo
 
 ---
 
-[All topics](../README.md) · [Import formats and limits](../DESKTOP-EXCHANGE.md) · [Workbench](../WORKBENCH-TOOLS.md)
+[Back to chapter links](#organize-work) · [All topics](../README.md)

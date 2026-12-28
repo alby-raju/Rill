@@ -1,30 +1,29 @@
 <!-- Generated from Sources/Rill/Resources/Help.json by scripts/handbook.py -->
 
-[← Rill handbook](../README.md)
-
 # Test and automate
 
-<details>
-<summary>Browse all 4 topics in this chapter</summary>
+[← Handbook](../README.md) · [Local Mocks](../LOCAL-MOCKS.md) · [Investigate a run](../RUN-INVESTIGATION.md)
 
-- [Run a collection](test-and-automate.md#run-a-collection)
-- [Export results and reproduce failures](test-and-automate.md#export-results-and-reproduce-failures)
-- [Build a local mock API](test-and-automate.md#build-a-local-mock-api)
-- [Check an API definition](test-and-automate.md#check-an-api-definition)
-
-</details>
+[Run a collection](test-and-automate.md#run-a-collection) · [Export results](test-and-automate.md#export-results-and-reproduce-failures) · [Local mocks](test-and-automate.md#build-a-local-mock-api) · [API definitions](test-and-automate.md#check-an-api-definition)
 
 ## Run a collection
 
 The runner sends saved requests in sequence and reports checks. A run can reach more than one server.
 
-1. Resolve save errors. Open **Workspace tools** → Sessions and testing → **Collection Runner**.
+1. Resolve save errors. Open **Workspace tools** → **Sessions and testing** → **Collection Runner**.
 2. In the Collection tab, use the Collection menu to select a group by name. Check your environment, targets and request count.
 3. Choose **Run selected targets**. Review failures by step or choose **Export results**.
 4. Use Environment matrix to compare environments or Load test to repeat requests against an authorized server.
 
 > [!NOTE]
 > All requests can include unrelated targets. In chat, Run all collections excludes Unfiled. An unchecked load sample needs HTTP 2xx to pass.
+
+<details>
+<summary>Screenshot · Check the Collection menu before starting</summary>
+
+[![Run and compare shows All requests selected. Choose a specific collection to limit the run.](../images/collection-runner.png)](../images/collection-runner.png)
+
+</details>
 
 **Try in Ask Rill**　“List my collections”
 
@@ -50,9 +49,9 @@ Use the report to locate the failed step, then confirm its inputs and destinatio
 
 A mock is a server on your Mac that returns a reply you choose. Use it to try requests without contacting a real service.
 
-1. Open **Workspace tools** → Sessions and testing → **Local Mocks** → New project. Leave Port at 0.
-2. Choose Add route. Set `GET /health`, status 200 and response body {"ok":true}.
-3. Choose Start → Copy URL → Done. In a GET request, paste the address, append `/health` and send.
+1. Open **Workspace tools** → **Sessions and testing** → **Local Mocks** → **New project**. Leave Port at 0.
+2. Choose **Add route**. Set `GET /health`, status 200 and response body `{"ok":true}`.
+3. Choose Start → **Copy URL** → Done. In a GET request, paste the address, append `/health` and send.
 4. Return to **Local Mocks** → Calls to inspect the request. Choose Stop when finished.
 
 > [!NOTE]
@@ -66,7 +65,7 @@ A mock is a server on your Mac that returns a reply you choose. Use it to try re
 
 An API definition describes operations and response shapes. A linked contract checks a prepared request and its reply against that description.
 
-1. Open **Workspace tools** → API Definitions and Tools. Load an OpenAPI 3.x or Swagger 2 JSON or YAML file with local references.
+1. Open **Workspace tools** → **Sessions and testing** → **API Definitions and Tools**. Load an OpenAPI 3.x or Swagger 2 JSON or YAML file with local references.
 2. Review operations and warnings. Generate editable examples or mock routes, then inspect the generated values.
 3. Link the intended operation and check the response against its schema. Review unsupported assertions separately.
 4. When the definition changes, preview the differences before applying a refresh.
@@ -80,4 +79,4 @@ An API definition describes operations and response shapes. A linked contract ch
 
 ---
 
-[All topics](../README.md) · [Local Mocks](../LOCAL-MOCKS.md) · [Investigate a run](../RUN-INVESTIGATION.md)
+[Back to chapter links](#test-and-automate) · [All topics](../README.md)

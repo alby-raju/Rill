@@ -91,6 +91,30 @@ class RepositoryChecks(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "Broken link in README.md"):
                     checker.check()
 
+    def test_handbook_links_follow_headings_and_both_picture_sources(self):
+        checker = load("check-docs")
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            patch.object(checker, "ROOT", Path(temporary)),
+        ):
+            root = checker.ROOT
+            index = root / "README.md"
+            guide = root / "guide.md"
+            guide.write_text("## Contact & feedback\n## Contact & feedback\n")
+            index.write_text(
+                "# Home\n[Top](#home) [Contact](guide.md#contact--feedback-1)\n"
+                '<picture><source srcset="dark.png"><img src="light.png"></picture>\n'
+                "```md\n[Example](#unpublished)\n```\n"
+            )
+            (root / "light.png").touch()
+            with self.assertRaisesRegex(ValueError, "dark.png"):
+                checker.check_links([index, guide])
+            (root / "dark.png").touch()
+            self.assertEqual(checker.check_links([index, guide]), 4)
+            guide.write_text("## Contact & feedback\n")
+            with self.assertRaisesRegex(ValueError, "guide.md#contact--feedback-1"):
+                checker.check_links([index, guide])
+
     def test_only_explicit_documentation_changes_match_docs_allowlist(self):
         plan = load("ci-plan")
         self.assertTrue(

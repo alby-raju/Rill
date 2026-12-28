@@ -1,5 +1,7 @@
 # Use Rill in a browser
 
+[← Handbook](README.md) · [Try a request](#try-a-first-request) · [Network options](#choose-the-network-path) · [Start a server](#start-a-private-instance) · [Operator checklist](#operator-checklist)
+
 Rill Web is a private web app for desktop and mobile browsers. Open the HTTPS address your team provides, or [start a temporary copy](#start-a-private-instance) on your own computer. There is no public Rill server to sign up for. You can edit and send requests without an account.
 
 ## Try a first request
@@ -10,7 +12,9 @@ Rill Web is a private web app for desktop and mobile browsers. Open the HTTPS ad
 4. Choose **Send**. On the included server, expect **200**, a `Content-Type` containing `text/html` and the page source in the body. **Cancel** stops waiting for a reply.
 5. Choose **Save**. Give the request a name and leave it unfiled or select a collection. Find it again in the library.
 
-![Example request and response in Rill Web](images/rill-web.png)
+[![A separate POST example in Rill Web shows the request body on the left and a 200 OK JSON response on the right.](images/rill-web.png)](images/rill-web.png)
+
+*The home page test returns HTML. This second example posts form data to a local test API and shows its JSON reply.*
 
 [See the phone layout](images/rill-web-narrow.png)
 

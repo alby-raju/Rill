@@ -1,5 +1,7 @@
 # Check an API project before importing
 
+[← Handbook](README.md) · [Mac import guide](DESKTOP-EXCHANGE.md#commands-and-archive-imports) · [Practice migration](#try-a-migration-in-terminal) · [Compare versions](#compare-two-versions) · [Limits](#conversion-boundaries)
+
 Use this guide to move an export into Rill without sending a request. Keep the original file private. It can contain plain-text URLs, headers, bodies and credentials.
 
 **Using the Mac app?** Create a separate workspace, choose **File → Import Requests and Collections**, select your format and preview the result. Check the destination, saved requests, drafts, warnings and missing attachments before applying. See [desktop import steps](DESKTOP-EXCHANGE.md).
