@@ -24,9 +24,9 @@ NATIVE = {
     "environment-editor.png": ("environment-editor", "light", 1050, 750),
     "graphql.png": ("graphql", "dark", 1050, 750),
     "home-returning.png": ("welcome-returning", "light", 1050, 700),
-    "import-review.png": ("import-review", "dark", 1050, 750),
+    "import-review.png": ("import-review", "dark", 1440, 920),
     "library-light.png": ("library-actions", "light", 1050, 700),
-    "mock-routes.png": ("mock-routes", "dark", 1080, 795),
+    "mock-routes.png": ("mock-routes", "dark", 1440, 920),
     "offline-guide-dark.png": ("offline-help", "dark", 1050, 790),
     "offline-guide.png": ("offline-help", "light", 1050, 790),
     "request-suggestion.png": ("request-suggestion", "dark", 1050, 750),
@@ -52,39 +52,54 @@ def _run(root, command, env, timeout):
         raise
 
 
-def _native(root, app, env, directory, name):
-    state, appearance, width, height = NATIVE[name]
-    attempts = 5
-    for attempt in range(1, attempts + 1):
-        # Never accept output left behind by a failed process.
-        path = directory / f"{attempt}-{name}"
-        try:
-            _run(
-                root,
-                [
-                    app,
-                    "--ui-state",
-                    state,
-                    "--ui-appearance",
-                    appearance,
-                    "--ui-width",
-                    str(width),
-                    "--ui-height",
-                    str(height),
-                    "--ui-window-preview",
-                    "yes",
-                    "--ui-snapshot",
-                    path,
-                ],
-                env,
-                timeout=90,
-            )
-            return path
-        except subprocess.CalledProcessError as error:
-            if attempt == attempts or "SCStreamErrorDomain Code=-3811" not in error.stderr:
-                raise
-            print(f"Retrying {name} after ScreenCaptureKit failed to start", file=sys.stderr)
-            time.sleep(2 ** (attempt - 1))
+def _native(root, app, env, directory, names):
+    pending = sorted(names)
+    outputs = {}
+    for attempt in range(5):
+        if not pending:
+            break
+        if attempt:
+            time.sleep(2**attempt)
+        batch, pending = pending, []
+        for name in batch:
+            # WindowServer may reject one stream while other views still work.
+            # Defer just that view and never reuse a failed process's output.
+            home = directory / f"{attempt}-{name.removesuffix('.png')}"
+            home.mkdir()
+            preview = dict(env, HOME=str(home), CFFIXED_USER_HOME=str(home))
+            path = home / name
+            state, appearance, width, height = NATIVE[name]
+            print(f"Capturing {name}", flush=True)
+            try:
+                _run(
+                    root,
+                    [
+                        app,
+                        "--ui-state",
+                        state,
+                        "--ui-appearance",
+                        appearance,
+                        "--ui-width",
+                        str(width),
+                        "--ui-height",
+                        str(height),
+                        "--ui-window-preview",
+                        "yes",
+                        "--ui-snapshot",
+                        path,
+                    ],
+                    preview,
+                    timeout=90,
+                )
+            except subprocess.CalledProcessError as error:
+                if attempt == 4 or "SCStreamErrorDomain Code=-3811" not in error.stderr:
+                    raise
+                print(f"Deferring {name} after ScreenCaptureKit failed to start", file=sys.stderr)
+                pending.append(name)
+                continue
+            _validate(name, path)
+            outputs[name] = path
+    return outputs
 
 
 def _validate(name, path):
@@ -128,16 +143,7 @@ def capture(root, names, target):
             _run(root, [*build, "--product", "Rill"], env, timeout=1800)
             binary = _run(root, [*build, "--show-bin-path"], env, timeout=60)
             app = Path(binary.strip()) / "Rill"
-            for index, name in enumerate(sorted(names & NATIVE.keys())):
-                # Let WindowServer retire capture streams between preview processes.
-                if index:
-                    time.sleep(2 if index % 6 else 10)
-                home = directory / name.removesuffix(".png")
-                home.mkdir()
-                preview = dict(env, HOME=str(home), CFFIXED_USER_HOME=str(home))
-                print(f"Capturing {name}", flush=True)
-                outputs[name] = _native(root, app, preview, home, name)
-                _validate(name, outputs[name])
+            outputs.update(_native(root, app, env, directory, names & NATIVE.keys()))
         if names & WEB.keys():
             print("Capturing Chromium previews", flush=True)
             web = dict(env, RILL_SHOTS=tmp, RILL_BROWSER="chromium")

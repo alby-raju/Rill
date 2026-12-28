@@ -15,10 +15,12 @@ with patch.object(sys, "path", [str(ROOT / "scripts"), *sys.path]):
 
 class RefreshTests(unittest.TestCase):
     def test_narrow_and_shared_changes(self):
-        self.assertEqual(
-            refresh.screenshots(["Sources/RillCore/Support/RillVersion.swift", "docs/WEB.md"]),
-            set(),
+        self.assertFalse(
+            refresh.screenshots(["Sources/RillCLI/DiscoveryCommands.swift", "docs/WEB.md"])
         )
+        version = refresh.screenshots(["Sources/RillCore/Support/RillVersion.swift"])
+        self.assertIn("request-templates-dark.png", version)
+        self.assertFalse(version & refresh.docs_capture.WEB.keys())
         self.assertEqual(
             refresh.screenshots(
                 [

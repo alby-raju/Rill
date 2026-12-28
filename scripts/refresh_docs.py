@@ -67,6 +67,17 @@ def screenshots(paths):
             "scripts/sync_service.py",
         }:
             names.update(docs_capture.WEB)
+        elif path in {docs_text.VERSION, "Sources/RillCore/HTTP/RequestEngine.swift"}:
+            # The request preview shows the versioned User-Agent, even under sheets.
+            names.update(
+                {
+                    "request-templates-dark.png",
+                    "graphql.png",
+                    "agent-chat.png",
+                    "agent-review.png",
+                    "workbench-dark.png",
+                }
+            )
         elif path in {"Package.swift", "Package.resolved"}:
             names.update(docs_capture.NATIVE)
         elif path == "scripts/docs_capture.py":

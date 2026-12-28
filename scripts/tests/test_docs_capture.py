@@ -78,6 +78,10 @@ class DocsCaptureTests(unittest.TestCase):
         self.capture(names, preview)
         self.assertEqual(self.builds, 1)
         self.assertEqual(len(set(self.snapshots)), 3)
+        self.assertEqual(
+            [p.name for p in self.snapshots],
+            ["welcome-dark.png", "welcome-light.png", "welcome-dark.png"],
+        )
         self.assertEqual({path.name for path in self.target.iterdir()}, names)
         for name in names:
             self.assertEqual((self.target / name).read_bytes(), (IMAGES / name).read_bytes())
