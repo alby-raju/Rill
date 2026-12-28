@@ -13,7 +13,7 @@
 - Use **Ask Rill** in the Library to start a conversation or prepare a load test while keeping your saved requests in view.
 - Review every request in an open collection with **Test collection with Ask Rill**. Check each destination before approving the run. Home, Library, collection tabs and chat each have their own illustration.
 - Open **About Rill** for the version, build and searchable offline license and third-party notices.
-- Apply the [Rill Source-Available License](LICENSE) to new material. Existing MIT grants, including the published 1.0.0 release, remain intact.
+- Share unchanged Rill packages under the Rill name with the original branding, license and notices. The [Rill Source-Available License 1.1](LICENSE) requires prior written permission to present covered material as another product, even if only the listing changes. Private changes are allowed. Earlier MIT material, including Rill 1.0.0, keeps its MIT terms.
 
 ## 1.0.0
 

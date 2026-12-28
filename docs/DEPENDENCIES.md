@@ -1,8 +1,16 @@
 # Dependencies and licensing
 
-The [Rill Source-Available License 1.0](../LICENSE) applies to new first-party material starting with the first revision that includes it after [cc7d536](https://github.com/alby-raju/Rill/commit/cc7d536003906d3d6f2791dbcd1215cdb3e8413f). The [MIT terms at that revision](https://github.com/alby-raju/Rill/blob/cc7d536003906d3d6f2791dbcd1215cdb3e8413f/LICENSE) remain in the license file and still cover the original MIT material, including [Rill 1.0.0](https://github.com/alby-raju/Rill/releases/tag/v1.0.0). Check the license shipped with a copy, since development builds can share a version number with a release.
+Check the license included with your copy. Development builds can have the same app version and different terms.
 
-You can use Rill for commercial work and make private changes. You can share unchanged official packages with their notices. Label builds from unmodified source as unofficial and include the revision and notices. For permission to distribute modified or rebranded versions containing new Rill material, [contact the maintainers](https://github.com/alby-raju/Rill/discussions). Public forks retain the rights granted by [GitHub's terms](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#5-license-grant-to-other-users). See [contribution terms](../CONTRIBUTING.md#contribution-terms) for invited changes.
+| Material | Terms |
+| --- | --- |
+| Rill material released through [cc7d536](https://github.com/alby-raju/Rill/blob/cc7d536003906d3d6f2791dbcd1215cdb3e8413f/LICENSE), including [Rill 1.0.0](https://github.com/alby-raju/Rill/releases/tag/v1.0.0) | The original MIT permissions and notice still apply. |
+| Additions distributed under [Rill Source-Available License 1.0](https://github.com/alby-raju/Rill/blob/915db74f5b8ffdb54354b832eb99fbf3c70b7860/LICENSE) starting at [47c8847](https://github.com/alby-raju/Rill/commit/47c884779fa7908a2e5cbdcc674151b835067378) | Rights already granted under that version remain in place. |
+| Covered material in the Rill 1.1.0 release | [Rill Source-Available License 1.1](../LICENSE) applies beginning with the first revision containing it after `915db74`. |
+
+You can use Rill commercially and make private changes. You may mirror unchanged source or official packages with the Rill name, branding, license and notices. Mark your own builds from unchanged source as unofficial and include the revision.
+
+A mirror may identify its operator. Offering the same download as your own product requires prior written permission, even if the binary is unchanged. [Request permission](https://github.com/alby-raju/Rill/discussions) before redistributing modified or rebranded covered material. Public forks retain the rights granted by [GitHub's terms](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#5-license-grant-to-other-users). See [contribution terms](../CONTRIBUTING.md#contribution-terms) for invited changes.
 
 Third-party libraries, vendored components, compiler resources and runtime compatibility libraries retain their own terms. The authoritative collected texts are [THIRD_PARTY_NOTICES.txt](../THIRD_PARTY_NOTICES.txt), generated from clean checkouts at the exact revisions in [Package.resolved](../Package.resolved). The app bundles both its own LICENSE and third-party notices.
 

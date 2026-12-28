@@ -2,7 +2,7 @@
 
 **Build and test APIs on your Mac.** Send a request, inspect the JSON and turn a response into a repeatable check. Run saved tests from the native app or Terminal. You can start with a local sample API without an account or credentials.
 
-**[Download for Mac](https://github.com/alby-raju/Rill/releases/latest)** · [First request](#send-your-first-request) · [Visual tour](#build-and-organize-requests) · [Ask Rill](#ask-rill) · [Terminal](#use-terminal) · [Handbook](docs/README.md) · [Get help](#feedback-and-support)
+**[Download for Mac](https://github.com/alby-raju/Rill/releases/download/v1.1.0/Rill-1.1.0-arm64.dmg)** · [First request](#send-your-first-request) · [Visual tour](#build-and-organize-requests) · [Ask Rill](#ask-rill) · [Terminal](#use-terminal) · [Handbook](docs/README.md) · [Get help](#feedback-and-support)
 
 [![Rill Home with a paper boat, Send sample request and shortcuts for creating and importing requests](docs/images/welcome-light.png)](docs/images/welcome-light.png)
 
@@ -12,12 +12,12 @@
 
 **Apple silicon · macOS 15 or later** · Check both in **Apple menu → About This Mac**.
 
-This tour covers **Rill 1.1.0 (build 15)**. Open the [latest release](https://github.com/alby-raju/Rill/releases/latest) for downloads, checksums and release notes. If it still lists 1.0.0, use the [previous release](#download-rill-100) until 1.1.0 is published.
+**Rill 1.1.0 (build 15)** · [Release notes and checksums](https://github.com/alby-raju/Rill/releases/tag/v1.1.0) · [Previous release](#download-rill-100)
 
 | Choose one | File in the 1.1.0 release | Installation |
 | --- | --- | --- |
-| **Mac app and bundled CLI** | `Rill-1.1.0-arm64.dmg` | Open the disk image. Drag **Rill** to **Applications**, then launch it from there. |
-| **Standalone CLI** | `RillCLI-1.1.0-arm64.zip` | Unzip the archive, keep the folder intact and [install the command](docs/CLI.md#installation-and-discovery). |
+| **Mac app and bundled CLI** | [`Rill-1.1.0-arm64.dmg`](https://github.com/alby-raju/Rill/releases/download/v1.1.0/Rill-1.1.0-arm64.dmg) | Open the disk image. Drag **Rill** to **Applications**, then launch it from there. |
+| **Standalone CLI** | [`RillCLI-1.1.0-arm64.zip`](https://github.com/alby-raju/Rill/releases/download/v1.1.0/RillCLI-1.1.0-arm64.zip) | Unzip the archive, keep the folder intact and [install the command](docs/CLI.md#installation-and-discovery). |
 
 Choose **Rill → About Rill** to check the version and build. macOS may ask you to [confirm the first launch](https://support.apple.com/en-us/102445). If you see a security warning, stop and [verify the download](docs/RELEASE.md). Keep Gatekeeper enabled.
 
@@ -101,8 +101,11 @@ See [troubleshooting and feedback](SUPPORT.md) for examples. Pull requests are o
 
 ## License
 
-Rill is free to use at home and at work. The [Rill Source-Available License](LICENSE) lets you inspect the source, make private changes and share unchanged official packages. Distributing modified or rebranded versions that include new Rill material requires written permission.
+Rill is free to use at home and at work. You can inspect the source and make private changes.
 
-The published **1.0.0** downloads and earlier MIT material keep their MIT terms. See [licensing and dependencies](docs/DEPENDENCIES.md) for the exact boundary.
+- **Share Rill as Rill.** You can mirror unchanged published source and official packages. Keep the Rill name, branding, license and notices. Label your own builds from unchanged source as unofficial and include the source revision.
+- **Get written permission first** to distribute modified versions of covered material or offer it under a different product or project name. This includes listing the unchanged app under another name on a download page or in a store.
+
+See the [Rill Source-Available License 1.1](LICENSE) and [request permission](https://github.com/alby-raju/Rill/discussions). Material previously released under MIT, including Rill 1.0.0, keeps its MIT terms. See [licensing and dependencies](docs/DEPENDENCIES.md) for the exact boundary.
 
 [Security](SECURITY.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Third-party notices](THIRD_PARTY_NOTICES.txt)
