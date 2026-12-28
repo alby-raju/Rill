@@ -33,7 +33,7 @@ public struct AgentTarget: Sendable {
     }
 
     /// Extract the URL before interpreting source words, even if a path contains "collection".
-    static func split(_ message: String, replacement: String = "the selected server") throws
+    package static func split(_ message: String, replacement: String = "the selected server") throws
         -> (instruction: String, address: String?)
     {
         guard message.utf8.count <= 4096,
@@ -52,28 +52,51 @@ public struct AgentTarget: Sendable {
             address = candidate
             text.replaceSubrange(match.range, with: replacement)
         }
+        // A bare JSON filename is a reference, never a grant. Do not disclose it or
+        // permit removal of a directory component, URL suffix or credential assignment.
+        text = text.replacingOccurrences(
+            of: #"(?i)(?<!\S)[\p{L}\p{N}_-]{1,96}\.json(?=\s|[,.?!]?$)"#,
+            with: "[file]", options: .regularExpression)
         // Allow questions about authentication, media types and status codes. Reject likely
         // credential values, file references, shell syntax and extra addresses before any model.
+        // A slash surrounded by spaces between words is punctuation. Ignore it
+        // only while checking for private data. Preserve the entire instruction.
         let prose = text.replacingOccurrences(
+            of: #"(?<=[\p{L}\p{N}]) +/ +(?=[\p{L}\p{N}])"#,
+            with: " ", options: .regularExpression
+        ).replacingOccurrences(
             of: #"(?i)\b(application|text)/(json|xml|plain|html|graphql|x-www-form-urlencoded)\b"#,
             with: "media type", options: .regularExpression)
         let privateValue =
             #"\b(?:pass(?:word|phrase)|authorization|api[-_ ]?keys?|tokens?|secrets?|cookies?|credentials?|bearer)\b"#
         let authDiscussion = prose.replacingOccurrences(
+            of: #"(?i)\bcookie manager\b"#, with: "storage settings", options: .regularExpression
+        ).replacingOccurrences(
             of:
                 #"(?i)\b(authorization|cookie|bearer|api[-_ ]?key|access|refresh)\s+(headers?|tokens?|authentication)\b"#,
             with: "authorization", options: .regularExpression)
+        // For an isolated assignment operator, the only shareable right-hand
+        // side is a standard HTTP method. Keep the original credential screening
+        // independent so a credential assignment can never use this exception.
+        let methods = HTTPMethod.allCases.map {
+            NSRegularExpression.escapedPattern(for: $0.rawValue)
+        }.joined(separator: "|")
+        let syntax = authDiscussion.replacingOccurrences(
+            of: #"(?<=[\p{L}\p{N}]) += +(?=(?:"# + methods + #")[.?!,]?$)"#,
+            with: " ", options: .regularExpression)
         guard !text.isEmpty, text.utf8.count <= 3072,
+            syntax.range(
+                of: #"(?i)[/\\=~$|\x60;]|\.\w|--|\b[a-z0-9_-]{32,}\b"#, options: .regularExpression)
+                == nil,
             authDiscussion.range(
-                of: #"(?i)[/\\=~$|\x60;]|\.\w|--|\b[a-z0-9_-]{32,}\b|"#
-                    + privateValue
+                of: "(?i)" + privateValue
                     + #"\s*["']?\s*(?:[:=]|\bis\s+|\b(?!(?:expired|missing|invalid|rejected|needed|required|authentication|configured|work|works|handled|header|headers|fail|fails|and|or|in|on|for|to|with|from|does)\b)[A-Za-z0-9_-]{3,}\b)"#,
                 options: .regularExpression) == nil
         else { throw Failure.sensitive }
         return (text, address)
     }
 
-    init(instruction: String, address input: String, allowPath: Bool) throws {
+    package init(instruction: String, address input: String, allowPath: Bool) throws {
         let address = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !address.isEmpty else { throw Failure.missing }
         guard address.utf8.count <= 4096, !address.contains("\\"),

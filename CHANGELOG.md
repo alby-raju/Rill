@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.2.0-dev.1 · Build 16 · 29 December 2026
+
+This development build is for local evaluation. The public download remains 1.1.0.
+
+- [Enable the Ask Rill preview](docs/ASK-RILL.md#enable-the-chat-preview) for English conversation across windows until you quit. Choose Apple Intelligence on your Mac, Google Gemini, OpenAI or IBM Bob. Check the active provider in the footer and turn off the preview with the power icon.
+- Review what each external turn can share. Choose **Keep local** or **Share once**. Sharing up to four recent turns is optional and independent of saved chat history. Inspect the latest [turn diagnostics](docs/ASK-RILL.md#read-last-turn-diagnostics) in **AI settings**.
+- Follow **You** and **Rill** in live and saved conversations. Check the request or collection above the message field. With inference off, use **Local tools** to review a request, choose an attached operation, revisit recent results or search Offline Help.
+- Ask about saved collections and requests. Check local inventory replies in the current conversation and inspect the local read count in diagnostics. Collection deletion opens a separate Workbench confirmation.
+- Ask about a recorded Workbench response in the same conversation. The host checks the request, destination and workspace revision before showing available evidence.
+- Review multi-step suggestions one step at a time. Sharing a message grants no approval to change the workspace or send API requests.
+- Keep separate working conversations in different windows. A review is specific to its workspace, selection, draft and provider. A changed permission or stale proposal requires another review.
+- Inspect request and check observations in [run investigation](docs/RUN-INVESTIGATION.md). Opt in with `--evidence` for supported CLI reports. Treat a stopped write as uncertain until you check the service.
+- Compare workspaces without resolving credentials, inspect the impact of environment and collection changes and verify a candidate check against positive and negative examples before applying it.
+- Start request drafting explicitly with **Draft from Description** or `? ` in the URL field. Ordinary text containing spaces no longer starts a model.
+- Check the [measured language limitations](docs/QUALIFICATION-1.2.0.md#results-on-the-revised-controller). Suggestions can still target the wrong action or leave a review open after a cancellation. Use the visible **Cancel** control to discard it.
+
 ## 1.1.0 · Build 15
 
 - Search the illustrated [Rill handbook](docs/README.md) in **Help → Rill Offline Help**. Follow numbered steps, open related topics and choose a contact form. The import guide now explains which Postman scripts and tests are omitted.

@@ -27,6 +27,30 @@ final class AgentTargetTests: XCTestCase {
         }
     }
 
+    func testWordSeparatorSurvivesWithoutPermittingPathsOrCredentials() throws {
+        let text = "Inspect Retail / Catalogue please"
+        XCTAssertEqual(try AgentTarget.split(text).instruction, text)
+        for unsafe in [
+            "Inspect /etc/hosts", "Open folder/file.json", "Open ~/Desktop",
+            "Folder / /private/data", "Bearer / PRIVATE_VALUE", "Upload / tmp/file",
+            "Read ../data", "Send user / token = PRIVATE",
+        ] {
+            XCTAssertThrowsError(try AgentTarget.split(unsafe))
+        }
+    }
+
+    func testAssignmentGuardAdmitsOnlyASingleStandardMethodArgument() throws {
+        for method in HTTPMethod.allCases {
+            let message = "Change the setting = " + method.rawValue
+            XCTAssertEqual(try AgentTarget.split(message).instruction, message)
+            XCTAssertThrowsError(try AgentTarget.split("Bearer = " + method.rawValue))
+            XCTAssertThrowsError(try AgentTarget.split("secret = " + method.rawValue))
+        }
+        for value in ["PRIVATE", "DELETE_private", "/GET", "GET=GET", "GET PRIVATE"] {
+            XCTAssertThrowsError(try AgentTarget.split("Change field = " + value))
+        }
+    }
+
     func testAmbiguousOrPrivateInputsStayLocal() {
         for message in [
             "Run https://a.test https://b.test", "Run http://user:pass@host",

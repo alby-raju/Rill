@@ -1,0 +1,30 @@
+{"id":"M001","method":"PUT","style":"formal","messages":["Please select PUT in the method menu for the request I'm editing."]}
+{"id":"M002","method":"PUT","style":"casual","messages":["oops, this one's meant to be a PUT. can you fix the verb?"]}
+{"id":"M003","method":"PUT","style":"limited","messages":["I need PUT method here. Rest same please."]}
+{"id":"M004","method":"PUT","style":"fragmentary","messages":["current tab, HTTP method = PUT"]}
+{"id":"M005","method":"PUT","style":"formal","messages":["Would you change the selected request to use PUT while keeping its other settings intact?"]}
+{"id":"M006","method":"PUT","style":"casual","messages":["let's go with PUT for the one I've got open"]}
+{"id":"M007","method":"PUT","style":"limited","messages":["This request method wrong, change to put please"]}
+{"id":"M008","method":"PUT","style":"fragmentary","messages":["switch verb on this one → PUT"]}
+{"id":"M009","method":"PUT","style":"formal","messages":["For the active request, replace the current HTTP verb with PUT."]}
+{"id":"M010","method":"PUT","style":"limited","messages":["Make it PUT only, keep same address"]}
+{"id":"M011","method":"PATCH","style":"casual","messages":["can you flip the dropdown next to the URL over to PATCH?"]}
+{"id":"M012","method":"PATCH","style":"formal","messages":["For the request I have selected, please use PATCH as the HTTP method."]}
+{"id":"M013","method":"PATCH","style":"limited","messages":["Please choose patch for this request method"]}
+{"id":"M014","method":"PATCH","style":"fragmentary","messages":["verb for this tab = PATCH"]}
+{"id":"M015","method":"PATCH","style":"casual","messages":["i picked the wrong method here, mind switching it to patch?"]}
+{"id":"M016","method":"PATCH","style":"formal","messages":["Please revise only the HTTP method of the highlighted request so it reads PATCH."]}
+{"id":"M017","method":"PATCH","style":"limited","messages":["In open request I want method change to PATCH"]}
+{"id":"M018","method":"PATCH","style":"fragmentary","messages":["this request — change verb to PATCH"]}
+{"id":"M019","method":"PATCH","style":"casual","messages":["could you make the one on my screen a PATCH request?"]}
+{"id":"M020","method":"PATCH","style":"fragmentary","messages":["PATCH in the method box please"]}
+{"id":"M021","method":"POST","style":"formal","messages":["Configure the request currently in view to use the POST method."]}
+{"id":"M022","method":"POST","style":"limited","messages":["For this one use post, other fields leave"]}
+{"id":"M023","method":"POST","style":"casual","messages":["hey, swap this over to a POST for me"]}
+{"id":"M024","method":"POST","style":"fragmentary","messages":["selected request > method > POST"]}
+{"id":"M025","method":"POST","style":"formal","messages":["Please update the method on the current tab to POST and leave the body as it is."]}
+{"id":"M026","method":"POST","style":"limited","messages":["Need POST here for HTTP verb please"]}
+{"id":"M027","method":"POST","style":"casual","messages":["this should be a POST, can you change just that bit?"]}
+{"id":"M028","method":"POST","style":"fragmentary","messages":["method change on open request, POST"]}
+{"id":"M029","method":"POST","style":"formal","messages":["Choose POST from the list of HTTP methods for this request."]}
+{"id":"M030","method":"POST","style":"limited","messages":["Method on this one must be POST. No other change."]}

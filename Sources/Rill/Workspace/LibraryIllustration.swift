@@ -5,7 +5,7 @@ struct LibraryIllustration: View {
     @SwiftUI.Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        Canvas { context, size in
+        RillMotionCanvas(period: 10) { context, size, phase in
             let scale = min(size.width / 380, size.height / 250)
             context.translateBy(
                 x: (size.width - 380 * scale) / 2, y: (size.height - 250 * scale) / 2)
@@ -30,14 +30,14 @@ struct LibraryIllustration: View {
                 context.fill(shape, with: .color(color))
             }
 
-            let sun = point(219, 68)
+            let sun = point(219, 68 + 7 * sin(phase))
             context.fill(
                 Path(ellipseIn: CGRect(x: 136, y: 0, width: 166, height: 146)),
                 with: .radialGradient(
                     Gradient(colors: [gold.opacity(dark ? 0.28 : 0.45), gold.opacity(0)]),
                     center: sun, startRadius: 34, endRadius: 68))
             context.fill(
-                Path(ellipseIn: CGRect(x: 165, y: 14, width: 108, height: 108)),
+                Path(ellipseIn: CGRect(x: 165, y: sun.y - 54, width: 108, height: 108)),
                 with: .linearGradient(
                     Gradient(colors: [gold, coral]), startPoint: point(219, 16),
                     endPoint: point(219, 104)))
@@ -45,6 +45,7 @@ struct LibraryIllustration: View {
                 (78.0, 49.0, 17.0, violet), (103, 29, 8, sky), (45, 76, 6, sky),
                 (301, 41, 12, sky), (328, 62, 7, violet),
             ] {
+                let radius = radius * (1 + 0.20 * sin(phase * 3 + x))
                 var star = Path()
                 star.move(to: point(x, y - radius))
                 for tip in [
@@ -148,9 +149,20 @@ struct LibraryIllustration: View {
                     Gradient(colors: [teal, mint, cream]), startPoint: point(82, 160),
                     endPoint: point(206, 136)))
 
+            // Move a band of sunlight downstream, clipped to the winding river.
+            var light = context
+            light.clip(to: river)
+            let glint = 250 - 220 * (phase / .pi).truncatingRemainder(dividingBy: 1)
+            light.fill(
+                river,
+                with: .linearGradient(
+                    Gradient(colors: [.clear, cream.opacity(0.75), .clear]),
+                    startPoint: point(glint - 32, 145), endPoint: point(glint + 32, 145)))
+
             func fir(_ x: CGFloat, _ base: CGFloat, _ height: CGFloat) {
                 func tree(_ u: CGFloat, _ v: CGFloat) -> CGPoint {
-                    point(x + u * height, base - v * height)
+                    let sway = sin(phase * 2 + x * 0.022) * v * v * 0.033
+                    return point(x + (u + sway) * height, base - v * height)
                 }
                 fold(ink, tree(-0.035, 0), tree(0.035, 0), tree(0.035, 0.25), tree(-0.035, 0.25))
                 for tier in 0..<3 {

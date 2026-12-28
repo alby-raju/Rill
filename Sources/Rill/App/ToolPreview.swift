@@ -187,6 +187,19 @@
         static func verifyTool(_ state: String, store: WorkbenchStore, in window: NSWindow)
             async throws
         {
+            func verifyRename(_ id: UUID?, _ name: String?) async throws {
+                guard let id, let name,
+                    let row = find("editable.row." + id.uuidString, in: window.contentView)
+                else { throw fail("missing editable row in \(state)") }
+                window.makeFirstResponder(nil)
+                try await sidebarClick(row, count: 2, in: window)
+                guard let field = window.firstResponder as? NSTextView, field.isFieldEditor,
+                    field.string == name
+                else { throw fail("double-click did not focus the name field in \(state)") }
+                window.makeFirstResponder(nil)
+                print("RILL_EDITOR_RENAME_OK \(state)")
+            }
+
             switch state {
             case "help-actions":
                 try await verifyHelp(in: window, store: store)
@@ -247,9 +260,22 @@
                 if state == "mock-json" { try await click("tab.JSON", in: window) }
                 if state == "mock-calls" { try await click("tab.Calls", in: window) }
                 try verifyFooter("mock", in: window)
-            case "tls-profiles": try verifyFooter("tls", in: window)
-            case "environment-editor": try verifyFooter("environment", in: window)
-            case "authentication-profiles": try verifyFooter("auth", in: window)
+                if state == "mock-project" {
+                    let project = store.workspace.mockProjects?.first
+                    try await verifyRename(project?.id, project?.name)
+                }
+            case "tls-profiles":
+                try verifyFooter("tls", in: window)
+                let profile = store.workspace.tlsProfiles?.first
+                try await verifyRename(profile?.id, profile?.name)
+            case "environment-editor":
+                try verifyFooter("environment", in: window)
+                let environment = store.workspace.environments.first
+                try await verifyRename(environment?.id, environment?.name)
+            case "authentication-profiles":
+                try verifyFooter("auth", in: window)
+                let profile = store.workspace.authProfiles?.first
+                try await verifyRename(profile?.id, profile?.name)
             case "authentication-secrets":
                 try await click("secret.row", in: window)
                 try verifyFooter("secret", in: window)

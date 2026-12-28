@@ -1,6 +1,6 @@
 # Architecture
 
-On macOS, Rill is one Swift package with three production targets and a small test-only native bridge. SwiftPM discovers source files recursively; folders express ownership rather than separate frameworks.
+On macOS, one Swift package defines six production targets, three test targets and a test-only native bridge. SwiftPM discovers source files recursively within each target.
 
 ```text
 Sources/
@@ -24,9 +24,15 @@ Sources/
     Protocols/             Live, gRPC/protobuf, MQTT, Kafka, AMQP and event services
     Integrations/          Git, token-protected sharing and reviewed data extensions
     Support/               Bounded files/processes/parsers and version metadata
+  RillIntelligence/        Task context, provider contracts and proposal validation
+  RillProviders/           On-device, external and draft-generation adapters
+  RillTransfer/            Native terminal transfer bridge
   RillCLI/                 Argument parsing and headless command dispatch
 Tests/
-  RillCoreTests/            Tests grouped by the same behavior domains
+  RillCoreTests/           Tests grouped by the same behavior domains
+  RillIntelligenceTests/   Synthetic turns, provider boundaries and task isolation
+  RillProvidersTests/      Adapter and local service fixtures
+  ConversationFixtures/    Versioned scenarios and expected outcomes
   BrokerSupport/           Test-only mock-cluster ABI bridge; never app code
 verification/              Synthetic endpoints, sample inputs and manual checklist
 scripts/                   Formatting, checks, fixtures and packaging tools
@@ -37,6 +43,16 @@ scripts/                   Formatting, checks, fixtures and packaging tools
 The app's `WorkbenchStore` owns selection, drafts, persistence coordination and task lifetimes. UI controls call explicit operations; constructing a request does not send traffic. Keep I/O and parsing off the main actor where applicable. Long operations must support cancellation, deadlines and explicit resource ownership.
 
 HTTP, collection, matrix, load and CLI commands share RillCore preparation and workflow behavior. Changing auth, variable expansion, body semantics or checks in one UI must not create a second incompatible execution engine. Protocol sessions retain their own bounded timelines and cancellation rather than pretending every transport is HTTP.
+
+### Execution evidence
+
+[RunEvidence](../Sources/RillCore/Execution/RunEvidence.swift) is an optional, task-local observation of an existing execution. Workbench sends use `WorkflowEngine.execute(recordEvidence: true)`. The desktop collection runner, reviewed test samples and opt-in Mac CLI runs wrap `CollectionRunner` in `RunEvidence.recording`. [AttemptTrace](../Sources/RillCore/Execution/ExecutionTrace.swift) captures preparation, actual template reads, transport handoff, reply and rule decisions, including native assertion IDs before report renumbering. It does no additional credential lookup or traffic. A transport handoff cannot establish server receipt.
+
+`EvidenceLedger` reduces those observations at the runner's commit boundary. It tracks skipped captures and subsequent reads by run-local slots. Temporary binding keys stay out of immutable attempt records. Hooks and translated scripts can invalidate attribution, and trace limits mark records incomplete or count omitted attempts. `RunFinding` uses the executed facts and falls back to available outcome metadata when a trace is missing. Editing the current draft cannot change the finding.
+
+The store can retain the previous collection trace after dismissal. Ordinary reports, snapshots and exchange archives omit it. The [CLI diagnostic](RUN-INVESTIGATION.md#inspect-run-evidence) has a separate versioned encoding. `AgentRun` consumes one shared permit before scheduling, counts dispatches separately from completed responses and drains started samples on cancellation. Receipt samples retain reviewed order even when replies arrive out of order.
+
+The matrix runner indexes terminal visits by request in each environment and checks visit counts and iteration before comparing. A runner window can compare two complete load samples with a fixed destination, matching request, method, workspace generation, environment, count, concurrency, ramp and HTTP status distribution. This comparison makes no trend claim. [StreamObservation](../Sources/RillCore/Protocols/Shared/StreamObservation.swift) projects protocol-specific facts locally. A broker confirmation establishes no downstream processing guarantee.
 
 ## Persistence and credentials
 
@@ -74,18 +90,47 @@ Keep destructive collection-wide actions in a separate footer or menu group.
 
 ### Ask Rill
 
-`AgentApplication` builds the model's action catalog from the workspace tool groups, settings
-sections and explicit Workbench operations. Each operation declares the arguments it needs.
-`AgentConversation` supplies the selected model with a bounded workspace summary, recent
-turns and the current context. The model chooses an operation and identifies its scope.
-The active tab is one possible reference. Named items can be closed.
+The Mac app composes `RillCore`, `RillIntelligence` and `RillProviders`. The CLI depends on `RillCore` and `RillTransfer` only. Request execution, response evidence and workspace impact analysis stay in Core. Neither an SDK nor a model is needed to inspect evidence, compare response examples or prepare a local review.
 
-`AgentChat` resolves references on the Mac and separates files, pasted URLs, saved requests,
-single collections and all saved collections. RillCore builds the run plan. Keep choices,
-destination checks, local inventory results, revision checks and approval in the client.
-Each application proposal either presents a local summary, previews one change or opens
-a native tool. Register new actions with a typed argument shape, a local validation and
-review path, and tests for stale proposals. The provider cannot apply a proposal.
+| Boundary | Responsibility |
+| --- | --- |
+| `AgentSettings` in Rill | Own registrations, check local setup and control session activation. Revoke pending decisions in every open window when permissions change. |
+| `AgentChat` in Rill | Bind the selected request, attachment, environment and review to local state. Recheck the target before acting. Local buttons specify what to do directly. |
+| `WorkspaceFacts` and `TaskContext` in RillIntelligence | Isolate records by workspace, window and thread. Keep up to 32 receipt summaries per live scope, reject delayed publications for discarded scopes and regenerate short references each turn. |
+| `TaskAgent` in RillIntelligence | Limit inference, enforce one-turn disclosure, validate the returned proposal and reject unsupported capabilities or stale references. |
+| `TaskProvider` implementations in RillProviders | Accept a bounded `ModelInput` and return a complete candidate, refusal or incomplete output. The contract carries no workspace or execution callback. |
+| `AgentRun` in RillCore | Prepare traffic independently from interpretation. Execution requires explicit approval of the reviewed plan. |
+
+All adapters use the same [provider contract](../Sources/RillIntelligence/TaskAgent.swift). A `ModelProfile` identifies schema, locales, byte limit, processing locality, cancellation support and available features. The host checks identity and locality against its own registration. `ProviderSelection` verifies that the adapter supports the host’s requested features, locale and schema. The optional request draft generator has a separate entry point.
+
+Production feature sets remain empty pending [qualification](QUALIFICATION-1.2.0.md). The [development preview](ASK-RILL.md#enable-the-chat-preview) offers a separate, explicit session opt-in for English conversation. Selecting a setup tab checks local configuration without an automatic test request. Enabling a provider, changing the active connection, changing the recent-turn preference or turning off the preview replaces the shared session identifier. Each window cancels pending work, discards reviews and starts a new live context, even if chat is hidden. Rill persists the selected provider, Bob executable path and team ID. Chat activation, typed provider keys and model overrides expire on quit.
+
+Apple Intelligence uses constrained on-device generation. IBM Bob runs a selected executable with restricted tool access. [OpenAI and Google Gemini](../Sources/RillProviders/HostedModels.swift) use separate fixed HTTPS destinations through an [ephemeral transport](../Sources/RillProviders/ProviderTransport.swift). It rejects redirects and limits responses to 64 KiB. Each adapter translates its native result into the same proposal format. All proposals cross the shared validator before presentation.
+
+The host controls [tool calling](ROADMAP-1.2.0.md#host-tools-and-feedback). The model selects an operation and supplies arguments. Apple uses constrained generation with a dynamic selection schema. Hosted adapters and Bob use the same tool descriptions and a structured JSON reply. The contract works without a vendor-specific function API. The host filters the [manifest](../Sources/RillIntelligence/AgentCapability.swift) by features and attachments, validates the response and resolves titles and references inside the current window. A provider has no executable tool or workspace handle.
+
+The host runs [inspections](../Sources/Rill/Tools/AgentObservations.swift) against the checked workspace. It appends a persistent live reply before asking the provider to finish or request a second read. An ambiguous subject stops for clarification. The last allowed read ends the loop. Only the tool ID, optional count, subject kind and clarification flag cross the [result boundary](../Sources/RillIntelligence/ToolObservation.swift). A later refusal leaves already displayed facts visible. Post-read calls cannot introduce a write or send. A planned read followed by a change must declare both steps up front. Local titles and object identities stay in the window. A name explicitly included in the user's own message can still reach the provider.
+
+The [on-device adapter](../Sources/RillProviders/DeviceIntent.swift) separates selecting a permitted tool from checking the purpose of proposed traffic. It can ask the model to distinguish configuration, previous results and new execution. Its answers remain proposals. All providers must ground method edits and profile references in the current instruction. Inspection retains the collection identity and revision, deferring member snapshots until an explanation or run needs them. A lookup without an identified item clears the earlier subject. A failed continuation leaves the local answer visible and records a diagnostic.
+
+The shared `TaskAgent` admits one active turn. It allows up to two scoped reads across actions, Help topics, receipts and local inspections, with a maximum of eight seconds across the turn measured by a monotonic clock. Cancellation and timeout discard late results. A worker that ignores cancellation keeps the slot until it exits. No other provider receives the failed request.
+
+An ordered plan contains two to four ordinary step objects. The decoder validates every step, its references and its required features before returning any proposals. A nested plan, control action, model-written success claim or stale receipt handle rejects the entire proposal. The [queue](../Sources/RillIntelligence/AgentPlanQueue.swift) holds suggestions only. The host checks current state again before presenting the next step and requires a separate approval for each change or run. Cancellation, failed validation and uncertain results stop progression.
+
+External processing requires a fresh decision for every turn. The host checks the message, session, scope and workbench checkpoint before issuing a one-use `DisclosureGrant` for the chosen provider and turn. **Keep local** preserves the draft without invoking the adapter. **Share once** permits the bounded turn. Current summaries can include earlier results. Prior chat text is excluded by default. An explicit preference allows up to four recent turns, trimmed to fit. The live history is independent of the read-only archive.
+
+The host resolves file selections, private values, targets and origins locally. A candidate can lead to a read-only result, a choice or a review. The user must explicitly approve each change or run. Use recorded execution evidence to determine what actually happened.
+
+[TurnDiagnostics](../Sources/RillIntelligence/TurnDiagnostics.swift) records the phase, validated interpretation category, elapsed time, attempted model calls, model-requested local inspection count, context bytes and outcome category. The latest snapshot is local to the chat. Byte counts exclude instructions and framing. Diagnostics omit prompts, replies, destinations and raw service errors. See [privacy and limits](ASK-RILL.md#privacy-and-limits) and the [synthetic replay baseline](BASELINE-1.2.0.md).
+
+#### Adding an adapter
+
+1. Implement `TaskProvider` in [RillProviders](../Sources/RillProviders). Declare a stable identifier, exact wire schema, supported languages, feature set, processing location, byte limit and cancellation support. Translate the provider’s output to the same [proposal types](../Sources/RillIntelligence/AgentConversation.swift). A refusal or partial generation cannot be treated as a complete answer.
+2. Add a host-owned registration in [AgentSettings](../Sources/Rill/Workspace/AgentSettings.swift). Supply a readiness check and factory. Set the expected identity and processing location independently. Leave the enabled feature set empty during development. The Settings chooser reads the registration list. Keep authentication in the adapter setup and keep arbitrary executable or endpoint discovery out of chat.
+3. Bind an external model to a single approved destination. Refuse redirects and enforce transport limits and cancellation. Accept only the projected message, never a workspace object, command callback or approval token. Require a fresh disclosure decision for each turn.
+4. Use the [public adapter example](../Tests/RillIntelligenceTests/ProviderParityTests.swift) to compare local and external proposals. Run the [contract tests](../Tests/RillIntelligenceTests/TaskAgentTests.swift) and adapter fixtures for malformed replies, unavailable service, timeout and cancellation. Repeat the [qualification process](QUALIFICATION-1.2.0.md) for that exact configuration before enabling any task family in production.
+
+Provider implementations are trusted compiled code. Review their dependencies and permission boundaries before registering them. Other services require a compiled adapter, host registration and independent qualification.
 
 ### Control sizing
 

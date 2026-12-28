@@ -2,21 +2,25 @@
 
 [← Handbook](README.md) · [Mac app](#working-with-requests-and-responses) · [CLI](#ad-hoc-cli-requests) · [Collections](#direct-collection-file-execution) · [Protocols](#live-and-broker-protocols) · [Test coverage](#release-acceptance)
 
-**Source version** · Rill 1.1.0 (build 15)
+**Source version** · Rill 1.2.0 (build 16)
 
 Rill lets you send requests, save working examples and check that an API still behaves as expected. The Mac app and CLI share a request engine. A separate [browser editor](WEB.md) runs on a private server. No account is required for local work.
 
 After [installing Rill](../README.md#install-rill-on-mac), choose **Rill → Copy Rill version** to check your build. See [the changelog](../CHANGELOG.md) for differences between releases.
 
-## New in 1.1.0
+## New in 1.2.0
 
 | Task | Where to start |
 | --- | --- |
-| Try a request with a passing check, then make it fail | [Send the sample from Home](WORKBENCH-TOOLS.md#send-a-first-request). |
-| Find instructions without a model | Search [offline help](WORKBENCH-TOOLS.md#use-the-offline-guide) or [ask a how-to question](ASK-RILL.md#find-instructions-offline) and open the source topic. |
-| Start a new project | Ask Rill to [create a named workspace and collection](ASK-RILL.md#create-a-workspace-and-a-collection). Review each separately. |
-| Organize a library or test a group | [Rename and move requests](WORKBENCH-TOOLS.md#rename-and-organize-requests-in-110) or [review a collection run](ASK-RILL.md#run-a-saved-collection). |
-| Get help or suggest a feature | Open **Help → Rill Offline Help → Contact & feedback** or use the [GitHub forms](../SUPPORT.md). |
+| Ask about a request or suggest an edit | In the development build, press **⇧⌘J** and open **AI settings** to [enable the English chat preview](ASK-RILL.md#enable-the-chat-preview). Check the selection and review each proposed change. |
+| Try a provider | Choose [Apple Intelligence](ASK-RILL.md#use-apple-intelligence), [Google Gemini or OpenAI](ASK-RILL.md#connect-google-gemini-or-openai) or [IBM Bob](ASK-RILL.md#connect-ibm-bob). [Test a live turn](ASK-RILL.md#test-a-live-provider-on-your-mac) and inspect [diagnostics](ASK-RILL.md#read-last-turn-diagnostics). |
+| Investigate a failed run | [Inspect evidence for the recorded attempt](WORKBENCH-TOOLS.md#read-the-run-evidence) or [read recent results](ASK-RILL.md#repeat-a-test-and-read-the-results). |
+| Test an assertion offline | [Compare a passing and a failing example](WORKBENCH-TOOLS.md#verify-a-check-before-applying-it). |
+| Spot a change of destination or authentication | Check **Local impact** when [moving requests](WORKBENCH-TOOLS.md#rename-and-organize-requests-in-110) or editing an environment. |
+| Review a request without a model | Choose **Test with AI** on a [saved request](ASK-RILL.md#try-one-request), [review a collection](ASK-RILL.md#run-a-saved-collection) or [select an operation from an attached file](ASK-RILL.md#use-your-own-api). |
+| Get instructions offline | Open [Help](ASK-RILL.md#find-instructions-offline) or type a question with inference off and choose **Search Help**. |
+
+The preview starts off each launch. For each external turn, **Keep local** declines sharing and **Share once** permits processing by the named provider. [Earlier chat text is optional](ASK-RILL.md#privacy-and-limits). API runs require separate approval. Live model behavior is still [under evaluation](QUALIFICATION-1.2.0.md).
 
 ## Everyday API work
 
@@ -27,7 +31,7 @@ After [installing Rill](../README.md#install-rill-on-mac), choose **Rill → Cop
 | Use different servers or sign in | [Environments](DESKTOP-EXCHANGE.md#variables-and-paths), [authentication](DESKTOP-EXCHANGE.md#add-authentication) and [certificate setup](DESKTOP-EXCHANGE.md#test-an-internal-https-server) |
 | Import another tool's requests | [Desktop exchange](DESKTOP-EXCHANGE.md) and [migration checks](PROJECT-REVIEW.md) |
 | Run a command or automate a test | [CLI quick start](CLI.md), [single requests](CLI-REQUESTS.md) and [collection files](CLI-COLLECTIONS.md) |
-| Understand a request, review edits or run a test in chat | [Ask Rill with Apple Intelligence or IBM Bob](ASK-RILL.md) |
+| Understand a request or review a run | [Ask Rill local tools](ASK-RILL.md) |
 | Draft a request in plain language | [Optional local model setup](WORKBENCH-TOOLS.md#draft-from-a-description) |
 | Share saved work | [Manual folder sync](DESKTOP-EXCHANGE.md#manual-folder-sync) or [private account sync](ACCOUNT-SYNC.md) |
 

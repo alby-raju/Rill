@@ -147,6 +147,8 @@ Performance reports show throughput, p50/p95/p99 and min/max latency, plus optio
 
 Live progress goes to stderr and the final summary goes to stdout. `--progress auto` requires both streams to be terminals and skips `TERM=dumb`. Use `--progress always` in a CI log or `--progress never` for a final report only. `--json` and `--quiet` always suppress live output. `--color auto` respects `NO_COLOR` and `TERM=dumb`. Use `--color always` or `--color never` to override it. Machine JSON stays free of ANSI styling.
 
+**Run evidence.** Add [`--evidence`](RUN-INVESTIGATION.md#inspect-run-evidence) to `run FILE`, `run-request`, `run-collection`, `run-folder` or `contract-check` to write one versioned JSON diagnostic to stderr in place of live progress. Use `--json` separately for the usual summary on stdout. This flag is incompatible with `--quiet`, `--dry-run`, `--github-annotations` and `--progress always`. The offline `report-diff --evidence` variant requires two inputs identified by native request IDs.
+
 ### Run a saved contract batch
 
 Use `rill contract-check REQUEST --workspace ./workspace.json` for one linked request with contract validation enabled. For a batch, use the definition ID from `openapi-list` and optional exact request IDs from a review or `list`.

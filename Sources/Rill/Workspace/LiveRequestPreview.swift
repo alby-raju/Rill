@@ -51,6 +51,7 @@ struct LiveRequestPreview: View {
                         .keyboardShortcut(.cancelAction)
                         .rillControlProbe("preview.close")
                 }
+                DraftImpact()
                 preview(input, expanded: true)
             }
             .padding(RillSpacing.sheet)

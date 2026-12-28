@@ -269,14 +269,18 @@ public struct PostmanFileRun: Sendable {
             }
             return report
         }
+        let overrideNames: Set<String> = RunEvidence.enabled ? Set(scriptOverrides.keys) : []
         return try await CollectionRunner.run(
             requests: requests, environment: environment, configuration: configuration,
             iterationData: iterationData, iterationOverrides: iterationOverrides,
             activity: activity, exportEnvironment: exportEnvironment,
             executor: { request, variables in
+                AttemptTrace.current?.inputLayers(overrides: overrideNames, merged: true)
                 var result = try await WorkflowEngine.execute(
                     request, variables: variables, secrets: secrets, fileTLS: fileTLS,
                     cookieJar: cookieJar)
+                AttemptTrace.current?.check(
+                    .defaultStatus, (200...299).contains(result.exchange.status))
                 result.exchange.checks.append(
                     CheckResult(
                         title: "HTTP status is 2xx",

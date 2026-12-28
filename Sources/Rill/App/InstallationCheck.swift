@@ -57,7 +57,7 @@ import SwiftUI
             else { throw CocoaError(.fileReadCorruptFile) }
             let guide = try HelpGuide(data: BoundedFileInput.read(help, limit: 512 * 1024))
             let sections = guide.sections
-            guard guide.guidance(for: "How do I create a workspace?")?.id == "workspace",
+            guard guide.section("workspace") != nil,
                 guide.search("Postman").first?.id == "import", guide.section("contact") != nil
             else { throw CocoaError(.fileReadCorruptFile) }
             for document in RillLegalDocument.allCases {

@@ -10,7 +10,7 @@
 | Set a service address and protect credentials | [Server overrides and process secrets](#server-overrides-and-process-secrets), [OAuth](CLI-OAUTH.md), [TLS](CLI-COLLECTIONS.md#ca-trust-and-mutual-tls-from-files) |
 | Send different values each time | [Globals](#explicit-postman-globals) and [JSON or CSV data](#jsoncsv-iteration-data) |
 | Send files or reuse a login | [Attachments](#bind-postman-file-attachments) and [cookie chains](#cookie-login-chains) |
-| Review or reuse results | [HTML reports](#offline-html-reports) and [environment export](#final-environment-export) |
+| Review or reuse results | [Run evidence](RUN-INVESTIGATION.md#inspect-run-evidence), [HTML reports](#offline-html-reports) and [environment export](#final-environment-export) |
 
 ## Direct Postman v2 file runs
 

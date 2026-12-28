@@ -1,4 +1,5 @@
 import RillCore
+import RillProviders
 import SwiftUI
 
 struct RequestSuggestionView: View {

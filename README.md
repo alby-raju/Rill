@@ -10,6 +10,8 @@
 
 <!-- END published release -->
 
+This checkout documents **1.2.0**. See [what changed](docs/FEATURES.md#new-in-120) or open the [handbook for the published 1.1.0 build](https://github.com/alby-raju/Rill/blob/v1.1.0/docs/README.md).
+
 [Install](#install-rill-on-mac) · [First request](#send-your-first-request) · [Visual tour](#build-and-organize-requests) · [Ask Rill](#ask-rill) · [Terminal](#use-terminal) · [Support](#feedback-and-support)
 
 <picture>
@@ -55,6 +57,8 @@ Choose **Try 201**, then **Send**. The server still returns `200`. Only your exp
 
 Choose **Use 200**, then **Send**. The check passes again.
 
+In 1.2.0, inspect [Run evidence](docs/WORKBENCH-TOOLS.md#read-the-run-evidence) for the recorded attempt. You can also [verify a new check against two examples](docs/WORKBENCH-TOOLS.md#verify-a-check-before-applying-it) before changing the request.
+
 </details>
 
 Keep the server running for another test or choose **Local Mocks → Stop**.
@@ -88,13 +92,17 @@ Keep the server running for another test or choose **Local Mocks → Stop**.
 
 ## Ask Rill
 
-Press **⇧⌘J** and ask *How do I create a workspace?* Rill can answer from the offline handbook. Choose **Read in Rill Help** to open the source.
+Press **⇧⌘J** with a request open. Choose **Explain request** to check its method, body type and checks. Use **Local tools** beside the message field to [look up recent results](docs/ASK-RILL.md#repeat-a-test-and-read-the-results) or search **Offline Help**. These controls work without a model.
 
-[![Ask Rill answers a workspace question with four steps, a link to the Help topic and a suggested action.](docs/images/agent-guide.png)](docs/images/agent-guide.png)
+**Try the 1.2.0 development preview.** Open **AI settings** to [enable English conversation](docs/ASK-RILL.md#enable-the-chat-preview) with Apple Intelligence on your Mac or with Google Gemini, OpenAI or IBM Bob. Check the request shown above the message field, then ask `What should I check if this request returns 401?` The preview starts off each time you launch Rill.
 
-To make a change, try *Create a workspace called Sandbox*. Review the name before choosing **Create and switch**. [Guide answers and simple creation requests](docs/ASK-RILL.md#create-a-workspace-and-a-collection) work without a model.
+[![Chat history showing a saved sample conversation with distinct You and Rill messages.](docs/images/agent-transcript.png)](docs/images/agent-transcript.png)
 
-For model-assisted tasks, [check what your provider receives](docs/ASK-RILL.md#privacy-and-limits) and choose [Apple Intelligence](docs/ASK-RILL.md#use-apple-intelligence) or [IBM Bob](docs/ASK-RILL.md#connect-ibm-bob). Leave credentials out of chat.
+For each external turn, review the message and context. Choose **Keep local** to decline or **Share once** to proceed. Earlier chat text stays local by default. Check suggestions against your own results. [Test your provider and read diagnostics](docs/ASK-RILL.md#test-a-live-provider-on-your-mac) or [review what gets shared](docs/ASK-RILL.md#privacy-and-limits).
+
+To [try one request](docs/ASK-RILL.md#try-one-request), choose **Test with AI** on the request. For a file, choose **Attach JSON** and [select an operation](docs/ASK-RILL.md#use-your-own-api). Review the destination, credentials and count before **Approve & Run**. **Cancel** sends nothing.
+
+The separate [Draft from Description](docs/WORKBENCH-TOOLS.md#draft-from-a-description) tool can use Apple Intelligence or a configured loopback service. Keep secrets out of chat and descriptions.
 
 ## Use Terminal
 

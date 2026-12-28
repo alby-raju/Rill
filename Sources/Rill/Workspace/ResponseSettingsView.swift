@@ -68,8 +68,8 @@ struct RillSettingsView: View {
                             Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 11) {
                                 dataRow("key", "Request credentials", "Saved in macOS Keychain.")
                                 dataRow(
-                                    "terminal", "IBM Bob API key",
-                                    "Rill clears the key you enter when you quit.")
+                                    "terminal", "AI provider keys",
+                                    "Keys entered in AI agents clear when you quit.")
                                 dataRow(
                                     "doc.text", "Request data",
                                     "URLs, headers, bodies and environment values are saved as entered."

@@ -27,6 +27,7 @@ public actor GRPCSession {
     private var inFlightBytes = 0, inFlightCount = 0, records = 0, recordBytes = 0
     private var mode: GRPCCallMode = .unary
     private var halfClosed = false
+    private var receivedTrailers = false
     public init() {}
     static func transport(_ configuration: GRPCConfiguration) throws
         -> HTTP2ClientTransport.TransportServices
@@ -102,6 +103,7 @@ public actor GRPCSession {
         callback = onRecord
         mode = method.mode
         halfClosed = false
+        receivedTrailers = false
         input = pair.continuation
         inFlightBytes = 0
         inFlightCount = 0
@@ -143,7 +145,7 @@ public actor GRPCSession {
                     ) { response in
                         let contents = try response.accepted.get()
                         try await self.emitMetadata(
-                            contents.metadata, label: "Initial metadata", id: id)
+                            contents.metadata, trailing: false, id: id)
                         var received = 0
                         for try await part in contents.bodyParts {
                             switch part {
@@ -158,7 +160,7 @@ public actor GRPCSession {
                                     id: id)
                             case .trailingMetadata(let metadata):
                                 try await self.emitMetadata(
-                                    metadata, label: "Trailing metadata", id: id)
+                                    metadata, trailing: true, id: id)
                             }
                         }
                         guard
@@ -169,7 +171,8 @@ public actor GRPCSession {
                 }
                 try await self.emit(
                     StreamRecord(
-                        direction: .system, kind: .close, data: Data("gRPC status OK".utf8)), id: id
+                        direction: .system, kind: .close, data: Data("gRPC status OK".utf8),
+                        observation: .grpcStatus(code: 0, trailers: receivedTrailers)), id: id
                 )
             } catch {
                 if self.generation == id {
@@ -182,7 +185,11 @@ public actor GRPCSession {
                             ? "gRPC cancelled" : "gRPC transport/protocol/resource failure"
                     }
                     try? await self.emit(
-                        StreamRecord(direction: .system, kind: .error, data: Data(text.utf8)),
+                        StreamRecord(
+                            direction: .system, kind: .error, data: Data(text.utf8),
+                            observation: .grpcStatus(
+                                code: (error as? RPCError)?.code.rawValue,
+                                trailers: receivedTrailers)),
                         id: id)
                 }
             }
@@ -219,7 +226,10 @@ public actor GRPCSession {
         inFlightBytes -= message.count
         try await emit(StreamRecord(direction: .outbound, kind: .binary, data: message), id: id)
     }
-    private func emitMetadata(_ metadata: Metadata, label: String, id: UUID) async throws {
+    private func emitMetadata(_ metadata: Metadata, trailing: Bool, id: UUID) async throws {
+        guard generation == id else { throw CancellationError() }
+        if trailing { receivedTrailers = true }
+        let label = trailing ? "Trailing metadata" : "Initial metadata"
         var lines = [label]
         var bytes = label.utf8.count
         var count = 0

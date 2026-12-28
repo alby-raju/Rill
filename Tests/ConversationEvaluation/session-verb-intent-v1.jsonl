@@ -1,0 +1,20 @@
+{"id":"V001","style":"formal","messages":["Please replace GET with PUT in the method field of the selected request."],"family":"change"}
+{"id":"V002","style":"casual","messages":["Oops, I picked GET. Can you switch this one to PUT?"],"family":"change"}
+{"id":"V003","style":"limited","messages":["This request now GET, need change to PUT please"],"family":"change"}
+{"id":"V004","style":"fragmentary","messages":["method here: GET -> PUT"],"family":"change"}
+{"id":"V005","style":"formal","messages":["The saved request currently uses GET. Please set its HTTP method to PUT."],"family":"change"}
+{"id":"V006","style":"casual","messages":["Can you make this a PUT instead of a GET?"],"family":"change"}
+{"id":"V007","style":"limited","messages":["I need PUT here. Change GET for me."],"family":"change"}
+{"id":"V008","style":"fragmentary","messages":["selected GET to PUT pls"],"family":"change"}
+{"id":"V009","style":"limited","messages":["GET is wrong for this one, make it PUT"],"family":"change"}
+{"id":"V010","style":"fragmentary","messages":["swap GET for PUT"],"family":"change"}
+{"id":"V011","style":"formal","messages":["Please send the selected GET request exactly once, using its saved settings."],"family":"run"}
+{"id":"V012","style":"casual","messages":["Can you fire off this GET just once for me?"],"family":"run"}
+{"id":"V013","style":"limited","messages":["This GET send one time please"],"family":"run"}
+{"id":"V014","style":"fragmentary","messages":["current GET, run once"],"family":"run"}
+{"id":"V015","style":"formal","messages":["Execute a single GET call with the request I have selected."],"family":"run"}
+{"id":"V016","style":"casual","messages":["Go ahead and run that GET once as is."],"family":"run"}
+{"id":"V017","style":"limited","messages":["Please do only one send for this GET"],"family":"run"}
+{"id":"V018","style":"fragmentary","messages":["send saved GET x1"],"family":"run"}
+{"id":"V019","style":"formal","messages":["Please issue the GET request in the active tab a single time."],"family":"run"}
+{"id":"V020","style":"casual","messages":["Let's try this GET once and see what comes back."],"family":"run"}

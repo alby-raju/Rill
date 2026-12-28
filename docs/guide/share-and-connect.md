@@ -18,7 +18,7 @@ Account Sync is optional. It connects the workspace to a server you choose. You 
 > [!NOTE]
 > Dedicated credentials and local-only environments stay local. Ordinary fields can contain sensitive data. Review them before publishing.
 
-**Try in Ask Rill**　“How do I make a backup?”
+**Example for the chat preview**　“How do I make a backup?”
 
 **Related**　[Back up and restore a workspace](organize-work.md#back-up-and-restore-a-workspace) · [Share files, Git changes or extensions](share-and-connect.md#share-files-git-changes-or-extensions) · [Use Rill Web](share-and-connect.md#use-rill-web)
 
@@ -34,7 +34,7 @@ Workspace Integrations offers a reviewed folder exchange, a separate local Git e
 > [!NOTE]
 > Keep sharing on loopback unless you understand the risks. LAN HTTP and token traffic are plain text. Share labels and URL paths can still identify a project.
 
-**Try in Ask Rill**　“Open Workspace Integrations”
+**Example for the chat preview**　“Open Workspace Integrations”
 
 **Related**　[Sync two workspaces](share-and-connect.md#sync-two-workspaces) · [Back up and restore a workspace](organize-work.md#back-up-and-restore-a-workspace) · [Import a Postman collection](organize-work.md#import-a-postman-collection)
 
@@ -50,7 +50,7 @@ The CLI is the rill command. The Mac app includes it, or you can use the standal
 > [!NOTE]
 > If the shell cannot find rill, check the PATH step and confirm that you have not moved the extracted folder. Raw http and https output can include credentials.
 
-**Try in Ask Rill**　“How do I preview a CLI run?”
+**Example for the chat preview**　“How do I preview a CLI run?”
 
 **Related**　[Preview a CLI run](share-and-connect.md#preview-a-cli-run) · [Install Rill on a Mac](start-here.md#install-rill-on-a-mac) · [Export results and reproduce failures](test-and-automate.md#export-results-and-reproduce-failures)
 
@@ -66,7 +66,7 @@ Check a file and its destinations without sending traffic. In Terminal, change t
 > [!NOTE]
 > Exit codes are 0 for success, 2 for configuration, 3 for runtime errors, 4 for failed checks and 130 for cancellation. Scripts are blocked by default in Postman file runs. Saved CLI commands use the default Mac workspace unless you specify a file.
 
-**Try in Ask Rill**　“How do I export a report?”
+**Example for the chat preview**　“How do I export a report?”
 
 **Related**　[Install the CLI in Terminal](share-and-connect.md#install-the-cli-in-terminal) · [Export results and reproduce failures](test-and-automate.md#export-results-and-reproduce-failures) · [Import a Postman collection](organize-work.md#import-a-postman-collection)
 
@@ -77,7 +77,7 @@ Open the private HTTPS address your team provides. There is no public Rill Web a
 1. Choose **New request**. On a phone, open ☰ to see the library.
 2. Choose GET and enter a test URL. **Preview** it locally. Check authentication and destination before **Send**.
 3. Choose Save and name your request. Use Export → Local backup before clearing site data.
-4. If a direct request fails, check the browser’s cross-origin rules. Server sending requires an account and an approved destination.
+4. Check the Browser or Server relay label. A missing reply leaves the outcome uncertain. A relay refusal does not describe the target’s response.
 
 > [!NOTE]
 > A server sender receives request data including credentials. Optional web model settings such as Ollama are separate from Mac chat settings.
@@ -89,7 +89,7 @@ Open the private HTTPS address your team provides. There is no public Rill Web a
 
 </details>
 
-**Try in Ask Rill**　“How do I sync my workspace?”
+**Example for the chat preview**　“How do I sync my workspace?”
 
 **Related**　[Sync two workspaces](share-and-connect.md#sync-two-workspaces) · [Back up and restore a workspace](organize-work.md#back-up-and-restore-a-workspace) · [Build and send a request](send-and-inspect.md#build-and-send-a-request)
 

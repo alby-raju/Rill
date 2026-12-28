@@ -1,5 +1,7 @@
 import Foundation
 import RillCore
+import RillIntelligence
+import RillProviders
 import SwiftUI
 
 /// The live conversation owns provider state. The library is a separate, local reader.
@@ -10,48 +12,63 @@ final class ChatLibrary: ObservableObject {
     private let preferences: UserDefaults
     private let preference: String
     private var conversation = UUID()
-    private var queue: Task<Void, Never>?
+    /// Serialize mutations across windows without sharing their pending questions or authority.
+    @MainActor final class Group {
+        var queue: Task<Void, Never>?
+        let libraries = NSHashTable<ChatLibrary>.weakObjects()
+    }
+    private let group: Group
     private var reading = false
-    private var pending: (question: AgentConversation, provider: AgentPlanner.Provider?)?
+    /// Capture before consent or inference. Pausing, clearing and deleting rotate the
+    /// conversation, so resuming recording can never make an older turn eligible.
+    var recording: UUID? { saving ? conversation : nil }
+
+    struct Submission {
+        let turn: UUID
+        fileprivate let recording: UUID?
+        fileprivate let question: String
+        fileprivate let provider: String?
+
+        init(_ turn: AgentConversation, provider: AgentPlanner.Provider?, recording: UUID?) {
+            self.turn = turn.id
+            self.recording = recording
+            question = turn.display
+            self.provider = provider?.rawValue
+        }
+    }
     let temporary: Bool
     @Published private(set) var saving: Bool
     @Published private(set) var chats: [SavedChat] = []
     @Published private(set) var loading = false
     @Published private(set) var issue: String?
 
-    init(directory: URL?, preferences: UserDefaults) {
+    init(directory: URL?, preferences: UserDefaults, group: Group) {
+        self.group = group
         temporary = directory == nil
         self.preferences = preferences
         preference = "agent.saveChatHistory." + (directory?.lastPathComponent ?? "preview")
         saving = directory == nil || (preferences.object(forKey: preference) as? Bool ?? true)
         archive = ChatHistoryArchive(directory: directory)
+        group.libraries.add(self)
     }
 
     func startChat() {
         conversation = UUID()
-        pending = nil
     }
 
     func setSaving(_ enabled: Bool) {
         guard saving != enabled else { return }
-        startChat()
-        saving = enabled
         if !temporary { preferences.set(enabled, forKey: preference) }
+        for library in group.libraries.allObjects {
+            library.startChat()
+            library.saving = enabled
+        }
     }
 
-    func begin(_ turn: AgentConversation, provider: AgentPlanner.Provider?) {
-        pending = saving ? (turn, provider) : nil
-    }
-
-    func discardPending() {
-        pending = nil
-    }
-
-    func complete(_ answer: String) {
-        guard saving, let pending else { return }
-        self.pending = nil
+    func complete(_ answer: String, for submission: Submission) {
+        guard saving, submission.recording == conversation else { return }
         let turn = SavedChat.Turn(
-            question: pending.question, answer: answer, provider: pending.provider)
+            displayQuestion: submission.question, answer: answer, provider: submission.provider)
         let id = conversation
         enqueue(failure: "Couldn’t save that reply. It’s still in the current chat.") {
             try await $0.append(turn, to: id)
@@ -71,12 +88,14 @@ final class ChatLibrary: ObservableObject {
     }
 
     func delete(_ id: UUID) {
-        if conversation == id { startChat() }
+        for library in group.libraries.allObjects where library.conversation == id {
+            library.startChat()
+        }
         enqueue(failure: "Couldn’t delete this chat. Try again.") { try await $0.delete(id) }
     }
 
     func clear() {
-        startChat()
+        for library in group.libraries.allObjects { library.startChat() }
         enqueue(failure: "Couldn’t clear local history. Try again.") { try await $0.clear() }
     }
 
@@ -84,14 +103,15 @@ final class ChatLibrary: ObservableObject {
     private func enqueue(
         failure: String, operation: @escaping @Sendable (ChatHistoryArchive) async throws -> Void
     ) {
-        let previous = queue
-        queue = Task { [archive] in
+        let previous = group.queue
+        group.queue = Task { [archive] in
             await previous?.value
             do {
                 try await operation(archive)
-                if reading {
+                let readers = group.libraries.allObjects.filter(\.reading)
+                if !readers.isEmpty {
                     let result = try await archive.chats()
-                    if reading { chats = result }
+                    for reader in readers where reader.reading { reader.chats = result }
                 }
                 issue = nil
             } catch {
@@ -101,5 +121,56 @@ final class ChatLibrary: ObservableObject {
         }
     }
 
-    func flush() async { await queue?.value }
+    func flush() async { await group.queue?.value }
 }
+
+#if DEBUG
+    extension ChatLibrary {
+        /// The caller runs this in the isolated history walkthrough. No preferences,
+        /// archive files or credentials are read by these in-memory libraries.
+        static func verifySubmissionPrivacy() async throws {
+            let group = Group()
+            let library = ChatLibrary(
+                directory: nil, preferences: RillPreview.preferences, group: group)
+            let peer = ChatLibrary(
+                directory: nil, preferences: RillPreview.preferences, group: group)
+            let question = try AgentConversation(message: "Run https://private.invalid/hidden")
+            func submit() -> Submission {
+                Submission(question, provider: .device, recording: library.recording)
+            }
+            let interrupted = submit()
+            peer.setSaving(false)
+            let paused = submit()
+            peer.setSaving(true)
+            library.complete("Interrupted", for: interrupted)
+            library.complete("Paused", for: paused)
+            let review = submit()
+            let followUp = try AgentConversation(message: "What does it do?")
+            library.complete(
+                "Explanation", for: .init(followUp, provider: .device, recording: library.recording)
+            )
+            library.complete("Approved", for: review)
+            await library.flush()
+            let saved = try await library.archive.chats()
+            guard saved.count == 1, let chat = saved.first,
+                chat.turns.map(\.question) == ["What does it do?", "Run [server]"],
+                chat.turns.map(\.answer) == ["Explanation", "Approved"]
+            else { throw CocoaError(.coderInvalidValue) }
+
+            let deleted = submit()
+            library.delete(chat.id)
+            library.complete("Late deleted reply", for: deleted)
+            await library.flush()
+            guard try await library.archive.chats().isEmpty else {
+                throw CocoaError(.coderInvalidValue)
+            }
+            let cleared = submit()
+            library.clear()
+            library.complete("Late cleared reply", for: cleared)
+            await library.flush()
+            guard try await library.archive.chats().isEmpty else {
+                throw CocoaError(.coderInvalidValue)
+            }
+        }
+    }
+#endif

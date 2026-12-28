@@ -19,8 +19,9 @@ import SwiftUI
     private static func location(_ id: UUID) -> URL {
         LocalSpaceStorage(root: base, id: id).directory
     }
-    private static var catalog: [Entry] {
-        guard let data = UserDefaults.standard.data(forKey: catalogKey),
+    private static let hosts = NSHashTable<LocalSpaces>.weakObjects()
+    private static func catalog(in preferences: UserDefaults) -> [Entry] {
+        guard let data = preferences.data(forKey: catalogKey),
             let entries = try? JSONDecoder().decode([Entry].self, from: data),
             Set(entries.map(\.id)).count == entries.count
         else { return [] }
@@ -28,14 +29,17 @@ import SwiftUI
     }
     private static var last: UUID? {
         guard let raw = UserDefaults.standard.string(forKey: activeKey),
-            let id = UUID(uuidString: raw), catalog.contains(where: { $0.id == id })
+            let id = UUID(uuidString: raw), catalog(in: .standard).contains(where: { $0.id == id })
         else { return nil }
         return id
     }
     static var startupDirectory: URL? { last.map(location) }
     @Published private(set) var store: WorkbenchStore {
         // A plan, its in-flight tasks and attachments must never follow a space switch.
-        willSet { store.agentChat.reset() }
+        willSet {
+            store.agentChat.reset()
+            store.leaveWorkspace()
+        }
     }
     @Published private(set) var entries: [Entry] = []
     @Published private(set) var activeID: UUID?
@@ -48,8 +52,9 @@ import SwiftUI
         store = RillPreview.makeStore()
         observe()
         guard store.allowsLocalSpaces else { return }
-        entries = Self.catalog
+        entries = Self.catalog(in: preferences)
         activeID = Self.last
+        Self.hosts.add(self)
     }
     #if DEBUG
         /// Exercise real save and switch behavior without using the user's catalog or files.
@@ -58,6 +63,8 @@ import SwiftUI
             root = disposableRoot
             self.preferences = preferences
             store = WorkbenchStore(storageDirectory: root, preferences: preferences)
+            entries = Self.catalog(in: preferences)
+            Self.hosts.add(self)
             observe()
         }
     #endif
@@ -75,11 +82,9 @@ import SwiftUI
             || entries.contains { $0.name.caseInsensitiveCompare(name) == .orderedSame }
     }
     func refreshImportedName(_ name: String?) {
-        guard let name, let index = entries.firstIndex(where: { $0.id == activeID }),
-            entries[index].name != name
+        guard let name, let activeID, entries.first(where: { $0.id == activeID })?.name != name
         else { return }
-        entries[index].name = name
-        saveCatalog()
+        saveEntry(id: activeID, name: name)
     }
 
     func applyImportInNewSpace(_ plan: ForeignImportPlan, name: String) async throws {
@@ -95,8 +100,7 @@ import SwiftUI
         let editor = try await recovery.open(in: fresh)
         let result = try await workspace.applyForeignImport(
             plan, current: fresh, editor: editor, checkpoint: recovery)
-        entries.append(Entry(id: id, name: name))
-        saveCatalog()
+        saveEntry(id: id, name: name)
         activeID = id
         preferences.set(id.uuidString, forKey: Self.activeKey)
         store = WorkbenchStore(
@@ -124,15 +128,23 @@ import SwiftUI
             activate(UUID(), creating: name)
         } else {
             store.workspace.name = name
-            if let index = entries.firstIndex(where: { $0.id == activeID }) {
-                entries[index].name = name
-                saveCatalog()
-            }
+            refreshImportedName(name)
         }
     }
-    private func saveCatalog() {
-        if let data = try? JSONEncoder().encode(entries) {
-            preferences.set(data, forKey: Self.catalogKey)
+    // Merge only the changed ID into the latest catalog. Other windows keep their active
+    // workspace and editor, even when the user creates or renames a space elsewhere.
+    private func saveEntry(id: UUID, name: String) {
+        var catalog = Self.catalog(in: preferences)
+        if let index = catalog.firstIndex(where: { $0.id == id }) {
+            catalog[index].name = name
+        } else {
+            catalog.append(Entry(id: id, name: name))
+        }
+        guard let data = try? JSONEncoder().encode(catalog) else { return }
+        preferences.set(data, forKey: Self.catalogKey)
+        for host in Self.hosts.allObjects
+        where host.root == root && host.preferences === preferences {
+            host.entries = catalog
         }
     }
     func activate(_ id: UUID?, creating name: String? = nil) {
@@ -227,8 +239,7 @@ import SwiftUI
         // cancels its tasks, including the one that approved the switch.
         await current.finishSpaceSwitch()
         if let id, let name {
-            entries.append(Entry(id: id, name: name))
-            saveCatalog()
+            saveEntry(id: id, name: name)
         }
         activeID = id
         preferences.set(id?.uuidString, forKey: Self.activeKey)

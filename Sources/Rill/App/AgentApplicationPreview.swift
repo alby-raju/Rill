@@ -1,3 +1,5 @@
+import RillIntelligence
+
 #if DEBUG
     import Foundation
     import RillCore
@@ -19,90 +21,68 @@
             }
         }
 
-        /// A missing fixture reply fails any accidental model route. All local answers and
-        /// approvals must also be available before yielding to an asynchronous provider task.
-        private static func verifyOfflineGuide(in store: WorkbenchStore) throws {
+        /// Direct topic links stay local. Free-text questions use the same adapter as edits.
+        private static func verifyOfflineGuide(in store: WorkbenchStore) async throws {
             let chat = store.agentChat
-            let settings = AgentSettings.shared
-            guard capturing, !checkingDeviceChat, !InstallationCheck.enabled,
-                !settings.bobReady, !chat.library.saving, chat.fixtureReply == nil
-            else { throw fail("Offline guide requires a disposable, unconfigured provider") }
-            let previous = settings.provider
-            settings.provider = .bob
-            defer {
-                chat.reset()
-                settings.provider = previous
-            }
+            guard capturing, !checkingDeviceChat, !InstallationCheck.enabled, !chat.library.saving
+            else { throw fail("Requires a disposable workspace") }
             let before = ApplicationState(store)
-            let generation = store.syncGeneration
-            func submit(_ text: String) throws {
-                chat.prompt = text
-                chat.submit(store)
-                guard !settings.isConfigured, !chat.busy, chat.usage == nil, chat.unsent == nil,
-                    chat.plan == nil, chat.choice == nil, chat.review == nil,
-                    !store.running, !store.importing, store.settingsSection == nil,
-                    store.syncGeneration == generation, ApplicationState(store) == before
-                else { throw fail("Expected an offline turn with no changes for " + text) }
-            }
-
             chat.reset()
-            for (question, id) in [
-                ("How do I create a workspace?", "workspace"),
-                ("What next?", "collection"),
-                ("How do I set up IBM Bob?", "bob"),
-                ("How do I import a Postman collection?", "import"),
-            ] {
-                try submit(question)
-                guard !chat.locked, chat.awaitingName == nil,
-                    let answer = chat.messages.last, !answer.fromUser, !answer.error,
-                    let topic = answer.guide, topic.id == id, answer.text == topic.answer,
-                    topic == HelpGuide.bundled.section(id), !store.showHelp
-                else { throw fail("Missing offline chat answer for " + id) }
-                // This store is not attached to a window. Check the same destination as the
-                // chat source button without opening a sheet or clicking an external link.
-                store.openGuide(topic.id)
-                guard store.showHelp, store.helpTopic == id else { throw fail("Chat source link") }
+            for topic in ["workspace", "collection", "bob", "import"] {
+                chat.showHelp(topic)
+                guard chat.messages.last?.guide?.id == topic, !chat.locked,
+                    ApplicationState(store) == before
+                else { throw fail("Local Help") }
+                store.openGuide(topic)
+                guard store.showHelp, store.helpTopic == topic else {
+                    throw fail("Chat source link")
+                }
                 store.showHelp = false
                 store.helpTopic = nil
             }
-
             chat.reset()
-            try submit("Create a collection called “Research and Development”")
-            guard chat.application?.detail == "Research and Development" else {
-                throw fail("Quoted collection name should stay local")
+            func submit(_ text: String, reply: String) async throws {
+                chat.fixtureReply = reply
+                chat.prompt = text
+                chat.submit(store)
+                try await settleChat(chat)
+                guard !store.running, chat.plan == nil, ApplicationState(store) == before else {
+                    throw fail("Unapproved change")
+                }
             }
-            chat.reset()
-            try submit("Create a collection called Orders and Receipts")
-            guard chat.awaitingName == .collection, chat.application == nil else {
-                throw fail("Clarify an ambiguous name locally")
-            }
-            try submit("Orders and Receipts")
-            guard chat.application?.detail == "Orders and Receipts" else {
-                throw fail("A standalone collection name should stay local")
-            }
-            chat.reset()
-            try submit("Can you create me a collection?")
-            guard chat.awaitingName == .collection, chat.application == nil else {
-                throw fail("Ask for a missing collection name")
-            }
-            // A title that also matches a guide topic must stay a name during the follow-up.
-            try submit("Authentication")
+            try await submit(
+                "How do collections work?", reply: #"{"action":"help","topic":"collection"}"#)
+            try await submit(
+                "Can u create a new one?",
+                reply: #"{"action":"application","tool":"createCollection","target":"","value":""}"#
+            )
+            guard chat.awaitingName == .collection else { throw fail("Missing name prompt") }
+            try await submit(
+                "Authentication",
+                reply:
+                    #"{"action":"application","tool":"createCollection","target":"","value":"Authentication"}"#
+            )
+            guard chat.application?.detail == "Authentication" else { throw fail("Lost name") }
+            try await submit(
+                "What does this do?", reply: #"{"action":"help","topic":"collection"}"#)
             guard chat.application?.detail == "Authentication" else {
-                throw fail("A help topic replaced the requested collection name")
+                throw fail("Lost pending review")
             }
             chat.edit()
-            guard chat.prompt == "Authentication", chat.awaitingName == .collection,
-                chat.application == nil, !chat.locked
-            else { throw fail("Edit must restore the name prompt") }
-            try submit("Today")
-            guard let review = chat.application, !review.createsWorkspace,
-                review.detail == "Today", chat.locked
-            else { throw fail("No review for the edited collection name") }
+            guard chat.prompt == "Authentication", chat.application == nil else {
+                throw fail("Lost edit")
+            }
+            try await submit(
+                "Today",
+                reply:
+                    #"{"action":"application","tool":"createCollection","target":"","value":"Today"}"#
+            )
             chat.applyApplicationAction(store)
-            guard !chat.locked, chat.messages.last?.error == false, !store.running,
-                store.workspace.collections.map(\.name) == ["Today"],
-                store.workspace.requests.isEmpty, store.workspace.history.isEmpty
-            else { throw fail("Only the approved collection should be created") }
+            chat.applyApplicationAction(store)
+            guard store.workspace.collections.map(\.name) == ["Today"],
+                store.workspace.requests.isEmpty
+            else { throw fail("Single-use creation") }
+            chat.reset()
             print("RILL_AGENT_GUIDE_OK workspace follow-up bob import source edit no-provider")
         }
 
@@ -140,11 +120,15 @@
                 session.submit(original)
                 try await settleChat(session)
             }
+            session.fixtureReply =
+                #"{"action":"application","tool":"createWorkspace","target":"","value":""}"#
             try await submit("Hey, can you just create me a workspace?")
             guard session.awaitingName == .workspace, session.application == nil,
                 session.messages.last?.error == false,
                 session.messages.last?.fromUser == false, spaces.entries.isEmpty
             else { throw fail("Ask for a missing workspace name") }
+            session.fixtureReply =
+                #"{"action":"application","tool":"createWorkspace","target":"","value":"Team QA"}"#
             try await submit("Team QA")
             guard let review = session.application, review.createsWorkspace,
                 review.detail.contains("Team QA"), spaces.entries.isEmpty,
@@ -155,7 +139,9 @@
             guard spaces.store === original, spaces.entries.isEmpty, !session.busy else {
                 throw fail("Cancelled workspace review")
             }
-            try verifyOfflineGuide(in: original)
+            try await verifyOfflineGuide(in: original)
+            session.fixtureReply =
+                #"{"action":"application","tool":"createWorkspace","target":"","value":"Team QA"}"#
             guard spaces.store === original, spaces.entries.isEmpty else {
                 throw fail("Collection must stay in the current workspace")
             }
@@ -249,6 +235,7 @@
             else { throw fail("Application checks require an isolated preview") }
             defer { chat.fixtureReply = nil }
             try await verifyWorkspaceCreation()
+            try await verifyWorkspaceWindows()
 
             let hidden = "SYNTHETIC_PRIVATE_VALUE"
             var defaults = Environment(name: "Defaults")
@@ -298,7 +285,14 @@
                 guard ApplicationState(store) == before, !store.running, chat.plan == nil,
                     chat.choice == nil, chat.review == nil
                 else { throw fail("Unapproved change while proposing " + tool) }
-                if reject {
+                if let result = chat.observations.last {
+                    guard result.tool == tool, result.needsClarification == reject,
+                        chat.application == nil, !chat.locked, let answer = chat.messages.last,
+                        !answer.fromUser, !answer.text.contains(hidden)
+                    else {
+                        throw fail("Incorrect local observation for " + tool)
+                    }
+                } else if reject {
                     guard chat.application == nil, chat.messages.last?.error == true else {
                         throw fail("Expected rejection for " + text)
                     }
@@ -327,11 +321,10 @@
                 "Rename List orders to Inventory", "renameRequest", target: request.name,
                 value: "Inventory", reject: true, attachment: file)
             try await ask("Inspect Defaults", "inspectEnvironment", target: defaults.name)
-            guard let summary = chat.application, summary.detail.contains("1 enabled") else {
+            guard chat.messages.last?.text.contains("1 enabled") == true else {
                 throw fail("Environment summary")
             }
-            try apply()
-            guard (try? summary.apply(in: store)) == nil else { throw fail("Reused approval") }
+            guard !chat.locked else { throw fail("Inspection requested approval") }
             try await ask("Create an environment called Test", "createEnvironment", value: "Test")
             try apply()
             guard store.workspace.environments.count == 2,
@@ -401,7 +394,6 @@
                 throw fail("Duplicate changed the source or lost its configuration")
             }
             try await ask("Inspect Order history", "inspectRequest", target: request.name)
-            try apply()
             try await ask(
                 "Rename Order history", "renameRequest",
                 target: request.name, value: "Invented", reject: true)
@@ -466,6 +458,49 @@
             else {
                 throw fail("Create mock project")
             }
+            // Bind each step to the actual copy, even though both titles are private.
+            chat.reset()
+            chat.fixtureReply = """
+                {"action":"plan","steps":[
+                {"action":"application","tool":"duplicateRequest","target":"$current","value":""},
+                {"action":"application","tool":"setTimeout","target":"$previous","value":"12"},
+                {"action":"workspace","operation":"run","source":"previous","name":"","collection":""}]}
+                """
+            chat.prompt =
+                "Duplicate this request, set the copy’s timeout to 12 seconds, then run it."
+            chat.submit(store)
+            try await settleChat(chat)
+            guard chat.remainingSteps == 2, !chat.canAdvance, chat.plan == nil,
+                chat.application?.subject == .request(createdRequest.id)
+            else { throw fail("Expected a scoped duplicate review") }
+            chat.applyApplicationAction(store)
+            guard let duplicate = store.selected, duplicate.id != createdRequest.id,
+                chat.canAdvance, duplicate.timeout == 9
+            else { throw fail("A new request must be the next subject") }
+            chat.advance(in: store)
+            try await settleChat(chat)
+            guard chat.application?.subject == .request(duplicate.id), store.selected?.timeout == 9
+            else { throw fail("Missing review for copy timeout") }
+            chat.applyApplicationAction(store)
+            guard store.selected?.timeout == 12, chat.canAdvance,
+                store.workspace.requests.first(where: { $0.id == createdRequest.id })?.timeout == 9
+            else { throw fail("Source request changed") }
+            chat.advance(in: store)
+            try await settleChat(chat)
+            guard chat.plan?.total == 1, !store.running,
+                chat.focusedRequest(in: store)?.id == duplicate.id
+            else {
+                throw fail("Run review did not follow the edited copy")
+            }
+            chat.withdraw()
+            guard !chat.canAdvance, chat.plan == nil, !store.running else {
+                throw fail("Run cancellation")
+            }
+            try await ask(
+                "Inspect that collection", "inspectCollection", target: "$current", reject: true)
+            try await ask(
+                "Open the previous request", "openRequest", target: "$previous", reject: true)
+            print("RILL_BOUND_STEPS_OK duplicate timeout reviewed-copy stale-reference no-traffic")
             try await ask("Switch to Staging", "selectEnvironment", target: renamed.name)
             print(
                 "RILL_AGENT_APP_ACTIONS_OK environments requests settings stale cancellation no-traffic"

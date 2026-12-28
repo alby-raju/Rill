@@ -189,6 +189,7 @@ actor PostmanScriptSession {
                         break
                     }
                 }
+                AttemptTrace.current?.check(.translatedTest, passed)
                 checks.append(CheckResult(title: "Translated Postman test", passed: passed))
             case .next(let target):
                 if let target {
@@ -219,6 +220,7 @@ actor PostmanScriptSession {
         _ request: RequestDraft, context: RunStepContext, fileTLS: FileTLSConfiguration?,
         cookieJar: CookieJar?
     ) async throws -> WorkflowStepResult {
+        AttemptTrace.current?.translate()
         guard let index = requestIndices[request.id] else {
             throw WorkflowError.invalidConfiguration
         }
@@ -265,6 +267,7 @@ actor PostmanScriptSession {
             try execute(plan.programs[source].operations, response: exchange)
         }
         if checks.isEmpty {
+            AttemptTrace.current?.check(.translatedDefault, (200...299).contains(exchange.status))
             checks.append(
                 CheckResult(
                     title: "HTTP status is 2xx (no translated tests)",

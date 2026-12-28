@@ -33,6 +33,7 @@ struct MQTTAMQPWorkbenchView: View {
     @ViewState<Bool> private var running = false
     @ViewState<Bool> private var busy = false
     @ViewState<Bool> private var sending = false
+    @ViewState<StreamObservation?> private var lastPublish: StreamObservation?
     @ViewState<String> private var status = "Disconnected"
     @ViewState<String?> private var error: String?
     @ViewState<UUID> private var generation = UUID()
@@ -108,6 +109,9 @@ struct MQTTAMQPWorkbenchView: View {
                             label: "Broker publish payload"
                         ).frame(minHeight: 180)
                         Button("Publish") { publish() }.disabled(!running || busy || sending)
+                        if let lastPublish {
+                            Text(lastPublish.summary).font(.caption.weight(.medium))
+                        }
                         Text(
                             "QoS 0 confirms a local write; QoS 1/2 wait for broker acknowledgements. Separate subscription/publish destinations prevent accidentally publishing to a wildcard. Payloads cap at 1 MiB; sessions at five minutes, 1,000 events and 8 MiB retained data. MQTT 5 metadata is unavailable in 3.1.1."
                         ).font(.caption).foregroundStyle(.secondary)
@@ -125,6 +129,10 @@ struct MQTTAMQPWorkbenchView: View {
                                     icon: "waveform.path")
                             }
                             ForEach(timeline) { record in
+                                if let fact = record.observation {
+                                    Text(fact.summary).font(.callout.weight(.medium)).textSelection(
+                                        .enabled)
+                                }
                                 Text(record.direction.rawValue + " · " + record.kind.rawValue).font(
                                     .caption
                                 ).foregroundStyle(.secondary)
@@ -150,6 +158,7 @@ struct MQTTAMQPWorkbenchView: View {
             .onChange(of: protocolName) { _, value in
                 stop()
                 timeline = []
+                lastPublish = nil
                 retainedBytes = 0
                 error = nil
                 // The protocol switch also changes the destination.
@@ -198,6 +207,7 @@ struct MQTTAMQPWorkbenchView: View {
         generation = UUID()
         let id = generation
         timeline = []
+        lastPublish = nil
         retainedBytes = 0
         error = nil
         busy = true
@@ -263,7 +273,7 @@ struct MQTTAMQPWorkbenchView: View {
         case .delivery(let message):
             let metadata =
                 "Routing key: \(message.routingKey) · redelivered \(message.redelivered)\nContent-Type: \(message.contentType ?? "(absent)")\n"
-            add(.inbound, .text, Data(metadata.utf8) + message.payload)
+            add(.inbound, .text, Data(metadata.utf8) + message.payload, event.observation)
         case .acknowledged: add(.system, .text, Data("Publish confirmed by broker".utf8))
         case .error(let message):
             error = message
@@ -271,7 +281,7 @@ struct MQTTAMQPWorkbenchView: View {
         case .closed:
             running = false
             status = "Disconnected"
-            add(.system, .close, Data("AMQP closed".utf8))
+            add(.system, .close, Data("AMQP closed".utf8), event.observation)
         }
     }
 
@@ -285,7 +295,7 @@ struct MQTTAMQPWorkbenchView: View {
         case .message(let message):
             let metadata =
                 "Topic: \(message.destination) · QoS \(message.qos.rawValue) · retained \(message.retained)\nContent-Type: \(message.contentType ?? "(absent)")\n"
-            add(.inbound, .text, Data(metadata.utf8) + message.payload)
+            add(.inbound, .text, Data(metadata.utf8) + message.payload, event.observation)
         case .acknowledged(let message): add(.system, .text, Data(message.utf8))
         case .error(let message):
             error = message
@@ -293,16 +303,20 @@ struct MQTTAMQPWorkbenchView: View {
         case .closed:
             running = false
             status = "Disconnected"
-            add(.system, .close, Data("MQTT closed".utf8))
+            add(.system, .close, Data("MQTT closed".utf8), event.observation)
         }
     }
-    private func add(_ direction: StreamDirection, _ kind: StreamKind, _ data: Data) {
+    private func add(
+        _ direction: StreamDirection, _ kind: StreamKind, _ data: Data,
+        _ observation: StreamObservation? = nil
+    ) {
         guard timeline.count < 1000, retainedBytes <= 8 * 1024 * 1024 - data.count else {
-            error = "Timeline limit reached; disconnected."
+            error = "Timeline limit reached. Disconnected. " + StreamObservation.gap.summary
             stop()
             return
         }
-        timeline.append(StreamRecord(direction: direction, kind: kind, data: data))
+        timeline.append(
+            StreamRecord(direction: direction, kind: kind, data: data, observation: observation))
         retainedBytes += data.count
     }
     private func subscribe() {
@@ -348,6 +362,7 @@ struct MQTTAMQPWorkbenchView: View {
             self.error = error.localizedDescription
             return
         }
+        lastPublish = .unconfirmed
         sending = true
         sendTask = Task {
             defer {
@@ -364,7 +379,15 @@ struct MQTTAMQPWorkbenchView: View {
                         topic: topic, payload: data, qos: qos, retain: retain, contentType: type,
                         payloadIsUTF8: true)
                 }
-            } catch { if generation == id { self.error = error.localizedDescription } }
+                if generation == id {
+                    lastPublish = isAMQP ? .brokerConfirmed : .mqttPublishCompleted(qos: qos)
+                }
+            } catch {
+                if generation == id {
+                    lastPublish = .unconfirmed
+                    self.error = error.localizedDescription
+                }
+            }
         }
     }
     private func stop() {

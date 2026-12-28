@@ -24,6 +24,7 @@ struct MockWorkbenchView: View {
 struct MockWorkbenchContent: View {
     @EnvironmentObject private var store: WorkbenchStore
     @ViewState<UUID?> private var selection: UUID?
+    @FocusState private var nameFocus: UUID?
     @ViewState<UUID?> private var routeSelection: UUID?
     @ViewState<String> private var tab = "Routes"
     @ViewState<MockSessionSnapshot?> private var session: MockSessionSnapshot?
@@ -31,6 +32,7 @@ struct MockWorkbenchContent: View {
     @ViewState<Bool> private var busy = false
     @ViewState<String?> private var error: String?
     @ViewState private var pendingDeletion: MockProject?
+    @ViewState private var showingNegativeExamples = false
     @FocusState private var editingExpectedBody: Bool
     private var projects: [MockProject] { store.workspace.mockProjects ?? [] }
     private var project: MockProject? { projects.first { $0.id == selection } }
@@ -127,6 +129,7 @@ struct MockWorkbenchContent: View {
                                     + (runningIDs.contains(item.id) ? " · Listening" : ""),
                                 icon: "server.rack", selected: selection == item.id
                             ) { selection = item.id }
+                            .renamable(item.id, focus: $nameFocus)
                         }
                     }
                 }.onChange(of: selection) { _, next in
@@ -143,6 +146,9 @@ struct MockWorkbenchContent: View {
             .disabled(busy || projects.count >= 16)
 
         RillMenu {
+            Button("From a failing check…", systemImage: "checkmark.seal") {
+                showingNegativeExamples = true
+            }.disabled(store.selected == nil)
             Button("From response…", systemImage: "arrow.turn.down.right") { responseFixture() }
                 .disabled(store.response == nil)
             Button("From HAR…", systemImage: "doc.text") { importProject(recording: true) }
@@ -152,6 +158,15 @@ struct MockWorkbenchContent: View {
         }
         .rillControlProbe("mock.import")
         .disabled(busy || projects.count >= 16)
+        .sheet(isPresented: $showingNegativeExamples) {
+            if let request = store.selected {
+                NegativeMockReview(request: request) { example in
+                    guard store.canEdit, store.selected == request else { return }
+                    showingNegativeExamples = false
+                    add(MockProject(name: "Failing check", routes: [example.route]))
+                }
+            }
+        }
     }
 
     private func binding(_ original: MockProject) -> Binding<MockProject> {
@@ -183,6 +198,7 @@ struct MockWorkbenchContent: View {
                 || session?.project.port != original.port)
         return VStack(alignment: .leading, spacing: 12) {
             TextField("Project name", text: value.name).accessibilityLabel("Mock project name")
+                .focused($nameFocus, equals: original.id)
             HStack(spacing: RillSpacing.controls) {
                 Text("Port")
                 TextField("0", value: value.port, format: .number).frame(
@@ -616,5 +632,53 @@ struct MockWorkbenchContent: View {
                     "Could not export. Check route validation, file size and destination permissions."
             }
         }
+    }
+}
+
+private struct NegativeMockReview: View {
+    @SwiftUI.Environment(\.dismiss) private var dismiss
+    let request: RequestDraft
+    let create: (MockResponseFixture.NegativeExample) -> Void
+    @ViewState private var examples: [MockResponseFixture.NegativeExample]?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: RillSpacing.section) {
+            RillToolHeading(
+                title: "Preview a failing response",
+                subtitle:
+                    "Each synthetic example fails the named assertion in \(RunConsole.label(request.name)). Other checks are outside this preview.",
+                icon: "checkmark.seal")
+            if let examples {
+                if examples.isEmpty {
+                    Text(
+                        "Choose a request with an enabled Boolean JSON equality check on ok, healthy or success."
+                    )
+                }
+                ForEach(examples) { item in
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Assertion \(item.ordinal) · \(item.path)").font(.headline)
+                        Text(
+                            "GET \(item.route.path) · HTTP \(item.route.status) · \(item.route.body)"
+                        ).monospaced()
+                        Button("Create mock project") { create(item) }
+                    }
+                }
+            } else {
+                ProgressView().controlSize(.small)
+            }
+            Text(
+                "Creating a project saves one synthetic route. Start the server separately to use it."
+            )
+            .font(.caption).foregroundStyle(.secondary)
+            Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+        }
+        .rillDialogFrame(.review, scrolling: true)
+        .task {
+            let result = await Task.detached { [request] in
+                MockResponseFixture.negativeExamples(for: request)
+            }.value
+            if !Task.isCancelled { examples = result }
+        }
+        .onChange(of: request) { dismiss() }
     }
 }

@@ -1,5 +1,50 @@
 import Foundation
 
+/// A temporary comparison belongs to the two records the user selected, even if
+/// another reply arrives while JSON is being compared off the main actor.
+public struct HistoryComparison: Sendable {
+    private let first: Exchange
+    private let second: Exchange
+    private let revision: UUID
+
+    public init(_ first: Exchange, _ second: Exchange, revision: UUID) {
+        self.first = first
+        self.second = second
+        self.revision = revision
+    }
+
+    public func isCurrent(in history: [Exchange], selected: UUID?, revision: UUID) -> Bool {
+        guard revision == self.revision, first.id == selected, first.id != second.id else {
+            return false
+        }
+        return history.first { $0.id == first.id } == first
+            && history.first { $0.id == second.id } == second
+    }
+
+    public var summary: String {
+        let scope =
+            first.requestID == second.requestID && first.method == second.method
+            ? "Same request ID and method. The target or inputs may have changed."
+            : "Different requests or methods. Compare the captured JSON only."
+        func describe(_ exchange: Exchange) -> String {
+            let source = exchange.evidence == nil ? "Limited trace" : "Live trace"
+            return "\(source) · \(exchange.id.uuidString.prefix(8)) · \(exchange.finding.summary)"
+        }
+        return [scope, "− " + describe(first), "+ " + describe(second)].joined(separator: "\n")
+    }
+
+    public func compare() throws -> ResponseComparison {
+        guard first.id != second.id else { throw ComparisonError.incomplete }
+        for record in [first, second] {
+            guard !record.body.isEmpty, record.bodyWasTruncated != true,
+                (record.originalBodyBytes ?? record.body.count) == record.body.count
+            else { throw ComparisonError.incomplete }
+        }
+        try Task.checkCancellation()
+        return try ResponseComparator.compare(first, second)
+    }
+}
+
 public struct ResponseDifference: Sendable {
     public let path: String
     public let before: String

@@ -264,7 +264,7 @@ def render():
                     f"<details>\n<summary>Screenshot · {caption}</summary>\n\n[![{alt}]({src})]({src})\n\n</details>"
                 )
             if row.get("prompt"):
-                page.append("**Try in Ask Rill**　“" + row["prompt"] + "”")
+                page.append("**Example for the chat preview**　“" + row["prompt"] + "”")
             page.append("**Related**　" + " · ".join(link(by_id[key]) for key in row["related"]))
         page.extend(
             ["---", "[Back to chapter links](#" + slug(category) + ") · [All topics](../README.md)"]
@@ -284,8 +284,9 @@ def render():
             "| Work across devices | [Browser setup](WEB.md) · [Account sync](ACCOUNT-SYNC.md) · [Folder sync](DESKTOP-EXCHANGE.md#manual-folder-sync) |\n"
             "| Check support for a feature | [Features and limits](FEATURES.md) · [Test evidence](ACCEPTANCE.md) · [Roadmap](../ROADMAP.md) |",
             "## Find help in the app",
-            "In **Ask Rill** (⇧⌘J), ask *How do I create a workspace?* Choose **Read in Rill Help** to see the steps. "
-            "Guide answers work without a model. For a problem with the app, [find a fix or contact the maintainer](../SUPPORT.md).",
+            "Choose **Help → Rill Offline Help** and search for a topic. In **Ask Rill** (⇧⌘J), "
+            "choose **Local tools** for reviews and recent results or [enable the chat preview](ASK-RILL.md#enable-the-chat-preview). "
+            "For a problem with the app, [find a fix or contact the maintainer](../SUPPORT.md).",
             "<picture>\n"
             '  <source media="(prefers-color-scheme: dark)" srcset="images/offline-guide-dark.png">\n'
             '  <img src="images/offline-guide.png" alt="Rill Help shows a search field, a chapter list and the four steps for the sample request.">\n'

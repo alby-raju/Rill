@@ -7,93 +7,128 @@ typealias ViewState<Value> = SwiftUI.State<Value>
 
 @main struct RillApp: App {
     @NSApplicationDelegateAdaptor(RillAppDelegate.self) private var delegate
-    @SwiftUI.Environment(\.openWindow) private var openWindow
     @StateObject private var discovery = ReleaseDiscovery()
-    @ViewState private var showAccount = false
-    @ViewState private var showSuggestion = false
-    @StateObject private var spaces = LocalSpaces()
-    private var store: WorkbenchStore { spaces.store }
+    @StateObject private var focus = WorkbenchFocus.shared
     @AppStorage("appearance", store: RillPreview.preferences) private var appearance = "system"
     @StateObject private var colors = RillAppearance()
     var body: some Scene {
-        WindowGroup {
-            WorkbenchView().environmentObject(store).environmentObject(spaces)
-                .id(ObjectIdentifier(store)).defaultAppStorage(RillPreview.preferences)
-                .disabled(store.settingsSection != nil)
-                .accessibilityHidden(store.settingsSection != nil)
-                .overlay {
-                    if store.settingsSection != nil {
-                        RillSettingsView(appearance: $appearance)
-                            .environmentObject(store)
-                    }
-                }
-                .rillWindowChrome(
-                    expanded: store.agentChatExpanded, settings: store.settingsSection != nil
-                )
-                .onAppear {
-                    delegate.store = store
-                    delegate.updates = discovery
-                    if let url = RillResources.url(forResource: "Rill", withExtension: "icns") {
-                        NSApplication.shared.applicationIconImage = NSImage(contentsOf: url)
-                    }
-                }
-                .onChange(of: ObjectIdentifier(store)) { _, _ in
-                    delegate.store = store
-                    showSuggestion = false
-                    showAccount = false
-                }
-                .task(id: ObjectIdentifier(store)) {
-                    if store.allowsLocalSpaces { await store.accountSync.monitor(store) }
-                }
-                .onReceive(store.accountSync.$requiresUpdate) { discovery.syncRequired = $0 }
-                .sheet(isPresented: $showAccount) {
-                    AccountSyncView(controller: store.accountSync).environmentObject(store)
-                }
-                .sheet(isPresented: $showSuggestion) {
-                    RequestSuggestionView().environmentObject(store)
-                }
-                .sheet(isPresented: $discovery.panel) {
-                    RillUpdateView(discovery: discovery)
-                }
-                .task(id: discovery.automatic) { await discovery.schedule() }
-                #if DEBUG
-                    .background(AppearanceProbe(.workbench))
-                #endif
-                .environment(\.colorScheme, colors.scheme)
-                .task {
-                    await InstallationCheck.verifyIfRequested()
-                    await RillPreview.captureIfRequested()
-                }
-                .frame(minWidth: 1050, minHeight: 700)
+        WindowGroup(id: "workbench") {
+            WorkbenchWindow(
+                delegate: delegate, discovery: discovery, colors: colors, appearance: $appearance)
         }
         .windowStyle(.hiddenTitleBar)
         .defaultSize(width: 1440, height: 920)
         .onChange(of: appearance, initial: true) { _, value in colors.apply(value) }
         .commands {
-            CommandGroup(replacing: .appSettings) {
-                Button("Settings…") { store.settingsSection = .general }
-                    .keyboardShortcut(",", modifiers: .command)
-                    .disabled(store.loading || store.closing)
+            WorkbenchCommands(focused: focus.current, discovery: discovery)
+        }
+
+        Window("About Rill", id: "about-rill") {
+            RillAboutView().environment(\.colorScheme, colors.scheme)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
+        .defaultPosition(.center)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
+    }
+}
+
+/// AppKit text editors and popovers can move first responder outside SwiftUI's focus
+/// tree. Keep menu commands tied to the actual key window, including when Settings closes.
+@MainActor private final class WorkbenchFocus: ObservableObject {
+    static let shared = WorkbenchFocus()
+    private weak var owner: NSWindow?
+    @Published private var spaces: LocalSpaces?
+    private var changes: AnyCancellable?
+
+    var current: LocalSpaces? {
+        guard owner?.isKeyWindow == true else { return nil }
+        return spaces
+    }
+
+    func activate(_ window: NSWindow?, spaces: LocalSpaces?) {
+        guard owner !== window || self.spaces !== spaces else { return }
+        owner = window
+        self.spaces = spaces
+        changes = spaces?.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
+    }
+}
+
+private struct WorkbenchAnchor: NSViewRepresentable {
+    let spaces: LocalSpaces
+
+    final class Anchor: NSView {
+        weak var spaces: LocalSpaces?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            NotificationCenter.default.removeObserver(self)
+            guard let window else { return }
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(becameKey),
+                name: NSWindow.didBecomeKeyNotification, object: window)
+            NotificationCenter.default.addObserver(
+                self, selector: #selector(resignedKey),
+                name: NSWindow.didResignKeyNotification, object: window)
+            if window.isKeyWindow { becameKey() }
+        }
+        @objc private func becameKey() {
+            Task { @MainActor [weak self] in
+                guard let self, let window, window.isKeyWindow else { return }
+                WorkbenchFocus.shared.activate(window, spaces: spaces)
             }
-            CommandGroup(replacing: .appInfo) {
-                Button("About Rill") { openWindow(id: "about-rill") }
-                Button("Copy Rill version · " + RillUpdates.currentTag) {
-                    MessageClipboard.copy(RillUpdates.currentTag + " (" + RillVersion.build + ")")
-                }
-                Button(
-                    discovery.menuTitle
-                ) {
-                    discovery.panel = true
-                    Task { await discovery.check() }
-                }
+        }
+        @objc private func resignedKey() {
+            WorkbenchFocus.shared.activate(nil, spaces: nil)
+        }
+    }
+    func makeNSView(context: Context) -> Anchor {
+        let view = Anchor()
+        view.spaces = spaces
+        return view
+    }
+    func updateNSView(_ view: Anchor, context: Context) { view.spaces = spaces }
+}
+
+private struct WorkbenchCommands: Commands {
+    @SwiftUI.Environment(\.openWindow) private var openWindow
+    let focused: LocalSpaces?
+    @ObservedObject var discovery: ReleaseDiscovery
+    var body: some Commands {
+        CommandGroup(replacing: .appSettings) {
+            Button("Settings…") {
+                guard let store = WorkbenchFocus.shared.current?.store, !store.loading,
+                    !store.closing
+                else { return }
+                store.settingsSection = .general
             }
-            CommandGroup(replacing: .newItem) {
+            .keyboardShortcut(",", modifiers: .command)
+        }
+        CommandGroup(replacing: .appInfo) {
+            Button("About Rill") { openWindow(id: "about-rill") }
+            Button("Copy Rill version · " + RillUpdates.currentTag) {
+                MessageClipboard.copy(RillUpdates.currentTag + " (" + RillVersion.build + ")")
+            }
+            Button(
+                discovery.menuTitle
+            ) {
+                focused?.store.showUpdates = true
+                Task { await discovery.check() }
+            }.disabled(focused == nil)
+        }
+        CommandGroup(replacing: .newItem) {
+            Button("New Window") { openWindow(id: "workbench") }
+                .keyboardShortcut("n", modifiers: [.command, .option])
+                .disabled(InstallationCheck.enabled || RillPreview.isRendering)
+            if let store = focused?.store {
                 Group {
                     Button("New Request") { store.newRequest() }.keyboardShortcut("n")
-                    Button("Draft from Description…") { showSuggestion = true }
+                    Button("Draft from Description…") { store.showSuggestion = true }
                         .keyboardShortcut("i").disabled(!store.canEdit)
-                    Button("Account Sync…") { showAccount = true }
-                        .disabled(!store.allowsLocalSpaces || !store.canEdit)
+                    Button("Account Sync…") { store.showAccount = true }
+                        .disabled(
+                            !store.allowsLocalSpaces || !store.isPrimaryWindow || !store.canEdit)
                     Button("New Collection") { store.newCollection() }.keyboardShortcut(
                         "n", modifiers: [.command, .shift])
                     Divider()
@@ -127,15 +162,19 @@ typealias ViewState<Value> = SwiftUI.State<Value>
                     }
                 }.disabled(store.settingsSection != nil)
             }
-            CommandGroup(replacing: .help) {
+        }
+        CommandGroup(replacing: .help) {
+            if let store = focused?.store {
                 Group {
                     Button("Rill Offline Help") { store.showHelp = true }.keyboardShortcut(
                         "?", modifiers: .command)
                     Button("Export Support Diagnostics…") { store.exportDiagnostics() }
                 }.disabled(store.settingsSection != nil)
             }
-            CommandGroup(replacing: .saveItem) {}
-            CommandMenu("Request") {
+        }
+        CommandGroup(replacing: .saveItem) {}
+        CommandMenu("Request") {
+            if let store = focused?.store {
                 if store.settingsSection != nil {
                     Button("Close Settings") { store.closeSettings() }.keyboardShortcut("w")
                 } else {
@@ -201,7 +240,9 @@ typealias ViewState<Value> = SwiftUI.State<Value>
                         store.selected == nil)
                 }
             }
-            CommandMenu("Workspace") {
+        }
+        CommandMenu("Workspace") {
+            if let store = focused?.store {
                 Group {
                     Button("Browse Tools…") { store.showToolBrowser = true }.disabled(
                         !store.canEdit)
@@ -218,16 +259,79 @@ typealias ViewState<Value> = SwiftUI.State<Value>
                 }.disabled(store.settingsSection != nil)
             }
         }
+    }
+}
 
-        Window("About Rill", id: "about-rill") {
-            RillAboutView().environment(\.colorScheme, colors.scheme)
-        }
-        .windowStyle(.hiddenTitleBar)
-        .windowResizability(.contentSize)
-        .defaultPosition(.center)
-        .defaultLaunchBehavior(.suppressed)
-        .restorationBehavior(.disabled)
-        .commandsRemoved()
+/// Each WindowGroup instance owns its focus, chat, reviews and modal state.
+private struct WorkbenchWindow: View {
+    let delegate: RillAppDelegate
+    @ObservedObject var discovery: ReleaseDiscovery
+    @ObservedObject var colors: RillAppearance
+    @Binding var appearance: String
+    @StateObject private var spaces = LocalSpaces()
+    private var store: WorkbenchStore { spaces.store }
+    var body: some View {
+        WorkbenchView().environmentObject(store).environmentObject(spaces)
+            .id(ObjectIdentifier(store)).defaultAppStorage(RillPreview.preferences)
+            .disabled(store.settingsSection != nil || store.peerBusy)
+            .accessibilityHidden(store.settingsSection != nil)
+            .overlay {
+                if store.settingsSection != nil {
+                    RillSettingsView(appearance: $appearance)
+                        .environmentObject(store)
+                }
+            }
+            .rillWindowChrome(
+                expanded: store.agentChatExpanded, settings: store.settingsSection != nil
+            )
+            .onAppear {
+                delegate.register(spaces)
+                delegate.updates = discovery
+                if let url = RillResources.url(forResource: "Rill", withExtension: "icns") {
+                    NSApplication.shared.applicationIconImage = NSImage(contentsOf: url)
+                }
+            }
+            .onChange(of: ObjectIdentifier(store)) { _, _ in
+                delegate.register(spaces)
+            }
+            .onDisappear { [store] in
+                if spaces.store === store { delegate.close(spaces) }
+            }
+            .task(id: store.isPrimaryWindow ? ObjectIdentifier(store) : nil) {
+                if store.isPrimaryWindow && store.allowsLocalSpaces {
+                    await store.accountSync.monitor(store)
+                }
+            }
+            .onReceive(store.accountSync.$requiresUpdate) { _ in
+                delegate.refreshUpdateRequirement()
+            }
+            .sheet(
+                isPresented: Binding(get: { store.showAccount }, set: { store.showAccount = $0 })
+            ) {
+                AccountSyncView(controller: store.accountSync).environmentObject(store)
+            }
+            .sheet(
+                isPresented: Binding(
+                    get: { store.showSuggestion }, set: { store.showSuggestion = $0 })
+            ) {
+                RequestSuggestionView().environmentObject(store)
+            }
+            .sheet(
+                isPresented: Binding(get: { store.showUpdates }, set: { store.showUpdates = $0 })
+            ) {
+                RillUpdateView(discovery: discovery)
+            }
+            .task(id: discovery.automatic) { await discovery.schedule() }
+            #if DEBUG
+                .background(AppearanceProbe(.workbench))
+            #endif
+            .environment(\.colorScheme, colors.scheme)
+            .task {
+                await InstallationCheck.verifyIfRequested()
+                await RillPreview.captureIfRequested()
+            }
+            .frame(minWidth: 1050, minHeight: 700)
+            .background(WorkbenchAnchor(spaces: spaces))
     }
 }
 
@@ -256,19 +360,56 @@ typealias ViewState<Value> = SwiftUI.State<Value>
 }
 
 @MainActor final class RillAppDelegate: NSObject, NSApplicationDelegate {
-    weak var store: WorkbenchStore?
+    private let windows = NSHashTable<LocalSpaces>.weakObjects()
+    private var finishing: [ObjectIdentifier: WorkbenchStore] = [:]
+    func register(_ spaces: LocalSpaces) { windows.add(spaces) }
+    func refreshUpdateRequirement() {
+        Task { @MainActor in
+            let required = windows.allObjects.contains {
+                $0.store.isPrimaryWindow && $0.store.accountSync.requiresUpdate
+            }
+            if updates?.syncRequired != required { updates?.syncRequired = required }
+        }
+    }
+    func close(_ spaces: LocalSpaces) {
+        let store = spaces.store
+        guard !store.closing else { return }
+        windows.remove(spaces)
+        store.closing = true
+        store.cancelOAuth()
+        store.agentChat.reset()
+        store.cancel()
+        let id = ObjectIdentifier(store)
+        finishing[id] = store
+        Task {
+            for await opening in store.$loading.values { if !opening { break } }
+            for await working in store.$importing.values { if !working { break } }
+            if await store.flushPendingChanges() {
+                store.leaveWorkspace()
+                finishing[id] = nil
+            }
+            refreshUpdateRequirement()
+        }
+    }
     weak var updates: ReleaseDiscovery?
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        guard let store else { return .terminateNow }
-        guard !store.importing else {
+        let stores = windows.allObjects.map(\.store) + Array(finishing.values)
+        guard !stores.isEmpty else { return .terminateNow }
+        if let store = stores.first(where: { $0.importing }) {
             store.error = "Wait for the workspace operation to finish before quitting."
             return .terminateCancel
         }
-        store.cancelOAuth()
-        store.closing = true
-        store.cancel()
+        for store in stores {
+            store.cancelOAuth()
+            store.closing = true
+            store.agentChat.stop()
+            store.cancel()
+        }
         Task {
-            let saved = await store.flushPendingChanges()
+            var saved = true
+            for store in stores {
+                if !(await store.flushPendingChanges()) { saved = false }
+            }
             if saved {
                 await updates?.finishAtCleanQuit()
                 sender.reply(toApplicationShouldTerminate: true)
@@ -281,7 +422,7 @@ typealias ViewState<Value> = SwiftUI.State<Value>
             alert.addButton(withTitle: "Cancel")
             alert.addButton(withTitle: "Quit Without Saving").hasDestructiveAction = true
             let quit = alert.runModal() == .alertSecondButtonReturn
-            if !quit { store.closing = false }
+            if !quit { for store in stores { store.closing = false } }
             sender.reply(toApplicationShouldTerminate: quit)
         }
         return .terminateLater

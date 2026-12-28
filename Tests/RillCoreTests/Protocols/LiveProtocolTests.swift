@@ -132,6 +132,7 @@ actor LiveEvents {
         }
         let received = await records.snapshot().filter { $0.direction == .inbound }
         XCTAssertTrue(received.contains { $0.kind == .text && $0.text == "fragmented" })
+        XCTAssertTrue(received.allSatisfy { $0.observation == .webSocketFrame(inbound: true) })
         XCTAssertTrue(received.contains { $0.kind == .text && $0.text == "literal 🐟 $HOME" })
         XCTAssertTrue(received.contains { $0.kind == .binary && $0.data == Data([0, 255, 42]) })
         do {
@@ -162,6 +163,8 @@ actor LiveEvents {
         }
         let received = await records.snapshot()
         XCTAssertTrue(received.contains { $0.text.contains("connection_ack") })
+        XCTAssertTrue(
+            received.contains { $0.observation == .subscriptionResult(data: true, errors: false) })
         XCTAssertTrue(received.contains { $0.text.contains("\"next\"") })
         XCTAssertTrue(received.contains { $0.kind == .close })
         XCTAssertFalse(received.contains { $0.text.contains("synthetic-private") })

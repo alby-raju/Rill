@@ -23,7 +23,7 @@ struct ResponseView: View {
             Divider()
             if running {
                 VStack(spacing: 12) {
-                    ProgressView().controlSize(.small)
+                    RequestFlight().frame(width: 156, height: 40)
                     Text("Following the request…").font(.callout).foregroundStyle(.secondary)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let exchange {
@@ -106,6 +106,10 @@ struct ResponseView: View {
                             sampleChecks(exchange)
                         } else if exchange.checks.isEmpty {
                             RillScrollView {
+                                RunFindingView(
+                                    finding: exchange.finding, evidence: exchange.evidence
+                                )
+                                .padding(.horizontal, RillSpacing.section)
                                 RillToolEmpty(
                                     title: "Add response checks",
                                     detail:
@@ -115,13 +119,17 @@ struct ResponseView: View {
                         } else {
                             messageTools(
                                 exchange.checks.map { $0.title }.joined(separator: "\n"), exchange)
-                            List(exchange.checks) { check in
-                                Label(
-                                    check.title,
-                                    systemImage: check.passed
-                                        ? "checkmark.circle.fill" : "xmark.circle.fill"
-                                ).foregroundStyle(check.passed ? RillPalette.accent : Color.red)
-                                    .font(.callout.weight(.medium)).padding(.vertical, 6)
+                            List {
+                                RunFindingView(
+                                    finding: exchange.finding, evidence: exchange.evidence)
+                                ForEach(exchange.checks) { check in
+                                    Label(
+                                        check.title,
+                                        systemImage: check.passed
+                                            ? "checkmark.circle.fill" : "xmark.circle.fill"
+                                    ).foregroundStyle(check.passed ? RillPalette.accent : Color.red)
+                                        .font(.callout.weight(.medium)).padding(.vertical, 6)
+                                }
                             }.listStyle(.plain).scrollContentBackground(.hidden)
                         }
                     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -180,6 +188,8 @@ struct ResponseView: View {
                     .font(.headline)
                     .foregroundStyle(passed ? RillPalette.accent : RillPalette.destructive)
                 }
+                Text(exchange.finding.summary).font(.callout)
+                    .fixedSize(horizontal: false, vertical: true)
                 Text(sampleHint(for: exchange))
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: RillSpacing.controls) {
@@ -453,13 +463,8 @@ struct ResponseView: View {
                 }
             }
         }
-        .help(
-            failed > 0
-                ? "HTTP \(exchange.status) was received, but configured validation failed. Review individual checks for details."
-                : exchange.checks.isEmpty
-                    ? "HTTP status alone does not validate the result. Configure request checks to validate responses."
-                    : "The response satisfied every configured check."
-        )
+        .help(exchange.finding.summary)
+        .accessibilityHint(exchange.finding.summary)
         .padding(.horizontal, 10).padding(.vertical, compact ? 4 : 6)
         .background(color.opacity(0.09), in: RoundedRectangle(cornerRadius: 12))
         .padding(.horizontal, compact ? 0 : RillSpacing.section)

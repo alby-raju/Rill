@@ -1,6 +1,20 @@
-# Roadmap for CLI-first API testing
+# Rill roadmap
 
-## First after 1.1.0 · Local Jenkins builds
+## Priority 1 · Rill 1.2.0 AI-first workbench
+
+**[Follow the 1.2.0 implementation roadmap](docs/ROADMAP-1.2.0.md).** This is the highest-priority work after 1.1.0. Prove that Rill can follow a task across the editor, a reviewed run and a follow-up question, then extend the same evidence to the rest of the app.
+
+**[Build 16 status](docs/QUALIFICATION-1.2.0.md)** · [Conversation findings and tool design](docs/ROADMAP-1.2.0.md#why-the-conversation-design-changed) · [Initial observations](docs/BASELINE-1.2.0.md)
+
+- [x] **First action · [M0.1](docs/ROADMAP-1.2.0.md#m0-establish-the-baseline)** Build the synthetic conversation and execution harness. Capture where the current app loses the user's intent, target or evidence.
+
+The [conversation cases](docs/CONVERSATION-CASES-1.2.0.csv) define what to verify at each gate. The plan preserves existing files, CLI behavior and manual workflows. All work below stays open with its original acceptance requirements. Safety fixes and release checks still apply throughout.
+
+<a id="first-after-110--local-jenkins-builds"></a>
+
+## Next infrastructure priority · Local Jenkins builds
+
+Schedule the migration after the 1.2.0 priority work. Keep the current hosted validation in place until parity is proven.
 
 Move the slow Mac release checks off GitHub-hosted runners. Keep fast pull request checks and release downloads on GitHub.
 

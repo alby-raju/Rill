@@ -1,9 +1,13 @@
 import Foundation
+import Synchronization
 
 /// A private, in-memory cookie store shared only by explicitly participating HTTP requests.
 public final class CookieJar: Sendable {
     private let storage = URLSessionConfiguration.ephemeral.httpCookieStorage
 
+    // Serialize interactive edits with reviewed runs. Even clearing an empty
+    // jar while a login is in flight must prevent it from repopulating the jar.
+    private let revision = Mutex(0)
     private let scope: CookieSessionScope?
 
     public init() { scope = nil }
@@ -54,20 +58,123 @@ public final class CookieJar: Sendable {
         request.setValue(header, forHTTPHeaderField: "Cookie")
     }
 
-    package func store(_ cookie: HTTPCookie) { storage?.setCookie(cookie) }
+    package func store(_ cookie: HTTPCookie) {
+        revision.withLock {
+            storage?.setCookie(cookie)
+            $0 &+= 1
+        }
+    }
 
     public var cookies: [HTTPCookie] { storage?.cookies ?? [] }
 
     public func remove(_ cookie: HTTPCookie) {
-        storage?.deleteCookie(cookie)
+        revision.withLock {
+            storage?.deleteCookie(cookie)
+            $0 &+= 1
+        }
     }
 
     public func removeAll() {
-        for cookie in cookies { remove(cookie) }
+        revision.withLock {
+            for cookie in cookies { storage?.deleteCookie(cookie) }
+            $0 &+= 1
+        }
     }
 
     func configure(_ configuration: URLSessionConfiguration) {
         configuration.httpCookieStorage = storage
         configuration.httpShouldSetCookies = true
+    }
+}
+
+extension CookieJar {
+    /// Local only. Compare the account between steps without sharing cookie data
+    /// with a model or equating two different jars with identical contents.
+    package struct Checkpoint: Sendable, Equatable {
+        fileprivate let owner: ObjectIdentifier
+        fileprivate let revision: Int
+        fileprivate let cookies: Set<Review.Stamp>
+    }
+
+    package var checkpoint: Checkpoint {
+        revision.withLock { version in
+            Checkpoint(
+                owner: ObjectIdentifier(self), revision: version,
+                cookies: Set(Review.live(cookies).map(Review.Stamp.init)))
+        }
+    }
+
+    /// Use an isolated copy while a reviewed chain is in flight. Manual edits can
+    /// invalidate that chain but cannot change the account used by its next step.
+    struct Review: Sendable {
+        fileprivate struct Stamp: Hashable, Sendable {
+            let name: String
+            let domain: String
+            let path: String
+            let value: String
+            let expiry: Date?
+            let secure: Bool
+            let httpOnly: Bool
+            let sameSite: String?
+            let ports: [Int]?
+
+            init(_ cookie: HTTPCookie) {
+                name = cookie.name
+                domain = cookie.domain
+                path = cookie.path
+                value = cookie.value
+                expiry = cookie.expiresDate
+                secure = cookie.isSecure
+                httpOnly = cookie.isHTTPOnly
+                sameSite = cookie.sameSitePolicy?.rawValue
+                ports = cookie.portList?.map(\.intValue)
+            }
+        }
+
+        let jar = CookieJar()
+        private let owner: CookieJar
+        private let revision: Int
+        private let original: Set<Stamp>
+
+        fileprivate static func live(_ cookies: [HTTPCookie], at now: Date = Date()) -> [HTTPCookie]
+        {
+            return cookies.filter { ($0.expiresDate ?? .distantFuture) > now }
+        }
+
+        init(_ owner: CookieJar) {
+            self.owner = owner
+            let (version, cookies) = owner.revision.withLock { ($0, Self.live(owner.cookies)) }
+            revision = version
+            for cookie in cookies { jar.store(cookie) }
+            original = Set(jar.cookies.map(Stamp.init))
+        }
+
+        func isCurrent(at now: Date = Date()) -> Bool {
+            owner.revision.withLock {
+                $0 == revision && Set(Self.live(owner.cookies, at: now).map(Stamp.init)) == original
+            }
+        }
+
+        /// Publish additions, replacements and deletions as one decision.
+        /// A conflicting edit leaves the newer Workbench session untouched.
+        func publish() -> Bool {
+            owner.revision.withLock { version in
+                let old = Self.live(owner.cookies)
+                guard version == revision, Set(old.map(Stamp.init)) == original else {
+                    return false
+                }
+                let updated = Self.live(jar.cookies)
+                let final = Set(updated.map(Stamp.init))
+                guard final != original else { return true }
+                for cookie in old where !final.contains(Stamp(cookie)) {
+                    owner.storage?.deleteCookie(cookie)
+                }
+                for cookie in updated where !original.contains(Stamp(cookie)) {
+                    owner.storage?.setCookie(cookie)
+                }
+                version &+= 1
+                return true
+            }
+        }
     }
 }

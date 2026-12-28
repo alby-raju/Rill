@@ -2,7 +2,7 @@
 
 [← Handbook](README.md) · [Run a collection](CLI-COLLECTIONS.md) · [Reports and CI](#reports-and-ci) · [Reproduce a run](#reproduce-a-run-from-offline-html) · [Compare reports](#baseline-versus-current)
 
-**Source version** · Rill 1.1.0 (build 15)
+**Source version** · Rill 1.2.0 (build 16)
 
 Rill runs API tests and compares reports locally on macOS. Start with the [CLI practice collection](CLI.md#run-your-first-collection) if you need a test server. Use [offline HTML](#reproduce-a-run-from-offline-html) to repeat a failed run or [compare two runs](#baseline-versus-current) to see which results changed. The native runner does not execute imported JavaScript or upload reports to a hosted service.
 
@@ -63,6 +63,26 @@ JSON exports identify `kind: "rill.run-report"`, `schemaVersion: 1`. Existing ou
 Offline HTML adds source-group navigation, failure kinds, state/request filters, per-attempt timings and a reproduction command. It remains self-contained with a hash-pinned script and no remote assets. Structural JSON pointers replace private folder labels and file paths.
 
 `--github-annotations` emits at most 100 safe final-failure annotations on stderr. Recovered retry attempts do not produce error annotations. An unsuccessful empty/cancelled/exhausted run still has a summary annotation. Identifiers, fixed failure kinds, status and iteration/attempt counts are allowed; response content, labels and raw errors are not. `--quiet` suppresses annotations.
+
+## Inspect run evidence
+
+Add `--evidence` **before running** to keep a redacted account of the decisions Rill observes. The example sends the selected requests. Verify the destination first. Use a private directory and fresh filenames because the shell opens the redirected file before Rill starts.
+
+```sh
+rill run ./workspace.json --format native --evidence --json \
+  --report ./results.json 2> ./run.stderr
+```
+
+The usual summary stays on stdout. At report time Rill writes one JSON line to stderr in place of progress. It has `kind` set to `rill.run-evidence` and `schemaVersion` set to `1`. Errors can also write text to stderr, and a run blocked before execution can have no diagnostic. Check the exit status and validate the record type before reading it. See [supported commands and flags](CLI-REFERENCE.md#terminal-run-experience).
+
+- Match a finding to an attempt by `id`. Use `sequence`, `iteration`, `attempt` and `requestID` to distinguish retries and repeated visits. `dispatched` records a local handoff. If a POST received no reply, verify server state before retrying to avoid a duplicate.
+- For example, an Orders POST that expected 201 and received 202 can fail a status check and skip its capture. If execution continued, a GET read with the same binding slot and a matching `skippedCaptureAttemptID` shows which earlier value source it used. A subsequent 404 alone cannot explain the server's reason. Slots are meaningful only within that run.
+- Native assertions can include rule IDs. Translated tests have separate rule kinds. Hooks and translated writes can make the source unknown. Check `incomplete` on each attempt and `omittedAttempts` on the run. Recording stops at 2,000 attempts or 16,384 combined attempt, rule, read and capture records. A single diagnostic is limited to 8 MiB.
+- Treat diagnostics as private metadata. They can reveal UUIDs, check types, HTTP statuses, relationships among steps and the use of secret references. Variable names and values, credentials, URLs, payloads, headers, selectors and raw errors stay out of the diagnostic.
+
+To inspect **existing reports offline**, run `rill report-diff ./before.json ./after.json --metadata-only --evidence --json`. It emits two diagnostic lines on stderr in input order. Both inputs must declare `native-id-v1`, as native file reports do. Confirm that both files represent the intended requests. Postman positions and inputs without a declared identity format are rejected in this mode. A saved workspace run can produce a live diagnostic even if its report lacks that declaration.
+
+Ordinary reports and raw comparison snapshots omit the decision trace. Offline diagnostics have an empty `attempts` array and summarize only the recorded outcomes in `findings`. Keep the original reports for [comparison](#baseline-versus-current). `report-diff` cannot read the diagnostic itself.
 
 ## Reproduce a run from offline HTML
 

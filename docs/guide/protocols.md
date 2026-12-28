@@ -25,7 +25,7 @@ Use the GraphQL tab to build a JSON POST request. A schema can help check names,
 
 </details>
 
-**Try in Ask Rill**　“How do I use live streams?”
+**Example for the chat preview**　“How do I use live streams?”
 
 **Related**　[Watch a live stream](protocols.md#watch-a-live-stream) · [Check an API definition](test-and-automate.md#check-an-api-definition) · [Build and send a request](send-and-inspect.md#build-and-send-a-request)
 
@@ -41,7 +41,7 @@ Live Protocols shows messages as they arrive for WebSocket, server-sent events a
 > [!NOTE]
 > The timeline is temporary and capped at 1,000 events or 8 MiB. SSE retry metadata does not trigger automatic replay.
 
-**Try in Ask Rill**　“Open Live Protocols”
+**Example for the chat preview**　“Open Live Protocols”
 
 **Related**　[Write a GraphQL query](protocols.md#write-a-graphql-query) · [Call a gRPC service](protocols.md#call-a-grpc-service) · [Connect to a message broker](protocols.md#connect-to-a-message-broker)
 
@@ -57,7 +57,7 @@ Use a local service definition or reflection to choose a method and prepare a Pr
 > [!NOTE]
 > Metadata keys ending in -bin require base64. The message limit is 1 MiB. This tool uses system trust and does not use custom HTTP TLS profiles.
 
-**Try in Ask Rill**　“Open gRPC”
+**Example for the chat preview**　“Open gRPC”
 
 **Related**　[Watch a live stream](protocols.md#watch-a-live-stream) · [Fix certificate and mutual TLS errors](send-and-inspect.md#fix-certificate-and-mutual-tls-errors) · [Connect to a message broker](protocols.md#connect-to-a-message-broker)
 
@@ -73,7 +73,7 @@ Use Message Brokers to inspect or publish messages with a broker you are authori
 > [!NOTE]
 > Message settings and timelines are temporary. Use CloudEvents for structured JSON where supported. Work with a disposable test topic or queue first.
 
-**Try in Ask Rill**　“Open Message Brokers”
+**Example for the chat preview**　“Open Message Brokers”
 
 **Related**　[Watch a live stream](protocols.md#watch-a-live-stream) · [Call a gRPC service](protocols.md#call-a-grpc-service) · [Fix certificate and mutual TLS errors](send-and-inspect.md#fix-certificate-and-mutual-tls-errors)
 

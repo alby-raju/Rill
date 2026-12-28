@@ -14,6 +14,7 @@ struct AuthenticationComposer: View {
                     authentication(width: available, size: size)
                     Divider()
                     security(width: available)
+                    DraftImpact()
                 }
                 .padding(.horizontal, RillSpacing.section)
                 .padding(.vertical, 12)

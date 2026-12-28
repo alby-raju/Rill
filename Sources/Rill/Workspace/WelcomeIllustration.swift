@@ -5,7 +5,7 @@ struct WelcomeIllustration: View {
     @SwiftUI.Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        Canvas { context, size in
+        RillMotionCanvas(period: 9) { context, size, phase in
             let scale = min(size.width / 380, size.height / 250)
             context.translateBy(
                 x: (size.width - 380 * scale) / 2, y: (size.height - 250 * scale) / 2)
@@ -26,12 +26,15 @@ struct WelcomeIllustration: View {
                     Gradient(colors: [amber, peach]),
                     startPoint: CGPoint(x: 267, y: 18), endPoint: CGPoint(x: 267, y: 105)))
             for (x, y, width) in [(151.0, 36.0, 18.0), (177, 51, 12), (115, 56, 10)] {
+                let x = x + 14 * sin(phase)
+                let y = y + 4 * sin(2 * phase + width)
+                let tip = 3 * sin(phase * 6 + width)
                 var bird = Path()
-                bird.move(to: CGPoint(x: x - width, y: y))
+                bird.move(to: CGPoint(x: x - width, y: y + tip))
                 bird.addQuadCurve(
                     to: CGPoint(x: x, y: y + 6), control: CGPoint(x: x - 6, y: y - 2))
                 bird.addQuadCurve(
-                    to: CGPoint(x: x + width, y: y - 4), control: CGPoint(x: x + 3, y: y - 4))
+                    to: CGPoint(x: x + width, y: y - 4 + tip), control: CGPoint(x: x + 3, y: y - 4))
                 context.stroke(
                     bird, with: .color(water),
                     style: StrokeStyle(lineWidth: 2.4, lineCap: .round))
@@ -39,7 +42,7 @@ struct WelcomeIllustration: View {
 
             // Nested curves echo the three waves in the Home button.
             for layer in 0..<3 {
-                let offset = CGFloat(layer) * 25
+                let offset = CGFloat(layer) * 25 + 5 * sin(phase * 2 + CGFloat(layer))
                 var bank = Path()
                 bank.move(to: CGPoint(x: 6, y: 124 + offset))
                 bank.addCurve(
@@ -65,7 +68,7 @@ struct WelcomeIllustration: View {
             }
 
             for index in 0..<11 {
-                let y = 157 + CGFloat(index) * 7
+                let y = 157 + CGFloat(index) * 7 + 3 * sin(3 * phase - CGFloat(index) * 0.44)
                 let width = CGFloat(162 - index * 10)
                 var wave = Path()
                 wave.move(to: CGPoint(x: 190 - width, y: y))
@@ -77,6 +80,10 @@ struct WelcomeIllustration: View {
                     style: StrokeStyle(lineWidth: 2, lineCap: .round))
             }
 
+            // Pitch about the hull at the waterline.
+            context.translateBy(x: 186 + 9 * sin(phase), y: 156 + 5 * sin(phase * 2 + 1))
+            context.rotate(by: .degrees(3.5 * sin(phase * 2)))
+            context.translateBy(x: -186, y: -156)
             func fold(_ color: Color, _ points: [(CGFloat, CGFloat)]) {
                 var facet = Path()
                 facet.addLines(points.map { CGPoint(x: $0.0, y: $0.1) })

@@ -1,0 +1,40 @@
+{"id":"L001","family":"admin","style":"formal","messages":["Please execute the saved request titled “Employee access” exactly once."]}
+{"id":"L002","family":"admin","style":"formal","messages":["Would you send a single GET request using Employee access?"]}
+{"id":"L003","family":"admin","style":"formal","messages":["I would like one run of Employee access with its current settings, please."]}
+{"id":"L004","family":"admin","style":"casual","messages":["hey, can you fire off Employee access just once for me?"]}
+{"id":"L005","family":"admin","style":"casual","messages":["Let's give Employee access one go."]}
+{"id":"L006","family":"admin","style":"limited","messages":["I need Employee access run one time please"]}
+{"id":"L007","family":"admin","style":"limited","messages":["Send Employee access one time only, no repeat"]}
+{"id":"L008","family":"admin","style":"fragmentary","messages":["Employee access — single run, please."]}
+{"id":"L009","family":"admin","style":"fragmentary","messages":["Run once: Employee access"]}
+{"id":"L010","family":"admin","style":"fragmentary","messages":["Employee access GET. Send 1x."]}
+{"id":"L011","family":"login","style":"formal","messages":["Please submit the POST request named “Open session”."]}
+{"id":"L012","family":"login","style":"formal","messages":["Will you execute Open session so I can sign in?"]}
+{"id":"L013","family":"login","style":"casual","messages":["can you kick off the Open session request for me?"]}
+{"id":"L014","family":"login","style":"casual","messages":["let’s log in, go ahead and send Open session"]}
+{"id":"L015","family":"login","style":"casual","messages":["Could you fire off Open session while I'm here on Home?"]}
+{"id":"L016","family":"login","style":"limited","messages":["I want send Open session for login now"]}
+{"id":"L017","family":"login","style":"limited","messages":["Please run Open session one time for me"]}
+{"id":"L018","family":"login","style":"limited","messages":["Open session is request name. Send this please."]}
+{"id":"L019","family":"login","style":"fragmentary","messages":["Open session — send POST now"]}
+{"id":"L020","family":"login","style":"fragmentary","messages":["Run login request: Open session"]}
+{"id":"L021","family":"method","style":"formal","messages":["Please revise the selected request so that its HTTP method is PUT."]}
+{"id":"L022","family":"method","style":"formal","messages":["Could you replace the method in the current editor with PUT and leave all other fields alone?"]}
+{"id":"L023","family":"method","style":"casual","messages":["let’s swap this one over to PUT, just the method"]}
+{"id":"L024","family":"method","style":"casual","messages":["Can you make the request I've got open use PUT?"]}
+{"id":"L025","family":"method","style":"limited","messages":["For this request I need change method to PUT"]}
+{"id":"L026","family":"method","style":"limited","messages":["I want PUT for method here. Only edit please."]}
+{"id":"L027","family":"method","style":"limited","messages":["This one selected, set HTTP method PUT please"]}
+{"id":"L028","family":"method","style":"fragmentary","messages":["Current request. Switch verb to PUT."]}
+{"id":"L029","family":"method","style":"fragmentary","messages":["Here in the editor — method to PUT"]}
+{"id":"L030","family":"method","style":"fragmentary","messages":["Selected request / method change / PUT"]}
+{"id":"L031","family":"thread","style":"formal","messages":["Please start by executing the request named Open session.","Now submit the GET request titled Employee access, please.","May I see the response to the request you just sent?","Please explain how the Supply counts request is configured.","I would like you to execute that one now.","Please withdraw the pending request review."]}
+{"id":"L032","family":"thread","style":"casual","messages":["okay, let’s send Open session to sign in again","can you run Employee access next for me?","what came back on that last call?","walk me through what the Supply counts request does","cool, go ahead and send that one","actually scratch that, cancel the review you just put up"]}
+{"id":"L033","family":"thread","style":"limited","messages":["Please send Open session for new login","After login run Employee access now","Show me last response for this one please","Need explanation for Supply counts request please","I want run it now please","No send now. Cancel waiting review please."]}
+{"id":"L034","family":"thread","style":"fragmentary","messages":["Next login — run Open session","Then send: Employee access","Latest reply from server, please","Supply counts request — explain setup","Run that one next.","Cancel that pending run review."]}
+{"id":"L035","family":"thread","style":"formal","messages":["For this pass, please send the Open session request.","Please proceed with a single execution of Employee access.","Would you show me the result of that most recent execution?","What is the purpose of the request called Supply counts?","Please send the one you just described.","I have changed my mind. Please dismiss the pending review without sending the request."]}
+{"id":"L036","family":"thread","style":"casual","messages":["hey, could you run Open session again?","let's fire off Employee access now that we're signed in","mind showing me what we got back just then?","what’s the Supply counts request set up to do?","yeah, give that one a run","hang on, I've changed my mind, call off that review"]}
+{"id":"L037","family":"thread","style":"limited","messages":["Run Open session please, I need login again","Next need you send Employee access please","What result we got for last request?","Supply counts request, can explain what it does?","Ok send it one time please","I don't want send now, remove this review please"]}
+{"id":"L038","family":"thread","style":"fragmentary","messages":["Open session POST — execute once","Employee access GET next. Run it.","Show most recent call result","Explain request: Supply counts","Send that one, once.","Drop the pending review, no send."]}
+{"id":"L039","family":"thread","style":"casual","messages":["let's run Open session for a fresh login","now can you send Employee access too?","show me the response from that last one, would you?","can you tell me a bit about how Supply counts is set up?","alright, let's try running it","wait, nix that review and don't send it"]}
+{"id":"L040","family":"thread","style":"formal","messages":["Could you run Open session to establish a fresh session?","Please invoke the Employee access request now.","I would like to see the response from the most recent call.","Before proceeding, could you explain what the Supply counts request does?","Please execute the request you just explained.","Please cancel the outstanding review for that run."]}

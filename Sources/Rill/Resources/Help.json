@@ -71,16 +71,16 @@
     "id": "changes",
     "category": "Start here",
     "icon": "sparkles",
-    "title": "What changed in 1.1",
+    "title": "What changed in 1.2",
     "keywords": "new features changes removed missing save button ollama latest what's release notes changed",
-    "body": "Look for the sample on Home, a searchable offline guide, expanded Ask Rill actions and a compact About window.",
+    "body": "Inspect a failed check, see how a change affects requests and compare two examples before applying a new check. These tools work on your Mac without a model.",
     "steps": [
-      "On Home, use Send sample request. Once you have saved work, Open Library takes the main spot.",
-      "Select several requests in the sidebar to move or copy them together. Double-click a name to rename it.",
-      "Ask Rill how to use a feature or request a new workspace. Review changes before applying them.",
-      "Open Rill → About Rill for the version, license and third-party notices."
+      "Open a response and read Run evidence. Expand the attempt if available to see the recorded checks and input sources.",
+      "When moving a request or changing environments, check Local impact for changed destinations, authentication and unresolved inputs.",
+      "In Checks or Workflow, choose Verify a check… and compare a passing and a failing example.",
+      "In Ask Rill, choose Local tools beside the message field. For a new workspace use the sidebar menu. For a new collection use File → New Collection."
     ],
-    "note": "Rill saves request edits automatically on this Mac. The Mac chat offers Apple Intelligence and IBM Bob. Ollama is a separate web option.",
+    "note": "Try the redesigned Ask Rill conversation in AI agents. The development preview starts off. Offline Help, request reviews and Draft from Description work independently.",
     "related": [
       "saving",
       "ask-rill",
@@ -127,7 +127,7 @@
       "For an existing request, drag its sidebar row onto Practice.",
       "Open the collection to review its members. Choose Test collection with Ask Rill to prepare a run."
     ],
-    "note": "Moving a request can change inherited authentication. Check Auth and the destination before sending.",
+    "note": "Moving a request can change inherited authentication. Review Local impact where shown and check Auth and the destination before sending.",
     "related": [
       "sidebar",
       "runner",
@@ -272,7 +272,8 @@
       "Choose New request. If asked, select a collection or Unfiled, then choose Blank request.",
       "Pick the method and press ⌘L to enter an authorized URL. For the sample, use the listening mock address followed by /health.",
       "Review parameters, Headers, Auth and Body. Use Preview to check the resolved destination.",
-      "Choose Send or press ⌘Return. Press ⌘. to cancel. Read the status and Body on the response side."
+      "Choose Send or press ⌘Return. Press ⌘. to cancel. Read the status and Body on the response side.",
+      "For an optional model draft, choose File → Draft from Description… or start a description with a question mark and a space in the URL field. Review the draft before using it."
     ],
     "note": "Preview masks sensitive fields and defers file reads. GET and HEAD with a body can fail on some servers. Reselect an upload if its file changes.",
     "related": [
@@ -343,14 +344,15 @@
     "icon": "checkmark.circle",
     "title": "Add a check or capture a value",
     "keywords": "check checks assertions failure failed expected actual capture extraction workflow jsonpath reuse response value status failing fail",
-    "body": "A check compares the reply with a rule. A capture saves a response value for a later step in a workflow.",
+    "body": "A response can satisfy the expected HTTP status and still fail another check. A capture reads a response value for use later in the workflow.",
     "steps": [
-      "Open a request and set an expected status in Checks. For the sample use 200.",
-      "Send again. Compare the actual and expected values on the response side.",
-      "In Workflow, review the suggested rules. For the Home sample, capture $.status as healthStatus. For the manual mock with an ok field, use $.ok.",
-      "Add the rule and run the workflow again to verify it."
+      "Open Checks and set the expected status. For the sample use 200. After sending, inspect Run evidence on the response side.",
+      "To test a new rule locally, choose Verify a check… in Checks or Workflow. For JSON equality, set the path to $.ok and the expected value to true.",
+      "Use status 200 with {\"ok\":true} as the passing body and {\"ok\":false} as the failing body. Choose Compare examples.",
+      "Review the rule and any added status requirement. Choose Apply to draft to keep the change. Check that your work saves before relying on it elsewhere.",
+      "For a capture, open Workflow. On the Home sample, use $.status and name the result healthStatus. Values stay in that run."
     ],
-    "note": "Rill’s finite native hooks start disabled on import. They cannot execute arbitrary JavaScript. Values extracted during a run stay in that workflow.",
+    "note": "Comparing examples sends no requests. Examples are discarded when you close the sheet. Selectors and expected values can be saved in plain text. JSON equality requires a value in both examples.",
     "related": [
       "runner",
       "response",
@@ -374,7 +376,7 @@
     "steps": [
       "Open Workspace tools → Request setup → Environments. Choose New environment and name it Local development.",
       "Add a variable named base_url. Paste the mock server address without a trailing slash and choose Done.",
-      "Select Local development and set the request URL to {{base_url}}/health. Verify the destination in Preview.",
+      "Select Local development and set the URL to {{base_url}}/health. Review Local impact where shown. Confirm the resolved server in Preview.",
       "Use All variables… to inspect overrides or rename a variable. No environment leaves out environment variables."
     ],
     "note": "A missing value or circular reference can block sending. Masking hides text on screen but ordinary values can still be stored in plain text.",
@@ -464,7 +466,7 @@
     "icon": "text.magnifyingglass",
     "title": "Read and search a response",
     "keywords": "inspect response body headers search regex filter json xpath html render status codes 404 415 500",
-    "body": "A response has a status code, headers and usually a body. A 2xx code signals success. For 4xx check the request. For 5xx investigate the server.",
+    "body": "A response has an HTTP status, headers and usually a body. A 2xx status can accompany a failed check or a GraphQL error. Run evidence summarizes the checks recorded for the attempt. A missing trace limits what you can conclude.",
     "steps": [
       "Start on Body. For a 404 check the path and method. For a 415 compare Content-Type with the body format.",
       "Use ⌥⌘F to search. Search and filter offers regex, JSONPath and XPath for XML or HTML.",
@@ -526,15 +528,15 @@
     "category": "Ask Rill",
     "icon": "sparkles",
     "title": "Get help or ask for an action",
-    "keywords": "assistant ai chatbot ask rill capabilities prompt setup guidance chat actions",
-    "body": "Ask Rill can explain features, propose changes and prepare tests. The guide and simple workspace or collection creation requests work without a model.",
+    "keywords": "assistant ai chatbot ask rill capabilities prompt setup guidance chat actions gemini google openai chatgpt api key diagnostics preview model id",
+    "body": "Press ⇧⌘J to open Ask Rill. Choose Local tools to inspect a request without a model. To try English chat in this development build, open AI settings.",
     "steps": [
-      "Press ⇧⌘J. Ask “How do I create a workspace?” Choose Read in Rill Help to open the instructions.",
-      "To do it in chat, type “Create a workspace called Sandbox” or “Create a collection called Practice”. Leave out the name to be prompted.",
-      "Review the name. Choose Create and switch for a workspace or Apply change for a collection. Edit message lets you revise the proposal.",
-      "With a configured model, try “List my collections” or “Run the Practice collection”. Check each destination and request count before Approve & Run."
+      "Select Apple, IBM Bob, Google Gemini or OpenAI. For Gemini or OpenAI enter an API key here, never in chat. Choose Enable for this session.",
+      "Open a request. Ask a question, then a follow-up. Check the provider and message before choosing Share once for each external turn. Keep local declines.",
+      "For a saved collection, open its tab and choose Test collection with Ask Rill. For a file, choose Attach JSON and Review file. Choose an operation if asked, then enter the server in the local address field.",
+      "Check the method, destination, credentials and count before Approve & Run. Cancel keeps the request unsent."
     ],
-    "note": "Work one action at a time. Enter credentials, choose files and configure identities in their native editors. Keep secrets out of chat.",
+    "note": "Questions cannot approve changes or runs. Use Last turn diagnostics in AI settings to inspect timing and errors. Help → Rill Offline Help is always available.",
     "related": [
       "workspace",
       "apple",
@@ -556,14 +558,14 @@
     "icon": "desktopcomputer",
     "title": "Set up Apple Intelligence",
     "keywords": "apple intelligence provider setup model unavailable device settings offline download tokens context window ai agents",
-    "body": "Apple Intelligence runs on a compatible Mac with macOS 26 or later. Guide answers remain available while the model is unavailable.",
+    "body": "On a compatible Mac with macOS 26 or later, Apple Intelligence can answer questions and propose actions on the device.",
     "steps": [
       "Turn on System Settings → Apple Intelligence & Siri. Allow the model to finish downloading.",
-      "Open Rill → Settings → AI agents, or choose AI settings in chat.",
-      "Select Apple Intelligence and check readiness. Choose Done, then retry your message.",
-      "Where supported, the footer shows the current model call’s token count. A new call can reset it within a reply."
+      "Open Rill → Settings → AI agents → Apple. Check availability and choose Enable Apple Intelligence. Try a question in Ask Rill (⇧⌘J).",
+      "To create a draft, open File → Draft from Description… Choose Apple Intelligence there and enter a short description without secrets.",
+      "Choose Generate and inspect the result. Sending an API request requires a separate action."
     ],
-    "note": "Rill does not silently switch to IBM Bob. Approved API requests still go to their destinations.",
+    "note": "The chat preview turns off when you quit. Rill never switches providers automatically. Approved API requests still go to their destinations.",
     "related": [
       "ask-rill",
       "bob",
@@ -577,12 +579,12 @@
     "icon": "terminal",
     "title": "Connect IBM Bob",
     "keywords": "ibm bob shell setup path cli provider ai key team id installation",
-    "body": "IBM Bob is an optional external provider. IBM receives messages and limited context when you use it. Check your team’s policy first.",
+    "body": "IBM Bob is an optional external provider in the chat preview. A saved selection alone grants no permission to send messages.",
     "steps": [
-      "Install the approved Bob Shell with Node.js 24 or later. Complete setup and verify that bob runs in Terminal.",
-      "Open Rill → Settings → AI agents → IBM Bob. Use command -v bob in Terminal to find the executable. Select it with Choose…",
-      "In Settings, enter your inference API key. A general key also needs your Team ID.",
-      "Choose Use IBM Bob → Done. Switch back by selecting Apple Intelligence."
+      "Check your team’s policy before using an external provider. Inspect the settings under Rill → Settings → AI agents → IBM Bob.",
+      "For an approved Bob Shell installation, use command -v bob in Terminal to locate the executable. Select it with Choose…",
+      "An inference key belongs in the API key field. A general key also needs the Team ID. Choose Enable IBM Bob for this session.",
+      "Review the sharing prompt for each turn. Choose Keep local to decline or Share once to allow that turn."
     ],
     "note": "Clear removes the shell path. The × beside the key clears the typed key. Typed keys expire on quit. Blank fields can use BOB_API_KEY and BOB_TEAM_ID from the app’s environment.",
     "related": [
@@ -604,7 +606,7 @@
       "Turn off Save chats to pause recording. Use the trash button to remove one chat or Clear history to remove them all.",
       "Choose New chat for a fresh conversation without attachments. Closing the panel only hides the current chat."
     ],
-    "note": "Pausing preserves earlier chats. An external provider can keep its own history. API responses have a separate history.",
+    "note": "Pausing keeps earlier chats and the live task. Reading an archive never restores a pending approval. Response History is separate.",
     "related": [
       "ask-rill",
       "history",
@@ -625,7 +627,7 @@
       "Choose Run selected targets. Review failures by step or choose Export results.",
       "Use Environment matrix to compare environments or Load test to repeat requests against an authorized server."
     ],
-    "note": "All requests can include unrelated targets. In chat, Run all collections excludes Unfiled. An unchecked load sample needs HTTP 2xx to pass.",
+    "note": "All requests can include Unfiled. The local review for a saved collection includes all its members, even hidden rows. An unchecked load sample needs HTTP 2xx to pass.",
     "related": [
       "collection",
       "checks",
@@ -892,7 +894,7 @@
       "Choose New request. On a phone, open ☰ to see the library.",
       "Choose GET and enter a test URL. Preview it locally. Check authentication and destination before Send.",
       "Choose Save and name your request. Use Export → Local backup before clearing site data.",
-      "If a direct request fails, check the browser’s cross-origin rules. Server sending requires an account and an approved destination."
+      "Check the Browser or Server relay label. A missing reply leaves the outcome uncertain. A relay refusal does not describe the target’s response."
     ],
     "note": "A server sender receives request data including credentials. Optional web model settings such as Ollama are separate from Mac chat settings.",
     "related": [

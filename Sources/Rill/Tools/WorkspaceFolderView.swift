@@ -6,6 +6,7 @@ struct WorkspaceFolderView: View {
     @ViewState private var folder: URL?
     @ViewState private var selection = FolderSelection()
     @ViewState private var plan: WorkspaceFolderSync?
+    @ViewState private var reviewedGeneration: UUID?
     @ViewState private var busy = false
     @ViewState private var message = ""
     @ViewState private var preview = ""
@@ -70,11 +71,7 @@ struct WorkspaceFolderView: View {
                         )
                         Text(incoming.requestNames.prefix(12).joined(separator: " · ")).lineLimit(3)
                             .textSelection(.enabled)
-                        Text(
-                            plan.keepsBoth
-                                ? "Keeps both copies with fresh identities. The imported items become the linked selection."
-                                : "Replaces the prior linked selection. A local backup is retained first."
-                        )
+                        Text(plan.linkImpact)
                     } else if plan.status.canPublish {
                         Text(
                             "\(plan.outboundCount) requests · \(selection.collections.count) collections · \(selection.environments.count) environments"
@@ -133,6 +130,7 @@ struct WorkspaceFolderView: View {
     private func check() {
         guard let folder else { return }
         let workspace = store.workspace
+        let generation = store.syncGeneration
         let chosen = selection
         let link = store.linkedFolder
         plan = nil
@@ -147,6 +145,10 @@ struct WorkspaceFolderView: View {
                         workspace: workspace, folder: folder, selection: chosen, link: link)
                     return (inspected, try inspected.review())
                 }.value
+                guard generation == store.syncGeneration else { throw FolderSyncError.conflict }
+                if result.0.status.invalidatesReview { store.invalidateTransferReviews() }
+                reviewedGeneration = store.syncGeneration
+                self.folder = result.0.folder
                 plan = result.0
                 preview = result.1
             } catch { message = error.localizedDescription }
@@ -177,10 +179,15 @@ struct WorkspaceFolderView: View {
         Task {
             defer { busy = false }
             do {
+                guard reviewedGeneration == store.syncGeneration, selection == plan.selection,
+                    folder == plan.folder
+                else { throw FolderSyncError.conflict }
                 _ = try await store.transfer(plan)
                 load()
                 message = "Transfer complete. Review status again after any changes."
             } catch {
+                if case FolderSyncError.conflict = error { store.invalidateTransferReviews() }
+                if case WorkspaceError.conflict = error { store.invalidateTransferReviews() }
                 self.plan = nil
                 preview = ""
                 message = error.localizedDescription

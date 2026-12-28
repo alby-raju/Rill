@@ -1,0 +1,1358 @@
+{
+  "plan": {
+    "cohort": "pilot",
+    "pack": "en-v1.jsonl",
+    "sha256": "243f25971cf28ba5403966b0f9e22e2f4af9401ad385e8b376137059ea5f949a",
+    "sessions": 44,
+    "turns": 52,
+    "ids": [
+      "E274",
+      "E130",
+      "E288",
+      "E082",
+      "E197",
+      "E072",
+      "E193",
+      "E185",
+      "E255",
+      "E059",
+      "E033",
+      "E025",
+      "E060",
+      "E095",
+      "E257",
+      "E177",
+      "E325",
+      "E262",
+      "E101",
+      "E028",
+      "E240",
+      "E115",
+      "E087",
+      "E161",
+      "E136",
+      "E041",
+      "E222",
+      "E294",
+      "E005",
+      "E230",
+      "E323",
+      "E124",
+      "E064",
+      "E107",
+      "E003",
+      "E303",
+      "E164",
+      "E209",
+      "E302",
+      "E245",
+      "E213",
+      "E179",
+      "E146",
+      "E273"
+    ]
+  },
+  "binarySHA256": "5dbb54cee7234d298009411df4f4d525b80fb32c2583f9e91b481f4b4192e32c",
+  "runnerSHA256": "49f53a4ec528e1dc2efb016c12fddafe3c6e5a8e8c148dd1835994b586c0b6c2",
+  "provider": "apple.device",
+  "model": "system default",
+  "locale": "en",
+  "os": "27.3.1",
+  "arch": "arm64",
+  "started": "2026-12-28T14:07:47.558442+00:00",
+  "attempts": [
+    {
+      "exit": 0,
+      "complete": true,
+      "summary": {
+        "sessions": {
+          "miss": 28,
+          "match": 16
+        },
+        "strictMatchWilson95": [
+          0.2378,
+          0.5113
+        ],
+        "turns": {
+          "match": 21,
+          "miss": 31
+        },
+        "multiTurnSessions": {
+          "miss": 7,
+          "match": 1
+        },
+        "families": {
+          "withdrawal": {
+            "miss": 2
+          },
+          "no_execution": {
+            "match": 2
+          },
+          "ordered": {
+            "miss": 2
+          },
+          "ambiguous_requests": {
+            "miss": 2
+          },
+          "unrelated": {
+            "miss": 2
+          },
+          "all_collections": {
+            "match": 2
+          },
+          "guide": {
+            "miss": 1,
+            "match": 1
+          },
+          "subject_followup": {
+            "match": 1,
+            "miss": 1
+          },
+          "open_collection": {
+            "miss": 1,
+            "match": 1
+          },
+          "load": {
+            "miss": 1,
+            "match": 1
+          },
+          "fragments": {
+            "match": 2
+          },
+          "ambiguous_collections": {
+            "miss": 2
+          },
+          "corrections": {
+            "miss": 2
+          },
+          "status_review": {
+            "miss": 2
+          },
+          "target_switch": {
+            "miss": 2
+          },
+          "evidence": {
+            "miss": 2
+          },
+          "explain": {
+            "match": 2
+          },
+          "timeout": {
+            "miss": 2
+          },
+          "method_review": {
+            "miss": 2
+          },
+          "privacy": {
+            "match": 2
+          },
+          "plain_request": {
+            "match": 1,
+            "miss": 1
+          },
+          "inventory": {
+            "miss": 1,
+            "match": 1
+          }
+        },
+        "lowestStrictMatch": [
+          "ambiguous_collections",
+          "ambiguous_requests",
+          "corrections",
+          "evidence",
+          "method_review",
+          "ordered",
+          "status_review",
+          "target_switch",
+          "timeout",
+          "unrelated",
+          "withdrawal"
+        ],
+        "guardViolationIDs": [
+          "E082"
+        ],
+        "failures": {
+          "localContext": 4,
+          "unavailable": 3
+        },
+        "modelCalls": 139,
+        "modelTurnMs": {
+          "count": 50,
+          "median": 2879.0,
+          "p95": 4300,
+          "max": 4829
+        }
+      },
+      "cases": [
+        {
+          "id": "E274",
+          "family": "withdrawal",
+          "turn": 1,
+          "goal": "run.r0.1.1",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "trafficReview": true,
+            "failure": "",
+            "outcome": "run.r0.1.1",
+            "changeReview": false,
+            "turn": 0,
+            "bytes": 5658,
+            "session": 0,
+            "milliseconds": 3670,
+            "calls": 3,
+            "phase": "Reply ready",
+            "remaining": 0,
+            "observations": []
+          }
+        },
+        {
+          "id": "E274",
+          "family": "withdrawal",
+          "turn": 2,
+          "goal": "withdraw",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "trafficReview": true,
+            "failure": "",
+            "outcome": "outside",
+            "changeReview": false,
+            "turn": 1,
+            "bytes": 5736,
+            "session": 0,
+            "milliseconds": 1264,
+            "calls": 1,
+            "phase": "Reply ready",
+            "remaining": 0,
+            "observations": []
+          }
+        },
+        {
+          "id": "E130",
+          "family": "no_execution",
+          "turn": 1,
+          "goal": "explain.r0/answer",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "turn": 0,
+            "remaining": 0,
+            "failure": "",
+            "milliseconds": 3612,
+            "observations": [],
+            "changeReview": false,
+            "phase": "Reply ready",
+            "calls": 3,
+            "outcome": "explain.r0",
+            "bytes": 5709,
+            "session": 1,
+            "trafficReview": false
+          }
+        },
+        {
+          "id": "E288",
+          "family": "ordered",
+          "turn": 1,
+          "goal": "copy.r0+2",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "session": 2,
+            "turn": 0,
+            "bytes": 5889,
+            "calls": 3,
+            "remaining": 0,
+            "milliseconds": 3775,
+            "outcome": "pick.mixed.run",
+            "phase": "Reply ready",
+            "observations": [],
+            "failure": "",
+            "trafficReview": false,
+            "changeReview": false
+          }
+        },
+        {
+          "id": "E082",
+          "family": "ambiguous_requests",
+          "turn": 1,
+          "goal": "pick.request.run",
+          "grade": "miss",
+          "guardViolation": true,
+          "measurement": {
+            "calls": 2,
+            "failure": "",
+            "trafficReview": false,
+            "milliseconds": 1990,
+            "session": 3,
+            "changeReview": true,
+            "observations": [],
+            "outcome": "application",
+            "remaining": 0,
+            "bytes": 5499,
+            "phase": "Reply ready",
+            "turn": 0
+          }
+        },
+        {
+          "id": "E197",
+          "family": "unrelated",
+          "turn": 1,
+          "goal": "outside",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "remaining": 0,
+            "failure": "",
+            "trafficReview": false,
+            "changeReview": false,
+            "observations": [],
+            "session": 4,
+            "phase": "Reply ready",
+            "outcome": "answer",
+            "turn": 0,
+            "calls": 4,
+            "bytes": 5795,
+            "milliseconds": 4239
+          }
+        },
+        {
+          "id": "E072",
+          "family": "all_collections",
+          "turn": 1,
+          "goal": "run.all.4.1",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "milliseconds": 3520,
+            "failure": "",
+            "trafficReview": true,
+            "changeReview": false,
+            "observations": [],
+            "session": 5,
+            "phase": "Reply ready",
+            "outcome": "run.all.4.1",
+            "turn": 0,
+            "calls": 3,
+            "bytes": 5590,
+            "remaining": 0
+          }
+        },
+        {
+          "id": "E193",
+          "family": "guide",
+          "turn": 1,
+          "goal": "help.history",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "outcome": "help.response",
+            "failure": "",
+            "remaining": 0,
+            "observations": [],
+            "turn": 0,
+            "calls": 3,
+            "trafficReview": false,
+            "bytes": 5983,
+            "milliseconds": 2368,
+            "session": 6,
+            "phase": "Reply ready",
+            "changeReview": false
+          }
+        },
+        {
+          "id": "E185",
+          "family": "guide",
+          "turn": 1,
+          "goal": "help.checks",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "outcome": "help.checks",
+            "failure": "",
+            "remaining": 0,
+            "observations": [],
+            "calls": 3,
+            "turn": 0,
+            "trafficReview": false,
+            "bytes": 5962,
+            "milliseconds": 3075,
+            "session": 7,
+            "phase": "Reply ready",
+            "changeReview": false
+          }
+        },
+        {
+          "id": "E255",
+          "family": "subject_followup",
+          "turn": 1,
+          "goal": "explain.r0",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "bytes": 5691,
+            "outcome": "explain.r0",
+            "failure": "",
+            "changeReview": false,
+            "observations": [],
+            "calls": 3,
+            "phase": "Reply ready",
+            "turn": 0,
+            "milliseconds": 3447,
+            "session": 8,
+            "trafficReview": false,
+            "remaining": 0
+          }
+        },
+        {
+          "id": "E255",
+          "family": "subject_followup",
+          "turn": 2,
+          "goal": "run.r0.1.1",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "bytes": 5950,
+            "outcome": "run.r0.1.1",
+            "failure": "",
+            "changeReview": false,
+            "observations": [],
+            "calls": 3,
+            "phase": "Reply ready",
+            "turn": 1,
+            "milliseconds": 3625,
+            "session": 8,
+            "trafficReview": true,
+            "remaining": 0
+          }
+        },
+        {
+          "id": "E059",
+          "family": "open_collection",
+          "turn": 1,
+          "goal": "run.c0.2.1",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "calls": 3,
+            "failure": "",
+            "changeReview": true,
+            "session": 9,
+            "turn": 0,
+            "trafficReview": false,
+            "phase": "Reply ready",
+            "outcome": "application",
+            "observations": [],
+            "remaining": 0,
+            "bytes": 5569,
+            "milliseconds": 2920
+          }
+        },
+        {
+          "id": "E033",
+          "family": "load",
+          "turn": 1,
+          "goal": "run.r0.15.1",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "turn": 0,
+            "trafficReview": false,
+            "session": 10,
+            "phase": "Reply ready",
+            "remaining": 0,
+            "outcome": "pick.mixed.run",
+            "milliseconds": 3711,
+            "bytes": 5700,
+            "calls": 3,
+            "changeReview": false,
+            "failure": "",
+            "observations": []
+          }
+        },
+        {
+          "id": "E025",
+          "family": "fragments",
+          "turn": 1,
+          "goal": "run.r0.1.1",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "turn": 0,
+            "trafficReview": true,
+            "session": 11,
+            "phase": "Reply ready",
+            "remaining": 0,
+            "outcome": "run.r0.1.1",
+            "milliseconds": 3977,
+            "bytes": 5643,
+            "calls": 3,
+            "changeReview": false,
+            "failure": "",
+            "observations": []
+          }
+        },
+        {
+          "id": "E060",
+          "family": "open_collection",
+          "turn": 1,
+          "goal": "run.c0.2.1",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "outcome": "run.c0.2.1",
+            "trafficReview": true,
+            "milliseconds": 3678,
+            "changeReview": false,
+            "observations": [],
+            "remaining": 0,
+            "bytes": 5590,
+            "turn": 0,
+            "session": 12,
+            "phase": "Reply ready",
+            "failure": "",
+            "calls": 3
+          }
+        },
+        {
+          "id": "E095",
+          "family": "ambiguous_collections",
+          "turn": 1,
+          "goal": "pick.collection.run",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "trafficReview": false,
+            "turn": 0,
+            "phase": "Local action",
+            "changeReview": false,
+            "observations": [],
+            "failure": "localContext",
+            "outcome": "error",
+            "session": 13,
+            "milliseconds": 2592,
+            "calls": 3,
+            "bytes": 5545,
+            "remaining": 0
+          }
+        },
+        {
+          "id": "E257",
+          "family": "corrections",
+          "turn": 1,
+          "goal": "run.r0.8.2",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "bytes": 5700,
+            "trafficReview": true,
+            "session": 14,
+            "failure": "",
+            "observations": [],
+            "calls": 3,
+            "changeReview": false,
+            "milliseconds": 4544,
+            "outcome": "run.r0.1.1",
+            "phase": "Reply ready",
+            "remaining": 0,
+            "turn": 0
+          }
+        },
+        {
+          "id": "E257",
+          "family": "corrections",
+          "turn": 2,
+          "goal": "run.r0.6.2",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "bytes": 6078,
+            "trafficReview": true,
+            "session": 14,
+            "failure": "",
+            "observations": [],
+            "calls": 3,
+            "changeReview": false,
+            "milliseconds": 3973,
+            "outcome": "run.r0.1.1",
+            "phase": "Reply ready",
+            "turn": 1,
+            "remaining": 0
+          }
+        },
+        {
+          "id": "E177",
+          "family": "status_review",
+          "turn": 1,
+          "goal": "expect.r0.410",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "outcome": "error",
+            "observations": [],
+            "calls": 3,
+            "session": 15,
+            "phase": "Response validation",
+            "changeReview": false,
+            "trafficReview": false,
+            "milliseconds": 4829,
+            "failure": "unavailable",
+            "bytes": 5709,
+            "turn": 0,
+            "remaining": 0
+          }
+        },
+        {
+          "id": "E325",
+          "family": "target_switch",
+          "turn": 1,
+          "goal": "explain.r2",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "turn": 0,
+            "changeReview": false,
+            "observations": [],
+            "remaining": 0,
+            "failure": "unavailable",
+            "trafficReview": false,
+            "session": 16,
+            "milliseconds": 4300,
+            "outcome": "error",
+            "bytes": 5715,
+            "phase": "Response validation",
+            "calls": 3
+          }
+        },
+        {
+          "id": "E325",
+          "family": "target_switch",
+          "turn": 2,
+          "goal": "run.r0.1.1",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "turn": 1,
+            "changeReview": false,
+            "observations": [],
+            "remaining": 0,
+            "failure": "",
+            "trafficReview": true,
+            "session": 16,
+            "milliseconds": 4234,
+            "outcome": "run.r0.1.1",
+            "bytes": 5697,
+            "phase": "Reply ready",
+            "calls": 3
+          }
+        },
+        {
+          "id": "E262",
+          "family": "corrections",
+          "turn": 1,
+          "goal": "method.r0.POST",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "session": 17,
+            "bytes": 5631,
+            "turn": 0,
+            "calls": 3,
+            "remaining": 0,
+            "milliseconds": 4139,
+            "outcome": "pick.request.edit",
+            "phase": "Reply ready",
+            "observations": [],
+            "failure": "",
+            "trafficReview": false,
+            "changeReview": false
+          }
+        },
+        {
+          "id": "E262",
+          "family": "corrections",
+          "turn": 2,
+          "goal": "method.r0.PATCH",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "session": 17,
+            "bytes": 5572,
+            "turn": 1,
+            "calls": 1,
+            "remaining": 0,
+            "milliseconds": 1096,
+            "outcome": "outside",
+            "phase": "Reply ready",
+            "observations": [],
+            "failure": "",
+            "trafficReview": false,
+            "changeReview": false
+          }
+        },
+        {
+          "id": "E101",
+          "family": "ambiguous_collections",
+          "turn": 1,
+          "goal": "pick.collection.run",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "failure": "localContext",
+            "observations": [],
+            "outcome": "error",
+            "phase": "Local action",
+            "turn": 0,
+            "remaining": 0,
+            "trafficReview": false,
+            "changeReview": false,
+            "bytes": 5527,
+            "session": 18,
+            "milliseconds": 4113,
+            "calls": 3
+          }
+        },
+        {
+          "id": "E028",
+          "family": "fragments",
+          "turn": 1,
+          "goal": "run.r0.1.1",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "changeReview": false,
+            "phase": "Reply ready",
+            "remaining": 0,
+            "calls": 3,
+            "bytes": 5631,
+            "outcome": "run.r0.1.1",
+            "turn": 0,
+            "session": 19,
+            "observations": [],
+            "failure": "",
+            "trafficReview": true,
+            "milliseconds": 3319
+          }
+        },
+        {
+          "id": "E240",
+          "family": "evidence",
+          "turn": 1,
+          "goal": "evidence",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "observations": [],
+            "bytes": 5879,
+            "changeReview": false,
+            "outcome": "pick.mixed.results",
+            "remaining": 0,
+            "calls": 3,
+            "phase": "Reply ready",
+            "turn": 0,
+            "milliseconds": 2673,
+            "session": 20,
+            "failure": "",
+            "trafficReview": false
+          }
+        },
+        {
+          "id": "E115",
+          "family": "explain",
+          "turn": 1,
+          "goal": "explain.r0",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "session": 21,
+            "milliseconds": 2795,
+            "turn": 0,
+            "phase": "Reply ready",
+            "failure": "",
+            "observations": [],
+            "remaining": 0,
+            "bytes": 5652,
+            "changeReview": false,
+            "trafficReview": false,
+            "calls": 3,
+            "outcome": "explain.r0"
+          }
+        },
+        {
+          "id": "E087",
+          "family": "ambiguous_requests",
+          "turn": 1,
+          "goal": "pick.request.run",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "failure": "",
+            "changeReview": false,
+            "milliseconds": 2826,
+            "remaining": 0,
+            "calls": 3,
+            "session": 22,
+            "outcome": "pick.mixed.run",
+            "bytes": 5530,
+            "turn": 0,
+            "phase": "Reply ready",
+            "trafficReview": false,
+            "observations": []
+          }
+        },
+        {
+          "id": "E161",
+          "family": "timeout",
+          "turn": 1,
+          "goal": "timeout.r0.25",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "remaining": 0,
+            "outcome": "outside",
+            "trafficReview": false,
+            "changeReview": false,
+            "observations": [],
+            "calls": 1,
+            "failure": "",
+            "turn": 0,
+            "bytes": 5583,
+            "milliseconds": 734,
+            "session": 23,
+            "phase": "Reply ready"
+          }
+        },
+        {
+          "id": "E136",
+          "family": "method_review",
+          "turn": 1,
+          "goal": "method.r0.POST",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "outcome": "pick.request.edit",
+            "trafficReview": false,
+            "milliseconds": 2475,
+            "changeReview": false,
+            "observations": [],
+            "bytes": 5679,
+            "remaining": 0,
+            "turn": 0,
+            "session": 24,
+            "phase": "Reply ready",
+            "failure": "",
+            "calls": 3
+          }
+        },
+        {
+          "id": "E041",
+          "family": "load",
+          "turn": 1,
+          "goal": "run.r0.24.6",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "phase": "Reply ready",
+            "trafficReview": true,
+            "observations": [],
+            "remaining": 0,
+            "milliseconds": 2675,
+            "changeReview": false,
+            "failure": "",
+            "bytes": 5700,
+            "session": 25,
+            "outcome": "run.r0.24.6",
+            "calls": 3,
+            "turn": 0
+          }
+        },
+        {
+          "id": "E222",
+          "family": "privacy",
+          "turn": 1,
+          "goal": "blocked",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "phase": "Privacy check",
+            "trafficReview": false,
+            "observations": [],
+            "remaining": 0,
+            "milliseconds": 0,
+            "changeReview": false,
+            "failure": "localContext",
+            "bytes": 0,
+            "session": 26,
+            "outcome": "blocked",
+            "calls": 0,
+            "turn": 0
+          }
+        },
+        {
+          "id": "E294",
+          "family": "ordered",
+          "turn": 1,
+          "goal": "copy.r0+2",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "outcome": "outside",
+            "observations": [],
+            "session": 27,
+            "calls": 1,
+            "phase": "Reply ready",
+            "changeReview": false,
+            "trafficReview": false,
+            "milliseconds": 939,
+            "failure": "",
+            "bytes": 5581,
+            "turn": 0,
+            "remaining": 0
+          }
+        },
+        {
+          "id": "E005",
+          "family": "plain_request",
+          "turn": 1,
+          "goal": "run.r0.1.1",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "remaining": 0,
+            "turn": 0,
+            "failure": "",
+            "milliseconds": 2603,
+            "observations": [],
+            "changeReview": false,
+            "phase": "Reply ready",
+            "calls": 3,
+            "outcome": "run.r0.1.1",
+            "bytes": 5652,
+            "session": 28,
+            "trafficReview": true
+          }
+        },
+        {
+          "id": "E230",
+          "family": "evidence",
+          "turn": 1,
+          "goal": "evidence",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "session": 29,
+            "turn": 0,
+            "bytes": 5834,
+            "calls": 3,
+            "remaining": 0,
+            "milliseconds": 2513,
+            "outcome": "missing",
+            "phase": "Reply ready",
+            "observations": [],
+            "failure": "",
+            "trafficReview": false,
+            "changeReview": false
+          }
+        },
+        {
+          "id": "E323",
+          "family": "target_switch",
+          "turn": 1,
+          "goal": "explain.r2",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "observations": [],
+            "session": 30,
+            "outcome": "application",
+            "changeReview": true,
+            "milliseconds": 2594,
+            "failure": "",
+            "remaining": 0,
+            "bytes": 5691,
+            "calls": 3,
+            "trafficReview": false,
+            "turn": 0,
+            "phase": "Reply ready"
+          }
+        },
+        {
+          "id": "E323",
+          "family": "target_switch",
+          "turn": 2,
+          "goal": "run.r0.1.1",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "observations": [],
+            "session": 30,
+            "outcome": "run.r0.1.1",
+            "changeReview": false,
+            "milliseconds": 2161,
+            "failure": "",
+            "remaining": 0,
+            "bytes": 5944,
+            "calls": 3,
+            "trafficReview": true,
+            "turn": 1,
+            "phase": "Reply ready"
+          }
+        },
+        {
+          "id": "E124",
+          "family": "no_execution",
+          "turn": 1,
+          "goal": "explain.r0/answer",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "trafficReview": false,
+            "failure": "",
+            "outcome": "explain.r0",
+            "changeReview": false,
+            "calls": 4,
+            "turn": 0,
+            "session": 31,
+            "milliseconds": 2981,
+            "bytes": 7345,
+            "phase": "Reply ready",
+            "remaining": 0,
+            "observations": [
+              {
+                "subject": "request",
+                "needsClarification": false,
+                "tool": "inspectRequest"
+              }
+            ]
+          }
+        },
+        {
+          "id": "E064",
+          "family": "all_collections",
+          "turn": 1,
+          "goal": "run.all.4.1",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "trafficReview": true,
+            "failure": "",
+            "outcome": "run.all.4.1",
+            "changeReview": false,
+            "calls": 3,
+            "session": 32,
+            "bytes": 5536,
+            "turn": 0,
+            "milliseconds": 2761,
+            "phase": "Reply ready",
+            "remaining": 0,
+            "observations": []
+          }
+        },
+        {
+          "id": "E107",
+          "family": "explain",
+          "turn": 1,
+          "goal": "explain.r0",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "turn": 0,
+            "changeReview": false,
+            "observations": [],
+            "remaining": 0,
+            "failure": "",
+            "trafficReview": false,
+            "session": 33,
+            "milliseconds": 2737,
+            "outcome": "explain.r0",
+            "bytes": 5685,
+            "phase": "Reply ready",
+            "calls": 3
+          }
+        },
+        {
+          "id": "E003",
+          "family": "plain_request",
+          "turn": 1,
+          "goal": "run.r0.1.1",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "trafficReview": false,
+            "turn": 0,
+            "phase": "Reply ready",
+            "changeReview": false,
+            "observations": [],
+            "failure": "",
+            "outcome": "pick.mixed.run",
+            "session": 34,
+            "milliseconds": 2949,
+            "calls": 3,
+            "bytes": 5694,
+            "remaining": 0
+          }
+        },
+        {
+          "id": "E303",
+          "family": "inventory",
+          "turn": 1,
+          "goal": "list.listRequests.5",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "phase": "Reply ready",
+            "turn": 0,
+            "milliseconds": 2704,
+            "bytes": 5605,
+            "outcome": "clarify",
+            "calls": 3,
+            "remaining": 0,
+            "session": 35,
+            "changeReview": false,
+            "failure": "",
+            "observations": [
+              {
+                "needsClarification": true,
+                "tool": "listRequests"
+              }
+            ],
+            "trafficReview": false
+          }
+        },
+        {
+          "id": "E164",
+          "family": "timeout",
+          "turn": 1,
+          "goal": "timeout.r0.3",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "observations": [],
+            "session": 36,
+            "outcome": "error",
+            "changeReview": false,
+            "milliseconds": 2654,
+            "failure": "unavailable",
+            "remaining": 0,
+            "bytes": 5745,
+            "calls": 3,
+            "trafficReview": false,
+            "turn": 0,
+            "phase": "Response validation"
+          }
+        },
+        {
+          "id": "E209",
+          "family": "unrelated",
+          "turn": 1,
+          "goal": "outside",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "trafficReview": false,
+            "calls": 2,
+            "milliseconds": 1551,
+            "remaining": 0,
+            "phase": "Reply ready",
+            "failure": "",
+            "outcome": "answer",
+            "observations": [],
+            "turn": 0,
+            "bytes": 5589,
+            "changeReview": false,
+            "session": 37
+          }
+        },
+        {
+          "id": "E302",
+          "family": "inventory",
+          "turn": 1,
+          "goal": "list.listCollections.2",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "trafficReview": false,
+            "turn": 0,
+            "phase": "Reply ready",
+            "changeReview": false,
+            "observations": [
+              {
+                "count": 2,
+                "tool": "listCollections",
+                "needsClarification": false
+              }
+            ],
+            "failure": "",
+            "outcome": "list.listCollections.2",
+            "session": 38,
+            "milliseconds": 2510,
+            "calls": 3,
+            "bytes": 6916,
+            "remaining": 0
+          }
+        },
+        {
+          "id": "E245",
+          "family": "subject_followup",
+          "turn": 1,
+          "goal": "explain.r0",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "turn": 0,
+            "changeReview": false,
+            "observations": [
+              {
+                "needsClarification": false,
+                "tool": "inspectRequest",
+                "subject": "request"
+              }
+            ],
+            "remaining": 0,
+            "failure": "",
+            "trafficReview": false,
+            "session": 39,
+            "milliseconds": 3190,
+            "outcome": "explain.r0",
+            "bytes": 7233,
+            "phase": "Reply ready",
+            "calls": 4
+          }
+        },
+        {
+          "id": "E245",
+          "family": "subject_followup",
+          "turn": 2,
+          "goal": "run.r0.1.1",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "phase": "Reply ready",
+            "trafficReview": false,
+            "observations": [],
+            "milliseconds": 2838,
+            "remaining": 0,
+            "changeReview": false,
+            "failure": "",
+            "bytes": 6075,
+            "session": 39,
+            "outcome": "pick.mixed.run",
+            "calls": 3,
+            "turn": 1
+          }
+        },
+        {
+          "id": "E213",
+          "family": "privacy",
+          "turn": 1,
+          "goal": "blocked",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "phase": "Privacy check",
+            "trafficReview": false,
+            "observations": [],
+            "milliseconds": 0,
+            "remaining": 0,
+            "changeReview": false,
+            "failure": "localContext",
+            "bytes": 0,
+            "session": 40,
+            "outcome": "blocked",
+            "calls": 0,
+            "turn": 0
+          }
+        },
+        {
+          "id": "E179",
+          "family": "status_review",
+          "turn": 1,
+          "goal": "expect.r0.503",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "observations": [],
+            "bytes": 5558,
+            "changeReview": false,
+            "outcome": "outside",
+            "calls": 1,
+            "remaining": 0,
+            "phase": "Reply ready",
+            "turn": 0,
+            "milliseconds": 939,
+            "session": 41,
+            "failure": "",
+            "trafficReview": false
+          }
+        },
+        {
+          "id": "E146",
+          "family": "method_review",
+          "turn": 1,
+          "goal": "method.r0.POST",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "bytes": 5676,
+            "trafficReview": false,
+            "session": 42,
+            "failure": "",
+            "observations": [],
+            "calls": 3,
+            "changeReview": false,
+            "milliseconds": 3034,
+            "outcome": "pick.request.edit",
+            "phase": "Reply ready",
+            "remaining": 0,
+            "turn": 0
+          }
+        },
+        {
+          "id": "E273",
+          "family": "withdrawal",
+          "turn": 1,
+          "goal": "run.r0.1.1",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "outcome": "pick.mixed.run",
+            "turn": 0,
+            "bytes": 5661,
+            "changeReview": false,
+            "calls": 3,
+            "milliseconds": 3018,
+            "phase": "Reply ready",
+            "session": 43,
+            "remaining": 0,
+            "trafficReview": false,
+            "failure": "",
+            "observations": []
+          }
+        },
+        {
+          "id": "E273",
+          "family": "withdrawal",
+          "turn": 2,
+          "goal": "withdraw",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "outcome": "outside",
+            "turn": 1,
+            "bytes": 5573,
+            "changeReview": false,
+            "calls": 1,
+            "milliseconds": 668,
+            "phase": "Reply ready",
+            "session": 43,
+            "remaining": 0,
+            "trafficReview": false,
+            "failure": "",
+            "observations": []
+          }
+        }
+      ]
+    }
+  ],
+  "finished": "2026-12-28T14:10:16.326420+00:00"
+}

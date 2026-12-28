@@ -13,7 +13,7 @@ struct CollectionIllustration: View {
     private let ink = Color(red: 0.03, green: 0.26, blue: 0.28)
 
     var body: some View {
-        Canvas { context, size in
+        RillMotionCanvas(period: 8) { context, size, phase in
             let scale = min(size.width / 380, size.height / 250)
             context.translateBy(
                 x: (size.width - 380 * scale) / 2, y: (size.height - 250 * scale) / 2)
@@ -26,8 +26,10 @@ struct CollectionIllustration: View {
                     Gradient(colors: [gold, coral]),
                     startPoint: CGPoint(x: 270, y: 61), endPoint: CGPoint(x: 270, y: 144)))
             var beam = Path()
+            let sweep = 19 * (1 - cos(phase))
             beam.addLines([
-                CGPoint(x: 148, y: 54), CGPoint(x: 360, y: 10), CGPoint(x: 360, y: 94),
+                CGPoint(x: 148, y: 54), CGPoint(x: 360, y: 10 + sweep),
+                CGPoint(x: 360, y: 94 + sweep),
             ])
             context.fill(
                 beam,
@@ -36,18 +38,22 @@ struct CollectionIllustration: View {
                     startPoint: CGPoint(x: 148, y: 54), endPoint: CGPoint(x: 360, y: 54)))
 
             for (x, y, span) in [(78.0, 51.0, 19.0), (47, 74, 12)] {
+                let x = x + 13 * sin(phase)
+                let y = y + 4 * sin(phase * 2 + span)
+                let tip = 3 * sin(phase * 5 + span)
                 var bird = Path()
-                bird.move(to: CGPoint(x: x - span, y: y - 4))
+                bird.move(to: CGPoint(x: x - span, y: y - 4 + tip))
                 bird.addQuadCurve(
                     to: CGPoint(x: x, y: y + 4), control: CGPoint(x: x - 5, y: y - 4))
                 bird.addQuadCurve(
-                    to: CGPoint(x: x + span, y: y), control: CGPoint(x: x + 7, y: y - 3))
+                    to: CGPoint(x: x + span, y: y + tip), control: CGPoint(x: x + 7, y: y - 3))
                 context.stroke(
                     bird, with: .color(water), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
             }
 
             // Swells behind the headland, with a few slivers of reflected sunset.
-            for offset in [CGFloat(0), 21] {
+            for layer in 0..<2 {
+                let offset = CGFloat(layer * 21) + 6 * sin(phase * 2 + CGFloat(layer))
                 var swell = Path()
                 swell.move(to: CGPoint(x: 6, y: 147 + offset))
                 swell.addCurve(
@@ -62,7 +68,7 @@ struct CollectionIllustration: View {
                     to: CGPoint(x: 6, y: 147 + offset),
                     control1: CGPoint(x: 293, y: 205 + offset),
                     control2: CGPoint(x: 104, y: 212 + offset))
-                let shade = offset == 0 ? mint : teal
+                let shade = layer == 0 ? mint : teal
                 context.fill(
                     swell,
                     with: .linearGradient(
@@ -120,6 +126,7 @@ struct CollectionIllustration: View {
             fold(mint, [(185, 142), (212, 160), (175, 164)])
             fold(teal, [(212, 160), (255, 186), (224, 181)])
 
+            context.translateBy(x: 0, y: 3 * sin(phase * 2))
             var current = Path()
             current.move(to: CGPoint(x: 7, y: 163))
             current.addCurve(
@@ -137,7 +144,7 @@ struct CollectionIllustration: View {
                     Gradient(colors: [mint.opacity(0.34), teal, mint.opacity(0.44)]),
                     startPoint: CGPoint(x: 10, y: 163), endPoint: CGPoint(x: 363, y: 187)))
             for index in 0..<8 {
-                let y = CGFloat(183 + index * 7)
+                let y = CGFloat(183 + index * 7) + 3 * sin(phase * 3 - CGFloat(index) * 0.5)
                 let inset = CGFloat(index * 17)
                 var ripple = Path()
                 ripple.move(to: CGPoint(x: 26 + inset, y: y))

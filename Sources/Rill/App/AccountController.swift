@@ -8,6 +8,7 @@ import SwiftUI
         var automatic = false
     }
     private var lastCurrent: (UUID, SyncAccount.Revision)?
+    private var lastConflict: WorkspaceFolderSync.ReviewConflict?
     private let preferences: UserDefaults
     private let key: String
     private let vault = KeychainCredentialStore(service: "app.rill.account-sync")
@@ -16,6 +17,7 @@ import SwiftUI
     @Published private(set) var status = ""
     @Published private(set) var busy = false
     @Published private(set) var review: SyncAccount.Review?
+    private var reviewGeneration: UUID?
     @Published private(set) var preview = ""
     @Published private(set) var destination = ""
     @Published var newKey = ""
@@ -35,6 +37,7 @@ import SwiftUI
 
     private func persist(_ value: Settings?) {
         lastCurrent = nil
+        lastConflict = nil
         settings = value
         if let value {
             preferences.set(try? JSONEncoder().encode(value), forKey: key)
@@ -50,6 +53,7 @@ import SwiftUI
 
     func invalidate() {
         review = nil
+        reviewGeneration = nil
         preview = ""
         status = ""
     }
@@ -80,7 +84,9 @@ import SwiftUI
         if connected && destination.isEmpty { await operate { _ = try await restore() } }
     }
 
-    func connect(server: String, space: String, token: String, create: Bool) async {
+    func connect(
+        server: String, space: String, token: String, create: Bool, in store: WorkbenchStore
+    ) async {
         await operate {
             guard !connected else { return }
             let account: SyncAccount
@@ -92,15 +98,17 @@ import SwiftUI
             }
             let vault = vault
             try await Task.detached { try account.save(in: vault) }.value
+            store.invalidateTransferReviews()
             persist(Settings(id: account.id))
             destination = server + " · " + space
             status = "Connected. Check for changes to review the first transfer."
         }
     }
 
-    func disconnect(delete: Bool) async {
+    func disconnect(delete: Bool, in store: WorkbenchStore) async {
         await operate {
             guard let id = settings?.id else { return }
+            store.invalidateTransferReviews()
             if delete { try await restore().delete() }
             let vault = vault
             try await Task.detached { try vault.write("", id: id) }.value
@@ -129,8 +137,14 @@ import SwiftUI
                 return
             }
             try Task.checkCancellation()
-            lastCurrent = inspected.revision.map { (generation, $0) }
+            guard generation == store.syncGeneration else { throw AccountSyncError.stale }
             let plan = inspected.plan
+            if let conflict = plan.reviewConflict, lastConflict != conflict {
+                store.invalidateTransferReviews()
+            }
+            lastConflict = plan.reviewConflict
+            let reviewed = store.syncGeneration
+            lastCurrent = inspected.revision.map { (reviewed, $0) }
             status = plan.status.rawValue.replacingOccurrences(of: "Folder", with: "Server")
             if background {
                 guard !reviewing, automatic, store.canEdit, !store.running,
@@ -141,9 +155,17 @@ import SwiftUI
                     if plan.status != .current { status += " · Review changes to continue." }
                     return
                 }
-                try await transfer(inspected, using: account, in: store)
+                try await transfer(
+                    inspected, using: account, in: store, generation: reviewed,
+                    background: true)
             } else {
-                preview = try await Task.detached { try plan.review() }.value
+                let text = try await Task.detached { try plan.review() }.value
+                try Task.checkCancellation()
+                guard reviewing, reviewed == store.syncGeneration else {
+                    throw AccountSyncError.stale
+                }
+                preview = text
+                reviewGeneration = reviewed
                 review = inspected
             }
         }
@@ -151,25 +173,47 @@ import SwiftUI
 
     func apply(_ store: WorkbenchStore) async {
         await operate {
-            guard let review else { return }
-            try await transfer(review, using: restore(), in: store)
+            guard let review, let reviewGeneration else { return }
+            try await transfer(
+                review, using: restore(), in: store, generation: reviewGeneration,
+                background: false)
         }
     }
 
     private func transfer(
-        _ item: SyncAccount.Review, using account: SyncAccount, in store: WorkbenchStore
+        _ item: SyncAccount.Review, using account: SyncAccount, in store: WorkbenchStore,
+        generation: UUID, background: Bool
     ) async throws {
+        func stillReviewed() -> Bool {
+            guard generation == store.syncGeneration, settings?.id == account.id else {
+                return false
+            }
+            if background { return automatic && !reviewing && review == nil }
+            return reviewing && review != nil && generation == reviewGeneration
+        }
+        guard stillReviewed() else {
+            throw AccountSyncError.stale
+        }
         guard var value = settings, store.allowsLocalSpaces, store.canEdit, !store.running,
             store.persistenceAvailable, store.dirtyCount == 0, !store.hasUnsavedChanges
         else { throw EditingError.unsavedChanges }
         let plan = item.plan
-        if plan.status.canPublish {
-            value.link = try await store.publish(item, using: account)
-        } else {
-            try await account.confirm(item)
-            try Task.checkCancellation()
-            guard reviewing == (review != nil) else { throw AccountSyncError.stale }
-            value.link = try await store.transfer(plan)
+        do {
+            if plan.status.canPublish {
+                value.link = try await store.publish(item, using: account)
+            } else {
+                try await account.confirm(item)
+                try Task.checkCancellation()
+                guard stillReviewed() else {
+                    throw AccountSyncError.stale
+                }
+                value.link = try await store.transfer(plan)
+            }
+        } catch {
+            if case AccountSyncError.stale = error { store.invalidateTransferReviews() }
+            if case FolderSyncError.conflict = error { store.invalidateTransferReviews() }
+            if case WorkspaceError.conflict = error { store.invalidateTransferReviews() }
+            throw error
         }
         persist(value)
         invalidate()

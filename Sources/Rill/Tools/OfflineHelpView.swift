@@ -15,9 +15,10 @@ struct OfflineHelpView: View {
     @FocusState private var searching: Bool
     @FocusState private var focusedTopic: String?
 
-    init(initialTopic: String? = nil, ask: ((String) -> Void)? = nil) {
+    init(initialTopic: String? = nil, initialQuery: String = "", ask: ((String) -> Void)? = nil) {
         _page = ViewState(
-            initialValue: Page(id: initialTopic ?? HelpGuide.bundled.sections.first?.id))
+            initialValue: Page(
+                id: initialTopic ?? HelpGuide.bundled.sections.first?.id, query: initialQuery))
         self.ask = ask
     }
 

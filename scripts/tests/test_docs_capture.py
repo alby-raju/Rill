@@ -86,6 +86,20 @@ class DocsCaptureTests(unittest.TestCase):
         for name in names:
             self.assertEqual((self.target / name).read_bytes(), (IMAGES / name).read_bytes())
 
+    def test_failed_sheet_stream_changes_height_only_on_retry(self):
+        sizes = []
+
+        def preview(options, path):
+            sizes.append((options["--ui-width"], options["--ui-height"]))
+            if len(sizes) == 1:
+                raise subprocess.CalledProcessError(
+                    1, "Rill", output="", stderr="SCStreamErrorDomain Code=-3811"
+                )
+            shutil.copyfile(IMAGES / "environment-editor.png", path)
+
+        self.capture({"environment-editor.png"}, preview)
+        self.assertEqual(sizes, [("1050", "750"), ("1050", "810")])
+
     def test_capture_retries_are_bounded_and_do_not_mask_unrelated_errors(self):
         for message, attempts in [("SCStreamErrorDomain Code=-3811", 5), ("preview failed", 1)]:
             self.snapshots.clear()

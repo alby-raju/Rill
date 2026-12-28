@@ -1,5 +1,7 @@
 import Foundation
 import RillCore
+import RillIntelligence
+import RillProviders
 import SwiftUI
 
 /// Attachments are bounded local snapshots. Only their presence goes to the provider.
@@ -7,6 +9,7 @@ struct AgentAttachments: Sendable {
     struct File: Sendable {
         let name: String
         let data: Data
+        var snapshot: AgentFileSnapshot?
     }
 
     var collection: File?
@@ -43,7 +46,10 @@ struct AgentAttachments: Sendable {
             let file = File(name: url.lastPathComponent, data: data)
             if root["item"] != nil || root["requests"] != nil {
                 guard result.collection == nil else { throw Failure.count }
-                result.collection = file
+                guard let snapshot = try? AgentFileSnapshot(data: data) else {
+                    throw Failure.format
+                }
+                result.collection = File(name: file.name, data: data, snapshot: snapshot)
             } else if root["values"] != nil {
                 guard data.count <= 4 * 1024 * 1024 else { throw Failure.large }
                 guard result.environment == nil else { throw Failure.count }
@@ -63,11 +69,63 @@ private enum AgentChatError: LocalizedError {
     }
 }
 
+private extension AgentChatTarget {
+    var taskSubject: TaskContext.Subject {
+        if let item { return .saved(item, serverOverride: address != nil) }
+        if allCollections { return .allCollections }
+        return file ? .attachment : .address
+    }
+}
+
 /// A single conversation. Changing attachments invalidates the previous destination.
 @MainActor
 final class AgentChat: ObservableObject {
     let library: ChatLibrary
-    init(library: ChatLibrary) { self.library = library }
+    private let facts: WorkspaceFacts
+    private var scope: TaskScope
+    private var publication: Task<Void, Never>?
+    private var factRevision = UUID()
+    private var lastTopic: String?
+    private var lastAppliedTool: String?
+    private var proposedTool: AgentCapability?
+    struct FileChoice {
+        let checkpoint: Checkpoint
+        let id: UUID
+        let operation: Operation
+    }
+    @Published private(set) var fileChoice: FileChoice?
+    struct Disclosure {
+        let id = UUID()
+        let message: String
+        let session: UUID
+        let scope: TaskScope
+        let checkpoint: Checkpoint
+        let recording: UUID?
+    }
+    @Published private(set) var disclosure: Disclosure?
+    func cancelDisclosure() { disclosure = nil }
+
+    func confirmDisclosure(_ grant: Disclosure, in store: WorkbenchStore) {
+        guard disclosure?.id == grant.id else { return }
+        disclosure = nil
+        submit(store, consent: grant)
+    }
+
+    init(windows: WorkspaceWindows, library: ChatLibrary) {
+        self.facts = windows.facts
+        self.scope = TaskScope(workspace: windows.id, window: UUID())
+        self.library = library
+        self.session = AgentSettings.shared.session
+        newThread()
+    }
+
+    deinit {
+        let prior = publication
+        Task { [facts, scope] in
+            await prior?.value
+            await facts.end(scope)
+        }
+    }
 
     struct Message: Identifiable {
         let id = UUID()
@@ -75,6 +133,8 @@ final class AgentChat: ObservableObject {
         var fromUser = false
         var error = false
         var receipt: AgentReceipt?
+        // Local only. Distinguish two successful runs with identical status counts.
+        var receiptID: UUID?
         var files: [String] = []
         var guide: HelpSection?
     }
@@ -90,21 +150,26 @@ final class AgentChat: ObservableObject {
         var edit: AgentDraftEdit?
     }
     struct PendingRun {
+        let id = UUID()
         let message: String
         let operation: Operation
         let target: AgentChatTarget
     }
     struct RequestChoice {
         let matches: [Item]
-        let generation: UUID
+        let checkpoint: Checkpoint
         let question: String
         let proposal: Operation
         var operation: AgentWorkspaceAction.Operation { proposal.action }
     }
     @Published private(set) var choice: RequestChoice?
-    @Published private(set) var application: AgentApplication?
+    // Approval belongs to the visible proposal, even if another proposal
+    // replaces it in the same workspace, chat and editor revision.
+    private(set) var reviewID = UUID()
+    @Published private(set) var application: AgentApplication? {
+        didSet { reviewID = UUID() }
+    }
     private var applicationTurn: AgentConversation?
-    private var localCreation = false
     private(set) var awaitingName: AgentApplication.Creation?
     @Published private var pendingRun: PendingRun?
     private(set) var pending: PendingRun? {
@@ -112,6 +177,14 @@ final class AgentChat: ObservableObject {
         set { pendingRun = newValue }
     }
     private var history = AgentConversation.History()
+    private(set) var observations = [ToolObservation]()
+    private struct LocalRead {
+        let result: ToolObservation
+        let checkpoint: Checkpoint
+        let subject: Item?
+    }
+    private var lastObservation: LocalRead?
+    private var reviewedSubmission: ChatLibrary.Submission?
     private var session: UUID?
     private var runTarget: AgentChatTarget?
     private var lastTarget: AgentChatTarget?
@@ -121,31 +194,43 @@ final class AgentChat: ObservableObject {
     // identifiers, names or server addresses to a model or the chat archive.
     private struct Outcome {
         let identity: AgentChatTarget.Identity
+        let revision: UUID
+        let secretRevision: UUID
+        let draftRevision: UUID
         let message: Message
     }
     private var outcomes: [Outcome] = []
 
     func focusedTarget(in store: WorkbenchStore) -> AgentChatTarget? {
-        guard session == AgentSettings.shared.session, let lastTarget,
-            (try? lastTarget.checkUnchanged(in: store)) != nil
-        else { return nil }
-        return lastTarget
+        guard session == AgentSettings.shared.session else { return nil }
+        return lastTarget?.currentReference(in: store)
     }
 
     func focusedRequest(in store: WorkbenchStore) -> RequestDraft? {
         if let focus = focusedTarget(in: store) { return focus.original }
         return store.selected
     }
-    @Published private(set) var review: AgentEditReview?
+    @Published private(set) var review: AgentEditReview? {
+        didSet { reviewID = UUID() }
+    }
     #if DEBUG
         // Set only by the isolated screenshot and interaction tests.
         var fixtureReply: String?
+        var evaluationThread: UUID { scope.thread }
+        var evaluationNavigation: String? {
+            guard application != nil, let tool = proposedTool, tool.effect == .navigate else {
+                return nil
+            }
+            return tool.id
+        }
     #endif
     @Published private(set) var usage: DeviceTokenUsage?
-    @Published private(set) var unsent: String?
+    @Published private(set) var diagnostic: TurnDiagnostics.Snapshot?
     @Published var prompt = ""
     @Published private(set) var messages: [Message] = []
-    @Published private(set) var plan: AgentRun?
+    @Published private(set) var plan: AgentRun? {
+        didSet { reviewID = UUID() }
+    }
     @Published private(set) var status = ""
     @Published private(set) var completed = 0
     @Published private(set) var total = 0
@@ -155,24 +240,27 @@ final class AgentChat: ObservableObject {
         [attachments.collection?.name, attachments.environment?.name].compactMap { $0 }
     }
 
-    var hasEditablePrompt: Bool { !previous.isEmpty }
+    var hasEditablePrompt: Bool { !previous.isEmpty && prompt.isEmpty }
     private var previous = ""
+    private var submittedDraft: String?
     private var generation = UUID()
     private var task: Task<Void, Never>?
     var busy: Bool { !status.isEmpty }
     var locked: Bool {
-        busy || plan != nil || review != nil || application != nil || choice != nil || attaching
+        busy || sequence != nil || fileChoice != nil || plan != nil || review != nil
+            || application != nil || choice != nil || attaching
     }
     var empty: Bool { prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
-    private func append(_ message: Message) {
+    private func append(_ message: Message, for submission: ChatLibrary.Submission? = nil) {
         messages = Array(messages.suffix(19)) + [message]
         scrollID = UUID()
         guard !message.fromUser else { return }
         guard !message.error else {
-            library.discardPending()
+            sequence = nil
             return
         }
+        guard let submission, !Task.isCancelled else { return }
         if let result = message.receipt {
             // The live receipt includes the private destination and step names.
             let codes = result.statuses.keys.sorted().prefix(12).map {
@@ -182,21 +270,24 @@ final class AgentChat: ObservableObject {
             library.complete(
                 "\(outcome) · \(result.passed) passed, \(result.failed) failed. "
                     + "\(result.failedChecks) of \(result.checkCount) checks failed.\n"
-                    + codes.joined(separator: " · "))
+                    + codes.joined(separator: " · "), for: submission)
         } else {
-            library.complete(message.text)
+            library.complete(message.text, for: submission)
         }
     }
 
     func reset() {
         library.startChat()
+        newThread()
+        disclosure = nil
+        fileChoice = nil
         generation = UUID()
         task?.cancel()
         task = nil
+        submittedDraft = nil
         attaching = false
         messages = []
         usage = nil
-        unsent = nil
         clearContext()
         attachments = AgentAttachments()
         plan = nil
@@ -212,32 +303,21 @@ final class AgentChat: ObservableObject {
 
     func edit() {
         guard !busy else { return }
-        library.discardPending()
-        plan = nil
-        choice = nil
-        if localCreation, let application, let applicationTurn,
-            GuideCreation(applicationTurn) == nil
-        {
-            awaitingName = application.createsWorkspace ? .workspace : .collection
-        }
-        application = nil
-        applicationTurn = nil
-        configuration = nil
-        runTarget = nil
+        discardReview()
         if messages.last?.fromUser == true { messages.removeLast() }
-        prompt = previous
+        if prompt.isEmpty { prompt = previous }
         scrollID = UUID()
     }
 
     func stop() {
         guard busy else { return }
-        // Keep the stop notice in the live chat without archiving an unfinished exchange.
-        library.discardPending()
+        sequence = nil
         status = "Stopping…"
         task?.cancel()
     }
 
     private func finish() {
+        submittedDraft = nil
         if usage?.complete == false { usage = nil }
         task = nil
         status = ""
@@ -246,26 +326,34 @@ final class AgentChat: ObservableObject {
     }
 
     private func clearContext() {
+        sequence = nil
+        disclosure = nil
         awaitingName = nil
-        localCreation = false
         choice = nil
         application = nil
         applicationTurn = nil
+        proposedTool = nil
         lastTarget = nil
         outcomes = []
+        reviewedSubmission = nil
         previous = ""
         pending = nil
         history = .init()
+        observations = []
+        lastObservation = nil
     }
 
     func removeAttachment(collection: Bool) {
-        guard !locked else { return }
+        guard !busy, !attaching else { return }
+        discardReview()
+        newThread()
         if collection { attachments = AgentAttachments() } else { attachments.environment = nil }
         clearContext()
     }
 
     func attach(_ urls: [URL]) {
-        guard !locked, !urls.isEmpty else { return }
+        guard !busy, !attaching, !urls.isEmpty else { return }
+        discardReview()
         let id = generation
         attaching = true
         task = Task {
@@ -279,6 +367,7 @@ final class AgentChat: ObservableObject {
                 let files = try await attachments.adding(urls)
                 try Task.checkCancellation()
                 guard id == generation else { return }
+                newThread()
                 attachments = files
                 clearContext()
             } catch {
@@ -290,7 +379,7 @@ final class AgentChat: ObservableObject {
     }
 
     var canReviewCollection: Bool {
-        empty && !locked && pending == nil && unsent == nil
+        empty && !locked && pending == nil
             && attachments.collection == nil && attachments.environment == nil
     }
 
@@ -302,11 +391,7 @@ final class AgentChat: ObservableObject {
         else { return }
         store.openAgentChat()
         guard canReviewCollection else { return }
-        let settings = AgentSettings.shared
-        if session != settings.session {
-            clearContext()
-            session = settings.session
-        }
+        synchronizeSettings()
         do {
             let target = try AgentChatTarget(store, item: .collection(collectionID))
             guard !target.requests.isEmpty else {
@@ -319,7 +404,7 @@ final class AgentChat: ObservableObject {
             previous = ""
             usage = nil
             append(.init(text: turn.display, fromUser: true))
-            library.begin(turn, provider: nil)
+            reviewedSubmission = .init(turn, provider: nil, recording: library.recording)
             prepareReview(operation, target: target, store: store)
         } catch {
             append(.init(text: error.localizedDescription, error: true))
@@ -329,9 +414,9 @@ final class AgentChat: ObservableObject {
     func choose(_ item: Item, in store: WorkbenchStore) {
         guard let choice, choice.matches.contains(item), !busy else { return }
         self.choice = nil
-        guard choice.generation == store.syncGeneration, session == AgentSettings.shared.session
+        guard choice.checkpoint == Checkpoint(store), session == AgentSettings.shared.session
         else {
-            prompt = previous
+            if prompt.isEmpty { prompt = previous }
             append(
                 .init(
                     text:
@@ -343,7 +428,7 @@ final class AgentChat: ObservableObject {
             let target = try AgentChatTarget(store, item: item)
             prepareReview(choice.proposal, target: target, store: store)
         } catch {
-            prompt = previous
+            if prompt.isEmpty { prompt = previous }
             append(.init(text: error.localizedDescription, error: true))
         }
     }
@@ -360,343 +445,708 @@ final class AgentChat: ObservableObject {
                 try await resolve(operation, target: target, store: store, id: id)
             } catch {
                 if id == generation {
-                    prompt = previous
+                    if prompt.isEmpty { prompt = previous }
                     append(.init(text: error.localizedDescription, error: true))
                 }
             }
         }
     }
 
+    var canInterpret: Bool { simulated || AgentSettings.shared.isConfigured }
+
     private var simulated: Bool {
         #if DEBUG
             RillPreview.capturing && !RillPreview.checkingDeviceChat
+                && !RillPreview.checkingProviderChat
         #else
             false
         #endif
     }
 
-    /// These turns are answered entirely on this Mac. Keep both local names and
-    /// examples from the guide out of subsequent provider-bound chat history.
-    private func handleGuide(_ turn: AgentConversation, in store: WorkbenchStore) -> Bool {
-        let waiting = awaitingName
-        awaitingName = nil
-        localCreation = false
-        guard !turn.includesAddress, attachedNames.isEmpty else { return false }
-        let guide = HelpGuide.bundled
-        let text = turn.instruction
-        let previousTopic = messages.dropLast().last?.guide?.id
-        let creation = GuideCreation(turn)
-        let followUp = text.lowercased().trimmingCharacters(in: .punctuationCharacters)
-        let perform =
-            [
-                "do it for me", "can you do it for me", "can you do that for me", "do that for me",
-                "create it for me",
-            ].contains(followUp)
-            ? previousTopic.flatMap(AgentApplication.Creation.init(rawValue:)) : nil
-        func answer(_ message: String, topic: HelpSection? = nil) {
-            library.begin(turn, provider: nil)
-            append(.init(text: message, guide: topic))
-        }
-        if let waiting,
-            ["cancel", "never mind", "nevermind", "stop", "no"].contains(text.lowercased())
-        {
-            answer("Cancelled. No \(waiting.rawValue) was created.")
-            return true
-        }
-        if creation == nil, perform == nil, waiting == nil || text.contains("?"),
-            let topic = guide.guidance(for: text, following: previousTopic)
-        {
-            answer(topic.answer, topic: topic)
-            return true
-        }
-        if creation == nil && waiting == nil && store.selected == nil
-            && [
-                "what does this mean?", "how do i do this?", "what does this mean",
-                "how do i do this",
-            ].contains(text.lowercased())
-        {
-            answer(
-                "Which part of Rill are you looking at? Name the control or feature, for example “How do I set up an environment?” Leave out credentials and private URLs.",
-                topic: guide.section("welcome"))
-            return true
-        }
-        guard
-            let kind = creation.flatMap({ AgentApplication.Creation(rawValue: $0.kind) }) ?? perform
-                ?? waiting
-        else { return false }
-        let name =
-            creation == nil && perform == nil ? GuideCreation.followUpName(text) : creation?.name
-        guard let name else {
-            awaitingName = kind
-            answer(
-                "What should I call the \(kind.rawValue)? Reply with a name, or type Cancel. You’ll review it before anything changes.",
-                topic: guide.section(kind.rawValue))
-            return true
-        }
+    /// This is also the offline entry point. The clicked identity is captured before any await.
+    func reviewRequest(_ requestID: UUID, in store: WorkbenchStore) {
+        guard store.canEdit, store.agentChat === self, canReviewCollection,
+            store.selected?.id == requestID
+        else { return }
+        synchronizeSettings()
         do {
-            application = try AgentApplication(creating: kind, named: name, in: store)
-            applicationTurn = turn
-            localCreation = true
-            library.begin(turn, provider: nil)
-            scrollID = UUID()
-        } catch {
-            append(
-                .init(
-                    text: error.localizedDescription, error: true,
-                    guide: guide.section(kind.rawValue)))
+            let target = try AgentChatTarget(store, item: .request(requestID))
+            let turn = try AgentConversation(message: "Review selected request")
+            previous = ""
+            append(.init(text: turn.display, fromUser: true))
+            reviewedSubmission = .init(turn, provider: nil, recording: library.recording)
+            prepareReview(
+                Operation(turn: turn, action: .run, intent: .init(kind: .run)), target: target,
+                store: store)
+        } catch { append(.init(text: error.localizedDescription, error: true)) }
+    }
+
+    func showHelp(_ topic: String) {
+        guard !busy, let section = HelpGuide.bundled.section(topic) else { return }
+        lastTopic = topic
+        append(.init(text: section.answer, guide: section))
+    }
+
+    func explainSelection(in store: WorkbenchStore) {
+        guard !busy, let draft = store.selected else { return }
+        synchronizeSettings()
+        do {
+            let target = try AgentChatTarget(store, item: .request(draft.id))
+            let turn = try AgentConversation(message: "Explain selected request")
+            prepareReview(
+                Operation(turn: turn, action: .explain, intent: nil), target: target, store: store)
+        } catch { append(.init(text: error.localizedDescription, error: true)) }
+    }
+
+    func recordNative(_ exchange: Exchange, revision: UUID) {
+        synchronizeSettings()
+        record(TaskReceipt(exchange, revision: revision))
+    }
+
+    private func record(_ receipt: TaskReceipt) {
+        factRevision = UUID()
+        let prior = publication
+        publication = Task { [facts, scope] in
+            await prior?.value
+            guard !Task.isCancelled else { return }
+            await facts.record(receipt, in: scope)
         }
-        return true
+    }
+
+    private func newThread() {
+        diagnostic = nil
+        scope = TaskScope(workspace: scope.workspace, window: scope.window)
+        let prior = publication
+        publication = Task { [facts, scope] in
+            await prior?.value
+            await facts.begin(scope)
+        }
+        lastTopic = nil
+        lastAppliedTool = nil
+    }
+
+    func invalidateAuthority() {
+        usage = nil
+        if total > 0 {
+            // A transport may already have handed off a request. Drain the approved
+            // run so the originating chat still sees any uncertain outcomes.
+            stop()
+        } else {
+            if let submittedDraft {
+                if prompt.isEmpty { prompt = submittedDraft }
+                append(.init(text: "AI settings changed. I stopped this turn and kept your draft."))
+            }
+            generation = UUID()
+            task?.cancel()
+            attaching = false
+            finish()
+        }
+        discardReview()
+        clearContext()
+        newThread()
+        session = AgentSettings.shared.session
+        disclosure = nil
+    }
+
+    private func synchronizeSettings() {
+        if session != AgentSettings.shared.session { invalidateAuthority() }
+    }
+
+    private func discardReview() {
+        if let reviewedSubmission, plan != nil || review != nil || application != nil {
+            history.recordWithdrawal(for: reviewedSubmission.turn)
+        }
+        sequence = nil
+        disclosure = nil
+        plan = nil
+        configuration = nil
+        runTarget = nil
+        review = nil
+        application = nil
+        applicationTurn = nil
+        proposedTool = nil
+        choice = nil
+        fileChoice = nil
+        pending = nil
+        awaitingName = nil
+        reviewedSubmission = nil
+    }
+
+    func withdraw() {
+        guard !busy else { return }
+        discardReview()
+        append(.init(text: "Review cancelled. Nothing was applied or sent."))
+    }
+
+    func chooseOperation(_ index: Int, in store: WorkbenchStore) {
+        guard !busy, let fileChoice, let snapshot = attachments.collection?.snapshot,
+            fileChoice.id == snapshot.id, snapshot.operations.indices.contains(index),
+            session == AgentSettings.shared.session
+        else { return }
+        self.fileChoice = nil
+        do {
+            guard fileChoice.checkpoint == Checkpoint(store) else {
+                throw AgentMessageInput.Failure.changed
+            }
+            let target = try AgentChatTarget(store, file: snapshot, operation: index)
+            prepareReview(fileChoice.operation, target: target, store: store)
+        } catch { append(.init(text: error.localizedDescription, error: true)) }
+    }
+
+    func reviewFile(in store: WorkbenchStore) {
+        guard !locked, pending == nil, let snapshot = attachments.collection?.snapshot else {
+            return
+        }
+        synchronizeSettings()
+        do {
+            let turn = try AgentConversation(
+                message: "Review attached operation", hasCollection: true)
+            reviewedSubmission = .init(turn, provider: nil, recording: nil)
+            let operation = Operation(turn: turn, action: .run, intent: .init(kind: .run))
+            fileChoice = FileChoice(
+                checkpoint: Checkpoint(store), id: snapshot.id, operation: operation)
+            if snapshot.operations.count == 1 { chooseOperation(0, in: store) }
+            scrollID = UUID()
+        } catch { append(.init(text: error.localizedDescription, error: true)) }
+    }
+
+    /// An explicit local server field is separate from free-text interpretation.
+    func setServer(_ value: String, in store: WorkbenchStore) {
+        guard !busy, let pending else { return }
+        do {
+            var target = pending.target
+            try target.checkUnchanged(in: store)
+            target.address = try AgentTarget(
+                message: "Selected server", address: value, allowPath: target.standalone)
+            self.pending = nil
+            prepareReview(pending.operation, target: target, store: store)
+        } catch { append(.init(text: error.localizedDescription, error: true)) }
     }
 
     func submit(_ store: WorkbenchStore) {
-        guard !locked, !empty else { return }
+        guard disclosure == nil else { return }
+        submit(store, consent: nil)
+    }
+
+    private var pendingReview: TaskContext.Review? {
+        if let plan, let runTarget {
+            return .traffic(runTarget.taskSubject, plan.intent)
+        }
+        if let review { return .edit(review.updated.id, review.field) }
+        if let application, let proposedTool {
+            return .application(proposedTool, application.subject)
+        }
+        return nil
+    }
+
+    private var pendingChoice: TaskContext.Choice? {
+        if let choice {
+            let kind = choice.matches.first?.kind
+            return .workspace(
+                choice.matches.count, choice.matches.allSatisfy { $0.kind == kind } ? kind : nil,
+                choice.operation)
+        }
+        if let fileChoice { return .attachment(fileChoice.operation.action) }
+        return nil
+    }
+
+    private func submit(_ store: WorkbenchStore, consent: Disclosure?) {
+        guard !busy, !attaching, !empty, store.agentChat === self else { return }
+        synchronizeSettings()
         let settings = AgentSettings.shared
         let model = settings.provider
-        if session != settings.session {
-            clearContext()
-            session = settings.session
-        }
         let message = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
-        lastTarget = focusedTarget(in: store)
-        let turn: AgentConversation
-        let activeCollection =
-            store.selected == nil
-            ? store.editor.collectionTab(store.selection, in: store.workspace) : nil
-        do {
-            if let topic = messages.last?.guide, awaitingName == nil, attachedNames.isEmpty,
-                settings.isConfigured, !message.contains("://"),
-                HelpGuide.isFollowUp(message)
-            {
-                turn = try AgentConversation(question: message, about: topic)
-            } else {
-                turn = try AgentConversation(
-                    message: message, history: history, current: store.selected,
-                    response: store.response, hasCollection: attachments.collection != nil,
-                    followingURL: lastTarget?.standalone == true,
-                    workspace: store.workspace, previousRequest: lastTarget?.original,
-                    previousTarget: lastTarget?.item?.kind, awaitingServer: pending != nil,
-                    openCollectionID: activeCollection?.id,
-                    previousAllCollections: lastTarget?.allCollections == true,
-                    capabilities: AgentApplication.capabilities,
-                    applicationSummary: AgentApplication.summary(in: store))
-            }
-        } catch {
+        let metrics = TurnDiagnostics()
+        observations = []
+        guard attachments.environment == nil || attachments.collection != nil else {
+            diagnostic = metrics.snapshot(failure: .localContext)
+            append(
+                .init(
+                    text: "Attach the matching collection or remove the environment file first.",
+                    error: true))
+            return
+        }
+        do { _ = try AgentConversation(message: message) } catch {
+            diagnostic = metrics.snapshot(failure: error as? ProposalFailure ?? .localContext)
             append(.init(text: error.localizedDescription, error: true))
             return
         }
-        let resumed = turn.addressOnly ? pending : nil
-        pending = nil
-        let id = generation
-        let revision = store.syncGeneration
-        let selection = store.selection
-        let drafts = store.editor.drafts
-        let editTarget = AgentEditTarget(store)
-        previous = resumed.map { $0.message + " " + message } ?? message
-        prompt = ""
-        append(
-            .init(text: turn.display, fromUser: true, files: resumed != nil ? [] : attachedNames))
-        unsent = nil
-        if resumed == nil {
-            usage = nil
-            if turn.guide == nil && handleGuide(turn, in: store) { return }
-        }
-        guard settings.isConfigured || simulated || resumed != nil else {
-            unsent = message
-            let issue =
-                model == .bob
-                ? "Finish IBM Bob setup or select Apple Intelligence in AI settings."
-                : AgentSettings.deviceIssue ?? "Choose a provider in AI settings."
-            append(.init(text: "Message not sent. " + issue, error: true))
+        guard settings.isConfigured || simulated else {
+            diagnostic = metrics.snapshot(failure: .disabled)
+            append(
+                .init(
+                    text:
+                        "Your draft is still here. Enable AI chat in AI agents or use the local tools.",
+                    error: true))
             return
         }
-        library.begin(resumed?.operation.turn ?? turn, provider: model)
-        status = resumed == nil ? "Thinking with \(model.displayName)…" : "Checking the server…"
-        task = Task { [program = settings.program, key = settings.key, team = settings.team] in
+        let checkpoint = Checkpoint(store)
+        let id = generation
+        let recording: UUID?
+        if let consent {
+            recording = consent.recording
+            guard model.external, !simulated, consent.message == message,
+                consent.session == settings.session,
+                consent.checkpoint == checkpoint, consent.scope == scope
+            else {
+                append(
+                    .init(
+                        text: "The context changed. Review the message again before sharing.",
+                        error: true))
+                return
+            }
+        } else if model.external && !simulated {
+            disclosure = Disclosure(
+                message: message, session: settings.session, scope: scope, checkpoint: checkpoint,
+                recording: library.recording)
+            return
+        } else {
+            recording = library.recording
+        }
+        metrics.enter(.context)
+        let submitted = prompt
+        let prior = publication
+        status = "Thinking with \(model.displayName)…"
+        task = Task {
             defer { if id == generation { finish() } }
             do {
+                await prior?.value
+                let receipts = await facts.snapshot(in: scope)
                 try Task.checkCancellation()
-                if let resumed {
-                    do {
-                        try resumed.target.checkUnchanged(in: store)
-                    } catch {
-                        prompt = resumed.message
-                        append(
-                            .init(
-                                text:
-                                    "The request changed while I was waiting for a server. Review the original message and send it again.",
-                                error: true))
-                        return
-                    }
-                    var target = resumed.target
-                    target.address = try turn.destination(allowPath: target.standalone)
-                    try await resolve(resumed.operation, target: target, store: store, id: id)
-                    return
+                guard id == generation, checkpoint == Checkpoint(store),
+                    session == settings.session, store.agentChat === self
+                else { throw AgentMessageInput.Failure.changed }
+                lastTarget = focusedTarget(in: store)
+                if lastObservation?.checkpoint != checkpoint
+                    || lastObservation?.subject != lastTarget?.item
+                {
+                    lastObservation = nil
                 }
+                let activeCollection =
+                    store.selected == nil
+                    ? store.editor.collectionTab(store.selection, in: store.workspace) : nil
+                let missing = pending != nil ? "server" : awaitingName.map { $0.rawValue + " name" }
+                let focus =
+                    store.selected.map { Item.request($0.id) }
+                    ?? activeCollection.map { Item.collection($0.id) }
+                let context = TaskContext(
+                    receipts: receipts, focus: attachments.collection == nil ? focus : nil,
+                    discussed: lastTarget?.taskSubject, revision: checkpoint.revision,
+                    topic: lastTopic, missing: missing, review: pendingReview,
+                    lastAppliedTool: lastAppliedTool, choice: pendingChoice,
+                    fileOperations: attachments.collection?.snapshot?.operations.count,
+                    visibleCount: store.sidebarGroups.values.reduce(0) { $0 + $1.count },
+                    lastObservation: lastObservation?.result,
+                    awaitingStep: sequence != nil)
+                let turn = try AgentConversation(
+                    message: message, history: history, current: store.selected,
+                    response: context.currentResponse(
+                        store.response, revision: checkpoint.revision),
+                    hasCollection: attachments.collection != nil,
+                    followingURL: lastTarget?.standalone == true,
+                    workspace: store.workspace, previousRequest: lastTarget?.original,
+                    previousTarget: lastTarget?.address == nil ? lastTarget?.item?.kind : nil,
+                    awaitingServer: pending != nil,
+                    openCollectionID: activeCollection?.id,
+                    previousAllCollections: lastTarget?.allCollections == true,
+                    capabilities: AgentApplication.capabilities,
+                    applicationSummary: AgentApplication.summary(in: store),
+                    task: context)
+                guard prompt == submitted else { throw AgentMessageInput.Failure.changed }
+                let submission = ChatLibrary.Submission(turn, provider: model, recording: recording)
+                submittedDraft = submitted
+                prompt = ""
+                usage = nil
+                preservePendingQuestion()
+                append(.init(text: turn.display, fromUser: true, files: attachedNames))
                 let reply = try await answer(
-                    turn, model: model, program: program, key: key, team: team)
+                    turn, external: consent != nil, diagnostics: metrics,
+                    store: store, checkpoint: checkpoint)
+                metrics.enter(.presentation)
                 try Task.checkCancellation()
+                guard id == generation, checkpoint == Checkpoint(store),
+                    session == settings.session, store.agentChat === self
+                else { throw AgentMessageInput.Failure.changed }
+                if case .plan(let steps) = reply {
+                    var queue = try AgentPlanQueue(steps)
+                    guard let first = queue.next() else { throw ProposalFailure.response }
+                    discardReview()
+                    sequence = SequenceState(
+                        queue: queue, turn: turn, message: message, submission: submission)
+                    try await present(
+                        first, turn: turn, message: message, store: store, id: id,
+                        compound: true, submission: submission)
+                } else {
+                    try await present(
+                        reply, turn: turn, message: message, store: store, id: id,
+                        compound: false, submission: submission)
+                }
                 guard id == generation else { return }
-                guard session == settings.session else { throw AgentChatError.settingsChanged }
-                if attachments.collection != nil || attachments.environment != nil {
-                    switch reply {
-                    case .application, .edit: throw AgentMessageInput.Failure.conflict
-                    default: break
-                    }
-                }
-                switch reply {
-                case .outsideScope:
-                    append(
-                        .init(
-                            text:
-                                "I can help with APIs, testing and using Rill. What would you like to explore about your request?"
-                        ))
-                case .answer(let text):
-                    if let address = try turn.destination(allowPath: true) {
-                        var target = try AgentChatTarget(store)
-                        target.address = address
-                        lastTarget = target
-                    }
-                    if turn.guide == nil { history.record(turn, reply: reply) }
-                    append(.init(text: text, guide: turn.guide))
-                case .application(let call):
-                    guard revision == store.syncGeneration, selection == store.selection,
-                        drafts == store.editor.drafts
-                    else { throw AgentMessageInput.Failure.changed }
-                    if call.tool == "createRequest" {
-                        try AgentMessageInput.validateMethod(in: turn.instruction, for: nil)
-                    }
-                    application = try AgentApplication(
-                        call, in: store, address: turn.destination(allowPath: true))
-                    applicationTurn = turn
-                    scrollID = UUID()
-                case .edit(let edit):
-                    review = try editTarget.review(edit, in: store)
-                    history.record(turn, reply: reply)
-                    scrollID = UUID()
-                case .workspace, .review:
-                    guard revision == store.syncGeneration, selection == store.selection,
-                        drafts == store.editor.drafts
-                    else {
-                        throw AgentMessageInput.Failure.changed
-                    }
-                    status = "Checking the workspace…"
-                    try await route(reply, turn: turn, in: store, id: id)
-                }
+                metrics.enter(.completed)
+                diagnostic = metrics.snapshot()
             } catch {
                 guard id == generation else { return }
+                diagnostic = metrics.snapshot(
+                    failure: Task.isCancelled ? nil : (error as? ProposalFailure ?? .localContext),
+                    cancelled: Task.isCancelled)
+                if !observations.isEmpty {
+                    // A successful read is already visible. Preserve its answer, the current
+                    // draft and any unrelated review when the continuation fails.
+                    let note =
+                        Task.isCancelled
+                        ? "Stopped after the local lookup."
+                        : "The local result is above. I couldn’t finish the follow-up. "
+                            + error.localizedDescription
+                    append(.init(text: note, error: !Task.isCancelled))
+                    return
+                }
                 append(
                     .init(
                         text: Task.isCancelled ? "Stopped." : error.localizedDescription,
                         error: !Task.isCancelled))
-                if !Task.isCancelled { prompt = message }
+                if prompt.isEmpty { prompt = submitted }
             }
         }
     }
 
-    /// Resolve the provider's structured reference. No user prose is classified here.
-    private func route(
-        _ reply: AgentReply, turn: AgentConversation, in store: WorkbenchStore, id: UUID
-    ) async throws {
-        let operation: Operation
-        let source: AgentWorkspaceAction.Source
-        let name: String
-        let group: String?
-        let grounded: Bool
-        switch reply {
-        case .workspace(let action):
-            operation = Operation(
-                turn: turn, action: action.operation, intent: action.intent, edit: action.edit)
-            source = action.source
-            grounded = action.hasGroundedName(in: turn.instruction)
-            name = action.name
-            group = action.collection.isEmpty ? nil : action.collection
-        case .review(let intent):
-            // Legacy provider responses have no saved-item reference.
-            operation = Operation(
-                turn: turn, action: intent.kind == .load ? .load : .run, intent: intent)
-            source =
-                attachments.collection != nil
-                ? .attachment
-                : turn.includesAddress
-                    ? .address : focusedTarget(in: store) == nil ? .current : .previous
-            grounded = false
-            name = ""
-            group = nil
-        default: return
+    private struct SequenceState {
+        var queue: AgentPlanQueue
+        let turn: AgentConversation
+        let message: String
+        let submission: ChatLibrary.Submission
+        var checkpoint: Checkpoint?
+        var sessionCheckpoint: CookieJar.Checkpoint?
+        var subject: AgentChatTarget.Identity?
+    }
+
+    struct Checkpoint: Equatable {
+        let revision: UUID
+        let selection: UUID?
+        let draftRevision: UUID
+        let secrets: UUID
+        let response: UUID?
+        let facts: UUID
+
+        @MainActor init(_ store: WorkbenchStore) {
+            revision = store.syncGeneration
+            selection = store.selection
+            draftRevision = store.draftRevision
+            secrets = store.secretRevision
+            response = store.response?.id
+            facts = store.agentChat.factRevision
         }
-        if operation.action == .results && source == .unspecified && !turn.includesAddress {
-            showResult(outcomes.last, turn: turn)
+    }
+
+    @Published private var sequence: SequenceState?
+    var remainingSteps: Int { sequence?.queue.remaining ?? 0 }
+    var canAdvance: Bool { sequence?.checkpoint != nil && !busy }
+
+    private func completedStep(in store: WorkbenchStore, turn: AgentConversation? = nil) {
+        guard let active = sequence, turn == nil || turn?.id == active.turn.id else { return }
+        guard active.queue.remaining > 0 else {
+            sequence = nil
             return
         }
-        if attachments.collection != nil || attachments.environment != nil {
-            guard operation.edit == nil, name.isEmpty, source != .current, source != .request,
-                source != .allCollections
-            else {
-                throw AgentMessageInput.Failure.conflict
+        sequence?.checkpoint = Checkpoint(store)
+        sequence?.sessionCheckpoint = store.cookieJar.checkpoint
+        sequence?.subject = focusedTarget(in: store)?.identity
+    }
+
+    /// A completed step grants no authority to apply the next. Rebind each proposal
+    /// after the previous receipt, and stop if any intervening local event changed scope.
+    func advance(in store: WorkbenchStore) {
+        guard canAdvance, var active = sequence, let step = active.queue.next() else { return }
+        let validated = Checkpoint(store)
+        guard session == AgentSettings.shared.session, store.agentChat === self,
+            active.sessionCheckpoint == store.cookieJar.checkpoint,
+            active.checkpoint == validated, active.subject == focusedTarget(in: store)?.identity
+        else {
+            sequence = nil
+            append(
+                .init(text: "The workspace changed. Review the remaining task again.", error: true))
+            return
+        }
+        active.checkpoint = nil
+        sequence = active
+        let id = generation
+        status = "Preparing the next step…"
+        task = Task {
+            defer { if id == generation { finish() } }
+            do {
+                try Task.checkCancellation()
+                guard id == generation, session == AgentSettings.shared.session,
+                    store.agentChat === self, validated == Checkpoint(store),
+                    active.sessionCheckpoint == store.cookieJar.checkpoint,
+                    active.subject == focusedTarget(in: store)?.identity
+                else { throw AgentMessageInput.Failure.changed }
+                try await present(
+                    step, turn: active.turn, message: active.message, store: store, id: id,
+                    compound: true, submission: active.submission)
+            } catch {
+                guard id == generation else { return }
+                append(.init(text: error.localizedDescription, error: true))
             }
-            guard attachments.collection != nil else {
-                append(.init(text: "I have the environment. Attach its collection to continue."))
+        }
+    }
+
+    private func present(
+        _ reply: AgentReply, turn: AgentConversation, message: String,
+        store: WorkbenchStore, id: UUID, compound: Bool, submission: ChatLibrary.Submission
+    ) async throws {
+        if attachments.collection != nil || attachments.environment != nil {
+            switch reply {
+            case .application, .edit: throw AgentMessageInput.Failure.conflict
+            default: break
+            }
+        }
+        switch reply {
+        case .plan: throw ProposalFailure.response
+        case .observed:
+            guard !observations.isEmpty else { throw ProposalFailure.response }
+        case .clarifySubject:
+            lastTarget = nil
+            lastObservation = nil
+            history.record(turn, reply: reply)
+            append(
+                .init(
+                    text:
+                        "I couldn’t verify the target. Specify a request and its collection, one collection, or all collections. Nothing was sent."
+                ))
+        case .outsideScope:
+            append(.init(text: "I can help with APIs, testing and using Rill."))
+        case .details, .review:
+            throw ProposalFailure.response
+        case .withdraw:
+            guard hasPendingWork else { throw ProposalFailure.response }
+            history.record(turn, reply: reply)
+            discardReview()
+            append(.init(text: "Cancelled. No new action was taken."))
+        case .help(let topic):
+            guard let section = HelpGuide.bundled.section(topic) else {
+                throw ProposalFailure.response
+            }
+            lastTopic = topic
+            history.record(turn, reply: reply)
+            append(.init(text: section.answer, guide: section), for: submission)
+            completedStep(in: store, turn: turn)
+        case .evidence(let ids):
+            try displayEvidence(ids, in: turn.task, store: store)
+            history.record(turn, reply: reply)
+            completedStep(in: store, turn: turn)
+        case .resume:
+            guard let pending else { throw ProposalFailure.response }
+            var target = pending.target
+            self.pending = nil
+            try target.checkUnchanged(in: store)
+            target.address = try turn.destination(allowPath: target.standalone)
+            try await resolve(pending.operation, target: target, store: store, id: id)
+        case .answer(let text):
+            history.record(turn, reply: reply)
+            append(
+                .init(text: "AI suggestion · Verify against local evidence\n\n" + text),
+                for: submission)
+        case .application(let call):
+            // A prevalidated sequence advances through the same local reader as a
+            // single tool. A read cannot consume a pending review or grant authority.
+            if let result = try observe(call, turn: turn, store: store) {
+                if result.needsClarification {
+                    sequence = nil
+                } else {
+                    completedStep(in: store, turn: turn)
+                }
                 return
             }
-            var target = try AgentChatTarget(store, file: true)
-            if lastTarget?.file == true { target.address = lastTarget?.address }
-            try await resolve(operation, target: target, store: store, id: id)
+            if !compound { discardReview() }
+            previous = message
+            if call.value.isEmpty && ["createWorkspace", "createCollection"].contains(call.tool) {
+                let kind: AgentApplication.Creation =
+                    call.tool == "createWorkspace" ? .workspace : .collection
+                awaitingName = kind
+                append(.init(text: "What should I call the \(kind.rawValue)?"))
+                return
+            }
+            do {
+                let needsAddress = !compound || call.tool == "createRequest"
+                application = try AgentApplication(
+                    call, in: store,
+                    address: needsAddress ? turn.destination(allowPath: true) : nil)
+            } catch let issue as AgentApplication.Clarification {
+                sequence = nil
+                lastTarget = nil
+                append(.init(text: issue.question))
+                return
+            }
+            history.record(turn, reply: reply)
+            applicationTurn = turn
+            proposedTool = AgentApplication.capabilities.first { $0.id == call.tool }
+            if let application {
+                // A proposed copy does not exist yet. Do not bind "it" to the original.
+                if application.createsRequest || application.createsCollection
+                    || application.createsWorkspace
+                {
+                    lastTarget = nil
+                } else if let item = application.subject {
+                    if call.reference == .previous {
+                        // A saved ID alone would silently lose the discussed server override.
+                        let discussed = focusedTarget(in: store)
+                        lastTarget = discussed?.item == item ? discussed : nil
+                    } else {
+                        lastTarget = try? AgentChatTarget(store, item: item, inspection: true)
+                    }
+                }
+            }
+            reviewedSubmission = submission
+            scrollID = UUID()
+        case .edit(let edit):
+            if !compound { discardReview() }
+            previous = message
+            review = try AgentEditTarget(store).review(edit, in: store)
+            if let review {
+                lastTarget = try AgentChatTarget(store, item: .request(review.updated.id))
+            }
+            reviewedSubmission = submission
+            history.record(turn, reply: reply)
+            scrollID = UUID()
+        case .workspace(let action):
+            if action.intent != nil || action.edit != nil {
+                if !compound { discardReview() }
+                previous = message
+                reviewedSubmission = submission
+            }
+            status = "Checking the workspace…"
+            try await route(action, turn: turn, in: store, id: id)
+        }
+    }
+
+    func showRecent(in store: WorkbenchStore) {
+        guard !busy else { return }
+        synchronizeSettings()
+        let id = generation
+        let prior = publication
+        status = "Reading local results…"
+        task = Task {
+            defer { if id == generation { finish() } }
+            await prior?.value
+            let receipts = await facts.snapshot(in: scope)
+            guard generation == id, !Task.isCancelled else { return }
+            guard !receipts.isEmpty else {
+                append(.init(text: "No completed runs in this conversation."))
+                return
+            }
+            try? displayEvidence(
+                receipts.suffix(4).map(\.id), in: TaskContext(receipts: receipts), store: store)
+        }
+    }
+
+    private func displayEvidence(_ ids: [UUID], in context: TaskContext, store: WorkbenchStore)
+        throws
+    {
+        let rows = try ids.map { id -> String in
+            guard let index = context.receipts.firstIndex(where: { $0.id == id }) else {
+                throw ProposalFailure.response
+            }
+            let receipt = context.receipts[index]
+            let name =
+                receipt.revision == store.syncGeneration
+                ? receipt.request.flatMap {
+                    store.editor.request($0, in: store.workspace)?.name
+                } : nil
+            let title = name.map { RunConsole.label($0) } ?? "Run"
+            let scope =
+                receipt.revision == store.syncGeneration ? "" : " · earlier workspace revision"
+            let check = receipt.nextCheck.map { "\n" + $0 } ?? ""
+            return
+                "\(index + 1) · \(title) · \(receipt.source.rawValue)\(scope)\n\(receipt.summary)"
+                + check
+        }
+        // A single review receipt can also show the original local result card.
+        // Match the receipt ID, never just the request or status. Historical
+        // summaries and comparisons cannot borrow a current result.
+        let result =
+            ids.count == 1
+            ? outcomes.last {
+                $0.message.receiptID == ids.first && $0.revision == store.syncGeneration
+                    && $0.secretRevision == store.secretRevision
+                    && $0.draftRevision == store.draftRevision
+            }?.message.receipt : nil
+        append(
+            .init(
+                text: rows.joined(separator: "\n\n") + "\nServer-side causes are unknown.",
+                receipt: result, receiptID: ids.count == 1 ? ids.first : nil))
+    }
+
+    private func route(
+        _ action: AgentWorkspaceAction, turn: AgentConversation,
+        in store: WorkbenchStore, id: UUID
+    ) async throws {
+        let operation = Operation(
+            turn: turn, action: action.operation, intent: action.intent, edit: action.edit)
+        let source = action.source
+        let kind = action.targetKind
+        if attachments.collection != nil || attachments.environment != nil || source == .attachment
+        {
+            guard let snapshot = attachments.collection?.snapshot else {
+                throw AgentMessageInput.Failure.attachment
+            }
+            guard operation.edit == nil, source == .attachment || source == .previous else {
+                throw AgentMessageInput.Failure.conflict
+            }
+            if source == .previous, let target = focusedTarget(in: store), target.file {
+                try await resolve(operation, target: target, store: store, id: id)
+            } else if source == .attachment, snapshot.operations.count == 1 {
+                var target = try AgentChatTarget(store, file: snapshot, operation: 0)
+                if let original = focusedTarget(in: store),
+                    case .attachment(let snapshotID, 0, _) = original.identity,
+                    snapshotID == snapshot.id
+                {
+                    target.address = original.address
+                }
+                try await resolve(operation, target: target, store: store, id: id)
+            } else {
+                fileChoice = FileChoice(
+                    checkpoint: Checkpoint(store), id: snapshot.id, operation: operation)
+                scrollID = UUID()
+            }
             return
         }
-
-        var target: AgentChatTarget?
         let open =
             store.selected.map { Item.request($0.id) }
             ?? store.editor.collectionTab(store.selection, in: store.workspace).map {
                 Item.collection($0.id)
             }
-        let kind: AgentWorkspaceContext.Kind? =
-            operation.edit != nil || source == .request
-            ? .request : source == .collection ? .collection : nil
+        var target: AgentChatTarget?
         if source == .allCollections {
             target = try AgentChatTarget(store, allCollections: true)
-        } else if !name.isEmpty {
-            let index = AgentWorkspaceContext(workspace: store.workspace)
-            let matches = index.matches(name: name, kind: kind, collection: group)
-            // A missing or invented title must never turn a collection into an
-            // individual request. Keep uncertainty and the proposed scope visible.
-            if !grounded || matches.isEmpty {
-                let candidates =
-                    group == nil
-                    ? index.targets.filter { kind == nil || $0.kind == kind } : []
-                offer(candidates, operation: operation, store: store, named: false)
-                return
-            }
-            if matches.count == 1, let item = matches.first, index.isExact(item, name: name) {
-                target = try AgentChatTarget(store, item: item)
-            } else {
-                offer(matches, operation: operation, store: store, named: true)
-                return
-            }
-        } else if turn.addressOnly || source == .address
-            || (turn.includesAddress && source == .unspecified)
-        {
+        } else if source == .address {
             target = try AgentChatTarget(store)
-        } else if source == .attachment {
-            throw AgentMessageInput.Failure.attachment
-        } else if source == .previous, let previous = focusedTarget(in: store) {
-            target = previous
-        } else if let open, (source == .current || source == .request || source == .collection),
-            kind == nil || kind == open.kind
-        {
+        } else if source == .previous {
+            target = focusedTarget(in: store)
+            // A Workbench run can precede the first chat mention. Only a read
+            // may use that unique receipt, without borrowing a tab for an action.
+            if target == nil, action.operation == .results, !turn.includesAddress,
+                turn.task.receipts.count == 1, let receipt = turn.task.receipts.first,
+                receipt.source == .workbench, receipt.revision == store.syncGeneration,
+                case .request(let id) = open, receipt.request == id
+            {
+                target = try AgentChatTarget(store, item: .request(id))
+            }
+        } else if !action.name.isEmpty {
+            // A unique literal can identify the subject of a review or read.
+            // Never substitute an open tab for an ambiguous or unverified title.
+            if case .unique(let item) = AgentWorkspaceContext.resolve(
+                action, in: turn, workspace: store.workspace)
+            {
+                target = try AgentChatTarget(store, item: item)
+            }
+        } else if source == .current, let open {
             target = try AgentChatTarget(store, item: open)
-        } else if source == .collection, let parent = store.selected?.collectionID {
-            target = try AgentChatTarget(store, item: .collection(parent))
         }
         guard let target else {
+            // A kind without a title narrows the picker. Only an explicit current
+            // reference may bind to the open tab.
             let index = AgentWorkspaceContext(workspace: store.workspace)
             let items = index.targets.filter { kind == nil || $0.kind == kind }
-            if source == .collection, items.count == 1, let only = items.first {
-                let sole = try AgentChatTarget(store, item: only)
-                try await resolve(operation, target: sole, store: store, id: id)
-                return
-            }
-            offer(items, operation: operation, store: store, named: false)
+            offer(items, operation: operation, store: store, named: !action.name.isEmpty)
             return
         }
         try await resolve(operation, target: target, store: store, id: id)
@@ -705,6 +1155,7 @@ final class AgentChat: ObservableObject {
     private func offer(_ matches: [Item], operation: Operation, store: WorkbenchStore, named: Bool)
     {
         guard !matches.isEmpty else {
+            sequence = nil
             let message =
                 operation.edit != nil
                 ? "Which saved request should I change? Give its name and collection."
@@ -726,13 +1177,12 @@ final class AgentChat: ObservableObject {
                 }
         }
         choice = RequestChoice(
-            matches: matches, generation: store.syncGeneration,
+            matches: matches, checkpoint: Checkpoint(store),
             question: question, proposal: operation)
         scrollID = UUID()
     }
 
     private func showResult(_ outcome: Outcome?, turn: AgentConversation) {
-        library.discardPending()
         guard let outcome,
             let receipt = outcome.message.receipt
         else {
@@ -744,8 +1194,10 @@ final class AgentChat: ObservableObject {
             return
         }
         history.record(turn, reply: .answer("Retrieved the earlier run."))
-        history.record(receipt)
-        append(.init(text: outcome.message.text, receipt: receipt))
+        history.record(receipt, for: turn.id)
+        append(
+            .init(
+                text: outcome.message.text, receipt: receipt, receiptID: outcome.message.receiptID))
     }
 
     private func resolve(
@@ -765,44 +1217,57 @@ final class AgentChat: ObservableObject {
                 throw AgentMessageInput.Failure.current
             }
             review = try AgentEditTarget(store, request: draft).review(edit, in: store)
+            lastTarget = target
             history.record(turn, reply: .edit(edit))
             scrollID = UUID()
             return
         }
         if operation.action == .results {
             lastTarget = target
-            showResult(outcomes.last(where: { $0.identity == target.identity }), turn: turn)
+            let outcome = outcomes.last {
+                $0.identity == target.identity && $0.revision == store.syncGeneration
+                    && $0.secretRevision == store.secretRevision
+                    && $0.draftRevision == store.draftRevision
+            }
+            // Workbench sends have no chat bubble. The newest receipt for this
+            // exact saved request must belong to this thread and revision.
+            // A server override describes a different target.
+            if target.address == nil, case .request(let requestID) = target.item,
+                let receipt = turn.task.receipts.last(where: { $0.request == requestID }),
+                receipt.source == .workbench, receipt.revision == store.syncGeneration
+            {
+                try displayEvidence([receipt.id], in: turn.task, store: store)
+                history.record(turn, reply: .evidence([receipt.id]))
+                completedStep(in: store, turn: turn)
+                return
+            }
+            showResult(outcome, turn: turn)
+            if outcome != nil { completedStep(in: store, turn: turn) } else { sequence = nil }
             return
         }
+        target = try target.includingMembers(in: store)
         if operation.action == .explain {
-            library.discardPending()
+            let definitions =
+                target.file
+                ? attachments.collection?.snapshot?.definitions ?? []
+                : store.workspace.apiDefinitions ?? []
             var insight: String?
-            if AgentSettings.shared.provider == .device && !simulated {
-                status = "Explaining the selected configuration…"
-                insight = try? await turn.explainOnDevice(target.requests) { [weak self] counts in
-                    guard let self, id == generation, session == AgentSettings.shared.session,
-                        !Task.isCancelled
-                    else { return }
-                    usage = counts
-                }
-                try Task.checkCancellation()
-                guard id == generation else { return }
-                guard session == AgentSettings.shared.session else {
-                    throw AgentChatError.settingsChanged
-                }
-                try target.checkUnchanged(in: store)
+            if let draft = target.original {
+                insight = await AgentRequestSummary.documentation(
+                    for: draft, definitions: definitions)
             }
+            try Task.checkCancellation()
+            guard id == generation, session == AgentSettings.shared.session else {
+                throw AgentChatError.settingsChanged
+            }
+            try target.checkUnchanged(in: store)
             lastTarget = target
-            history.record(
-                turn, reply: .answer(insight ?? "Explained the selected API configuration locally.")
-            )
+            history.recordExplanation(for: turn)
             append(.init(text: target.explanation(insight: insight)))
+            completedStep(in: store, turn: turn)
             return
         }
         guard let intent = operation.intent else { return }
-        if target.standalone || target.original != nil {
-            try AgentMessageInput.validateMethod(in: turn.instruction, for: target.original)
-        }
         if target.isSaved && store.workspace.selectedEnvironmentID != nil
             && target.environment == nil
         {
@@ -812,7 +1277,7 @@ final class AgentChat: ObservableObject {
         if let blank = target.requests.first(where: {
             $0.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         }) {
-            library.discardPending()
+            sequence = nil
             append(
                 .init(
                     text:
@@ -827,8 +1292,8 @@ final class AgentChat: ObservableObject {
             try Task.checkCancellation()
             guard id == generation else { return }
             try target.checkUnchanged(in: store)
-            library.discardPending()
             if target.isCollection {
+                sequence = nil
                 let unresolved = target.requests.first {
                     AgentMessageInput.currentOrigin($0, environment: target.environment) == nil
                 }
@@ -859,39 +1324,152 @@ final class AgentChat: ObservableObject {
         configuration = target.original.map {
             AgentRunConfiguration(
                 $0, workspace: store.workspace, environment: target.environment,
-                origin: prepared.origin)
+                origin: prepared.origin, file: target.file,
+                fileEnvironment: attachments.environment?.name)
         }
         history.record(turn, reply: .review(intent))
         plan = prepared
         scrollID = UUID()
     }
 
-    private func answer(
-        _ turn: AgentConversation, model: AgentPlanner.Provider, program: URL?,
-        key: String, team: String
-    ) async throws -> AgentReply {
-        #if DEBUG
-            if RillPreview.capturing && !(RillPreview.checkingDeviceChat && model == .device) {
-                guard let fixtureReply else { throw CocoaError(.coderInvalidValue) }
-                return try turn.interpret(fixtureReply)
-            }
-        #endif
-        let id = generation
-        return try await AgentPlanner.respond(
-            to: turn, provider: model, executable: program, bobKey: key, teamID: team,
-            useEnvironment: !RillPreview.isRendering
-        ) { [weak self] counts in
-            guard let self, id == generation, session == AgentSettings.shared.session,
-                !Task.isCancelled
-            else { return }
-            usage = counts
+    private var hasPendingWork: Bool {
+        sequence != nil || plan != nil || application != nil || review != nil || choice != nil
+            || fileChoice != nil || pending != nil || awaitingName != nil
+    }
+
+    /// Interactive cards belong to the live review. Keep an inert reply at the
+    /// original turn when a follow-up would otherwise separate or replace the card.
+    private func preservePendingQuestion() {
+        guard messages.last?.fromUser == true, hasPendingWork else { return }
+        if let choice {
+            append(.init(text: choice.question))
+        } else if let application {
+            let summary =
+                application.requiresNativeConfirmation
+                ? application.detail
+                : application.title + " · Proposed for review"
+            append(.init(text: summary))
+        } else if plan != nil {
+            append(.init(text: "Run proposed. No request sent."))
+        } else if review != nil {
+            append(.init(text: "Edit proposed. No change applied."))
+        } else if fileChoice != nil {
+            append(.init(text: "Which operation should I use?"))
         }
     }
 
-    func applyApplicationAction(_ store: WorkbenchStore) {
-        guard let application, let turn = applicationTurn, !busy else { return }
+    private func observe(
+        _ call: AgentToolCall, turn: AgentConversation, store: WorkbenchStore
+    ) throws -> ToolObservation? {
+        guard attachments.environment == nil, attachments.collection == nil else {
+            throw ProposalFailure.disabled
+        }
+        let discussed = focusedTarget(in: store)
+        guard
+            let observation = try AgentApplication.observe(
+                call, in: store, previous: discussed?.item)
+        else { return nil }
+        if let subject = observation.subject {
+            if call.reference == .previous, discussed?.item == subject {
+                lastTarget = discussed
+            } else {
+                lastTarget = try AgentChatTarget(store, item: subject, inspection: true)
+            }
+        } else {
+            // A later reference cannot reach past a subjectless lookup to an older item.
+            lastTarget = nil
+        }
+        observations.append(observation.result)
+        lastObservation = LocalRead(
+            result: observation.result, checkpoint: Checkpoint(store),
+            subject: lastTarget?.item)
+        history.recordObservation(observation.result, for: turn)
+        // Local names may be sensitive. Keep this display out of saved chats,
+        // diagnostics and any further model prompt.
+        append(.init(text: observation.display))
+        return observation.result
+    }
+
+    private func answer(
+        _ turn: AgentConversation, external: Bool, diagnostics: TurnDiagnostics,
+        store: WorkbenchStore, checkpoint: Checkpoint
+    )
+        async throws -> AgentReply
+    {
+        let settings = AgentSettings.shared
+        let id = generation
+        let provider: any TaskProvider
+        #if DEBUG
+            if simulated {
+                guard let fixtureReply else { throw ProposalFailure.disabled }
+                provider = ReplayProvider(raw: fixtureReply)
+            } else {
+                provider = try settings.adapter { [weak self] counts in
+                    guard let self, id == generation, session == settings.session, !Task.isCancelled
+                    else { return }
+                    usage = counts
+                }
+            }
+        #else
+            provider = try settings.adapter { [weak self] counts in
+                guard let self, id == generation, session == settings.session, !Task.isCancelled
+                else { return }
+                usage = counts
+            }
+        #endif
+        let selection = try ProviderSelection(
+            provider: provider,
+            locale: settings.language,
+            enabled: simulated ? Set(ModelProfile.Feature.allCases) : settings.enabledFeatures)
+        let grant =
+            external
+            ? DisclosureGrant(
+                turn: turn.id, provider: provider.profile.id,
+                includeHistory: settings.includeExternalHistory) : nil
+        return try await TaskAgent.shared.respond(
+            to: turn, using: selection, grant: grant,
+            topics: HelpGuide.bundled.sections.map(\.id), diagnostics: diagnostics,
+            read: { @MainActor [weak self, weak store] call in
+                try Task.checkCancellation()
+                guard let self, let store, id == generation,
+                    session == AgentSettings.shared.session,
+                    store.agentChat === self, Checkpoint(store) == checkpoint,
+                    let result = try observe(call, turn: turn, store: store)
+                else { throw ProposalFailure.localContext }
+                return result
+            })
+    }
+
+    #if DEBUG
+        private struct ReplayProvider: TaskProvider {
+            let raw: String
+            let profile = ModelProfile(
+                id: "debug.replay", schema: 1, locales: ["en"], inputBytes: 16384,
+                locality: .onDevice, supportsCancellation: true,
+                features: Set(ModelProfile.Feature.allCases))
+            func infer(_ input: ModelInput) async throws -> ModelOutput {
+                .complete(input.observations.isEmpty ? raw : #"{"action":"finish"}"#)
+            }
+        }
+    #endif
+
+    #if DEBUG
+        // Synthetic fixtures that act without a rendered control.
+        func applyApplicationAction(_ store: WorkbenchStore) {
+            applyApplicationAction(store, reviewing: reviewID)
+        }
+        func applyEdit(_ store: WorkbenchStore) { applyEdit(store, reviewing: reviewID) }
+        func approve(_ store: WorkbenchStore) { approve(store, reviewing: reviewID) }
+    #endif
+
+    func applyApplicationAction(_ store: WorkbenchStore, reviewing id: UUID) {
+        guard id == reviewID, let application, let turn = applicationTurn, !busy else { return }
         self.application = nil
+        let submission = reviewedSubmission
+        reviewedSubmission = nil
+        let tool = proposedTool
         applicationTurn = nil
+        proposedTool = nil
         do {
             guard session == AgentSettings.shared.session else {
                 throw AgentChatError.settingsChanged
@@ -916,44 +1494,79 @@ final class AgentChat: ObservableObject {
                 return
             }
             let receipt = try application.apply(in: store)
+            if application.requiresNativeConfirmation {
+                sequence = nil
+                append(.init(text: receipt), for: submission)
+                return
+            }
+            lastObservation = nil
+            lastAppliedTool = tool?.id
+            if let subject = application.subject {
+                lastTarget = try? AgentChatTarget(store, item: subject)
+            }
             if application.createsRequest, let selected = store.selected {
                 lastTarget = try? AgentChatTarget(store, item: .request(selected.id))
             }
-            if !localCreation { history.record(turn, reply: .answer(receipt)) }
-            append(.init(text: receipt))
+            // The typed action and resolved subject supply the next turn. Never copy a
+            // private title or the review detail into provider history.
+
+            if let id = store.focusedCollectionID, application.createsCollection,
+                store.workspace.collections.contains(where: { $0.id == id })
+            {
+                lastTarget = try? AgentChatTarget(store, item: .collection(id))
+            }
+            append(.init(text: receipt), for: submission)
+            completedStep(in: store, turn: turn)
         } catch {
-            prompt = previous
+            if prompt.isEmpty { prompt = previous }
             append(.init(text: error.localizedDescription, error: true))
         }
     }
 
     func declineEdit() {
+        guard !busy else { return }
+        if let reviewedSubmission { history.recordWithdrawal(for: reviewedSubmission.turn) }
         review = nil
-        append(.init(text: "Kept the request unchanged."))
+        sequence = nil
+        append(.init(text: "Kept the request unchanged."), for: reviewedSubmission)
+        reviewedSubmission = nil
     }
 
-    func applyEdit(_ store: WorkbenchStore) {
-        guard let review, !busy else { return }
+    func applyEdit(_ store: WorkbenchStore, reviewing id: UUID) {
+        guard id == reviewID, let review, !busy else { return }
         self.review = nil
+        let submission = reviewedSubmission
+        reviewedSubmission = nil
         do {
             guard session == AgentSettings.shared.session else {
                 throw AgentChatError.settingsChanged
             }
             try store.applyAgentEdit(review)
             lastTarget = try? AgentChatTarget(store, item: .request(review.updated.id))
-            history.recordAppliedEdit()
+            if let submission { history.recordAppliedEdit(for: submission.turn) }
+            completedStep(in: store)
             append(
                 .init(
                     text: review.requiresWorkbenchSend
                         ? "Updated the request. Send it in Workbench to use the client certificate."
-                        : "Updated the request. Nothing was sent to the API."))
+                        : "Updated the request. Nothing was sent to the API."), for: submission)
         } catch {
             append(.init(text: error.localizedDescription, error: true))
         }
     }
 
-    func approve(_ store: WorkbenchStore) {
-        guard let run = plan, let boundTarget = runTarget, !busy else { return }
+    private(set) var usingWorkbenchSession = false
+
+    func approve(_ store: WorkbenchStore, reviewing proposalID: UUID) {
+        guard proposalID == reviewID, let run = plan, let boundTarget = runTarget, !busy else {
+            return
+        }
+        guard !run.usesCookieJar || (!store.running && !usingWorkbenchSession) else {
+            store.error = "Wait for the active request to finish, then review the session again."
+            return
+        }
+        let submission = reviewedSubmission
+        reviewedSubmission = nil
         plan = nil
         configuration = nil
         runTarget = nil
@@ -967,6 +1580,8 @@ final class AgentChat: ObservableObject {
             return
         }
         let id = generation
+        let checkpoint = Checkpoint(store)
+        let approvedScope = self.scope
         total = run.total
         status = "Running on \(run.origin)"
         let scope = run.steps.count == 1 ? run.steps[0] : "\(run.steps.count) steps"
@@ -974,24 +1589,64 @@ final class AgentChat: ObservableObject {
         let summary =
             "\(title)\(run.origin) · \(scope) × \(run.intent.count) · concurrency \(run.intent.concurrency)"
         scrollID = UUID()
+        if run.usesCookieJar { usingWorkbenchSession = true }
         task = Task {
-            defer { if id == generation { finish() } }
+            defer {
+                if run.usesCookieJar { usingWorkbenchSession = false }
+                if id == generation { finish() }
+            }
             do {
                 let result = try await run.execute { [self] done, _ in
                     await self.update(done, id: id)
                 }
                 guard id == generation else { return }
-                history.record(result)
-                let message = Message(text: summary, receipt: result)
-                if session == AgentSettings.shared.session {
+                guard approvedScope == self.scope, session == AgentSettings.shared.session else {
+                    // Never transfer evidence or a pending action to the new task.
+                    // The cancelled exchange is visible only in the original transcript.
+                    append(.init(text: summary, receipt: result))
+                    return
+                }
+                let contextUnchanged = checkpoint == Checkpoint(store)
+                // An imported file can reuse a local request UUID. Only a saved
+                // request in this workspace may label a receipt with its identity.
+                let requestID =
+                    boundTarget.item?.kind == .request && boundTarget.address == nil
+                    ? boundTarget.item?.id : nil
+                let receipt = TaskReceipt(result, request: requestID, revision: checkpoint.revision)
+                record(receipt)
+                if let submission { history.record(result, for: submission.turn) }
+                let message = Message(text: summary, receipt: result, receiptID: receipt.id)
+                if contextUnchanged {
+                    // A question asked during review may have focused a different item.
+                    // The receipt and any following step belong to the approved target.
+                    lastTarget = boundTarget
+                    lastObservation = nil
                     outcomes =
                         Array(outcomes.suffix(19)) + [
-                            Outcome(identity: boundTarget.identity, message: message)
+                            Outcome(
+                                identity: boundTarget.identity,
+                                revision: checkpoint.revision,
+                                secretRevision: checkpoint.secrets,
+                                draftRevision: checkpoint.draftRevision, message: message)
                         ]
                 }
-                append(message)
+                append(message, for: submission)
+                if contextUnchanged, !result.cancelled, result.uncertain == 0,
+                    result.failed == 0,
+                    result.passed == result.total, result.failedChecks == 0, result.issues.isEmpty
+                {
+                    completedStep(in: store)
+                } else {
+                    sequence = nil
+                }
+            } catch let sessionError as AgentSessionError {
+                guard id == generation else { return }
+                sequence = nil
+                if let submission { history.recordWithdrawal(for: submission.turn) }
+                append(.init(text: sessionError.localizedDescription, error: true))
             } catch {
                 guard id == generation else { return }
+                sequence = nil
                 append(
                     .init(
                         text: Task.isCancelled

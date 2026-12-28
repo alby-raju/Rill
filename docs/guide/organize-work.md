@@ -18,7 +18,7 @@ A workspace separates a project’s requests, collections, tabs, cookies and his
 > [!NOTE]
 > Switching closes the active chat and stops local mock servers. Create a collection instead to group requests in the current project.
 
-**Try in Ask Rill**　“Create a workspace called Sandbox”
+**Example for the chat preview**　“Create a workspace called Sandbox”
 
 **Related**　[Create a collection](organize-work.md#create-a-collection) · [Save changes and recover drafts](organize-work.md#save-changes-and-recover-drafts) · [Back up and restore a workspace](organize-work.md#back-up-and-restore-a-workspace)
 
@@ -32,7 +32,7 @@ A collection groups requests inside one workspace. You can run them together or 
 4. Open the collection to review its members. Choose **Test collection with Ask Rill** to prepare a run.
 
 > [!NOTE]
-> Moving a request can change inherited authentication. Check Auth and the destination before sending.
+> Moving a request can change inherited authentication. Review Local impact where shown and check Auth and the destination before sending.
 
 <details>
 <summary>Screenshot · Review the requests in a collection</summary>
@@ -41,7 +41,7 @@ A collection groups requests inside one workspace. You can run them together or 
 
 </details>
 
-**Try in Ask Rill**　“Create a collection called Practice”
+**Example for the chat preview**　“Create a collection called Practice”
 
 **Related**　[Rename, move or copy requests](organize-work.md#rename-move-or-copy-requests) · [Run a collection](test-and-automate.md#run-a-collection) · [Create or switch a workspace](organize-work.md#create-or-switch-a-workspace)
 
@@ -64,7 +64,7 @@ Use the sidebar to organize several requests at once, even across collections.
 
 </details>
 
-**Try in Ask Rill**　“How do I create a collection?”
+**Example for the chat preview**　“How do I create a collection?”
 
 **Related**　[Create a collection](organize-work.md#create-a-collection) · [Use a token or authentication profile](send-and-inspect.md#use-a-token-or-authentication-profile)
 
@@ -80,7 +80,7 @@ Rill saves request edits automatically on this Mac. Closing a tab or quitting fi
 > [!NOTE]
 > Automatic account sync can transfer selected items after local edits. Credentials belong in Authentication and Secrets.
 
-**Try in Ask Rill**　“How do I back up a workspace?”
+**Example for the chat preview**　“How do I back up a workspace?”
 
 **Related**　[Back up and restore a workspace](organize-work.md#back-up-and-restore-a-workspace) · [Sync two workspaces](share-and-connect.md#sync-two-workspaces) · [Use a token or authentication profile](send-and-inspect.md#use-a-token-or-authentication-profile)
 
@@ -96,7 +96,7 @@ Preview an export before adding it to a workspace. The Mac Postman importer omit
 > [!NOTE]
 > For a pasted cURL or HTTPie command use Import request on Home. Any foreign script source retained by other importers stays disabled.
 
-**Try in Ask Rill**　“How do I add a status check?”
+**Example for the chat preview**　“How do I add a status check?”
 
 **Related**　[Add a check or capture a value](send-and-inspect.md#add-a-check-or-capture-a-value) · [Set up environment variables](send-and-inspect.md#set-up-environment-variables) · [Back up and restore a workspace](organize-work.md#back-up-and-restore-a-workspace) · [Export a collection](organize-work.md#export-a-collection)
 
@@ -112,7 +112,7 @@ Choose the format your teammate can open. A Postman collection export includes t
 > [!NOTE]
 > Masking cannot identify every secret in plain text. Foreign scripts are omitted. Configure credentials and reselect local files in the destination app.
 
-**Try in Ask Rill**　“How do I back up a workspace?”
+**Example for the chat preview**　“How do I back up a workspace?”
 
 **Related**　[Import a Postman collection](organize-work.md#import-a-postman-collection) · [Back up and restore a workspace](organize-work.md#back-up-and-restore-a-workspace) · [Share files, Git changes or extensions](share-and-connect.md#share-files-git-changes-or-extensions)
 
@@ -128,7 +128,7 @@ Use a private backup before a large import or other changes you may need to undo
 > [!NOTE]
 > A backup omits credentials and response history. URLs, headers, bodies and masked environment values may still contain private text.
 
-**Try in Ask Rill**　“How do I import a Postman collection?”
+**Example for the chat preview**　“How do I import a Postman collection?”
 
 **Related**　[Save changes and recover drafts](organize-work.md#save-changes-and-recover-drafts) · [Share files, Git changes or extensions](share-and-connect.md#share-files-git-changes-or-extensions) · [Sync two workspaces](share-and-connect.md#sync-two-workspaces)
 

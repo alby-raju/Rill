@@ -88,8 +88,15 @@
                             + (chat.messages.last?.text ?? ""))
                 }
             }
-            let single = workspaceReply("run", "collection", "")
+            let single = workspaceReply("run", "current", "")
+            let unnamed = workspaceReply("run", "collection", "")
             let all = workspaceReply("run", "allCollections", "")
+            if !live {
+                try await ask("Run the other collection", unnamed)
+                guard chat.choice?.matches == [.collection(group.id), .collection(other.id)],
+                    chat.plan == nil
+                else { throw fail("Missing title selected the open collection") }
+            }
             for text in ["lets run the collection", "Can we test all requests in this collection?"]
             {
                 try await ask(text, single)
@@ -114,7 +121,7 @@
             guard chat.reviewedCollection?.group == group, chat.plan?.total == 3 else {
                 throw fail("Named collection from Home")
             }
-            try await ask("Run the collection", single)
+            try await ask("Run the collection", unnamed)
             let groups = store.workspace.collections.map { AgentChat.Item.collection($0.id) }
             guard chat.choice?.matches == groups, chat.plan == nil else {
                 throw fail("Ambiguous collection must offer a collection picker")
@@ -144,16 +151,31 @@
                 store.selection == nil, store.editor.openTabs.isEmpty
             else { throw fail("Closed edit") }
             if !live {
-                // A previous request is stale after a tab switch. Never substitute the new tab.
+                // Changing focus alone must not replace the discussed request.
                 store.selection = saved.id
                 chat.fixtureReply =
                     #"{"action":"workspace","operation":"edit","source":"previous","name":"","collection":"","edit":{"kind":"method","value":"PUT"}}"#
                 chat.prompt = "Make it a PUT"
                 chat.submit(store)
                 try await settleChat(chat)
-                guard chat.choice?.matches.contains(.request(orders.id)) == true,
-                    chat.review == nil, store.selected == saved
+                guard chat.review?.updated.id == orders.id, chat.review?.updated.method == .PUT,
+                    store.selected == saved
                 else { throw fail("Stale follow-up targeted the new tab") }
+                try await ask("Run another request", workspaceReply("run", "request", ""))
+                guard chat.choice?.matches.contains(.request(saved.id)) == true, chat.plan == nil
+                else { throw fail("Missing title selected the open request") }
+                let override = "https://temporary.invalid"
+                try await ask(
+                    "Explain this request on \(override)", workspaceReply("explain", "current", ""))
+                chat.fixtureReply =
+                    #"{"action":"application","tool":"setTimeout","target":"$previous","value":"17"}"#
+                chat.prompt = "Give it a timeout of 17 seconds"
+                chat.submit(store)
+                try await settleChat(chat)
+                guard chat.application?.subject == .request(saved.id),
+                    chat.focusedTarget(in: store)?.address?.origin == override,
+                    store.selected == saved, !store.running
+                else { throw fail("Pending change lost the discussed server") }
                 store.selection = nil
                 store.editor = EditorSessionState()
             }
@@ -181,7 +203,9 @@
             try await ask(
                 "List my collections",
                 #"{"action":"application","tool":"listCollections","target":"","value":""}"#)
-            guard chat.application?.detail.contains(other.name) == true else {
+            guard chat.messages.last?.text.contains(other.name) == true, !chat.locked,
+                chat.observations.first?.count == 2
+            else {
                 throw fail("Local inventory")
             }
             try await ask(
@@ -212,6 +236,47 @@
                     store.workspace.collections[2].name == "Changes"
                 else { throw fail("Stale workspace action") }
             }
+            if !live {
+                let plan =
+                    #"{"action":"plan","steps":[{"action":"application","tool":"listCollections","target":"","value":""},{"action":"workspace","operation":"run","source":"allCollections","name":"","collection":""}]}"#
+                try await ask("List my collections, then run all collections", plan)
+                guard chat.application == nil, chat.remainingSteps == 1, chat.canAdvance,
+                    chat.observations.first?.tool == "listCollections"
+                else {
+                    throw fail("Read did not pause before the next review")
+                }
+                guard chat.canAdvance, chat.plan == nil, !store.running else {
+                    throw fail("Review boundary")
+                }
+                chat.advance(in: store)
+                try await settleChat(chat)
+                guard chat.plan?.total == 4, !store.running else { throw fail("Ordered proposal") }
+                chat.withdraw()
+                guard chat.plan == nil, !chat.canAdvance else { throw fail("Stopped sequence") }
+                try await ask("List my collections, then run all collections", plan)
+                store.workspace.requests[0].name = "Changed between steps"
+                chat.advance(in: store)
+                try await settleChat(chat)
+                guard chat.plan == nil, chat.messages.last?.error == true else {
+                    throw fail("Stale sequence")
+                }
+                let scoped =
+                    #"{"action":"plan","steps":[{"action":"application","tool":"inspectCollection","target":"Payments","value":""},{"action":"application","tool":"openCollection","target":"$previous","value":""}]}"#
+                try await ask("Inspect Payments then open it", scoped)
+                guard chat.canAdvance, chat.focusedTarget(in: store)?.item == .collection(other.id)
+                else { throw fail("Read did not bind the original collection") }
+                chat.prompt = "What is in this workspace?"
+                chat.fixtureReply =
+                    #"{"action":"application","tool":"listCollections","target":"","value":""}"#
+                chat.submit(store)
+                try await settleChat(chat)
+                chat.advance(in: store)
+                try await settleChat(chat)
+                guard !chat.canAdvance, chat.application == nil, chat.messages.last?.error == true
+                else { throw fail("A read redirected the previous step's subject") }
+                print("RILL_PLAN_OK ordered review stop stale subject no-traffic")
+                try await verifyNativeReceipt(chat, store: store)
+            }
             try await ask("Run all collections", all)
             guard chat.plan?.total == 4, chat.reviewedCollection?.allCollections == true,
                 !store.running, store.editor.openTabs.isEmpty
@@ -219,6 +284,78 @@
             print(
                 "RILL_AGENT_CONTEXT_OK live=\(live) tools=\(AgentApplication.capabilities.count) scope edits TLS settings inventory stale no-traffic"
             )
+        }
+
+        /// Replay only the model proposal. Receipts go through the same publication
+        /// and lookup path as an exchange completed outside the chat window.
+        private static func verifyNativeReceipt(_ chat: AgentChat, store: WorkbenchStore)
+            async throws
+        {
+            let workspace = store.workspace
+            let revision = store.syncGeneration
+            let request = workspace.requests[1]
+            let failed = response(for: request, state: "response-failed")
+            let other = response(for: workspace.requests[0], state: "response-passed")
+            let selection = store.selection
+            let editor = store.editor
+            defer {
+                chat.reset()
+                store.selection = selection
+                store.editor = editor
+            }
+            store.selection = request.id
+            let open = store.editor
+            func query(
+                _ message: String = "How did the current request do?", source: String = "current"
+            ) async throws -> String {
+                chat.fixtureReply = workspaceReply("results", source, "")
+                chat.prompt = message
+                chat.submit(store)
+                try await settleChat(chat)
+                guard let answer = chat.messages.last, !answer.fromUser, !answer.error,
+                    answer.receipt == nil, !chat.locked, !store.running,
+                    store.workspace == workspace,
+                    store.selection == request.id, store.editor == open,
+                    store.syncGeneration == revision
+                else { throw fail("Native result lookup must be read-only") }
+                return answer.text
+            }
+            chat.reset()
+            chat.recordNative(failed, revision: revision)
+            chat.recordNative(other, revision: revision)
+            let answer = try await query()
+            guard answer.contains(request.name), answer.contains("workbench"),
+                answer.contains("HTTP 200"), answer.contains("1 of 1 checks failed")
+            else { throw fail("Lost the matching native response behind another request") }
+
+            chat.reset()
+            chat.recordNative(failed, revision: revision)
+            guard
+                try await query("What happened on my previous run?", source: "previous").contains(
+                    "1 of 1 checks failed")
+            else {
+                throw fail("Could not retrieve the sole Workbench receipt before any chat run")
+            }
+            let missing = "I don’t have a completed run"
+            chat.reset()
+            guard try await query().hasPrefix(missing) else {
+                throw fail("Native response escaped its conversation")
+            }
+            chat.reset()
+            chat.recordNative(other, revision: revision)
+            guard try await query().hasPrefix(missing) else {
+                throw fail("Native response from another request was substituted")
+            }
+            chat.reset()
+            chat.recordNative(failed, revision: UUID())
+            guard try await query().hasPrefix(missing) else {
+                throw fail("Native response from an earlier workspace revision was substituted")
+            }
+            chat.reset()
+            chat.recordNative(failed, revision: revision)
+            guard try await query("What happened on https://other.invalid").hasPrefix(missing)
+            else { throw fail("Native response was reused for an overridden server") }
+            print("RILL_NATIVE_RECEIPT_OK current thread request revision origin no-traffic")
         }
     }
 #endif

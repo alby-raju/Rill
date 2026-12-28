@@ -83,6 +83,9 @@ actor AMQPEvents {
             }
             let messages = await events.snapshot()
             XCTAssertEqual(messages.map(\.qos), MQTTQoS.allCases)
+            XCTAssertEqual(
+                messages.compactMap { BrokerSessionEvent.message($0).observation },
+                MQTTQoS.allCases.map { .mqttMessage(qos: $0, retained: true) })
             XCTAssertTrue(messages.allSatisfy(\.retained))
             XCTAssertEqual(messages.first?.destination, "events/concrete")
             if version == .v5 {
@@ -175,6 +178,9 @@ actor AMQPEvents {
         }
         let deliveries = await events.snapshot()
         XCTAssertEqual(deliveries.map(\.payload), [body, Data()])
+        XCTAssertEqual(
+            deliveries.compactMap { AMQPEvent.delivery($0).observation },
+            deliveries.map { .amqpDelivery(redelivered: $0.redelivered) })
         XCTAssertEqual(deliveries.first?.routingKey, "existing")
         XCTAssertEqual(deliveries.first?.contentType, "application/octet-stream")
         XCTAssertEqual(deliveries.last?.contentType, CloudEvents.contentType)

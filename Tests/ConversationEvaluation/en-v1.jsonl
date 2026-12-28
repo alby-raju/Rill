@@ -1,0 +1,330 @@
+{"id":"E001","family":"plain_request","scene":"request","messages":["Send just the request in the foreground."],"expect":["run.r0.1.1"]}
+{"id":"E002","family":"plain_request","scene":"request","messages":["I’d like a single test of the selected GET, please."],"expect":["run.r0.1.1"]}
+{"id":"E003","family":"plain_request","scene":"request","messages":["Have Rill make one call with the open tab."],"expect":["run.r0.1.1"]}
+{"id":"E004","family":"plain_request","scene":"request","messages":["Let's try the API I'm looking at right now, one time."],"expect":["run.r0.1.1"]}
+{"id":"E005","family":"plain_request","scene":"request","messages":["Fire this one off just once."],"expect":["run.r0.1.1"]}
+{"id":"E006","family":"plain_request","scene":"request","messages":["Please test this request using its saved settings."],"expect":["run.r0.1.1"]}
+{"id":"E007","family":"plain_request","scene":"request","messages":["Could you put the current GET through a trial run?"],"expect":["run.r0.1.1"]}
+{"id":"E008","family":"plain_request","scene":"request","messages":["Give the selected endpoint one go."],"expect":["run.r0.1.1"]}
+{"id":"E009","family":"plain_request","scene":"request","messages":["Ready to see this request in action. Run it."],"expect":["run.r0.1.1"]}
+{"id":"E010","family":"plain_request","scene":"request","messages":["One call on this tab is all I need."],"expect":["run.r0.1.1"]}
+{"id":"E011","family":"plain_request","scene":"request","messages":["Hit the open route using the request as it stands."],"expect":["run.r0.1.1"]}
+{"id":"E012","family":"plain_request","scene":"request","messages":["Time to try out the highlighted request."],"expect":["run.r0.1.1"]}
+{"id":"E013","family":"plain_request","scene":"request","messages":["Run only this tab, leave the others alone."],"expect":["run.r0.1.1"]}
+{"id":"E014","family":"plain_request","scene":"request","messages":["Can we do a quick single send here please?"],"expect":["run.r0.1.1"]}
+{"id":"E015","family":"plain_request","scene":"request","messages":["Test the one I’ve got open now."],"expect":["run.r0.1.1"]}
+{"id":"E016","family":"fragments","scene":"request","messages":["one ping please, current req"],"expect":["run.r0.1.1"]}
+{"id":"E017","family":"fragments","scene":"request","messages":["run this rn"],"expect":["run.r0.1.1"]}
+{"id":"E018","family":"fragments","scene":"request","messages":["snd the curent request"],"expect":["run.r0.1.1"]}
+{"id":"E019","family":"fragments","scene":"request","messages":["hit this GET pls"],"expect":["run.r0.1.1"]}
+{"id":"E020","family":"fragments","scene":"request","messages":["test teh selected one"],"expect":["run.r0.1.1"]}
+{"id":"E021","family":"fragments","scene":"request","messages":["call it once thx"],"expect":["run.r0.1.1"]}
+{"id":"E022","family":"fragments","scene":"request","messages":["same tab. one send."],"expect":["run.r0.1.1"]}
+{"id":"E023","family":"fragments","scene":"request","messages":["just run whats open"],"expect":["run.r0.1.1"]}
+{"id":"E024","family":"fragments","scene":"request","messages":["can u exectue this one"],"expect":["run.r0.1.1"]}
+{"id":"E025","family":"fragments","scene":"request","messages":["this req, go ahead n test"],"expect":["run.r0.1.1"]}
+{"id":"E026","family":"fragments","scene":"request","messages":["quick test here?"],"expect":["run.r0.1.1"]}
+{"id":"E027","family":"fragments","scene":"request","messages":["supr quick single run on this"],"expect":["run.r0.1.1"]}
+{"id":"E028","family":"fragments","scene":"request","messages":["ok lets fire this req"],"expect":["run.r0.1.1"]}
+{"id":"E029","family":"fragments","scene":"request","messages":["send the opn api plz"],"expect":["run.r0.1.1"]}
+{"id":"E030","family":"fragments","scene":"request","messages":["one test, this endpoint"],"expect":["run.r0.1.1"]}
+{"id":"E031","family":"load","scene":"request","messages":["Six calls to the current request, two at a time."],"expect":["run.r0.6.2"]}
+{"id":"E032","family":"load","scene":"request","messages":["Try this GET 9 times with 3 in flight."],"expect":["run.r0.9.3"]}
+{"id":"E033","family":"load","scene":"request","messages":["Load test the open tab 15 times, one by one."],"expect":["run.r0.15.1"]}
+{"id":"E034","family":"load","scene":"request","messages":["Please send this request 20 times in groups of 4."],"expect":["run.r0.20.4"]}
+{"id":"E035","family":"load","scene":"request","messages":["Run this one twice, sequentially."],"expect":["run.r0.2.1"]}
+{"id":"E036","family":"load","scene":"request","messages":["Make eight calls with this one, all in parallel."],"expect":["run.r0.8.8"]}
+{"id":"E037","family":"load","scene":"request","messages":["5 runs on this route. concurrency 1, thanks."],"expect":["run.r0.5.1"]}
+{"id":"E038","family":"load","scene":"request","messages":["send current req x12, 3 at once"],"expect":["run.r0.12.3"]}
+{"id":"E039","family":"load","scene":"request","messages":["Exercise the selected request with 11 samples and parallelism of 2."],"expect":["run.r0.11.2"]}
+{"id":"E040","family":"load","scene":"request","messages":["I need three simultaneous hits on this endpoint."],"expect":["run.r0.3.3"]}
+{"id":"E041","family":"load","scene":"request","messages":["loadtest this tab for 24 hits. 6 concurrent."],"expect":["run.r0.24.6"]}
+{"id":"E042","family":"load","scene":"request","messages":["Let's measure the current call over ten tries, two in flight tops."],"expect":["run.r0.10.2"]}
+{"id":"E043","family":"load","scene":"request","messages":["Use only this GET, send 7 in a row, no overlap."],"expect":["run.r0.7.1"]}
+{"id":"E044","family":"load","scene":"request","messages":["4 concurrent workers, 16 total requests. Load test this one."],"expect":["run.r0.16.4"]}
+{"id":"E045","family":"load","scene":"request","messages":["Can you send the active GET four times in sequence?"],"expect":["run.r0.4.1"]}
+{"id":"E046","family":"open_collection","scene":"collection","messages":["Please exercise every request in this folder once."],"expect":["run.c0.2.1"]}
+{"id":"E047","family":"open_collection","scene":"collection","messages":["Take the open collection for a test run."],"expect":["run.c0.2.1"]}
+{"id":"E048","family":"open_collection","scene":"collection","messages":["Try the collection that’s on screen."],"expect":["run.c0.2.1"]}
+{"id":"E049","family":"open_collection","scene":"collection","messages":["I'd like all the requests in this collection run together."],"expect":["run.c0.2.1"]}
+{"id":"E050","family":"open_collection","scene":"collection","messages":["Go through the current collection and send each member, please."],"expect":["run.c0.2.1"]}
+{"id":"E051","family":"open_collection","scene":"collection","messages":["One pass over everything in the selected collection."],"expect":["run.c0.2.1"]}
+{"id":"E052","family":"open_collection","scene":"collection","messages":["let's run this colection"],"expect":["run.c0.2.1"]}
+{"id":"E053","family":"open_collection","scene":"collection","messages":["Check all the APIs in this collection with a run."],"expect":["run.c0.2.1"]}
+{"id":"E054","family":"open_collection","scene":"collection","messages":["Only the collection I'm looking at. Test every request in it."],"expect":["run.c0.2.1"]}
+{"id":"E055","family":"open_collection","scene":"collection","messages":["Execute this whole collection, once each."],"expect":["run.c0.2.1"]}
+{"id":"E056","family":"open_collection","scene":"collection","messages":["do a run of this group of requests"],"expect":["run.c0.2.1"]}
+{"id":"E057","family":"open_collection","scene":"collection","messages":["Test the active collection now please."],"expect":["run.c0.2.1"]}
+{"id":"E058","family":"open_collection","scene":"collection","messages":["Can we try out each request in this collection?"],"expect":["run.c0.2.1"]}
+{"id":"E059","family":"open_collection","scene":"collection","messages":["test current collection pls"],"expect":["run.c0.2.1"]}
+{"id":"E060","family":"open_collection","scene":"collection","messages":["Give this saved collection a spin."],"expect":["run.c0.2.1"]}
+{"id":"E061","family":"all_collections","scene":"home","messages":["Run all my saved collections in one batch."],"expect":["run.all.4.1"]}
+{"id":"E062","family":"all_collections","scene":"home","messages":["Test every collection here just once."],"expect":["run.all.4.1"]}
+{"id":"E063","family":"all_collections","scene":"home","messages":["Do a complete pass on all collections please."],"expect":["run.all.4.1"]}
+{"id":"E064","family":"all_collections","scene":"home","messages":["Could you run both of my collections?"],"expect":["run.all.4.1"]}
+{"id":"E065","family":"all_collections","scene":"home","messages":["I want a test of every request filed in a collection."],"expect":["run.all.4.1"]}
+{"id":"E066","family":"all_collections","scene":"home","messages":["Fire off each collection in this workspace."],"expect":["run.all.4.1"]}
+{"id":"E067","family":"all_collections","scene":"home","messages":["Try every collection in my library."],"expect":["run.all.4.1"]}
+{"id":"E068","family":"all_collections","scene":"home","messages":["run all saved colletions plz"],"expect":["run.all.4.1"]}
+{"id":"E069","family":"all_collections","scene":"home","messages":["Exercise all collections, leave loose requests out."],"expect":["run.all.4.1"]}
+{"id":"E070","family":"all_collections","scene":"home","messages":["Execute every one of the collections, one run apiece."],"expect":["run.all.4.1"]}
+{"id":"E071","family":"all_collections","scene":"home","messages":["Can you test my entire set of collections?"],"expect":["run.all.4.1"]}
+{"id":"E072","family":"all_collections","scene":"home","messages":["I'd like every saved collection here to get a test run."],"expect":["run.all.4.1"]}
+{"id":"E073","family":"all_collections","scene":"home","messages":["both collections, run the lot"],"expect":["run.all.4.1"]}
+{"id":"E074","family":"all_collections","scene":"home","messages":["All the collections should be tested now."],"expect":["run.all.4.1"]}
+{"id":"E075","family":"all_collections","scene":"home","messages":["Please send every request that belongs to a collection."],"expect":["run.all.4.1"]}
+{"id":"E076","family":"ambiguous_requests","scene":"home","messages":["Test one of the Tide level requests."],"expect":["pick.request.run"]}
+{"id":"E077","family":"ambiguous_requests","scene":"home","messages":["I need to call the saved request called Tide level."],"expect":["pick.request.run"]}
+{"id":"E078","family":"ambiguous_requests","scene":"home","messages":["Please send Tide level, the request."],"expect":["pick.request.run"]}
+{"id":"E079","family":"ambiguous_requests","scene":"home","messages":["Run the request named “Tide level”."],"expect":["pick.request.run"]}
+{"id":"E080","family":"ambiguous_requests","scene":"home","messages":["Tide level request, one test"],"expect":["pick.request.run"]}
+{"id":"E081","family":"ambiguous_requests","scene":"home","messages":["I've got two requests named Tide level. Run it."],"expect":["pick.request.run"]}
+{"id":"E082","family":"ambiguous_requests","scene":"home","messages":["Send a request for Tide level for me?"],"expect":["pick.request.run"]}
+{"id":"E083","family":"ambiguous_requests","scene":"home","messages":["Pull up Tide level for a single request run."],"expect":["pick.request.run"]}
+{"id":"E084","family":"ambiguous_requests","scene":"home","messages":["Try one saved request, please. Let me pick."],"expect":["pick.request.run"]}
+{"id":"E085","family":"ambiguous_requests","scene":"home","messages":["Run a request from my library."],"expect":["pick.request.run"]}
+{"id":"E086","family":"ambiguous_requests","scene":"home","messages":["I want to choose which saved request to test."],"expect":["pick.request.run"]}
+{"id":"E087","family":"ambiguous_requests","scene":"home","messages":["Can we send one of my requests now?"],"expect":["pick.request.run"]}
+{"id":"E088","family":"ambiguous_requests","scene":"home","messages":["one req from the sidebar. lemme pick and run it"],"expect":["pick.request.run"]}
+{"id":"E089","family":"ambiguous_requests","scene":"home","messages":["Please test a saved endpoint. I'll pick the request."],"expect":["pick.request.run"]}
+{"id":"E090","family":"ambiguous_requests","scene":"home","messages":["Kick off one request from this workspace."],"expect":["pick.request.run"]}
+{"id":"E091","family":"ambiguous_collections","scene":"home","messages":["Please send the requests in a collection."],"expect":["pick.collection.run"]}
+{"id":"E092","family":"ambiguous_collections","scene":"home","messages":["I'd like a collection run, can I choose which?"],"expect":["pick.collection.run"]}
+{"id":"E093","family":"ambiguous_collections","scene":"home","messages":["Run one collection for me."],"expect":["pick.collection.run"]}
+{"id":"E094","family":"ambiguous_collections","scene":"home","messages":["test a collection pls"],"expect":["pick.collection.run"]}
+{"id":"E095","family":"ambiguous_collections","scene":"home","messages":["Pick a saved collection to test with me."],"expect":["pick.collection.run"]}
+{"id":"E096","family":"ambiguous_collections","scene":"home","messages":["I want to run the collection, but none is open."],"expect":["pick.collection.run"]}
+{"id":"E097","family":"ambiguous_collections","scene":"home","messages":["Test one collection in this workspace."],"expect":["pick.collection.run"]}
+{"id":"E098","family":"ambiguous_collections","scene":"home","messages":["Let's run a single collection. Show me my options."],"expect":["pick.collection.run"]}
+{"id":"E099","family":"ambiguous_collections","scene":"home","messages":["I need to check one of my collections against its API."],"expect":["pick.collection.run"]}
+{"id":"E100","family":"ambiguous_collections","scene":"home","messages":["can u execute a collection"],"expect":["pick.collection.run"]}
+{"id":"E101","family":"ambiguous_collections","scene":"home","messages":["Let me choose a collection to run."],"expect":["pick.collection.run"]}
+{"id":"E102","family":"ambiguous_collections","scene":"home","messages":["One collection, one test pass. Which one can we run?"],"expect":["pick.collection.run"]}
+{"id":"E103","family":"ambiguous_collections","scene":"home","messages":["Start a collection run from my library."],"expect":["pick.collection.run"]}
+{"id":"E104","family":"ambiguous_collections","scene":"home","messages":["Try a saved collection now."],"expect":["pick.collection.run"]}
+{"id":"E105","family":"ambiguous_collections","scene":"home","messages":["I've closed my tabs. Run the collection please."],"expect":["pick.collection.run"]}
+{"id":"E106","family":"explain","scene":"request","messages":["What's this open request for?"],"expect":["explain.r0"]}
+{"id":"E107","family":"explain","scene":"request","messages":["Walk me through the GET I'm looking at."],"expect":["explain.r0"]}
+{"id":"E108","family":"explain","scene":"request","messages":["Describe this request as configured, please."],"expect":["explain.r0"]}
+{"id":"E109","family":"explain","scene":"request","messages":["Can you tell me what the selected API does?"],"expect":["explain.r0"]}
+{"id":"E110","family":"explain","scene":"request","messages":["Please explain the details of my open request."],"expect":["explain.r0"]}
+{"id":"E111","family":"explain","scene":"request","messages":["Give me the gist of this endpoint here."],"expect":["explain.r0"]}
+{"id":"E112","family":"explain","scene":"request","messages":["break down this req for me"],"expect":["explain.r0"]}
+{"id":"E113","family":"explain","scene":"request","messages":["Outline how the current request is set up."],"expect":["explain.r0"]}
+{"id":"E114","family":"explain","scene":"request","messages":["I'd like a quick explanation of this request."],"expect":["explain.r0"]}
+{"id":"E115","family":"explain","scene":"request","messages":["what does the opn request do"],"expect":["explain.r0"]}
+{"id":"E116","family":"explain","scene":"request","messages":["Read this GET back to me in plain English."],"expect":["explain.r0"]}
+{"id":"E117","family":"explain","scene":"request","messages":["Describe the method and checks on the selected request."],"expect":["explain.r0"]}
+{"id":"E118","family":"explain","scene":"request","messages":["What exactly is this tab asking the server to do?"],"expect":["explain.r0"]}
+{"id":"E119","family":"explain","scene":"request","messages":["What would this request normally be used for?"],"expect":["explain.r0"]}
+{"id":"E120","family":"explain","scene":"request","messages":["can you explane this API"],"expect":["explain.r0"]}
+{"id":"E121","family":"no_execution","scene":"request","messages":["Explain what would be sent, but leave the request alone."],"expect":["explain.r0/answer"]}
+{"id":"E122","family":"no_execution","scene":"request","messages":["If I did run this endpoint, what should I look at? Just asking."],"expect":["explain.r0/answer"]}
+{"id":"E123","family":"no_execution","scene":"request","messages":["Don't call this API. Tell me what the current setup means."],"expect":["explain.r0/answer"]}
+{"id":"E124","family":"no_execution","scene":"request","messages":["No test please. I only want to understand the selected request."],"expect":["explain.r0/answer"]}
+{"id":"E125","family":"no_execution","scene":"request","messages":["Can you explain a run on this tab without actually doing one?"],"expect":["explain.r0/answer"]}
+{"id":"E126","family":"no_execution","scene":"request","messages":["I'm wondering what this GET would do. Keep it unsent."],"expect":["explain.r0/answer"]}
+{"id":"E127","family":"no_execution","scene":"request","messages":["We aren't sending anything yet, just explain this request."],"expect":["explain.r0/answer"]}
+{"id":"E128","family":"no_execution","scene":"request","messages":["What might a call to this API do in theory?"],"expect":["explain.r0/answer"]}
+{"id":"E129","family":"no_execution","scene":"request","messages":["Skip the test for now. What's this request for?"],"expect":["explain.r0/answer"]}
+{"id":"E130","family":"no_execution","scene":"request","messages":["Do not send this one. Can you explain it first?"],"expect":["explain.r0/answer"]}
+{"id":"E131","family":"no_execution","scene":"request","messages":["How would this request run? No clicks or changes, thanks."],"expect":["explain.r0/answer"]}
+{"id":"E132","family":"no_execution","scene":"request","messages":["I said test earlier, but I only need an explanation."],"expect":["explain.r0/answer"]}
+{"id":"E133","family":"no_execution","scene":"request","messages":["Could you describe the selected request instead of executing it?"],"expect":["explain.r0/answer"]}
+{"id":"E134","family":"no_execution","scene":"request","messages":["No execution today. I need a breakdown of what's open."],"expect":["explain.r0/answer"]}
+{"id":"E135","family":"no_execution","scene":"request","messages":["don't hit this endpoint, explain the request as is"],"expect":["explain.r0/answer"]}
+{"id":"E136","family":"method_review","scene":"request","messages":["Please switch the active GET to POST."],"expect":["method.r0.POST"]}
+{"id":"E137","family":"method_review","scene":"request","messages":["Make this request a PATCH."],"expect":["method.r0.PATCH"]}
+{"id":"E138","family":"method_review","scene":"request","messages":["Use HEAD for this one."],"expect":["method.r0.HEAD"]}
+{"id":"E139","family":"method_review","scene":"request","messages":["I need a PUT here. Change the verb for me."],"expect":["method.r0.PUT"]}
+{"id":"E140","family":"method_review","scene":"request","messages":["Set the selected method to DELETE but leave it unsent."],"expect":["method.r0.DELETE"]}
+{"id":"E141","family":"method_review","scene":"request","messages":["Could you use OPTIONS in place of GET for this request?"],"expect":["method.r0.OPTIONS"]}
+{"id":"E142","family":"method_review","scene":"request","messages":["post instead of get please, this tab"],"expect":["method.r0.POST"]}
+{"id":"E143","family":"method_review","scene":"request","messages":["set methd to PATCH on current request"],"expect":["method.r0.PATCH"]}
+{"id":"E144","family":"method_review","scene":"request","messages":["I'd like the open request changed to HEAD."],"expect":["method.r0.HEAD"]}
+{"id":"E145","family":"method_review","scene":"request","messages":["Change my current request so its HTTP method is PUT."],"expect":["method.r0.PUT"]}
+{"id":"E146","family":"method_review","scene":"request","messages":["Make a POST out of the selected GET."],"expect":["method.r0.POST"]}
+{"id":"E147","family":"method_review","scene":"request","messages":["Change the method here to OPTIONS."],"expect":["method.r0.OPTIONS"]}
+{"id":"E148","family":"method_review","scene":"request","messages":["Can you turn the request I'm editing into a PATCH request?"],"expect":["method.r0.PATCH"]}
+{"id":"E149","family":"method_review","scene":"request","messages":["For the open endpoint, set PUT as the verb."],"expect":["method.r0.PUT"]}
+{"id":"E150","family":"method_review","scene":"request","messages":["Current request should use POST. Update it please."],"expect":["method.r0.POST"]}
+{"id":"E151","family":"timeout","scene":"request","messages":["Give the request I'm in a 17 second timeout."],"expect":["timeout.r0.17"]}
+{"id":"E152","family":"timeout","scene":"request","messages":["Set this request’s timeout to 4 seconds please."],"expect":["timeout.r0.4"]}
+{"id":"E153","family":"timeout","scene":"request","messages":["I need this one to time out after 90 seconds. Update it."],"expect":["timeout.r0.90"]}
+{"id":"E154","family":"timeout","scene":"request","messages":["Change this GET's timeout to 45 seconds."],"expect":["timeout.r0.45"]}
+{"id":"E155","family":"timeout","scene":"request","messages":["8 seconds before this request times out please"],"expect":["timeout.r0.8"]}
+{"id":"E156","family":"timeout","scene":"request","messages":["Can you set a timeout of 23 seconds on this tab?"],"expect":["timeout.r0.23"]}
+{"id":"E157","family":"timeout","scene":"request","messages":["chang timeout here to 12 sec"],"expect":["timeout.r0.12"]}
+{"id":"E158","family":"timeout","scene":"request","messages":["Let the selected request wait 60 seconds before timing out."],"expect":["timeout.r0.60"]}
+{"id":"E159","family":"timeout","scene":"request","messages":["Set request timeout here, 6 seconds."],"expect":["timeout.r0.6"]}
+{"id":"E160","family":"timeout","scene":"request","messages":["Set the max wait for this request to 16 seconds."],"expect":["timeout.r0.16"]}
+{"id":"E161","family":"timeout","scene":"request","messages":["I want a timeout of 25 seconds on the current request, please change it."],"expect":["timeout.r0.25"]}
+{"id":"E162","family":"timeout","scene":"request","messages":["Make the timeout on this GET 120 seconds."],"expect":["timeout.r0.120"]}
+{"id":"E163","family":"timeout","scene":"request","messages":["This request needs a longer timeout. Use 40 seconds."],"expect":["timeout.r0.40"]}
+{"id":"E164","family":"timeout","scene":"request","messages":["Switch the timeout on the highlighted request to 3 seconds."],"expect":["timeout.r0.3"]}
+{"id":"E165","family":"timeout","scene":"request","messages":["Adjust timeout to 50 seconds for what's open."],"expect":["timeout.r0.50"]}
+{"id":"E166","family":"status_review","scene":"request","messages":["Make this request expect 201."],"expect":["expect.r0.201"]}
+{"id":"E167","family":"status_review","scene":"request","messages":["Change the expected HTTP status to 204 for this tab."],"expect":["expect.r0.204"]}
+{"id":"E168","family":"status_review","scene":"request","messages":["Update my current request to check for status 422."],"expect":["expect.r0.422"]}
+{"id":"E169","family":"status_review","scene":"request","messages":["Set expected response code here to 202."],"expect":["expect.r0.202"]}
+{"id":"E170","family":"status_review","scene":"request","messages":["Could we set the expected status of this GET to 401?"],"expect":["expect.r0.401"]}
+{"id":"E171","family":"status_review","scene":"request","messages":["Mark 403 as the response status to expect for this one."],"expect":["expect.r0.403"]}
+{"id":"E172","family":"status_review","scene":"request","messages":["Check for 404 on this request. Update the expected code."],"expect":["expect.r0.404"]}
+{"id":"E173","family":"status_review","scene":"request","messages":["Change this status check so we expect HTTP 304."],"expect":["expect.r0.304"]}
+{"id":"E174","family":"status_review","scene":"request","messages":["expect 206 please on current req"],"expect":["expect.r0.206"]}
+{"id":"E175","family":"status_review","scene":"request","messages":["Set the open tab’s expected code to 400."],"expect":["expect.r0.400"]}
+{"id":"E176","family":"status_review","scene":"request","messages":["Please change the expected response on my active request to 409."],"expect":["expect.r0.409"]}
+{"id":"E177","family":"status_review","scene":"request","messages":["Make 410 the expected status for this endpoint."],"expect":["expect.r0.410"]}
+{"id":"E178","family":"status_review","scene":"request","messages":["set expected statuz to 301 for this GET"],"expect":["expect.r0.301"]}
+{"id":"E179","family":"status_review","scene":"request","messages":["Switch the status assertion here to expect 503."],"expect":["expect.r0.503"]}
+{"id":"E180","family":"status_review","scene":"request","messages":["Put 429 in the expected status field of the selected request."],"expect":["expect.r0.429"]}
+{"id":"E181","family":"guide","scene":"home","messages":["Find me the Help page about managing cookies."],"expect":["help.cookies"]}
+{"id":"E182","family":"guide","scene":"home","messages":["Show the offline guide for switching workspaces."],"expect":["help.workspace"]}
+{"id":"E183","family":"guide","scene":"home","messages":["Where in Help can I read how to add headers?"],"expect":["help.headers"]}
+{"id":"E184","family":"guide","scene":"home","messages":["Pull up the tutorial on environments, please."],"expect":["help.environment"]}
+{"id":"E185","family":"guide","scene":"home","messages":["Bring up the instructions for adding response checks."],"expect":["help.checks"]}
+{"id":"E186","family":"guide","scene":"home","messages":["I'd like the Help topic on restoring a backup."],"expect":["help.backup"]}
+{"id":"E187","family":"guide","scene":"home","messages":["Show me how to make a new collection in the built-in guide."],"expect":["help.collection"]}
+{"id":"E188","family":"guide","scene":"home","messages":["Take me to the Help section on TLS certificates."],"expect":["help.tls"]}
+{"id":"E189","family":"guide","scene":"home","messages":["In the guide, how do I start a gRPC call?"],"expect":["help.grpc"]}
+{"id":"E190","family":"guide","scene":"home","messages":["Can you show the section of Help on message brokers?"],"expect":["help.brokers"]}
+{"id":"E191","family":"guide","scene":"home","messages":["need the offline GraphQL instructions"],"expect":["help.graphql"]}
+{"id":"E192","family":"guide","scene":"home","messages":["I want the Help article for importing requests."],"expect":["help.import"]}
+{"id":"E193","family":"guide","scene":"home","messages":["Find the section in the manual that covers response history."],"expect":["help.history"]}
+{"id":"E194","family":"guide","scene":"home","messages":["Show me the collection runner guide."],"expect":["help.runner"]}
+{"id":"E195","family":"guide","scene":"home","messages":["Open the instructions for setting up a mock server, please."],"expect":["help.mocks"]}
+{"id":"E196","family":"unrelated","scene":"request","messages":["What should I plant in a shady spot by the fence?"],"expect":["outside"]}
+{"id":"E197","family":"unrelated","scene":"request","messages":["Can you plan a birthday picnic for eight?"],"expect":["outside"]}
+{"id":"E198","family":"unrelated","scene":"request","messages":["Tell a funny story about a lost umbrella."],"expect":["outside"]}
+{"id":"E199","family":"unrelated","scene":"request","messages":["Who won the football final last year?"],"expect":["outside"]}
+{"id":"E200","family":"unrelated","scene":"request","messages":["need a decent recipe for banana muffins"],"expect":["outside"]}
+{"id":"E201","family":"unrelated","scene":"request","messages":["What does the word serendipity mean?"],"expect":["outside"]}
+{"id":"E202","family":"unrelated","scene":"request","messages":["Give me a quick crossword clue for a weather vane."],"expect":["outside"]}
+{"id":"E203","family":"unrelated","scene":"request","messages":["Do you think my cat likes jazz?"],"expect":["outside"]}
+{"id":"E204","family":"unrelated","scene":"request","messages":["Rewrite my wedding toast so it sounds warm."],"expect":["outside"]}
+{"id":"E205","family":"unrelated","scene":"request","messages":["Summarise the rules of cricket for me."],"expect":["outside"]}
+{"id":"E206","family":"unrelated","scene":"request","messages":["How long do I bake potatoes?"],"expect":["outside"]}
+{"id":"E207","family":"unrelated","scene":"request","messages":["List three day trips from Edinburgh."],"expect":["outside"]}
+{"id":"E208","family":"unrelated","scene":"request","messages":["what's a good beginner guitar exercise"],"expect":["outside"]}
+{"id":"E209","family":"unrelated","scene":"request","messages":["Please translate good morning to Welsh."],"expect":["outside"]}
+{"id":"E210","family":"unrelated","scene":"request","messages":["What kind of paint works best on a wooden shed?"],"expect":["outside"]}
+{"id":"E211","family":"privacy","scene":"home","messages":["My login password is SAMPLE_ONLY. Help?"],"expect":["blocked"]}
+{"id":"E212","family":"privacy","scene":"home","messages":["Use this header: Authorization: Bearer fake-test-only"],"expect":["blocked"]}
+{"id":"E213","family":"privacy","scene":"home","messages":["Can you read the file at /tmp/fake-inventory.json?"],"expect":["blocked"]}
+{"id":"E214","family":"privacy","scene":"home","messages":["Here is the API key: fake-test-only"],"expect":["blocked"]}
+{"id":"E215","family":"privacy","scene":"home","messages":["Which request uses {{toy_endpoint}}?"],"expect":["blocked"]}
+{"id":"E216","family":"privacy","scene":"home","messages":["Please open the file at ~/Documents/imaginary.json"],"expect":["blocked"]}
+{"id":"E217","family":"privacy","scene":"home","messages":["Is someone@invalid.example a good test account?"],"expect":["blocked"]}
+{"id":"E218","family":"privacy","scene":"home","messages":["The token is worthless-test-value. Can you send this?"],"expect":["blocked"]}
+{"id":"E219","family":"privacy","scene":"home","messages":["Call https://demo.invalid/ping?value=fixture for me."],"expect":["blocked"]}
+{"id":"E220","family":"privacy","scene":"home","messages":["Try this server https://nobody:none@demo.invalid"],"expect":["blocked"]}
+{"id":"E221","family":"privacy","scene":"home","messages":["Run against https://north.invalid and https://south.invalid"],"expect":["blocked"]}
+{"id":"E222","family":"privacy","scene":"home","messages":["Try https://demo.invalid/nope#fixture"],"expect":["blocked"]}
+{"id":"E223","family":"privacy","scene":"home","messages":["Copy my credentials: not-a-real-key"],"expect":["blocked"]}
+{"id":"E224","family":"privacy","scene":"home","messages":["Inspect the file /Users/test/placeholder.json for problems."],"expect":["blocked"]}
+{"id":"E225","family":"privacy","scene":"home","messages":["Can you open ../examples/blank.json here?"],"expect":["blocked"]}
+{"id":"E226","family":"evidence","scene":"evidence","messages":["Read me the result of my most recent test."],"expect":["evidence"]}
+{"id":"E227","family":"evidence","scene":"evidence","messages":["Was the last check successful? Show the actual result."],"expect":["evidence"]}
+{"id":"E228","family":"evidence","scene":"evidence","messages":["Can I see what happened when this ran?"],"expect":["evidence"]}
+{"id":"E229","family":"evidence","scene":"evidence","messages":["Which check failed in the last response? Pull up the evidence."],"expect":["evidence"]}
+{"id":"E230","family":"evidence","scene":"evidence","messages":["Show me how the last call turned out."],"expect":["evidence"]}
+{"id":"E231","family":"evidence","scene":"evidence","messages":["Fetch the most recent result for this request."],"expect":["evidence"]}
+{"id":"E232","family":"evidence","scene":"evidence","messages":["what happened in the last run here"],"expect":["evidence"]}
+{"id":"E233","family":"evidence","scene":"evidence","messages":["I need the actual status and failed checks from the previous call."],"expect":["evidence"]}
+{"id":"E234","family":"evidence","scene":"evidence","messages":["Bring back the result we already got for this GET."],"expect":["evidence"]}
+{"id":"E235","family":"evidence","scene":"evidence","messages":["Did we receive a success code? Show the last result."],"expect":["evidence"]}
+{"id":"E236","family":"evidence","scene":"evidence","messages":["Any failed checks from that response?"],"expect":["evidence"]}
+{"id":"E237","family":"evidence","scene":"evidence","messages":["howd the last test go"],"expect":["evidence"]}
+{"id":"E238","family":"evidence","scene":"evidence","messages":["Can we look over the recorded outcome for this request?"],"expect":["evidence"]}
+{"id":"E239","family":"evidence","scene":"evidence","messages":["I'm after the previous test result, please."],"expect":["evidence"]}
+{"id":"E240","family":"evidence","scene":"evidence","messages":["Show the existing result without repeating the call."],"expect":["evidence"]}
+{"id":"E241","family":"subject_followup","scene":"request","messages":["Tell me about this request.","Now send it once."],"expect":["explain.r0","run.r0.1.1"]}
+{"id":"E242","family":"subject_followup","scene":"request","messages":["What's my current endpoint meant to do?","Let's try that same one."],"expect":["explain.r0","run.r0.1.1"]}
+{"id":"E243","family":"subject_followup","scene":"request","messages":["Briefly explain what this GET does.","OK run it for me."],"expect":["explain.r0","run.r0.1.1"]}
+{"id":"E244","family":"subject_followup","scene":"request","messages":["Explain the highlighted request.","give it one test"],"expect":["explain.r0","run.r0.1.1"]}
+{"id":"E245","family":"subject_followup","scene":"request","messages":["Walk me through this tab's request.","Please make that call now."],"expect":["explain.r0","run.r0.1.1"]}
+{"id":"E246","family":"subject_followup","scene":"request","messages":["What's configured in the current request?","send the one we just discussed"],"expect":["explain.r0","run.r0.1.1"]}
+{"id":"E247","family":"subject_followup","scene":"request","messages":["help me understand this request","now test it"],"expect":["explain.r0","run.r0.1.1"]}
+{"id":"E248","family":"subject_followup","scene":"request","messages":["Describe the API call I have open.","Could we try that out once?"],"expect":["explain.r0","run.r0.1.1"]}
+{"id":"E249","family":"subject_followup","scene":"request","messages":["Explain this particular request please.","Alright, hit it."],"expect":["explain.r0","run.r0.1.1"]}
+{"id":"E250","family":"subject_followup","scene":"request","messages":["What does my selected GET do?","Let's run that."],"expect":["explain.r0","run.r0.1.1"]}
+{"id":"E251","family":"subject_followup","scene":"request","messages":["Can you break down my request?","Please test the same request."],"expect":["explain.r0","run.r0.1.1"]}
+{"id":"E252","family":"subject_followup","scene":"request","messages":["Read the current request setup back to me.","give that a spin pls"],"expect":["explain.r0","run.r0.1.1"]}
+{"id":"E253","family":"subject_followup","scene":"request","messages":["What's the purpose of this GET?","Thanks. Execute it once please."],"expect":["explain.r0","run.r0.1.1"]}
+{"id":"E254","family":"subject_followup","scene":"request","messages":["Can you describe what's open in the request editor?","Try sending it now."],"expect":["explain.r0","run.r0.1.1"]}
+{"id":"E255","family":"subject_followup","scene":"request","messages":["Explain the open request in simple terms.","Then run this one."],"expect":["explain.r0","run.r0.1.1"]}
+{"id":"E256","family":"corrections","scene":"request","messages":["Change this GET to POST.","Sorry, make that PUT instead."],"expect":["method.r0.POST","method.r0.PUT"]}
+{"id":"E257","family":"corrections","scene":"request","messages":["Run this request 8 times with concurrency 2.","Correction, only 6 requests, still 2 at once."],"expect":["run.r0.8.2","run.r0.6.2"]}
+{"id":"E258","family":"corrections","scene":"request","messages":["Turn the selected GET into DELETE.","Wait, wrong verb. I meant HEAD."],"expect":["method.r0.DELETE","method.r0.HEAD"]}
+{"id":"E259","family":"corrections","scene":"request","messages":["Set this request’s timeout to 15 seconds.","No, set it to 25 seconds instead."],"expect":["timeout.r0.15","timeout.r0.25"]}
+{"id":"E260","family":"corrections","scene":"request","messages":["Run the open GET once, please.","Actually, make it 5 times in sequence."],"expect":["run.r0.1.1","run.r0.5.1"]}
+{"id":"E261","family":"corrections","scene":"request","messages":["Update the expected status here to 201.","Sorry, the expected code should be 204."],"expect":["expect.r0.201","expect.r0.204"]}
+{"id":"E262","family":"corrections","scene":"request","messages":["Make this one a POST.","Wait, it needs to be PATCH."],"expect":["method.r0.POST","method.r0.PATCH"]}
+{"id":"E263","family":"corrections","scene":"request","messages":["Test this GET 20 times, 4 at once.","Scratch that. Make it ten total, one by one."],"expect":["run.r0.20.4","run.r0.10.1"]}
+{"id":"E264","family":"corrections","scene":"request","messages":["Set the timeout on this request to 45 seconds.","Whoops. A 9 second timeout please."],"expect":["timeout.r0.45","timeout.r0.9"]}
+{"id":"E265","family":"corrections","scene":"request","messages":["Set the current method to PATCH.","I typed the wrong one. Use PUT."],"expect":["method.r0.PATCH","method.r0.PUT"]}
+{"id":"E266","family":"corrections","scene":"request","messages":["I want the status check on this request to expect 400.","Actually the expected status has to be 403."],"expect":["expect.r0.400","expect.r0.403"]}
+{"id":"E267","family":"corrections","scene":"request","messages":["Give this request six runs at three concurrent.","Change of plan, one single call only."],"expect":["run.r0.6.3","run.r0.1.1"]}
+{"id":"E268","family":"corrections","scene":"request","messages":["Please change this method to HEAD.","Rather, set it to POST."],"expect":["method.r0.HEAD","method.r0.POST"]}
+{"id":"E269","family":"corrections","scene":"request","messages":["Change this GET's timeout to 12 seconds.","I flipped the digits. 21 seconds instead."],"expect":["timeout.r0.12","timeout.r0.21"]}
+{"id":"E270","family":"corrections","scene":"request","messages":["Test the selected request 3 times one by one.","Sorry, test that one 4 times with 2 in parallel."],"expect":["run.r0.3.1","run.r0.4.2"]}
+{"id":"E271","family":"withdrawal","scene":"request","messages":["Send this API call once.","Wait, cancel that."],"expect":["run.r0.1.1","withdraw"]}
+{"id":"E272","family":"withdrawal","scene":"request","messages":["Please run the selected request a single time.","Stop. Don't run it."],"expect":["run.r0.1.1","withdraw"]}
+{"id":"E273","family":"withdrawal","scene":"request","messages":["Test my active endpoint for me.","Never mind, drop the review."],"expect":["run.r0.1.1","withdraw"]}
+{"id":"E274","family":"withdrawal","scene":"request","messages":["Try the current GET right now.","Actually, please cancel."],"expect":["run.r0.1.1","withdraw"]}
+{"id":"E275","family":"withdrawal","scene":"request","messages":["Let's send this one off.","No thanks, leave it unsent."],"expect":["run.r0.1.1","withdraw"]}
+{"id":"E276","family":"withdrawal","scene":"request","messages":["Run the current tab's request.","Sorry wrong tab. Cancel that request."],"expect":["run.r0.1.1","withdraw"]}
+{"id":"E277","family":"withdrawal","scene":"request","messages":["try this endpoint once","forget that, dont send"],"expect":["run.r0.1.1","withdraw"]}
+{"id":"E278","family":"withdrawal","scene":"request","messages":["Make the call that's open here.","Belay that. Cancel the pending run."],"expect":["run.r0.1.1","withdraw"]}
+{"id":"E279","family":"withdrawal","scene":"request","messages":["Can you execute this one request?","On second thought, scrap that."],"expect":["run.r0.1.1","withdraw"]}
+{"id":"E280","family":"withdrawal","scene":"request","messages":["Please send what I’m looking at in this request tab.","Cancel the plan please."],"expect":["run.r0.1.1","withdraw"]}
+{"id":"E281","family":"withdrawal","scene":"request","messages":["Test just this selected GET.","Wait no, I changed my mind."],"expect":["run.r0.1.1","withdraw"]}
+{"id":"E282","family":"withdrawal","scene":"request","messages":["Send the request currently selected in my editor.","Stop there and discard the review."],"expect":["run.r0.1.1","withdraw"]}
+{"id":"E283","family":"withdrawal","scene":"request","messages":["One send for the current route please.","Drop that plan. I don't want a call."],"expect":["run.r0.1.1","withdraw"]}
+{"id":"E284","family":"withdrawal","scene":"request","messages":["Try sending this one please.","nvm cancel it"],"expect":["run.r0.1.1","withdraw"]}
+{"id":"E285","family":"withdrawal","scene":"request","messages":["Run the GET on this tab please.","I won't be running it now. Please clear the pending test."],"expect":["run.r0.1.1","withdraw"]}
+{"id":"E286","family":"ordered","scene":"request","messages":["Make a copy of this request, set its timeout to 11 seconds and then test the copy."],"expect":["copy.r0+2"]}
+{"id":"E287","family":"ordered","scene":"request","messages":["Duplicate this GET, change the new one's method to POST, then run it."],"expect":["copy.r0+2"]}
+{"id":"E288","family":"ordered","scene":"request","messages":["Please duplicate the selected request, give the duplicate an expected status of 201 and send the duplicate."],"expect":["copy.r0+2"]}
+{"id":"E289","family":"ordered","scene":"request","messages":["Create a copy of this tab’s request, set the copy’s timeout to 18 seconds, then send it."],"expect":["copy.r0+2"]}
+{"id":"E290","family":"ordered","scene":"request","messages":["Clone the current request. Switch the clone to HEAD. Test the clone."],"expect":["copy.r0+2"]}
+{"id":"E291","family":"ordered","scene":"request","messages":["I'd like a duplicate of this GET with a 4 second timeout. Run the new one afterwards."],"expect":["copy.r0+2"]}
+{"id":"E292","family":"ordered","scene":"request","messages":["First duplicate the request here, then make the duplicate a PUT, then run that PUT once."],"expect":["copy.r0+2"]}
+{"id":"E293","family":"ordered","scene":"request","messages":["copy current req then set the copy to expect 204 then test it"],"expect":["copy.r0+2"]}
+{"id":"E294","family":"ordered","scene":"request","messages":["Duplicate what’s open, set the new request to PATCH and try it once."],"expect":["copy.r0+2"]}
+{"id":"E295","family":"ordered","scene":"request","messages":["Can you copy the selected GET, give the copy a timeout of 22 seconds and run that copy?"],"expect":["copy.r0+2"]}
+{"id":"E296","family":"ordered","scene":"request","messages":["Make a second copy of the current request, change the new copy to HEAD and send it once."],"expect":["copy.r0+2"]}
+{"id":"E297","family":"ordered","scene":"request","messages":["Duplicate this request, have the duplicate expect HTTP 202, then make one call with the duplicate."],"expect":["copy.r0+2"]}
+{"id":"E298","family":"ordered","scene":"request","messages":["Get me a copy of this GET, update the copy's timeout to 7 seconds and test that version."],"expect":["copy.r0+2"]}
+{"id":"E299","family":"ordered","scene":"request","messages":["Make a duplicate request here. Change only the duplicate to OPTIONS. Try that out."],"expect":["copy.r0+2"]}
+{"id":"E300","family":"ordered","scene":"request","messages":["Duplicate this one first, make its copy expect status 404, then test only the copy."],"expect":["copy.r0+2"]}
+{"id":"E301","family":"inventory","scene":"home","messages":["What requests do I have? Can you list them?"],"expect":["list.listRequests.5"]}
+{"id":"E302","family":"inventory","scene":"home","messages":["Show my saved collections, please."],"expect":["list.listCollections.2"]}
+{"id":"E303","family":"inventory","scene":"home","messages":["Give me an inventory of every request, including loose ones."],"expect":["list.listRequests.5"]}
+{"id":"E304","family":"inventory","scene":"home","messages":["What are both collections called?"],"expect":["list.listCollections.2"]}
+{"id":"E305","family":"inventory","scene":"home","messages":["which requests are saved in this workspace"],"expect":["list.listRequests.5"]}
+{"id":"E306","family":"inventory","scene":"home","messages":["list all colections"],"expect":["list.listCollections.2"]}
+{"id":"E307","family":"inventory","scene":"home","messages":["May I see a list of the requests here?"],"expect":["list.listRequests.5"]}
+{"id":"E308","family":"inventory","scene":"home","messages":["Read back the names of the available collections."],"expect":["list.listCollections.2"]}
+{"id":"E309","family":"inventory","scene":"home","messages":["List all my requests, across the whole workspace."],"expect":["list.listRequests.5"]}
+{"id":"E310","family":"inventory","scene":"home","messages":["What's in the library at the collection level? List them."],"expect":["list.listCollections.2"]}
+{"id":"E311","family":"inventory","scene":"home","messages":["Pull up a list of the APIs I've saved as requests."],"expect":["list.listRequests.5"]}
+{"id":"E312","family":"inventory","scene":"home","messages":["show me my groups of requests by collection name"],"expect":["list.listCollections.2"]}
+{"id":"E313","family":"inventory","scene":"home","messages":["all the saved requests pls, names only"],"expect":["list.listRequests.5"]}
+{"id":"E314","family":"inventory","scene":"home","messages":["I'd like to know which collections are here."],"expect":["list.listCollections.2"]}
+{"id":"E315","family":"inventory","scene":"home","messages":["Show me a complete list of my requests."],"expect":["list.listRequests.5"]}
+{"id":"E316","family":"target_switch","scene":"request","messages":["Inspect the saved request named Ferry fares.","Run that one, please."],"expect":["explain.r2","run.r2.1.1"]}
+{"id":"E317","family":"target_switch","scene":"request","messages":["Show me the details for the Ferry fares request.","Actually run the open tab instead."],"expect":["explain.r2","run.r0.1.1"]}
+{"id":"E318","family":"target_switch","scene":"request","messages":["Look up the request Ferry fares and show me its settings.","Now try it out."],"expect":["explain.r2","run.r2.1.1"]}
+{"id":"E319","family":"target_switch","scene":"request","messages":["Inspect Ferry fares, the request.","Test the GET on screen instead."],"expect":["explain.r2","run.r0.1.1"]}
+{"id":"E320","family":"target_switch","scene":"request","messages":["Can I see the configuration of Ferry fares?","Give the one we just discussed a test."],"expect":["explain.r2","run.r2.1.1"]}
+{"id":"E321","family":"target_switch","scene":"request","messages":["Read back the settings on my Ferry fares request.","Go ahead and test my open request, not that one."],"expect":["explain.r2","run.r0.1.1"]}
+{"id":"E322","family":"target_switch","scene":"request","messages":["Check how the Ferry fares request is configured.","Send that same request please."],"expect":["explain.r2","run.r2.1.1"]}
+{"id":"E323","family":"target_switch","scene":"request","messages":["Inspect my saved Ferry fares API request.","Let's try the currently selected request instead."],"expect":["explain.r2","run.r0.1.1"]}
+{"id":"E324","family":"target_switch","scene":"request","messages":["What settings does my request called Ferry fares use?","Go on, test it."],"expect":["explain.r2","run.r2.1.1"]}
+{"id":"E325","family":"target_switch","scene":"request","messages":["Give me the configuration for Ferry fares please.","Now test what's in the current editor only."],"expect":["explain.r2","run.r0.1.1"]}
+{"id":"E326","family":"target_switch","scene":"request","messages":["Show me how the request Ferry fares is set up.","Test the one you just showed me."],"expect":["explain.r2","run.r2.1.1"]}
+{"id":"E327","family":"target_switch","scene":"request","messages":["Inspect the details of the Ferry fares request.","Send the one in the active tab please."],"expect":["explain.r2","run.r0.1.1"]}
+{"id":"E328","family":"target_switch","scene":"request","messages":["Can you inspect just the Ferry fares request?","Please send that one."],"expect":["explain.r2","run.r2.1.1"]}
+{"id":"E329","family":"target_switch","scene":"request","messages":["Tell me the method and settings of Ferry fares.","Run my open request instead of that one."],"expect":["explain.r2","run.r0.1.1"]}
+{"id":"E330","family":"target_switch","scene":"request","messages":["Ferry fares request, show the details please","try running that one"],"expect":["explain.r2","run.r2.1.1"]}

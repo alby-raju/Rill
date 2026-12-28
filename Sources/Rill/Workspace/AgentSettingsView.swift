@@ -1,5 +1,6 @@
 import AppKit
 import RillCore
+import RillProviders
 import SwiftUI
 
 struct AgentSettingsView: View {
@@ -15,31 +16,58 @@ struct AgentSettingsView: View {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Ask Rill").font(.title2.weight(.semibold)).accessibilityAddTraits(
                         .isHeader)
-                    Text("Choose where Ask Rill processes messages for all workspaces.")
+                    Text("Development preview · Review suggestions before using them.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
-                AgentWave().frame(width: 194, height: 54)
+                AgentWave().frame(width: 138, height: 44)
             }
-            HStack(spacing: 12) {
-                choice(.device, "On this Mac · no model fees", "apple.logo")
-                    .rillControlProbe("device.tab")
-                choice(.bob, "IBM cloud via Bob Shell", "terminal")
-                    .rillControlProbe("bob.tab")
+            HStack(spacing: 8) {
+                ForEach(settings.registrations, id: \.identity.id) { entry in
+                    let provider = entry.identity
+                    let api = ChatAPI.supported.first { $0.identity == provider }
+                    if provider == .device {
+                        choice(provider, title: "Apple", icon: "apple.logo")
+                            .rillControlProbe("device.tab")
+                    } else if provider == .bob {
+                        choice(provider, title: "IBM Bob", icon: "terminal")
+                            .rillControlProbe("bob.tab")
+                    } else {
+                        choice(provider, title: provider.displayName, icon: api?.icon ?? "network")
+                            .rillControlProbe(provider.id + ".tab")
+                    }
+                }
             }
-            switch shown {
-            case .bob:
+            if shown == .bob {
                 bob
+            } else if shown == .device {
+                DeviceContextPanel(chat: store.agentChat)
+            } else if let api = ChatAPI.supported.first(where: { $0.identity == shown }) {
+                ChatAPISetup(api: api, settings: settings).id(api.identity.id)
+            }
+            if settings.allowsEvaluation {
+                activation
+            }
+            if shown.external {
+                if settings.provider == shown {
+                    Toggle(
+                        "Include up to four recent conversation turns when sharing",
+                        isOn: $settings.includeExternalHistory
+                    )
+                    .toggleStyle(.checkbox).font(.callout)
+                }
                 privacy(
                     "network",
-                    "IBM receives messages, recent chat and API summaries. Rill omits raw request URLs, bodies and attachments from automatic context. Keep secrets out of chat. IBM account terms apply."
+                    "Each message requires Share once. The provider receives your text and limited request and result summaries. Its data policies apply. Keep secrets out of chat."
                 )
-            case .device:
-                device
+            } else {
                 privacy(
                     "lock.shield",
-                    "The Apple model processes messages on this Mac. Rill asks before applying edits or sending API requests. Approved requests can send data to the endpoint. Keep secrets out of chat."
+                    "Apple Intelligence works on this Mac. Approved API requests still go to the server you review."
                 )
+            }
+            if settings.provider == shown {
+                ChatDiagnosticPanel(chat: store.agentChat, provider: shown)
             }
         }
         .onAppear {
@@ -48,26 +76,74 @@ struct AgentSettingsView: View {
         }
     }
 
-    private func choice(_ agent: AgentPlanner.Provider, _ detail: String, _ icon: String)
-        -> some View
-    {
-        let active = settings.provider == agent
-        return SelectionRow(
-            title: agent.displayName, detail: detail, icon: icon, selected: active
-        ) {
-            shown = agent
-            if agent == .device && !active { settings.provider = .device }
-        }
-        .accessibilityHint(agent == .bob ? "Show IBM Bob setup" : "Use Apple Intelligence")
-        .overlay {
-            let shape = RoundedRectangle(cornerRadius: 8)
-            if shown == agent {
-                shape.strokeBorder((active ? RillPalette.accent : RillPalette.info).opacity(0.58))
-                    .allowsHitTesting(false)
-            } else {
-                RillOutline(shape: shape)
+    private var activation: some View {
+        let selected = settings.provider == shown
+        let ready = settings.ready(shown)
+        let active = selected && settings.evaluationEnabled
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(active ? "AI chat enabled" : "AI chat preview")
+                    .font(.callout.weight(.semibold))
+                Text(
+                    active
+                        ? "Enabled until you quit or change provider settings."
+                        : settings.language != "en"
+                            ? "Chat requires English as the app language."
+                            : ready
+                                ? "English · Applies to all windows until you quit."
+                                : "Finish setup to enable this provider."
+                )
+                .font(.callout).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             }
+            Spacer(minLength: 5)
+            Button(active ? "Turn off" : "Enable " + shown.displayName) {
+                if active {
+                    settings.disableEvaluation()
+                } else {
+                    guard ready else { return }
+                    settings.provider = shown
+                    settings.enableEvaluation()
+                }
+            }
+            .buttonStyle(RillButtonStyle(emphasis: active ? .quiet : .primary, size: .compact))
+            .disabled(!ready && !active)
+            .fixedSize()
+            .rillControlProbe("agent.enable")
         }
+        .padding(.horizontal, 4)
+    }
+
+    private func choice(_ agent: AgentPlanner.Provider, title: String, icon: String) -> some View {
+        let active = settings.provider == agent
+        return Button {
+            shown = agent
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: icon).foregroundStyle(RillPalette.accent)
+                Text(title).font(.callout.weight(.medium)).lineLimit(1).minimumScaleFactor(0.85)
+                if active {
+                    Image(systemName: "checkmark.circle.fill").foregroundStyle(RillPalette.accent)
+                }
+            }
+            .frame(maxWidth: .infinity, minHeight: 38)
+            .background(
+                shown == agent ? RillPalette.accent.opacity(0.12) : Color.clear,
+                in: RoundedRectangle(cornerRadius: 9)
+            )
+            .overlay {
+                let shape = RoundedRectangle(cornerRadius: 9)
+                if shown == agent {
+                    shape.strokeBorder(RillPalette.accent.opacity(0.6))
+                } else {
+                    RillOutline(shape: shape)
+                }
+            }.contentShape(Rectangle())
+        }
+        .buttonStyle(RillInlineButtonStyle())
+        .accessibilityLabel(agent.displayName)
+        .accessibilityValue(active ? "Selected provider" : "Show setup")
+        .accessibilityAddTraits(shown == agent ? .isSelected : [])
     }
 
     private func privacy(_ icon: String, _ text: String) -> some View {
@@ -76,10 +152,6 @@ struct AgentSettingsView: View {
             Text(text).font(.callout).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         }.padding(.horizontal, 4)
-    }
-
-    private var device: some View {
-        DeviceContextPanel(chat: store.agentChat)
     }
 
     private var bob: some View {
@@ -135,34 +207,12 @@ struct AgentSettingsView: View {
                     .rillControlProbe("bob.team")
                 }
             }
-            HStack(spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
-                    if invalidProgram {
-                        Text("Choose an executable file named bob.")
-                            .foregroundStyle(RillPalette.destructive)
-                    } else if settings.provider != .bob {
-                        Text("Apple Intelligence stays selected until you activate Bob.")
-                    }
-                    Text("Rill clears the key you enter when you quit.")
-                        .foregroundStyle(.secondary)
-                }
-                .font(.callout)
-                .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                if settings.provider == .bob {
-                    Label("In use", systemImage: "checkmark.circle.fill")
-                        .font(.callout.weight(.semibold)).foregroundStyle(RillPalette.accent)
-                        .fixedSize()
-                } else {
-                    Button("Use IBM Bob") {
-                        guard settings.bobReady else { return }
-                        settings.provider = .bob
-                    }
-                    .buttonStyle(RillButtonStyle(emphasis: .primary, size: .compact))
-                    .fixedSize()
-                    .disabled(!settings.bobReady)
-                    .rillControlProbe("bob.activate")
-                }
+            if invalidProgram {
+                Text("Choose an executable file named bob.")
+                    .foregroundStyle(RillPalette.destructive)
+            } else {
+                Text("Rill clears the key you enter when you quit.")
+                    .font(.callout).foregroundStyle(.secondary)
             }
         }
         .rillControls(size: .compact)

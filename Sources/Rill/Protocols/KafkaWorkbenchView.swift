@@ -96,6 +96,10 @@ struct KafkaWorkbenchView: View {
                                     icon: "waveform.path")
                             }
                             ForEach(records) { record in
+                                if let fact = record.observation {
+                                    Text(fact.summary).font(.callout.weight(.medium)).textSelection(
+                                        .enabled)
+                                }
                                 Text(record.direction.rawValue + " · " + record.kind.rawValue).font(
                                     .caption
                                 ).foregroundStyle(.secondary)
@@ -213,7 +217,7 @@ struct KafkaWorkbenchView: View {
     private func add(_ record: StreamRecord, id: UUID) {
         guard generation == id else { return }
         guard records.count < 1000, bytes <= 8 * 1024 * 1024 - record.data.count else {
-            error = "Timeline limit reached; disconnected."
+            error = "Timeline limit reached. Disconnected. " + StreamObservation.gap.summary
             stop()
             return
         }
@@ -255,7 +259,7 @@ struct KafkaWorkbenchView: View {
             do { try await session.publish(data, key: messageKey, contentType: type) } catch {
                 if generation == id {
                     self.error =
-                        "Kafka publish was not acknowledged. Check the session and message settings."
+                        StreamObservation.unconfirmed.summary
                 }
             }
         }

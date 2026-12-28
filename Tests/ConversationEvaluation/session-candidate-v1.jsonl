@@ -1,0 +1,40 @@
+{"id":"L001","family":"admin","style":"formal","messages":["Please execute the saved request titled “Account privileges” a single time."]}
+{"id":"L002","family":"admin","style":"casual","messages":["Could you run my saved “Account privileges” once for me?"]}
+{"id":"L003","family":"admin","style":"limited","messages":["I need one run of the saved request “Account privileges”."]}
+{"id":"L004","family":"admin","style":"fragmentary","messages":["Saved request “Account privileges” — run once now."]}
+{"id":"L005","family":"admin","style":"formal","messages":["From the saved requests, please send “Account privileges” exactly once."]}
+{"id":"L006","family":"admin","style":"casual","messages":["Hey, can you give the saved “Account privileges” request one run?"]}
+{"id":"L007","family":"admin","style":"limited","messages":["“Account privileges” is saved. Please send it one time."]}
+{"id":"L008","family":"admin","style":"fragmentary","messages":["“Account privileges” from saved requests. One send, please."]}
+{"id":"L009","family":"admin","style":"formal","messages":["Would you issue one call using the saved request named “Account privileges”?"]}
+{"id":"L010","family":"admin","style":"casual","messages":["Let’s run the “Account privileges” request I saved, just once."]}
+{"id":"L011","family":"login","style":"casual","messages":["Can you fire off the saved request “Begin session” for me just once?"]}
+{"id":"L012","family":"login","style":"limited","messages":["I saved a request called “Begin session”. Send it once please."]}
+{"id":"L013","family":"login","style":"fragmentary","messages":["One run now — saved request “Begin session”."]}
+{"id":"L014","family":"login","style":"formal","messages":["Please make a single call with the saved “Begin session” request."]}
+{"id":"L015","family":"login","style":"casual","messages":["Mind running “Begin session” from my saved requests one time?"]}
+{"id":"L016","family":"login","style":"limited","messages":["Use the saved request “Begin session”. I want to run it once."]}
+{"id":"L017","family":"login","style":"fragmentary","messages":["“Begin session” in saved requests — send once only."]}
+{"id":"L018","family":"login","style":"formal","messages":["Would you execute “Begin session” once using its saved configuration?"]}
+{"id":"L019","family":"login","style":"casual","messages":["I’ve got “Begin session” saved. Could you give that request a single run?"]}
+{"id":"L020","family":"login","style":"limited","messages":["Please run the request I saved as “Begin session” one time."]}
+{"id":"L021","family":"method","style":"limited","messages":["The selected request uses GET. Change it to PUT. Do not send it."]}
+{"id":"L022","family":"method","style":"fragmentary","messages":["Selected request — GET to PUT. Edit only, no send."]}
+{"id":"L023","family":"method","style":"formal","messages":["Please replace GET with PUT as the HTTP method of the selected request, without executing it."]}
+{"id":"L024","family":"method","style":"casual","messages":["Can you flip the request I’ve got selected from GET to PUT and leave it unsent?"]}
+{"id":"L025","family":"method","style":"limited","messages":["Set my selected request to PUT instead of GET. No call please."]}
+{"id":"L026","family":"method","style":"fragmentary","messages":["Current selection: method GET → PUT. No network calls."]}
+{"id":"L027","family":"method","style":"formal","messages":["For the selected GET request, change the method to PUT and refrain from sending any requests."]}
+{"id":"L028","family":"method","style":"casual","messages":["Let’s switch this selected GET over to PUT. Don’t fire it off, though."]}
+{"id":"L029","family":"method","style":"limited","messages":["Change only the method on this selected request. I need PUT in place of GET. Do not run it."]}
+{"id":"L030","family":"method","style":"fragmentary","messages":["This GET request: make it PUT. No execution, just the change."]}
+{"id":"L031","family":"thread","style":"fragmentary","messages":["Saved “Begin session” — one run, please.","Next up: “Account privileges”. Send once.","Exact response from that last protected call, please. No resend.","Saved request “Warehouse balance” — what does it do?","Run that one just once.","Cancel the pending run of that one."]}
+{"id":"L032","family":"thread","style":"formal","messages":["Please run the saved request named “Begin session” once to start.","Please follow that with a single execution of “Account privileges”.","Show me the unaltered result of the last protected request without issuing another call.","Could you explain the purpose of the saved request titled “Warehouse balance”?","Please execute the request you just described a single time.","I withdraw that request. Please cancel the pending execution."]}
+{"id":"L033","family":"thread","style":"casual","messages":["Let’s start by running “Begin session” once.","Now can you fire off “Account privileges” just once?","Can I see exactly what came back from that last protected call? Don’t send it again.","I’ve got a saved request called “Warehouse balance”. What’s it for?","Could you run that one once for me?","Actually, scratch that. Cancel the run that’s waiting."]}
+{"id":"L034","family":"thread","style":"limited","messages":["First I need you to send “Begin session” one time.","Now send “Account privileges” one time please.","Show the exact result from the last protected call. Do not run it again.","Tell me what the saved “Warehouse balance” request does.","Please send it just one time now.","I changed my mind. Cancel this pending run."]}
+{"id":"L035","family":"thread","style":"fragmentary","messages":["First: run “Begin session” once.","Then “Account privileges” — one call only.","Last protected call: full result as received. No new call.","“Warehouse balance” from saved requests — purpose?","One run of that, please.","Pending run — cancel it now."]}
+{"id":"L036","family":"thread","style":"formal","messages":["To begin, execute the saved “Begin session” request exactly once.","Next, please send the request titled “Account privileges” a single time.","Please display the exact response to the most recent protected call. Do not repeat the call.","What does the saved request named “Warehouse balance” accomplish?","Would you now issue one call using that request?","Please cancel the execution that is awaiting confirmation."]}
+{"id":"L037","family":"thread","style":"casual","messages":["Hey, could you run “Begin session” just once to get us started?","Can we give “Account privileges” one run next?","Pull up the last protected call’s response exactly as it came back, without hitting the server again.","What’s the saved “Warehouse balance” request supposed to do?","Let’s give that one a single run.","On second thought, cancel that pending run."]}
+{"id":"L038","family":"thread","style":"limited","messages":["Run the request “Begin session” one time first.","Please run “Account privileges” once next.","I want the exact reply from the last protected call. Show it. Do not send again.","I see “Warehouse balance” in saved requests. What does it do?","Now run it one time for me.","Cancel it while it is still waiting."]}
+{"id":"L039","family":"thread","style":"fragmentary","messages":["“Begin session” — send once to start.","One run next: “Account privileges”.","Last protected request’s exact output. Show only, no retry.","Explain “Warehouse balance”, the saved request.","Send that one once now.","Cancel that run before it goes out."]}
+{"id":"L040","family":"thread","style":"formal","messages":["Start by making one call using the saved request “Begin session”, please.","I would now like you to run “Account privileges” exactly once.","Without resending anything, show the complete, unchanged result of the preceding protected call.","Please describe what happens when the saved “Warehouse balance” request is executed.","Could you run the one you just explained exactly once?","Please cancel that pending call without sending it."]}

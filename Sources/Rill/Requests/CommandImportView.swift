@@ -155,6 +155,12 @@ struct CommandImportView: View {
                         Text(
                             "Body: " + (preview.request.bodyMode?.rawValue ?? "Raw text")
                                 + " · Auth: " + preview.request.auth.rawValue)
+                        Text(
+                            har
+                                ? "Only this request is imported. Captured responses and timing stay out of history."
+                                : "Only the parsed request is imported. Rill never runs the command or opens a pasted file path."
+                        )
+                        .font(.caption).foregroundStyle(.secondary)
                         if !preview.request.credential.isEmpty {
                             Text("The imported auth value will be stored in Keychain on Apply.")
                                 .font(.caption)

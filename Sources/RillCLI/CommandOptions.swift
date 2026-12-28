@@ -60,7 +60,10 @@ extension Arguments {
                 transport.union([
                     "iterations", "delay", "retries", "retry-delay", "execution-limit", "report",
                     "report-format", "allure", "output", "color", "progress", "server",
-                ]), display.union(["continue-on-failure", "cookies", "overwrite", "all-saved"]))
+                ]),
+                display.union([
+                    "continue-on-failure", "cookies", "overwrite", "all-saved", "evidence",
+                ]))
             guard value("report-format") == nil || value("report") != nil,
                 !flags.contains("overwrite")
                     || ["report", "allure", "output"].contains(where: { value($0) != nil })

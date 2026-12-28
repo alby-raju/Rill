@@ -15,7 +15,9 @@ import UniformTypeIdentifiers
                 }
                 Task { for id in removedMocks { await mockSessions.stop(id) } }
             }
-            guard !loading, !installationFixture, workspace.needsSave(comparedTo: oldValue) else {
+            guard !leftWorkspace, !loading, !installationFixture,
+                workspace.needsSave(comparedTo: oldValue)
+            else {
                 return
             }
             syncGeneration = UUID()
@@ -38,13 +40,23 @@ import UniformTypeIdentifiers
                 response = nil
                 cancel()
             }
-            guard !applyingWorkspace else { return }
-            hasUnsavedChanges = true
-            persist()
+            guard !receivingWorkspace else { return }
+            if !applyingWorkspace {
+                hasUnsavedChanges = true
+                persist()
+            }
+            for peer in windows.peers(of: self) {
+                peer.receiveDocument(from: self)
+            }
         }
     }
+    private(set) var draftRevision = UUID()
     @Published var editor = EditorSessionState() {
         didSet {
+            if editor.drafts != oldValue.drafts {
+                draftRevision = UUID()
+                if !leftWorkspace, !loading, !receivingWorkspace { windows.changed(in: self) }
+            }
             if editor.openTabs != oldValue.openTabs {
                 let open = Set(editor.openTabs)
                 responseIDs = responseIDs.filter { open.contains($0.key) }
@@ -121,8 +133,30 @@ import UniformTypeIdentifiers
     @Published var composingDescription: UUID?
     @Published var inspectedHistoryID: UUID?
     @Published private(set) var secretRevision = UUID()
+    // These preferences are global. A second window must not keep recording responses or
+    // following redirects after a privacy setting has changed elsewhere.
+    private var receivingPreferences = false
+    private func synchronizePreference<Value: Equatable>(
+        _ keyPath: ReferenceWritableKeyPath<WorkbenchStore, Value>
+    ) {
+        guard !receivingPreferences else { return }
+        let value = self[keyPath: keyPath]
+        for store in WorkspaceWindows.allStores
+        where store !== self && store.preferences === preferences
+            && store[keyPath: keyPath] != value
+        {
+            store.receivingPreferences = true
+            store[keyPath: keyPath] = value
+            store.receivingPreferences = false
+        }
+    }
+
     @Published var followSameOriginRedirects = true {
-        didSet { preferences.set(followSameOriginRedirects, forKey: "followSameOriginRedirects") }
+        didSet {
+            preferences.set(followSameOriginRedirects, forKey: "followSameOriginRedirects")
+            synchronizePreference(\.followSameOriginRedirects)
+            if receivingPreferences { invalidateRemoteReview() }
+        }
     }
     @Published var responseSettings = ResponseSettings() {
         didSet {
@@ -134,11 +168,14 @@ import UniformTypeIdentifiers
             if let data = try? JSONEncoder().encode(responseSettings) {
                 preferences.set(data, forKey: "responseSettings")
             }
+            synchronizePreference(\.responseSettings)
             trimSessionHistory()
             if responseSettings.recordSnapshots && !oldValue.recordSnapshots {
                 Task { await loadDurableHistory() }
             }
-            if historyAvailable && (responseSettings.recordSnapshots || oldValue.recordSnapshots) {
+            if isPrimaryWindow && historyAvailable
+                && (responseSettings.recordSnapshots || oldValue.recordSnapshots)
+            {
                 let settings = responseSettings
                 Task {
                     do { try await historyArchive.apply(settings: settings) } catch {
@@ -163,7 +200,11 @@ import UniformTypeIdentifiers
     @Published var showCommandImport = false
     var commandImportText = ""
     @Published var defaultRequestScheme = "https" {
-        didSet { preferences.set(defaultRequestScheme, forKey: "defaultRequestScheme") }
+        didSet {
+            preferences.set(defaultRequestScheme, forKey: "defaultRequestScheme")
+            synchronizePreference(\.defaultRequestScheme)
+            if receivingPreferences { invalidateRemoteReview() }
+        }
     }
     @Published var showCommandExport = false
     @Published var settingsSection: RillSettingsSection?
@@ -172,7 +213,24 @@ import UniformTypeIdentifiers
         settingsSection = nil
     }
 
+    @Published var lastRunEvidence: RunEvidence?
     let agentChat: AgentChat
+    private let windows: WorkspaceWindows
+    @Published var showUpdates = false
+    @Published var showAccount = false
+    @Published var showSuggestion = false
+
+    func invalidateRemoteReview() {
+        syncGeneration = UUID()
+        agentChat.invalidateAuthority()
+        lastRunEvidence = nil
+    }
+
+    /// A transfer can change identity or authority without changing the workspace bytes.
+    /// Invalidate every window before the first suspension in a replacement.
+    func invalidateTransferReviews() {
+        for store in windows.stores { store.invalidateRemoteReview() }
+    }
     @Published private(set) var agentChatLaunch = UUID()
     @Published private(set) var agentChatVisible = false
     @Published var agentChatExpanded = false
@@ -184,8 +242,10 @@ import UniformTypeIdentifiers
 
     func testInChat(_ id: UUID) {
         guard canEdit, editor.request(id, in: workspace) != nil else { return }
+        openAgentChat()
+        guard agentChat.canReviewCollection else { return }
         if selection != id { selection = id }
-        openAgentChat(prompt: "Run my current request")
+        agentChat.reviewRequest(id, in: self)
     }
 
     func openAgentChat(prompt: String = "") {
@@ -214,6 +274,7 @@ import UniformTypeIdentifiers
     @Published var showToolBrowser = false
     @Published var showHelp = false
     var helpTopic: String?
+    var helpQuery = ""
 
     func openGuide(_ id: String) {
         helpTopic = id
@@ -254,13 +315,17 @@ import UniformTypeIdentifiers
     }
     @Published var startupStatus = "Opening your workspace…"
     @Published var loading = true
-    @Published var importing = false
+    @Published var importing = false {
+        didSet { windows.refreshAvailability() }
+    }
+    @Published var peerBusy = false
     @Published var closing = false
     @Published private(set) var hasUnsavedChanges = false
     @Published private(set) var checkpointFailed = false
     private var task: Task<Void, Never>?
     private var saveTask: Task<Void, Never>?
-    private var writing: Task<Bool, Never>?
+    private var receivingWorkspace = false
+    private var leftWorkspace = false
     private var activeContext: UUID?
     private var lastFailure: DiagnosticFailure?
     private var applyingWorkspace = false
@@ -288,6 +353,7 @@ import UniformTypeIdentifiers
     var syncRecovery: URL { directory.appendingPathComponent("Sync Recovery", isDirectory: true) }
     func forgetSyncFolder() {
         guard canEdit, allowsLocalSpaces else { return }
+        invalidateTransferReviews()
         preferences.removeObject(forKey: folderSyncKey)
     }
     func publish(_ item: SyncAccount.Review, using account: SyncAccount) async throws
@@ -320,6 +386,7 @@ import UniformTypeIdentifiers
                 try plan.publish(current: current, recovery: recovery)
             }.value
         } else {
+            invalidateTransferReviews()
             let (updated, received) = try await persistence.applyFolderSync(
                 plan, current: current, recovery: recovery)
             link = received
@@ -370,12 +437,13 @@ import UniformTypeIdentifiers
                     0
                 ]
                 .appendingPathComponent("Rill"))
+        windows = WorkspaceWindows.shared(directory: directory, credentials: credentials)
         agentChat = AgentChat(
+            windows: windows,
             library: ChatLibrary(
                 directory: preview == nil && !InstallationCheck.enabled ? directory : nil,
-                preferences: preferences))
-        historyArchive = ExchangeHistory(
-            url: directory.appendingPathComponent("exchange-history.json"))
+                preferences: preferences, group: windows.chatHistory))
+        historyArchive = windows.history
         followSameOriginRedirects =
             preferences.object(forKey: "followSameOriginRedirects") as? Bool ?? true
         if let data = preferences.data(forKey: "responseSettings"),
@@ -384,18 +452,16 @@ import UniformTypeIdentifiers
         {
             responseSettings = settings
         }
-        persistence = WorkspaceSession(
-            url: directory.appendingPathComponent("workspace.json"),
-            credentials: credentials ?? KeychainCredentialStore())
-        editorPersistence = EditorSessionPersistence(
-            url: directory.appendingPathComponent("editor-session.json"),
-            credentials: credentials ?? KeychainCredentialStore(service: "app.rill.drafts"))
+        persistence = windows.persistence
+        editorPersistence = windows.editorPersistence
         if let data = preferences.data(forKey: welcomeDemoKey) {
             welcomeDemo = try? JSONDecoder().decode(WelcomeDemo.self, from: data)
         }
         if preferences.string(forKey: "defaultRequestScheme") == "http" {
             defaultRequestScheme = "http"
         }
+        let existing = windows.primary
+        windows.register(self)
         #if DEBUG
             if let preview {
                 workspace = Workspace()
@@ -451,9 +517,27 @@ import UniformTypeIdentifiers
         Task {
             defer {
                 loading = false
-                if hasUnsavedChanges { persist() }
+                if existing == nil && hasUnsavedChanges { persist() }
             }
             do {
+                if let existing {
+                    // Only the first window restores the previous checkpoint. Another open()
+                    // would replace our shared revision and could acknowledge external edits.
+                    for await opening in existing.$loading.values {
+                        if !opening { break }
+                    }
+                    if responseSettings.recordSnapshots { await loadDurableHistory() }
+                    receiveDocument(from: windows.peers(of: self).first ?? existing)
+                    persistenceAvailable = existing.persistenceAvailable
+                    persistenceHealth = existing.persistenceHealth
+                    checkpointAvailable = existing.checkpointAvailable
+                    checkpointFailed = existing.checkpointFailed
+                    if let id = workspace.requests.first?.id {
+                        try editor.open(id)
+                        selection = id
+                    }
+                    return
+                }
                 if directory.deletingLastPathComponent().lastPathComponent == "Spaces",
                     let id = UUID(uuidString: directory.lastPathComponent)
                 {
@@ -536,7 +620,57 @@ import UniformTypeIdentifiers
     }
     var environment: RillCore.Environment? { try? resolvedEnvironment(in: workspace) }
     var dirtyCount: Int { editor.drafts.filter { editor.isDirty($0.id, in: workspace) }.count }
-    var canEdit: Bool { !loading && !importing && !closing && !oauthRunning }
+    var canEdit: Bool { !loading && !importing && !peerBusy && !closing && !oauthRunning }
+    @Published var isPrimaryWindow = true {
+        didSet {
+            if isPrimaryWindow && !oldValue {
+                accountSync = AccountController(preferences: preferences, path: directory.path)
+            }
+        }
+    }
+
+    /// Store changes made in another window without copying that window's live results or
+    /// starting a second save. Keep local tab focus unless the selected item disappeared.
+    private func receiveDocument(from source: WorkbenchStore) {
+        receivingWorkspace = true
+        defer { receivingWorkspace = false }
+        if !loading { invalidateRemoteReview() }
+        var document = source.workspace
+        document.history = workspace.history
+        let removedItem =
+            document.requests.count < workspace.requests.count
+            || document.collections.count < workspace.collections.count
+            || (source.importing && !loading)
+        workspace = document
+        hasUnsavedChanges = source.hasUnsavedChanges
+        persistenceHealth = source.persistenceHealth
+        guard !loading else { return }
+        let active = selection
+        if removedItem || !editor.drafts.isEmpty {
+            do {
+                var refreshed = editor
+                try refreshed.reconcile(with: document)
+                if refreshed != editor { editor = refreshed }
+                if let active, !refreshed.openTabs.contains(active) {
+                    selection = refreshed.activeID
+                }
+            } catch {
+                self.error =
+                    "The workspace changed in another window. Your open edits are retained."
+            }
+        }
+    }
+
+    func leaveWorkspace() {
+        // A view or a completed operation may retain the old store after a switch. Its
+        // timer must never enqueue another write against the remaining windows' revision.
+        leftWorkspace = true
+        closing = true
+        if deletion?.chatSession != nil { deletion = nil }
+        saveTask?.cancel()
+        saveTask = nil
+        windows.unregister(self)
+    }
     var allowsLocalSpaces: Bool { !visualPreview && !InstallationCheck.enabled }
     func prepareForSpaceSwitch() async -> Bool {
         guard canEdit, !running, allowsLocalSpaces else { return false }
@@ -597,7 +731,8 @@ import UniformTypeIdentifiers
     }
 
     func persist() {
-        guard !loading, persistenceAvailable, hasUnsavedChanges, saveTask == nil, writing == nil
+        guard !leftWorkspace, !loading, persistenceAvailable, hasUnsavedChanges, saveTask == nil,
+            windows.writing == nil
         else { return }
         persistenceHealth = .pending
         // Start the timer on the first edit so continuous typing cannot postpone saving.
@@ -609,14 +744,17 @@ import UniformTypeIdentifiers
     }
 
     private func workspaceSaved() {
-        hasUnsavedChanges = false
-        failedSave = nil
-        persistenceHealth = .saved
+        for store in windows.stores {
+            store.hasUnsavedChanges = false
+            store.failedSave = nil
+            store.persistenceHealth = .saved
+        }
     }
 
     private func persistenceFailure(_ failure: Error) {
         lastFailure = DiagnosticFailure.classify(failure)
         if (failure as? WorkspaceError) == .conflict {
+            invalidateRemoteReview()
             persistenceAvailable = false
             persistenceHealth = .conflict
             failedSave = nil
@@ -643,8 +781,8 @@ import UniformTypeIdentifiers
         saveTask?.cancel()
         saveTask = nil
         while hasUnsavedChanges {
-            guard persistenceAvailable else { return false }
-            if let writing {
+            guard !leftWorkspace, persistenceAvailable else { return false }
+            if let writing = windows.writing {
                 guard await writing.value else { return false }
                 continue
             }
@@ -652,7 +790,7 @@ import UniformTypeIdentifiers
             let generation = syncGeneration
             persistenceHealth = .saving
             let task = Task { () -> Bool in
-                defer { writing = nil }
+                defer { windows.writing = nil }
                 do {
                     #if DEBUG
                         if visualPreview {
@@ -670,17 +808,23 @@ import UniformTypeIdentifiers
                     if generation != syncGeneration && (error as? WorkspaceError) != .conflict {
                         return true
                     }
-                    persistenceFailure(error)
+                    for store in windows.stores { store.persistenceFailure(error) }
                     return false
                 }
             }
-            writing = task
+            windows.writing = task
             guard await task.value else { return false }
         }
         return true
     }
     @discardableResult func checkpoint() async -> Bool {
-        guard !loading, checkpointNeeded else { return true }
+        guard !leftWorkspace, !loading, checkpointNeeded else { return true }
+        // The legacy checkpoint represents one window's tabs. Secondary views are session-only.
+        // A competing draft must never be overwritten by another window's tab-only save.
+        guard isPrimaryWindow || !editor.drafts.isEmpty else { return true }
+        guard !windows.peers(of: self).contains(where: { !$0.editor.drafts.isEmpty }) else {
+            return false
+        }
         // Keep the previous recovery file until all its edits are durable.
         guard !hasUnsavedChanges else { return false }
         guard checkpointAvailable else { return false }
@@ -763,6 +907,7 @@ import UniformTypeIdentifiers
         let requestIDs: [UUID]
         let generation: UUID
         let title: String
+        let chatSession: UUID?
         var actionTitle: String {
             if collectionID != nil { return "Delete collection" }
             return requestIDs.count == 1 ? "Delete request" : "Delete requests"
@@ -788,13 +933,24 @@ import UniformTypeIdentifiers
     }
     @Published var deletion: Deletion?
 
-    func deleteCollection(_ collection: RequestCollection) {
+    /// The native sheet is the only deletion authority. A chat handoff must not
+    /// silently discard a draft in either the originating window or a peer.
+    func hasEditedMembers(in collection: UUID) -> Bool {
+        let drafts = windows.stores.flatMap { $0.editor.drafts }
+        guard !drafts.isEmpty else { return false }
+        if drafts.contains(where: { $0.collectionID == collection }) { return true }
+        let ids = Set(drafts.map(\.id))
+        return workspace.requests.contains { $0.collectionID == collection && ids.contains($0.id) }
+    }
+
+    func deleteCollection(_ collection: RequestCollection, fromChat: Bool = false) {
         guard canEdit, let current = workspace.collections.first(where: { $0.id == collection.id })
         else { return }
         let ids = workspace.requests.filter { $0.collectionID == current.id }.map(\.id)
         deletion = Deletion(
             collectionID: current.id, requestIDs: ids, generation: syncGeneration,
-            title: "Delete “\(current.name)”?")
+            title: "Delete “\(current.name)”?",
+            chatSession: fromChat ? AgentSettings.shared.session : nil)
     }
 
     func confirmDeletion(_ item: Deletion) {
@@ -803,6 +959,18 @@ import UniformTypeIdentifiers
         guard item.generation == syncGeneration else {
             error = "The selection changed. Review it before deleting."
             return
+        }
+        if let session = item.chatSession {
+            guard session == AgentSettings.shared.session, persistenceAvailable, failedSave == nil,
+                !leftWorkspace, localSpaces == nil || localSpaces?.store === self,
+                !running, let id = item.collectionID,
+                workspace.collections.contains(where: { $0.id == id }), !hasEditedMembers(in: id),
+                workspace.requests.filter({ $0.collectionID == id }).map(\.id) == item.requestIDs
+            else {
+                error =
+                    "The review is out of date. Check the collection and any unsaved edits first."
+                return
+            }
         }
         attempt {
             if let collectionID = item.collectionID {
@@ -863,7 +1031,8 @@ import UniformTypeIdentifiers
         deletion = Deletion(
             collectionID: nil, requestIDs: ids, generation: syncGeneration,
             title: requests.count == 1
-                ? "Delete “\(requests[0].name)”?" : "Delete \(requests.count) requests?")
+                ? "Delete “\(requests[0].name)”?" : "Delete \(requests.count) requests?",
+            chatSession: nil)
     }
 
     private func applyRequestBatch(
@@ -1086,6 +1255,10 @@ import UniformTypeIdentifiers
     }
 
     private func send(retry: TLSRetryTarget?) {
+        guard !agentChat.usingWorkbenchSession else {
+            error = "Wait for the reviewed request to finish using the Workbench session."
+            return
+        }
         guard canEdit, !running, composingDescription == nil,
             var draft = selected
         else { return }
@@ -1155,7 +1328,8 @@ import UniformTypeIdentifiers
                         draft, variables: WorkflowEngine.variables(in: environment), budget: budget,
                         profiles: profiles, secrets: secrets, tlsProfiles: tlsProfiles,
                         definitions: definitions, fileTLS: try retry?.configuration(),
-                        cookieJar: cookieJar, followRedirects: followSameOriginRedirects
+                        cookieJar: cookieJar, followRedirects: followSameOriginRedirects,
+                        recordEvidence: true
                     ).exchange
                 }
                 try Task.checkCancellation()
@@ -1210,6 +1384,7 @@ import UniformTypeIdentifiers
             response = exchange
             responseIDs[exchange.requestID] = exchange.id
         }
+        agentChat.recordNative(exchange, revision: syncGeneration)
         workspace.history.insert(exchange, at: 0)
         trimSessionHistory()
     }
@@ -1245,9 +1420,12 @@ import UniformTypeIdentifiers
         Task {
             do {
                 try await historyArchive.clear()
-                responseIDs.removeAll()
-                workspace.history = []
-                inspectedHistoryID = nil
+                for store in windows.stores {
+                    store.responseIDs.removeAll()
+                    store.workspace.history = []
+                    store.inspectedHistoryID = nil
+                    store.invalidateRemoteReview()
+                }
                 historyStatus =
                     responseSettings.recordSnapshots
                     ? "Durable snapshots enabled" : "Durable snapshots disabled"
@@ -1364,9 +1542,12 @@ import UniformTypeIdentifiers
     // Rotating a Keychain value can leave workspace metadata unchanged. Keep the
     // historical exchange, but never restore it as a response under new credentials.
     func invalidateSecretContext() {
-        secretRevision = UUID()
-        responseIDs.removeAll()
-        response = nil
+        for store in windows.stores {
+            store.secretRevision = UUID()
+            store.invalidateRemoteReview()
+            store.responseIDs.removeAll()
+            store.response = nil
+        }
     }
     func setNamedSecret(name: String, value: String, replacing id: UUID? = nil) {
         guard canEdit, persistenceAvailable else { return }
@@ -1488,6 +1669,7 @@ import UniformTypeIdentifiers
                         preview: plan.preview, finish: finish)
                 }
                 guard approved else { return }
+                invalidateTransferReviews()
                 let merged = try await persistence.applyImport(plan, current: workspace)
                 applyingWorkspace = true
                 workspace = merged
@@ -1497,8 +1679,7 @@ import UniformTypeIdentifiers
                 self.error =
                     "Import failed without applying incoming changes. \(error.localizedDescription)"
                 if (error as? WorkspaceError) == .conflict {
-                    persistenceAvailable = false
-                    persistenceHealth = .conflict
+                    for store in windows.stores { store.persistenceFailure(error) }
                 }
             }
         }
@@ -1579,6 +1760,9 @@ import UniformTypeIdentifiers
             workspaceSaved()
             return true
         } catch {
+            if (error as? WorkspaceError) == .conflict {
+                for store in windows.stores { store.persistenceFailure(error) }
+            }
             self.error = error.localizedDescription
             return false
         }
@@ -1681,6 +1865,7 @@ import UniformTypeIdentifiers
                     try await localSpaces.applyImportInNewSpace(plan, name: name)
                     return
                 }
+                invalidateTransferReviews()
                 let updated = try await persistence.applyForeignImport(plan, current: workspace)
                 applyingWorkspace = true
                 workspace = updated
@@ -1692,8 +1877,7 @@ import UniformTypeIdentifiers
             } catch {
                 self.error = "Foreign import did not complete. \(error.localizedDescription)"
                 if (error as? WorkspaceError) == .conflict {
-                    persistenceAvailable = false
-                    persistenceHealth = .conflict
+                    for store in windows.stores { store.persistenceFailure(error) }
                 }
             }
         }
@@ -1718,8 +1902,7 @@ import UniformTypeIdentifiers
         } catch {
             self.error = "Request import did not complete. \(error.localizedDescription)"
             if (error as? WorkspaceError) == .conflict {
-                persistenceAvailable = false
-                persistenceHealth = .conflict
+                for store in windows.stores { store.persistenceFailure(error) }
             }
             return false
         }
@@ -1767,6 +1950,7 @@ import UniformTypeIdentifiers
                 let previous = directory.appendingPathComponent(
                     "backups/before-restore-\(UUID().uuidString).rillbackup")
                 restoreAttempted = true
+                invalidateTransferReviews()
                 let restored = try await persistence.restore(
                     contents, retainingPreviousAt: previous, editor: editor)
                 responseIDs.removeAll()
@@ -1788,17 +1972,21 @@ import UniformTypeIdentifiers
                     workspace = recovered
                     if await saveWorkspaceNow() { _ = await checkpoint() }
                 } catch {
-                    persistenceAvailable = false
-                    checkpointAvailable = false
-                    checkpointFailed = true
+                    for store in windows.stores {
+                        store.persistenceAvailable = false
+                        store.checkpointAvailable = false
+                        store.checkpointFailed = true
+                    }
                     self.error =
                         "Workspace restored, but session recovery could not be updated. The prior checkpoint and pre-restore backup are preserved."
                 }
             } catch {
                 if restoreAttempted {
-                    persistenceAvailable = false
-                    checkpointAvailable = false
-                    persistenceHealth = .failed
+                    for store in windows.stores {
+                        store.persistenceAvailable = false
+                        store.checkpointAvailable = false
+                        store.persistenceHealth = .failed
+                    }
                 }
                 self.error =
                     "Restore did not complete. Original or pre-restore data is retained. Reopen Rill before retrying if saving is paused. \(error.localizedDescription)"

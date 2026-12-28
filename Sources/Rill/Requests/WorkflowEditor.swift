@@ -96,6 +96,7 @@ struct WorkflowEditor: View {
             ForEach(Array(assertions.enumerated()), id: \.element.id) { index, rule in
                 assertionRow(index, kind: rule.kind, width: width)
             }
+            VerifyResponseButton(request: $request)
             if assertions.contains(where: { $0.kind == .jsonEquals }) { jsonHint }
         }
         .rillControlProbe("workflow.assertions")
@@ -120,6 +121,9 @@ struct WorkflowEditor: View {
             }
             ForEach(Array(captures.enumerated()), id: \.element.id) { index, rule in
                 extractionRow(index, kind: rule.kind, width: width)
+            }
+            if store.response?.requestID == request.id {
+                VerifyCaptureButton(request: $request)
             }
             if captures.contains(where: { $0.kind == .json }) { jsonHint }
             if !captures.isEmpty {
@@ -372,7 +376,7 @@ struct WorkflowEditor: View {
     }
 }
 
-private extension AssertionKind {
+extension AssertionKind {
     var optionTitle: String {
         switch self {
         case .status: "Status"

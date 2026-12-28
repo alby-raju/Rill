@@ -122,3 +122,61 @@ public enum LoadRunner {
         }
     }
 }
+
+/// Retain only a matched sample summary within the current runner window.
+/// A revision change or dynamic destination makes the comparison unavailable.
+public struct LoadObservation: Sendable {
+    private let requestID: UUID
+    private let method: HTTPMethod
+    private let revision: UUID
+    private let environmentID: UUID?
+    private let configuration: LoadConfiguration
+    private let fixedTarget: Bool
+    private let statuses: [Int: Int]
+    private let median: Double?
+
+    public init(
+        _ report: LoadReport, request: RequestDraft, revision: UUID, environmentID: UUID?,
+        configuration: LoadConfiguration
+    ) {
+        requestID = request.id
+        method = request.method
+        self.revision = revision
+        self.environmentID = environmentID
+        self.configuration = configuration
+        fixedTarget =
+            !request.url.contains("{{") && request.preHook?.enabled != true
+            && (request.pathParameters ?? []).allSatisfy { !$0.enabled }
+        var counts: [Int: Int] = [:]
+        for sample in report.samples {
+            if let status = sample.status { counts[status, default: 0] += 1 }
+        }
+        statuses = counts
+        median =
+            report.samples.count == configuration.count
+                && report.samples.allSatisfy {
+                    $0.state == .passed && $0.status != nil && $0.duration.isFinite
+                        && $0.duration >= 0
+                } ? report.percentile(0.5) : nil
+    }
+
+    public func comparison(with previous: Self) -> String {
+        guard requestID == previous.requestID, environmentID == previous.environmentID,
+            method == previous.method, revision == previous.revision
+        else { return "Comparison unavailable. Target, environment or workspace revision changed." }
+        guard fixedTarget && previous.fixedTarget else {
+            return "Comparison unavailable. The execution destination may vary."
+        }
+        guard configuration.count == previous.configuration.count,
+            configuration.concurrency == previous.configuration.concurrency,
+            configuration.rampMilliseconds == previous.configuration.rampMilliseconds
+        else { return "Comparison unavailable. Sample count, concurrency or ramp changed." }
+        guard let median, let prior = previous.median, statuses == previous.statuses else {
+            return "Comparison unavailable. Outcomes differ or the sample is incomplete."
+        }
+        return String(
+            format:
+                "Matched samples · median %.1f ms previously, %.1f ms now. Two runs cannot establish a trend.",
+            prior * 1_000, median * 1_000)
+    }
+}

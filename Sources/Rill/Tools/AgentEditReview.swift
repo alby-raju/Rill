@@ -1,4 +1,5 @@
 import RillCore
+import RillIntelligence
 import SwiftUI
 
 /// Local, revision-bound request snapshot. Never send this snapshot to the provider.
@@ -6,12 +7,14 @@ import SwiftUI
 struct AgentEditTarget {
     private let owner: ObjectIdentifier
     private let generation: UUID
+    private let secrets: UUID
     private let selection: UUID?
     let original: RequestDraft?
 
     init(_ store: WorkbenchStore, request: RequestDraft? = nil) {
         owner = ObjectIdentifier(store)
         generation = store.syncGeneration
+        secrets = store.secretRevision
         selection = store.selection
         original = request ?? store.selected
     }
@@ -19,6 +22,7 @@ struct AgentEditTarget {
     func checkUnchanged(in store: WorkbenchStore) throws {
         guard let original else { throw AgentMessageInput.Failure.current }
         guard owner == ObjectIdentifier(store), generation == store.syncGeneration,
+            secrets == store.secretRevision,
             store.localSpaces == nil || store.localSpaces?.store === store,
             store.canEdit, store.selection == selection,
             !store.editor.drafts.contains(where: { $0.id == original.id }),
@@ -77,6 +81,7 @@ extension WorkbenchStore {
 @MainActor final class AgentEditReview: ObservableObject {
     fileprivate let target: AgentEditTarget
     fileprivate let edit: AgentDraftEdit
+    var field: TaskContext.EditField { TaskContext.EditField(edit) }
     fileprivate let profiles: [TLSProfile]
     fileprivate let choices: [TLSProfile]?
     private let duplicateTitles: Set<String>

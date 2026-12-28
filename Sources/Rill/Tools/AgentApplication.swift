@@ -1,5 +1,6 @@
 import Foundation
 import RillCore
+import RillIntelligence
 
 /// A local, single-use review. Only the static catalog and the allowlisted settings summary
 /// can be sent to a provider. The detail belongs to the review UI, never the transcript.
@@ -12,13 +13,29 @@ struct AgentApplication {
     let title: String
     let detail: String
     let button: String
+    var impact: ImpactChange? { plan.impact }
+    typealias Subject = AgentWorkspaceContext.Target
+    let subject: Subject?
     let createsRequest: Bool
+    let createsCollection: Bool
     var createsWorkspace: Bool {
         if case .workspace = plan.operation { return true }
         return false
     }
+    var requiresNativeConfirmation: Bool {
+        if case .reviewDeletion = plan.operation { return true }
+        return false
+    }
     private let snapshot: Snapshot
     private let plan: Plan
+
+    struct Clarification: LocalizedError {
+        let question: String
+        var errorDescription: String? { question }
+    }
+
+    static let collectionQuestion =
+        "Which collection do you mean? Give its full, unique name or open its tab and refer to the current collection."
 
     private enum Failure: String, LocalizedError {
         case input = "Specify one supported action and the exact names you want to use."
@@ -68,24 +85,29 @@ struct AgentApplication {
         enum Operation {
             case apply(String, @MainActor (WorkbenchStore) throws -> Void)
             case workspace(String)
+            case reviewDeletion(UUID)
         }
 
         let title: String
         let detail: String
         let button: String
         let operation: Operation
+        let impact: ImpactChange?
 
         init(
             _ title: String, _ detail: String, button: String = "Apply change",
-            receipt: String, perform: @escaping @MainActor (WorkbenchStore) throws -> Void
+            receipt: String, impact: ImpactChange? = nil,
+            perform: @escaping @MainActor (WorkbenchStore) throws -> Void
         ) {
             self.title = title
             self.detail = detail
             self.button = button
+            self.impact = impact
             operation = .apply(receipt, perform)
         }
 
         init(workspace name: String) {
+            impact = nil
             title = "Create local workspace"
             detail = """
                 \(name)
@@ -93,6 +115,18 @@ struct AgentApplication {
                 """
             button = "Create and switch"
             operation = .workspace(name)
+        }
+
+        init(reviewingDeletion group: RequestCollection, members: Int) {
+            impact = nil
+            title = "Review collection deletion"
+            let count = members == 1 ? "1 request" : "\(members) requests"
+            detail = """
+                “\(RunConsole.label(group.name))” contains \(count).
+                You can delete this collection in Workbench. You’ll have a chance to confirm or cancel there. Nothing has been deleted.
+                """
+            button = "Review in Workbench…"
+            operation = .reviewDeletion(group.id)
         }
     }
 
@@ -102,19 +136,39 @@ struct AgentApplication {
     init(_ call: AgentToolCall, in store: WorkbenchStore, address: AgentTarget? = nil) throws {
         try Self.checkAvailability(store)
         guard address == nil || call.tool == "createRequest" else { throw Failure.input }
-        let proposed = try Self.propose(call, in: store, address: address)
-        self.init(proposed, in: store, createsRequest: call.tool == "createRequest")
+        let subject: Subject?
+        do {
+            subject = try Self.resolveSubject(
+                call, in: store,
+                previous: call.reference == .previous
+                    ? store.agentChat.focusedTarget(in: store)?.item : nil)
+            if call.tool == "reviewDeleteCollection", subject == nil { throw Failure.missing }
+        } catch  where call.tool == "reviewDeleteCollection" {
+            throw Clarification(question: Self.collectionQuestion)
+        }
+        let proposed = try Self.propose(call, in: store, address: address, subject: subject)
+        self.init(
+            proposed, in: store,
+            createsRequest: ["createRequest", "duplicateRequest"].contains(call.tool),
+            createsCollection: call.tool == "createCollection", subject: subject)
     }
 
     /// The title comes directly from local user input, never an inferred provider response.
     init(creating kind: Creation, named name: String, in store: WorkbenchStore) throws {
         try Self.checkAvailability(store)
-        try self.init(Self.creation(kind, named: name, in: store), in: store)
+        try self.init(
+            Self.creation(kind, named: name, in: store), in: store,
+            createsCollection: kind == .collection)
     }
 
-    private init(_ proposed: Plan, in store: WorkbenchStore, createsRequest: Bool = false) {
+    private init(
+        _ proposed: Plan, in store: WorkbenchStore, createsRequest: Bool = false,
+        createsCollection: Bool = false, subject: Subject? = nil
+    ) {
+        self.subject = subject
         snapshot = Snapshot(store)
         self.createsRequest = createsRequest
+        self.createsCollection = createsCollection
         plan = proposed
         title = proposed.title
         detail = proposed.detail
@@ -136,10 +190,23 @@ struct AgentApplication {
     }
 
     func apply(in store: WorkbenchStore) throws -> String {
-        guard case .apply(let receipt, let perform) = plan.operation else { throw Failure.input }
-        try consume(in: store)
-        try perform(store)
-        return receipt
+        switch plan.operation {
+        case .apply(let receipt, let perform):
+            try consume(in: store)
+            try perform(store)
+            return receipt
+        case .reviewDeletion(let id):
+            try consume(in: store)
+            guard store.persistenceAvailable, store.failedSave == nil else { throw Failure.saving }
+            guard store.deletion == nil,
+                let group = store.workspace.collections.first(where: { $0.id == id })
+            else { throw AgentMessageInput.Failure.changed }
+            guard !store.hasEditedMembers(in: id) else { throw EditingError.unsavedChanges }
+            store.deleteCollection(group, fromChat: true)
+            guard store.deletion?.collectionID == id else { throw Failure.busy }
+            return "Opened the Workbench confirmation. No deletion was performed by chat."
+        case .workspace: throw Failure.input
+        }
     }
 
     /// A successful space switch resets this chat. Never return a receipt to the new workspace.
@@ -173,7 +240,7 @@ struct AgentApplication {
             _ id: String, _ title: String, _ detail: String,
             open: @escaping @MainActor (WorkbenchStore) throws -> Void
         ) {
-            capability = AgentCapability(id, detail)
+            capability = AgentCapability(id, detail, effect: .navigate)
             self.title = title
             self.open = open
         }
@@ -181,12 +248,9 @@ struct AgentApplication {
 
     private static let destinations: [Destination] = {
         var result = WorkspaceTool.groups.flatMap(\.tools).map { tool in
-            let suffix = tool.title.split(separator: " ").map {
-                $0.prefix(1).uppercased() + $0.dropFirst()
-            }.joined()
-            return Destination("open" + suffix, tool.title, tool.detail) { store in
+            return Destination(tool.id, tool.title, "Open the " + tool.title + " panel.") { store in
                 guard tool.isAvailable(in: store) else { throw Failure.request }
-                if tool.title != "Ask Rill" { store.closeAgentChat() }
+                if tool.id != "openAskRill" { store.closeAgentChat() }
                 tool.open(store)
             }
         }
@@ -259,34 +323,52 @@ struct AgentApplication {
         return result
     }()
 
-    static var capabilities: [AgentCapability] {
+    static let capabilities: [AgentCapability] =
         destinations.map(\.capability) + [
-            .init("listTLSProfiles", "List TLS profile titles."),
-            .init("listAuthProfiles", "List authentication profile titles."),
-            .init("listMockProjects", "List mock projects."),
-            .init("listDefinitions", "List API definitions."),
+            .init("listTLSProfiles", "List TLS profile titles.", effect: .inspect),
+            .init("listAuthProfiles", "List authentication profile titles.", effect: .inspect),
+            .init("listMockProjects", "List mock projects.", effect: .inspect),
+            .init("listDefinitions", "List API definitions.", effect: .inspect),
             .init(
                 "createMockProject", "Value new mock project name. No listener starts.",
                 arguments: .value),
             .init(
                 "createRequest",
                 "Create a GET draft. Value new request name, target optional collection title. Rill supplies any pasted URL.",
-                arguments: .targetAndValue),
+                arguments: .targetAndValue, referenceKind: .collection, draftSource: .blank),
             .init(
-                "setTimeout", "Target request, value whole seconds from 1 to 300.",
-                arguments: .targetAndValue),
+                "setTimeout", "Change a request timeout. Value 1 to 300 whole seconds.",
+                arguments: .targetAndValue, referenceKind: .request, valueFormat: .integer,
+                integerUnit: .seconds),
             .init(
-                "setExpectedStatus", "Target request, value expected HTTP status code.",
-                arguments: .targetAndValue),
-            .init("inspectWorkspace", "Workspace counts and active environment."),
-            .init("inspectSettings", "Current app settings."),
-            .init("listCollections", "List local collection names."),
-            .init("listRequests", "List requests, optional target collection.", arguments: .target),
-            .init("listEnvironments", "List local environment names."),
-            .init("inspectEnvironment", "Target environment, counts only.", arguments: .target),
+                "setExpectedStatus",
+                "Set the expected HTTP status check on a request. Value numeric code.",
+                arguments: .targetAndValue, referenceKind: .request, valueFormat: .integer),
+            .init("inspectWorkspace", "Workspace counts and active environment.", effect: .inspect),
             .init(
-                "inspectCollection", "Target collection, count and membership.", arguments: .target),
-            .init("inspectRequest", "Target request, configuration summary.", arguments: .target),
+                "inspectSettings", "Rill app preferences, layout and editor defaults.",
+                effect: .inspect),
+            .init(
+                "listCollections",
+                "Discover saved collections, their names, how many exist and their sizes.",
+                effect: .inspect),
+            .init(
+                "listRequests", "List saved API requests and methods. Optional collection target.",
+                arguments: .target,
+                effect: .inspect, referenceKind: .collection),
+            .init("listEnvironments", "List local environment names.", effect: .inspect),
+            .init(
+                "inspectEnvironment", "Target environment, counts only.", arguments: .target,
+                effect: .inspect),
+            .init(
+                "inspectCollection",
+                "Read the APIs inside one collection, including its request names, methods and count.",
+                arguments: .target,
+                effect: .inspect, referenceKind: .collection),
+            .init(
+                "inspectRequest", "Read one request's current settings and checks.",
+                arguments: .target,
+                effect: .inspect, referenceKind: .request),
             .init("setAppearance", "Value light, dark or system.", arguments: .value),
             .init(
                 "setRequestLayout",
@@ -295,7 +377,9 @@ struct AgentApplication {
             .init(
                 "setFollowRedirects", "Same-origin redirects, value on or off.", arguments: .value),
             .init("setEditorWrap", "Line wrapping, value on or off.", arguments: .value),
-            .init("setEditorFontSize", "Value 10 to 26 points.", arguments: .value),
+            .init(
+                "setEditorFontSize", "Value 10 to 26 points.", arguments: .value,
+                valueFormat: .integer),
             .init("selectEnvironment", "Target exact environment name.", arguments: .target),
             .init("clearEnvironment", "Deselect the active environment."),
             .init(
@@ -308,23 +392,38 @@ struct AgentApplication {
                 arguments: .value),
             .init("createEnvironment", "Value new local environment name.", arguments: .value),
             .init(
-                "renameCollection", "Target collection, value new name.", arguments: .targetAndValue
-            ),
+                "renameCollection", "Target collection, value new name.",
+                arguments: .targetAndValue, referenceKind: .collection),
+            .init(
+                "reviewDeleteCollection",
+                "Review removal of a saved collection in Workbench. Only a separate native confirmation can delete it.",
+                arguments: .target, effect: .change, referenceKind: .collection,
+                confirmationPurpose: "delete a collection"),
             .init(
                 "renameEnvironment", "Target environment, value new name.",
                 arguments: .targetAndValue),
-            .init("renameRequest", "Target request, value new name.", arguments: .targetAndValue),
-            .init("openCollection", "Target exact collection name.", arguments: .target),
-            .init("openRequest", "Target exact request name.", arguments: .target),
-            .init("duplicateRequest", "Target exact request name.", arguments: .target),
             .init(
-                "moveRequest", "Target request, value destination collection.",
-                arguments: .targetAndValue),
+                "renameRequest", "Rename a request. Value new name.", arguments: .targetAndValue,
+                referenceKind: .request),
+            .init(
+                "openCollection", "Navigate to a saved collection tab by title or reference.",
+                arguments: .target,
+                effect: .navigate, referenceKind: .collection),
+            .init(
+                "openRequest", "Navigate to a saved request tab by title or reference.",
+                arguments: .target, effect: .navigate,
+                referenceKind: .request),
+            .init(
+                "duplicateRequest", "Copy a saved request into the same collection.",
+                arguments: .target,
+                referenceKind: .request, draftSource: .copy),
+            .init(
+                "moveRequest", "Move a saved request. Value destination collection.",
+                arguments: .targetAndValue, referenceKind: .request),
             .init(
                 "setAuthProfile", "Target HTTPS request, value existing auth profile name.",
-                arguments: .targetAndValue),
+                arguments: .targetAndValue, referenceKind: .request),
         ]
-    }
 
     static func summary(in store: WorkbenchStore) -> String {
         let defaults = RillPreview.preferences
@@ -347,7 +446,7 @@ struct AgentApplication {
 
     /// Labels from the provider must be literal user choices. Never normalize a partial or
     /// ambiguous title into a match, or substitute the open request for a missing target.
-    private static func index<T>(_ name: String, in items: [T], by title: KeyPath<T, String>) throws
+    static func index<T>(_ name: String, in items: [T], by title: KeyPath<T, String>) throws
         -> Int
     {
         guard !name.isEmpty, RunConsole.label(name, limit: 128) == name else { throw Failure.input }
@@ -399,35 +498,63 @@ struct AgentApplication {
         }
     }
 
-    private static func inspect(_ title: String, _ detail: String) -> Plan {
-        Plan(title, detail, button: "Done", receipt: "Reviewed the local summary.") { _ in }
-    }
-
-    private static func inventory(_ names: [String]) -> String {
-        guard !names.isEmpty else { return "No items yet." }
-        var rows = names.prefix(8).map { RunConsole.label($0, limit: 48) }
-        if names.count > rows.count { rows.append("And \(names.count - rows.count) more.") }
-        return rows.joined(separator: "\n")
-    }
-
     private static func change(
-        _ title: String, _ detail: String, _ receipt: String,
+        _ title: String, _ detail: String, _ receipt: String, impact: ImpactChange? = nil,
         perform: @escaping @MainActor (WorkbenchStore) throws -> Void
     ) -> Plan {
-        Plan(title, detail, receipt: receipt) { store in
+        Plan(title, detail, receipt: receipt, impact: impact) { store in
             guard store.persistenceAvailable, store.failedSave == nil else { throw Failure.saving }
             try perform(store)
         }
     }
 
+    /// Resolve an explicit role to an ID in this window. A missing, stale or wrong-kind
+    /// reference never falls through to a title lookup or a different selected item.
+    static func resolveSubject(
+        _ call: AgentToolCall, in store: WorkbenchStore, previous: Subject?
+    ) throws -> Subject? {
+        guard let kind = capabilities.first(where: { $0.id == call.tool })?.referenceKind else {
+            guard call.reference == nil else { throw Failure.input }
+            return nil
+        }
+        if let reference = call.reference {
+            let item: Subject?
+            switch reference {
+            case .current:
+                item =
+                    store.selected.map { Subject.request($0.id) }
+                    ?? store.editor.collectionTab(store.selection, in: store.workspace).map {
+                        .collection($0.id)
+                    }
+            case .previous:
+                item = previous
+            }
+            guard let item, item.kind == kind else { throw AgentMessageInput.Failure.changed }
+            return item
+        }
+        guard !call.target.isEmpty else { return nil }
+        switch AgentWorkspaceContext.resolve(call, kind: kind, in: store.workspace) {
+        case .invalid: throw Failure.input
+        case .missing: throw Failure.missing
+        case .ambiguous: throw Failure.ambiguous
+        case .unique(let target): return target
+        }
+    }
+
     private static func propose(
-        _ call: AgentToolCall, in store: WorkbenchStore, address: AgentTarget?
+        _ call: AgentToolCall, in store: WorkbenchStore, address: AgentTarget?, subject: Subject?
     ) throws -> Plan {
         let target = call.target
         let value = call.value
         let workspace = store.workspace
         let collections = workspace.collections
         let requests = workspace.requests
+        func scopedCollection() throws -> RequestCollection {
+            guard case .collection(let id) = subject,
+                let group = collections.first(where: { $0.id == id })
+            else { throw Failure.missing }
+            return group
+        }
         let environments = workspace.environments
 
         if let destination = destinations.first(where: { $0.capability.id == call.tool }) {
@@ -439,16 +566,6 @@ struct AgentApplication {
             )
         }
         switch call.tool {
-        case "listTLSProfiles":
-            return inspect("TLS profiles", inventory((workspace.tlsProfiles ?? []).map(\.name)))
-        case "listAuthProfiles":
-            return inspect(
-                "Authentication profiles", inventory((workspace.authProfiles ?? []).map(\.name)))
-        case "listMockProjects":
-            return inspect("Local mocks", inventory((workspace.mockProjects ?? []).map(\.name)))
-        case "listDefinitions":
-            return inspect(
-                "API definitions", inventory((workspace.apiDefinitions ?? []).map(\.title)))
         case "createMockProject":
             let name = try label(call)
             var projects = workspace.mockProjects ?? []
@@ -468,7 +585,7 @@ struct AgentApplication {
         case "createRequest":
             let name = try label(call)
             let parent =
-                try target.isEmpty ? nil : collections[index(target, in: collections, by: \.name)]
+                try target.isEmpty ? nil : scopedCollection()
             guard
                 !requests.contains(where: {
                     $0.collectionID == parent?.id
@@ -493,41 +610,24 @@ struct AgentApplication {
             ) {
                 try $0.addRequest(draft)
             }
-        case "inspectWorkspace" where target.isEmpty && value.isEmpty:
-            let active =
-                environments.first { $0.id == workspace.selectedEnvironmentID }
-                .map { RunConsole.label($0.name) } ?? "None"
-            return inspect(
-                "Workspace",
-                """
-                \(collections.count) collections · \(requests.count) requests
-                \(environments.count) environments · \(workspace.mockProjects?.count ?? 0) mock projects
-                Active environment · \(active)
-                """)
-        case "inspectSettings" where target.isEmpty && value.isEmpty:
-            return inspect("Settings", summary(in: store))
-        case "listCollections" where target.isEmpty && value.isEmpty:
-            return inspect("Collections (\(collections.count))", inventory(collections.map(\.name)))
-        case "listEnvironments" where target.isEmpty && value.isEmpty:
-            return inspect(
-                "Environments (\(environments.count))", inventory(environments.map(\.name)))
-        case "listRequests", "inspectCollection", "openCollection":
+        case "reviewDeleteCollection":
+            let group = try scopedCollection()
+            guard !group.name.isEmpty, RunConsole.label(group.name, limit: 128) == group.name
+            else { throw Clarification(question: collectionQuestion) }
+            guard store.deletion == nil else { throw Failure.busy }
+            guard !store.hasEditedMembers(in: group.id) else { throw EditingError.unsavedChanges }
+            return Plan(
+                reviewingDeletion: group, members: requests.count { $0.collectionID == group.id })
+        case "openCollection":
             guard value.isEmpty else { throw Failure.input }
-            if call.tool == "listRequests", target.isEmpty {
-                return inspect("Requests (\(requests.count))", inventory(requests.map(\.name)))
+            let group = try scopedCollection()
+            return Plan(
+                "Open collection", group.name, button: "Open", receipt: "Opened the collection."
+            ) { store in
+                store.selection = try store.editor.openCollection(group.id, in: store.workspace)
+                store.focusedCollectionID = group.id
+                store.closeAgentChat()
             }
-            let group = collections[try index(target, in: collections, by: \.name)]
-            if call.tool == "openCollection" {
-                return Plan(
-                    "Open collection", group.name, button: "Open", receipt: "Opened the collection."
-                ) { store in
-                    store.selection = try store.editor.openCollection(group.id, in: store.workspace)
-                    store.focusedCollectionID = group.id
-                    store.closeAgentChat()
-                }
-            }
-            let members = requests.filter { $0.collectionID == group.id }
-            return inspect("\(group.name) (\(members.count))", inventory(members.map(\.name)))
         case "setAppearance", "setRequestLayout", "setFollowRedirects", "setEditorWrap",
             "setEditorFontSize":
             guard target.isEmpty else { throw Failure.input }
@@ -569,21 +669,13 @@ struct AgentApplication {
             return change(
                 "Change active environment",
                 "\(old) → \(next)\nFuture requests may use different servers and credentials.",
-                "Updated the active environment."
+                "Updated the active environment.", impact: .environment(id)
             ) {
                 $0.workspace.selectedEnvironmentID = id
             }
-        case "inspectEnvironment", "renameEnvironment":
+        case "renameEnvironment":
             let position = try index(target, in: environments, by: \.name)
             let item = environments[position]
-            if call.tool == "inspectEnvironment" {
-                guard value.isEmpty else { throw Failure.input }
-                let active = workspace.selectedEnvironmentID == item.id ? "Active" : "Inactive"
-                return inspect(
-                    "Environment",
-                    "\(item.name) · \(active)\n\(item.variables.count) variables · \(item.variables.filter(\.enabled).count) enabled"
-                )
-            }
             let name = try label(call)
             guard item.name != name else { throw Failure.unchanged }
             guard
@@ -597,7 +689,7 @@ struct AgentApplication {
                 $0.workspace.environments[position].name = name
             }
         case "renameCollection":
-            var group = collections[try index(target, in: collections, by: \.name)]
+            var group = try scopedCollection()
             let name = try label(call)
             guard group.name != name else { throw Failure.unchanged }
             guard
@@ -610,9 +702,10 @@ struct AgentApplication {
             return change("Rename collection", "\(previous) → \(name)", "Renamed the collection.") {
                 try $0.saveCollection(.init(creating: false, collection: group))
             }
-        case "inspectRequest", "openRequest", "renameRequest", "duplicateRequest", "moveRequest",
+        case "openRequest", "renameRequest", "duplicateRequest", "moveRequest",
             "setAuthProfile", "setTimeout", "setExpectedStatus":
-            return try requestAction(call, in: store)
+            guard case .request(let id) = subject else { throw Failure.input }
+            return try requestAction(call, requestID: id, in: store)
         default: throw Failure.input
         }
     }
@@ -679,11 +772,15 @@ struct AgentApplication {
         }
     }
 
-    private static func requestAction(_ call: AgentToolCall, in store: WorkbenchStore) throws
+    private static func requestAction(
+        _ call: AgentToolCall, requestID: UUID, in store: WorkbenchStore
+    ) throws
         -> Plan
     {
         let requests = store.workspace.requests
-        let position = try index(call.target, in: requests, by: \.name)
+        guard let position = requests.firstIndex(where: { $0.id == requestID }) else {
+            throw Failure.missing
+        }
         let request = requests[position]
         let id = request.id
         let collections = store.workspace.collections
@@ -703,18 +800,6 @@ struct AgentApplication {
             throw AgentMessageInput.Failure.changed
         }
         switch call.tool {
-        case "inspectRequest":
-            guard call.value.isEmpty else { throw Failure.input }
-            let auth = request.authProfileID != nil ? "Saved profile" : request.auth.rawValue
-            let body = request.bodyMode?.rawValue ?? (request.body.isEmpty ? "None" : "Raw text")
-            return inspect(
-                "Request configuration",
-                """
-                \(title)
-                \(request.headers.filter(\.enabled).count) enabled headers · \(request.parameters.filter(\.enabled).count) enabled parameters
-                Body · \(body)
-                Authentication · \(auth)
-                """)
         case "setTimeout", "setExpectedStatus":
             guard call.valueIsGrounded, let number = Int(call.value) else { throw Failure.input }
             if call.tool == "setTimeout" {
@@ -763,7 +848,7 @@ struct AgentApplication {
             return change(
                 "Move request",
                 "\(title) → \(destination.name)\nThis changes which collection runs the request.",
-                "Moved the request."
+                "Moved the request.", impact: .transfer([id], to: destination.id)
             ) {
                 try $0.transferRequest(id, to: destination.id, copy: false)
             }

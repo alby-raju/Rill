@@ -5,7 +5,7 @@ struct ChatIllustration: View {
     @SwiftUI.Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        Canvas { context, size in
+        RillMotionCanvas(period: 7) { context, size, phase in
             let scale = min(size.width / 380, size.height / 190)
             context.translateBy(
                 x: (size.width - 380 * scale) / 2, y: (size.height - 190 * scale) / 2)
@@ -54,10 +54,15 @@ struct ChatIllustration: View {
                         Gradient(colors: [tint.opacity(dark ? 0.31 : 0.24), tint.opacity(0.05)]),
                         startPoint: point(0, 1), endPoint: point(0, 0)))
             }
-            cloud(x: 14, y: 101, width: 154, height: 41, tint: accent)
-            cloud(x: 215, y: 118, width: 146, height: 37, tint: dark ? cream : coral)
-            cloud(x: 236, y: 150, width: 136, height: 47, tint: accent)
+            let drift = sin(phase)
+            cloud(x: 14 + 11 * drift, y: 101, width: 154, height: 41, tint: accent)
+            cloud(x: 215 - 8 * drift, y: 118, width: 146, height: 37, tint: dark ? cream : coral)
+            cloud(x: 236 + 6 * drift, y: 150, width: 136, height: 47, tint: accent)
 
+            let horizon = context.transform
+            context.translateBy(x: 186 + 7 * drift, y: 106 - 7 * sin(phase * 2))
+            context.rotate(by: .degrees(3 * cos(phase * 2)))
+            context.translateBy(x: -186, y: -106)
             var trail = Path()
             trail.move(to: CGPoint(x: 18, y: 119))
             trail.addCurve(
@@ -74,7 +79,9 @@ struct ChatIllustration: View {
                 with: .linearGradient(
                     Gradient(colors: [accent.opacity(0.3), accent]),
                     startPoint: CGPoint(x: 18, y: 119), endPoint: CGPoint(x: 151, y: 121)),
-                style: StrokeStyle(lineWidth: 3.3, lineCap: .round, dash: [0.1, 8]))
+                style: StrokeStyle(
+                    lineWidth: 3.3, lineCap: .round, dash: [0.1, 8],
+                    dashPhase: -phase * 81 / (2 * .pi)))
 
             // The two wings and the folded keel meet at a single sharp point.
             let nose = CGPoint(x: 276, y: 39)
@@ -97,10 +104,12 @@ struct ChatIllustration: View {
             facet(ink, CGPoint(x: 204, y: 132.5), nearWing, nose)
 
             let violet = Color(nsColor: RillSyntax.violet)
+            context.transform = horizon
             for (x, y, radius, tint) in [
                 (137.0, 34.0, 14.0, violet), (113, 51, 6, accent),
                 (319, 62, 10, accent), (336, 47, 5, violet),
             ] {
+                let radius = radius * (1 + 0.21 * sin(phase * 3 + x))
                 var star = Path()
                 star.move(to: CGPoint(x: x, y: y - radius))
                 for point in [

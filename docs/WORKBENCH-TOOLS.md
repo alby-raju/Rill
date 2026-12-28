@@ -72,6 +72,19 @@ Choose **Request and response layout** next to the environment selector. **Autom
 
 Switch to another request and back to reopen a retained response on **Body**, except for the guided sample. Editing the request, changing environments or updating credentials clears the current reply. The clock icon opens **Response history**, which keeps earlier results within your [retention settings](FEATURES.md#response-retention-and-headers).
 
+### Read the run evidence
+
+Open **Run evidence** alongside a response. Expand **Attempt** where available to inspect recorded checks, whether captures were committed and where inputs came from. The identifiers are scoped to that run. A 2xx status alone tells you nothing about whether an assertion passed. Check the failed rule against the response that actually ran. If the outcome is unknown, verify the server’s state before repeating the request.
+
+### Verify a check before applying it
+
+1. In **Checks** or **Workflow**, choose **Verify a check…**. Select **JSON equals**. Enter `$.ok` as the path and `true` as the expected JSON.
+2. Keep both statuses at `200`. Enter `{"ok":true}` as the passing body and `{"ok":false}` as the failing body. You can also use this request’s latest response as the passing example.
+3. Choose **Compare examples**. Confirm that the proposed assertion distinguishes the two bodies. Review any extra status requirement. An exact status can narrow a file run’s default acceptance of any 2xx.
+4. Choose **Apply to draft** to keep the rule or **Cancel** to discard it. The comparison sends no requests. Check [automatic saving](#automatic-saving) before using the change elsewhere.
+
+Keep secrets out of the expected value and selector. Rill discards the local examples when the sheet closes. The saved rule retains its selector and expected value as plain text.
+
 ### Check a field or reuse it in a later step
 
 Open **Workflow → Rules & extraction** (**Rules** in a narrow pane). Review the suggested rule, then choose **Add assertion** to test a value or **Capture variable** to reuse it.
@@ -80,6 +93,8 @@ Open **Workflow → Rules & extraction** (**Rules** in a narrow pane). Review th
 | --- | --- | --- | --- |
 | [Home sample](#send-a-first-request) | `$.status` | `"ok"` | `healthStatus` |
 | [Manual mock](#set-up-a-mock-by-hand) | `$.ok` | `true` | `isHealthy` |
+
+In Workflow, **Verify a JSON capture…** tests a path on this request’s latest response. Enter the path and variable name, choose **Check path** and review the result. **Apply to draft** saves the rule without copying the response value.
 
 Adding a rule edits the saved request. Send again to test it. Captures from a successful step are available to later steps in the run. They leave your saved environment unchanged.
 
@@ -98,15 +113,21 @@ Rill saves new requests, including blank ones, and edits in the current workspac
 - **Save failed** — Keep the workspace open. Click **Save failed** in the status bar, fix the reported issue and choose **Retry Saving**. If quitting displays **Some changes have not been saved**, choose **Cancel** to keep your edits. **Quit Without Saving** discards in-memory changes.
 - **Another copy changed the workspace** — Saving pauses to protect the newer version. Preserve your edits privately before comparing the copies.
 
+When changing environments or moving a request, review **Local impact** where shown. Check for a new destination, a change to inherited authentication or a missing input. Confirm the resolved URL in [Preview](#request-preview) before sending.
+
 URLs, headers, payloads and ordinary variables can contain plain text. Use [authentication and named secrets](DESKTOP-EXCHANGE.md#add-authentication) for credentials.
 
 ## Plan a test in chat
 
-Open the `/health` request and choose the flask icon (**Test with AI**). Read the suggested message before pressing **Return**. Review the destination and request count before choosing **Approve & Run**.
+Open the `/health` request and choose the flask icon (**Test with AI**). Rill opens a local review of that request. Confirm the method, environment, credentials and destination. Choose **Cancel** to leave it unsent or **Approve & Run** for one run. If there is already a message draft, attachment or pending review, finish or discard that work first.
 
-- [Run a request in chat](ASK-RILL.md#try-one-request) or [repeat a test and inspect latency](ASK-RILL.md#repeat-a-test-and-read-the-results).
-- [Run a saved request by name](ASK-RILL.md#run-a-saved-request-by-name) or open a collection and choose **Test collection with Ask Rill** for a [local collection review](ASK-RILL.md#run-a-saved-collection). The collection review works without a model and includes requests hidden by filters.
-- For model-assisted chat, set up [Apple Intelligence](ASK-RILL.md#use-apple-intelligence) or [IBM Bob](ASK-RILL.md#connect-ibm-bob). Keep credentials out of messages.
+- Open **Local tools** beside the message field in Ask Rill for [request details](ASK-RILL.md#understand-and-edit-a-request), [recent results](ASK-RILL.md#repeat-a-test-and-read-the-results) and **Offline Help**.
+- Open a collection and choose **Test collection with Ask Rill** for a [local collection review](ASK-RILL.md#run-a-saved-collection). Check all destinations, including requests hidden by filters.
+- To [test an attached operation](ASK-RILL.md#use-your-own-api), choose **Attach JSON** and **Review file**. Select an operation if prompted and enter the server separately. A typed filename grants no access.
+
+These controls work without a model. To ask a follow-up in the 1.2.0 development build, open **AI settings** and [enable the chat preview](ASK-RILL.md#enable-the-chat-preview). Check the request above the message field. Try `Which checks failed on the last run?` Compare the answer with **Run evidence**. [Last turn diagnostics](ASK-RILL.md#read-last-turn-diagnostics) describe the model interaction.
+
+For an external provider, choose **Keep local** to decline sharing or **Share once** for that turn. Review each proposed edit or run separately. If Rill offers several steps, check which request each one affects before choosing **Review next step**.
 
 ## Run a saved collection
 
@@ -146,10 +167,10 @@ Choose the **grid icon** on the left, **Home → Browse all tools** or **Workspa
 
 The [handbook](README.md) and Offline Help share the same topics.
 
-1. Choose **Help → Rill Offline Help**. In 1.1.0, you can also choose **Home → Explore the guide**.
+1. Choose **Help → Rill Offline Help**. You can also choose **Home → Explore the guide**.
 2. Press **⌘F** and enter a topic such as `workspace`, `import` or `TLS`. Browse results with the arrow keys and press **Return** to open one.
 3. Follow the numbered steps. Choose **Related topics** for more detail or **Back** (⌘[) to return.
-4. Where available, **Ask Rill** opens a suggested message for review. You can edit it before sending. You can also [ask for guide instructions in chat](ASK-RILL.md#find-instructions-offline) without setting up a model.
+4. In Ask Rill, open **Local tools → Offline Help** to [search the same topics](ASK-RILL.md#find-instructions-offline). With inference off, **Search Help** searches the first 256 characters of a draft locally and keeps the draft in place.
 
 Choose **Done** to close help. **Contact & feedback** opens [support options](../SUPPORT.md). The links go to GitHub in your browser.
 
@@ -247,7 +268,9 @@ A changed URL, environment, parameters, headers, authentication or TLS profile i
 
 ## Draft from a description
 
-Choose **File → Draft from Description…** (⌘I) for a new draft. In an existing tab, use the wand or type `? ` followed by a description in the URL field. Review the prompt before **Generate**. Leave out secrets because a provider can log or forward prompts. Rill includes no hosted model.
+Choose **File → Draft from Description…** (⌘I) for a new draft. In an existing tab, use the wand or type `? ` followed by a description in the URL field. Use the question mark and space deliberately, for example `? List sample orders`. Spaces in an ordinary address leave it in URL mode. Use [Import](DESKTOP-EXCHANGE.md#commands-and-archive-imports) for cURL commands.
+
+The draft tool has its own model selection, independent of the [chat preview](ASK-RILL.md#enable-the-chat-preview). It supports Apple Intelligence and local endpoints. Review your description before **Generate**. Leave out secrets because a provider can log or forward prompts.
 
 - **Apple Intelligence** uses an available [on-device language model](https://developer.apple.com/documentation/foundationmodels/generating-content-and-performing-tasks-with-foundation-models) on a compatible Mac running macOS 26 or later.
 - **Custom endpoint** accepts the prompt contract below. Enter an HTTP or HTTPS loopback address with an explicit port and path, for example `http://127.0.0.1:8080/suggest`.

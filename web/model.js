@@ -1,5 +1,5 @@
-export const rillVersion = "1.1.0";
-export const rillBuild = "15";
+export const rillVersion = "1.2.0";
+export const rillBuild = "16";
 
 // The browser keeps UI state separate from the Codable workspace shared with macOS.
 export const uuid = () => crypto.randomUUID().toUpperCase();
@@ -326,8 +326,50 @@ export function addressAction(value) {
         return { command: command.trim() };
     if (value === "?" || value.startsWith("? "))
         return { prompt: value.slice(1).trimStart() };
-    if (/^\p{L}+\s/u.test(command)) return { prompt: command };
     return null;
+}
+
+// Keep observations separate from the workspace. The relay's own HTTP
+// status is never a status returned by the target.
+export function transferFinding({
+    sender,
+    started,
+    status,
+    relayStatus,
+    complete,
+}) {
+    if (sender !== "browser" && sender !== "relay")
+        throw Error("Unknown sender");
+    const result = (code, summary, observed = null) =>
+        Object.freeze({
+            schemaVersion: 1,
+            sender,
+            status: observed,
+            code,
+            summary,
+        });
+    if (!started) return result("notRun", "Stopped before sending.");
+    if (sender === "relay" && relayStatus === 403)
+        return result(
+            "noResponse",
+            "The relay declined the request (403). Check the approved origins with the operator. No target response was recorded.",
+        );
+    if (!Number.isInteger(status) || status < 100 || status > 599)
+        return result(
+            "outcomeUnknown",
+            sender === "relay"
+                ? "No target response was recorded. Check the relay and verify the outcome before retrying."
+                : "No HTTP response was available to the browser. Check connectivity and browser restrictions. Verify the outcome before retrying.",
+        );
+    return result(
+        "unchecked",
+        complete
+            ? "No checks ran."
+            : "HTTP " +
+                  status +
+                  " observed. The body is unavailable. No checks ran.",
+        status,
+    );
 }
 
 export class SessionCredentials extends Map {

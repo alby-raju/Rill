@@ -13,7 +13,7 @@ Test Rill on your Mac with a local API, four collections and a checklist. All ex
 
 ## Start here
 
-**Source version** · Rill 1.1.0 (build 15)
+**Source version** · Rill 1.2.0 (build 16)
 
 Use an Apple silicon Mac with macOS 15 or later and Python 3. The basic server and self-check need only the Python standard library.
 
@@ -74,36 +74,36 @@ Keep `server.py` running for the request tests. Use synthetic chat and request d
 
 ### Check the built-in guide without a model
 
-Press **⇧⌘J**, choose **New chat** and ask “How do I create a workspace?” Choose **Read in Rill Help** and compare the instructions. Check that the active workspace stays the same. For the conversation and request tests below, set up [Apple Intelligence](https://github.com/alby-raju/Rill/blob/main/docs/ASK-RILL.md#use-apple-intelligence) or [IBM Bob](https://github.com/alby-raju/Rill/blob/main/docs/ASK-RILL.md#connect-ibm-bob).
+Press **⇧⌘J**. In a clean conversation, type `workspace` and press Return. With **Local tools · Inference off**, verify the draft stays in place. Choose **Search Help**, open the workspace topic and close the guide. The draft and active workspace should be unchanged. Choose **New chat** to clear it.
 
 ### Settings and provider choice
 
-1. With fresh preferences, open **Rill → Settings**. Confirm **General** opens over Workbench. Choose **AI agents** and verify Apple Intelligence is selected. On a compatible Mac running macOS 26 or later, check that the on-device model is ready. If unavailable, confirm Rill explains why and keeps Apple Intelligence selected.
-2. Open **IBM Bob**. Confirm that Apple Intelligence remains selected. If Bob Shell is installed, use **Choose…** to select its executable. Enter a dummy key and confirm **Use IBM Bob** becomes available. Leave it unpressed. Choose **Clear** beside **Bob Shell**. The path should clear and the masked key should remain. Use **×** in the key field to remove the dummy key. Restore the path if needed.
-3. Choose **Done**, then reopen **Rill → Settings** in the same window. Confirm it starts on **General**. Press Escape, then repeat after relaunch. From chat, verify that **AI settings** or **Set up AI** opens **AI agents** directly.
+These checks use a 1.2.0 development build with an English locale, fresh preferences and no provider keys in the launch environment. No external account is needed. Use only the dummy key below and choose **Keep local** every time.
 
-Only choose **Use IBM Bob** if you intend to connect your IBM account. IBM receives chat and limited API summaries even for local tests. Your IBM account terms apply. If you test Bob with a key entered in Settings and no `BOB_API_KEY` in Rill’s environment, quit and reopen Rill. Verify the key is gone and Apple Intelligence is selected.
+1. Open **Rill → Settings**. Confirm **General** opens over Workbench. Choose **AI agents** and check that Apple Intelligence is selected. On a compatible Mac running macOS 26 or later, check the device status. If unavailable, confirm Rill explains why.
+2. Inspect **IBM Bob**. Apple Intelligence should still have the checkmark. If Bob Shell is installed, use **Choose…** to select the trusted executable. Enter `kit-dummy-key` and check that **Enable IBM Bob** becomes available. Leave it unpressed. Choose **Clear** beside **Bob Shell**. The path should clear and the masked key should remain. Use **×** in the key field to remove the dummy key.
+3. Choose **Done** and reopen **Rill → Settings** in the same window. Check that it starts on **General**. Press Escape. In Ask Rill, use **AI settings** to open **AI agents** directly.
+4. In **Google Gemini**, enter `kit-dummy-key`. Leave **Model ID** blank and choose **Enable Google Gemini**. Verify **AI chat enabled**. Return to chat and check the provider name, **Preview** and **Ask each time**. Type `What is HTTP 404?` and press **Return**. Check the provider and message, then choose **Keep local**. The draft should remain editable and no answer should appear.
+5. In **AI settings**, turn on **Include up to four recent conversation turns when sharing**. Submit the same draft. Check the new notice about recent turns and choose **Keep local**. Click the power icon in the chat footer. Verify **Local tools · Inference off** and confirm the sharing checkbox resets.
+6. Open **OpenAI**, enter `kit-dummy-key` and choose **Enable OpenAI**. With the preview enabled, change **Model ID** to `kit-model`. Verify the preview turns off. Clear the model field, enable the preview again and quit Rill. After relaunch, verify that the selected provider is remembered, the entered key is gone and inference is off.
+
+For optional [live provider checks](https://github.com/alby-raju/Rill/blob/main/docs/ASK-RILL.md#test-a-live-provider-on-your-mac), use your own authorized account and a disposable workspace. These calls may incur charges. Review each **Share once** separately. Check **AI settings → Last turn diagnostics** before changing settings. Record the provider, model, phase, outcome and whether the answer matched your evidence. Keep credentials and private messages out of reports. Turn off the preview before the local request checks below.
 
 ### Conversation and draft review
 
-1. In Workbench, create a GET request for `http://127.0.0.1:18990/json`. Open **Ask Rill** in the toolbar. Confirm the compact chat floats over Workbench and leaves its pane widths unchanged.
-2. Ask “What can you do?” and “What should I check on this request?” Press **Return** or **⌘Return** to send each message. Expect API guidance without any calls to the test server.
-3. Expand and collapse the chat. Close it and reopen it from the toolbar. Confirm the compact chat retains your conversation.
-4. Ask “Set Accept to application/json.” Check that **Cancel** leaves the request unchanged. Ask again and choose **Apply change**. Confirm the header appears on the request and no API request has run. Close and reopen the request to verify that the header was saved.
-
-With Apple Intelligence, compare the chat footer with **AI settings** after a reply. Expect the last model call’s count. **Intent** and **Answer** or **Edit** use separate calls. Compatible builds show live updates on macOS 27 or later or a final transcript count on macOS 26.4 or later. If counting is unsupported, expect no count.
+1. Create a GET request for `http://127.0.0.1:18990/json` in Workbench. Open **Ask Rill** and check that the compact panel leaves pane widths unchanged.
+2. Choose **Explain request** and compare the method and checks with your selection. Verify that the test server has received no request.
+3. Expand and collapse the chat. Close it and reopen it from the toolbar. Confirm the explanation is still present.
+4. Open a second window. Verify that the first conversation is absent and no review from the first window is available there. Return to the first window.
 
 ### Request and collection runs
 
-Choose **New chat**, then **Test with AI** on the open GET request. Expect `Run my current request` in the message field.
-
-1. Send the suggested message. Confirm one local request for `/json`. Choose **Edit** and verify the test hasn’t started. Replace the message with “Could you run my current request?”, send it and choose **Approve & Run**. Expect one HTTP 200. Ask “What does that status mean?” Check that the answer describes the result without repeating the request.
-2. Send `GET http://127.0.0.1:18990/health`. Review and approve the new plan. Expect one HTTP 200.
-3. Send `performance test this`. Confirm 10 requests to `/health`, one at a time. Approve and expect 10 HTTP 200 responses.
-4. Send `With concurrency two, run twenty iterations`. Confirm the same server, 20 requests and up to two at once. Approve and expect 20 HTTP 200 responses.
-5. Use the paperclip (**Attach JSON**) to select `materials/postman-collection.json` and `materials/postman-environment.json` together. You can also drop the collection into chat and attach the environment separately.
-6. Send `run this attached JSON file`. When asked for the server, reply `http://127.0.0.1:18990`. Review the three requests, approve and expect three passes.
-7. Send `load test this`. The POST in **Echo JSON** must block the test before any API traffic. Load tests accept only GET and HEAD.
+1. Choose **New chat** and then **Test with AI** on the GET request. Check the method, server and scope directly in the review. Choose **Cancel**. Verify that the server received nothing.
+2. Open the review again, choose **Approve & Run** once and expect one HTTP 200. Choose **Local tools → Recent results**. Reading the result must not repeat the send.
+3. In Workbench, expect status 201 and send once. Open **Run evidence** and check that actual 200 and expected 201 appear. Restore the original check.
+4. Choose **New chat**. Attach `materials/postman-collection.json` and `materials/postman-environment.json` with **Attach JSON**. Choose **Review file** and select a single GET operation.
+5. If asked for the server, enter `http://127.0.0.1:18990` in the local server field. Verify the operation and origin before approving it. Check that the server receives only that operation.
+6. Remove the collection. Verify that the environment and prior approval are cleared. For a whole-collection review, open the imported collection and choose **Test collection with Ask Rill**. Check the full membership and cancel without sending.
 
 ## Endpoint directory
 

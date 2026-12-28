@@ -48,7 +48,7 @@ public struct AgentDraftEdit: Sendable, Equatable {
     }
 
     // Only validated changes can be constructed, including by callers in the app.
-    init(_ edit: JSONValue) throws {
+    package init(_ edit: JSONValue) throws {
         guard let fields = edit.object, let kind = edit["kind"]?.string else {
             throw Failure.invalid
         }

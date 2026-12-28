@@ -79,7 +79,7 @@ struct WorkspaceOverview: View {
     }
 
     private func collectionRow(_ group: RequestCollection, count: Int) -> some View {
-        LibraryRow(height: 54, open: { store.openCollectionTab(group.id) }) {
+        LibraryRow(height: 54, item: .collection(group.id), name: group.name) {
             WorkspaceIconView(icon: group.icon)
                 .font(.system(size: 17, weight: .medium))
                 .frame(width: 34, height: 34)
@@ -137,24 +137,62 @@ struct WorkspaceOverview: View {
 
 /// The row owns the highlight. Its menu and AI actions remain separate buttons.
 private struct LibraryRow<Label: View, Actions: View>: View {
+    @EnvironmentObject private var store: WorkbenchStore
     let height: CGFloat
-    let open: () -> Void
+    let item: WorkspaceRowItem
+    let name: String
     @ViewBuilder let label: Label
     @ViewBuilder let actions: Actions
     @ViewState private var hovered = false
+    @ViewState private var editing = false
     @FocusState private var focused: Bool
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    private func beginRename() {
+        guard store.canEdit else { return }
+        editing = true
+    }
+
+    private func finishRename(_ value: String?) {
+        guard editing else { return }
+        editing = false
+        item.rename(to: value, in: store)
+    }
+
     var body: some View {
         HStack(spacing: 0) {
-            Button(action: open) {
+            if editing {
+                WorkspaceRowName(item: item, name: name, finish: finishRename)
+                    .padding(.horizontal, 14)
+                    .frame(maxWidth: .infinity, minHeight: height)
+                    .onDisappear { finishRename(nil) }
+                    .rillControlProbe("library.renaming")
+            } else {
+                // Opening navigates away from this list. Resolve the click
+                // count before opening so the second click stays on this row.
                 HStack(spacing: 12) { label }
                     .padding(.horizontal, 14)
                     .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
                     .contentShape(Rectangle())
+                    .gesture(
+                        TapGesture(count: 2).onEnded { beginRename() }
+                            .exclusively(before: TapGesture().onEnded { item.open(in: store) })
+                    )
+                    .focusable().focusEffectDisabled().focused($focused)
+                    .onKeyPress(.space) {
+                        item.open(in: store)
+                        return .handled
+                    }
+                    .onKeyPress(.return) {
+                        beginRename()
+                        return .handled
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityAction { item.open(in: store) }
+                    .accessibilityAction(named: "Rename") { beginRename() }
+                    .help(name + " · Double-click to rename")
             }
-            .buttonStyle(.plain)
-            .focusEffectDisabled().focused($focused)
             HStack(spacing: RillSpacing.controls) { actions }
                 .padding(.trailing, 12)
         }
@@ -387,7 +425,7 @@ private struct OverviewRequestRow: View {
     @EnvironmentObject private var store: WorkbenchStore
     let request: RequestDraft
     var body: some View {
-        LibraryRow(height: 46, open: { store.selection = request.id }) {
+        LibraryRow(height: 46, item: .request(request.id), name: request.name) {
             Text(request.method.rawValue)
                 .font(.system(.caption, design: .monospaced).bold())
                 .foregroundStyle(methodColor(request.method))

@@ -138,3 +138,121 @@ struct UnfiledDropTarget: View {
             }
     }
 }
+
+// Legacy workspaces may reuse a UUID across requests and collections. Give List
+// a distinct tag for each kind so secondary clicks always address the right row.
+enum WorkspaceRowItem: Hashable {
+    case collection(UUID), request(UUID)
+
+    var nameLabel: String {
+        switch self {
+        case .collection: "Collection name"
+        case .request: "Request name"
+        }
+    }
+
+    @MainActor func open(in store: WorkbenchStore) {
+        switch self {
+        case .collection(let id): store.openCollectionTab(id)
+        case .request(let id):
+            guard store.workspace.requests.contains(where: { $0.id == id }) else { return }
+            store.selection = id
+        }
+    }
+
+    // Resolve by kind and ID at commit time. Editing the name must never
+    // restore a stale icon, authentication profile, order or request body.
+    @MainActor func rename(to name: String?, in store: WorkbenchStore) {
+        guard store.canEdit, let value = name?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !value.isEmpty
+        else { return }
+        switch self {
+        case .collection(let id):
+            guard let current = store.workspace.collections.first(where: { $0.id == id }),
+                current.name != value
+            else { return }
+            store.attempt {
+                try WorkspaceOperations.renameCollection(id, to: value, in: &store.workspace)
+            }
+        case .request(let id):
+            guard let index = store.workspace.requests.firstIndex(where: { $0.id == id }),
+                store.workspace.requests[index].name != value
+            else { return }
+            store.workspace.requests[index].name = value
+        }
+    }
+}
+
+/// A plain SwiftUI field still paints a rectangle while editing in a sidebar.
+/// Let AppKit edit the label in place, keeping the draft local until focus leaves
+/// so searching cannot filter out the row while its name is being typed.
+struct WorkspaceRowName: NSViewRepresentable {
+    let item: WorkspaceRowItem
+    let name: String
+    var finish: (String?) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(finish) }
+
+    func makeNSView(context: Context) -> NSTextField {
+        let field = NameField(string: name)
+        field.delegate = context.coordinator
+        field.font = .systemFont(ofSize: 12)
+        field.isBezeled = false
+        field.isBordered = false
+        field.backgroundColor = .clear
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.usesSingleLineMode = true
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setAccessibilityLabel(item.nameLabel)
+        field.setAccessibilityHelp("Press Return to rename or Escape to cancel")
+        return field
+    }
+
+    private final class NameField: NSTextField {
+        // A List can reattach the same field while animating the row out.
+        private var needsInitialFocus = true
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil else { return }
+            // Wait for the contextual menu or double-click to finish tracking.
+            RunLoop.main.perform(inModes: [.default]) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.window != nil, self.needsInitialFocus else { return }
+                    self.needsInitialFocus = false
+                    self.selectText(nil)
+                    self.currentEditor()?.drawsBackground = false
+                }
+            }
+        }
+    }
+
+    func updateNSView(_ field: NSTextField, context: Context) {
+        context.coordinator.finish = finish
+    }
+
+    @MainActor final class Coordinator: NSObject, NSTextFieldDelegate {
+        var finish: (String?) -> Void
+        init(_ finish: @escaping (String?) -> Void) { self.finish = finish }
+
+        func controlTextDidEndEditing(_ notification: Notification) {
+            finish((notification.object as? NSTextField)?.stringValue)
+        }
+
+        func control(
+            _ control: NSControl, textView: NSTextView, doCommandBy selector: Selector
+        ) -> Bool {
+            guard !textView.hasMarkedText() else { return false }
+            let cancel = selector == #selector(NSResponder.cancelOperation(_:))
+            guard cancel || selector == #selector(NSResponder.insertNewline(_:)) else {
+                return false
+            }
+            let value = cancel ? nil : textView.string
+            control.abortEditing()
+            finish(value)
+            return true
+        }
+    }
+}

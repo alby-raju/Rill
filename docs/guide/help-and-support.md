@@ -18,7 +18,7 @@ Use Tab and Shift-Tab to move between controls. Rill follows the system appearan
 > [!NOTE]
 > Use Escape to dismiss a picker or cancel a rename. Press ⌘Return to send from the request editor and ⌘. to cancel a send.
 
-**Try in Ask Rill**　“Switch to dark mode”
+**Example for the chat preview**　“Switch to dark mode”
 
 **Related**　[Rename, move or copy requests](organize-work.md#rename-move-or-copy-requests) · [Get help or ask for an action](ask-rill.md#get-help-or-ask-for-an-action) · [Contact & feedback](help-and-support.md#contact--feedback)
 
@@ -36,9 +36,9 @@ Use the version and build together when reporting a problem. Local development b
 > [!NOTE]
 > An ad hoc signature does not identify the publisher. Keep Gatekeeper on and obtain updates through the project’s official releases.
 
-**Try in Ask Rill**　“What changed in Rill?”
+**Example for the chat preview**　“What changed in Rill?”
 
-**Related**　[What changed in 1.1](start-here.md#what-changed-in-11) · [Install Rill on a Mac](start-here.md#install-rill-on-a-mac) · [Back up and restore a workspace](organize-work.md#back-up-and-restore-a-workspace)
+**Related**　[What changed in 1.2](start-here.md#what-changed-in-12) · [Install Rill on a Mac](start-here.md#install-rill-on-a-mac) · [Back up and restore a workspace](organize-work.md#back-up-and-restore-a-workspace)
 
 ## Read the license and notices
 
@@ -51,7 +51,7 @@ Rill is free to use at home and at work. You can make private changes and share 
 > [!NOTE]
 > Get prior written permission to distribute modified covered material or offer it as another product, even if only the download page changes. Earlier MIT material, including Rill 1.0.0, keeps its MIT terms.
 
-**Try in Ask Rill**　“How do I contact the maintainer?”
+**Example for the chat preview**　“How do I contact the maintainer?”
 
 **Related**　[Check your version and updates](help-and-support.md#check-your-version-and-updates) · [Contact & feedback](help-and-support.md#contact--feedback)
 

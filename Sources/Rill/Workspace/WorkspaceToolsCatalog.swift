@@ -2,14 +2,13 @@ import SwiftUI
 
 /// Ordered workspace destinations shared by the tools browser and the macOS Workspace menu.
 struct WorkspaceTool: Identifiable {
+    let id: String
     let title: String
     let detail: String
     let icon: String
     var requiresRequest = false
     var shortcut: KeyboardShortcut?
     let open: @MainActor (WorkbenchStore) -> Void
-
-    var id: String { title }
 
     @MainActor func isAvailable(in store: WorkbenchStore) -> Bool {
         store.canEdit && (!requiresRequest || store.selected != nil)
@@ -26,17 +25,18 @@ struct WorkspaceTool: Identifiable {
             title: "Request setup",
             tools: [
                 WorkspaceTool(
-                    title: "Environments", detail: "Manage shared variables and inheritance.",
+                    id: "openEnvironments", title: "Environments",
+                    detail: "Manage shared variables and inheritance.",
                     icon: "square.stack.3d.up",
                     shortcut: KeyboardShortcut("e", modifiers: [.command, .shift])
                 ) { $0.showEnvironments = true },
                 WorkspaceTool(
-                    title: "Authentication and Secrets",
+                    id: "openAuthenticationAndSecrets", title: "Authentication and Secrets",
                     detail: "Manage reusable credentials and Keychain values.",
                     icon: "key.horizontal"
                 ) { $0.showAuthentication = true },
                 WorkspaceTool(
-                    title: "TLS Profiles",
+                    id: "openTLSProfiles", title: "TLS Profiles",
                     detail: "Configure certificate trust and client identities.",
                     icon: "lock.shield"
                 ) { $0.showTLS = true },
@@ -45,33 +45,33 @@ struct WorkspaceTool: Identifiable {
             title: "Sessions and testing",
             tools: [
                 WorkspaceTool(
-                    title: "Response History",
+                    id: "openResponseHistory", title: "Response History",
                     detail: "Inspect captured responses and compare JSON snapshots.",
                     icon: "clock.arrow.circlepath"
                 ) { $0.showHistory = true },
                 WorkspaceTool(
-                    title: "Cookie Manager",
+                    id: "openCookieManager", title: "Cookie Manager",
                     detail: "Inspect and remove cookies collected in this session.",
                     icon: "tray.full"
                 ) { $0.showCookies = true },
                 WorkspaceTool(
-                    title: "Local Mocks",
+                    id: "openLocalMocks", title: "Local Mocks",
                     detail: "Save mock projects, match requests and inspect calls.",
                     icon: "server.rack"
                 ) { $0.showMocks = true },
                 WorkspaceTool(
-                    title: "Ask Rill",
+                    id: "openAskRill", title: "Ask Rill",
                     detail: "Ask AI to explain, edit and test your API.",
                     icon: "sparkles",
                     shortcut: KeyboardShortcut("j", modifiers: [.command, .shift])
                 ) { $0.openAgentChat() },
                 WorkspaceTool(
-                    title: "Collection Runner",
+                    id: "openCollectionRunner", title: "Collection Runner",
                     detail: "Run collections, environment matrices and load tests.",
                     icon: "play.rectangle"
                 ) { $0.showRunner = true },
                 WorkspaceTool(
-                    title: "API Definitions and Tools",
+                    id: "openAPIDefinitionsAndTools", title: "API Definitions and Tools",
                     detail:
                         "Import definitions, validate schemas, create mocks and inspect responses.",
                     icon: "doc.text.magnifyingglass"
@@ -81,17 +81,19 @@ struct WorkspaceTool: Identifiable {
             title: "Protocols",
             tools: [
                 WorkspaceTool(
-                    title: "Live Protocols",
+                    id: "openLiveProtocols", title: "Live Protocols",
                     detail:
                         "Use the selected request with WebSocket, SSE or GraphQL subscriptions.",
                     icon: "waveform.path", requiresRequest: true
                 ) { $0.showLiveStreams = true },
                 WorkspaceTool(
-                    title: "gRPC", detail: "Discover services and call Protobuf methods.",
+                    id: "openGRPC", title: "gRPC",
+                    detail: "Discover services and call Protobuf methods.",
                     icon: "point.3.connected.trianglepath.dotted"
                 ) { $0.showGRPC = true },
                 WorkspaceTool(
-                    title: "Message Brokers", detail: "Connect to MQTT, AMQP and Kafka.",
+                    id: "openMessageBrokers", title: "Message Brokers",
+                    detail: "Connect to MQTT, AMQP and Kafka.",
                     icon: "antenna.radiowaves.left.and.right"
                 ) { $0.showBrokers = true },
             ]),
@@ -99,24 +101,27 @@ struct WorkspaceTool: Identifiable {
             title: "Files and integrations",
             tools: [
                 WorkspaceTool(
-                    title: "Import Rill Workspace", detail: "Preview and import a workspace file.",
+                    id: "openImportRillWorkspace", title: "Import Rill Workspace",
+                    detail: "Preview and import a workspace file.",
                     icon: "square.and.arrow.down"
                 ) { $0.importWorkspace() },
                 WorkspaceTool(
-                    title: "Export Rill Workspace", detail: "Save a portable workspace file.",
+                    id: "openExportRillWorkspace", title: "Export Rill Workspace",
+                    detail: "Save a portable workspace file.",
                     icon: "square.and.arrow.up"
                 ) { $0.exportWorkspace() },
                 WorkspaceTool(
-                    title: "Workspace Integrations",
+                    id: "openWorkspaceIntegrations", title: "Workspace Integrations",
                     detail: "Use Git, folder sync, read-only sharing and local extensions.",
                     icon: "point.3.connected.trianglepath.dotted"
                 ) { $0.showWorkspaceTools = true },
                 WorkspaceTool(
-                    title: "Create Backup", detail: "Save a local backup of workspace data.",
+                    id: "openCreateBackup", title: "Create Backup",
+                    detail: "Save a local backup of workspace data.",
                     icon: "archivebox"
                 ) { $0.createBackup() },
                 WorkspaceTool(
-                    title: "Restore Backup",
+                    id: "openRestoreBackup", title: "Restore Backup",
                     detail: "Review a backup before replacing workspace data.",
                     icon: "arrow.counterclockwise"
                 ) { $0.restoreBackup() },

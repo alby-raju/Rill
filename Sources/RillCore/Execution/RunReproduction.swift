@@ -3,6 +3,19 @@ import Foundation
 /// Transient instructions for the HTML exporter. Never accept shell text, input paths,
 /// names or variable values from an invocation or a decoded report.
 public struct RunReproduction: Sendable {
+    /// Structural positions are useful for locating rows, never proof of object identity
+    /// after an import or reorder. Unknown legacy formats require an explicit remap too.
+    public enum Reference: String, Encodable, Sendable {
+        case requestID, positionOnly, unknown
+        public init(report: RunReport) {
+            switch report.sourceFormat {
+            case "native-id-v1": self = .requestID
+            case "postman-position-v1": self = .positionOnly
+            default: self = .unknown
+            }
+        }
+    }
+
     public enum Target: Sendable {
         case postman(folder: [Int])
         case postmanRequest([Int])

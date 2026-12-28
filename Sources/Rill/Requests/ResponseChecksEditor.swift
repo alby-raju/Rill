@@ -197,7 +197,10 @@ struct ResponseChecksEditor: View {
                     .keyboardShortcut(.cancelAction)
                     .rillControlProbe("checks.close")
             }
-            numbers(size: .standard)
+            HStack(alignment: .bottom) {
+                numbers(size: .standard)
+                VerifyResponseButton(request: $request)
+            }
             VStack(alignment: .leading, spacing: RillSpacing.controls) {
                 RequestFieldTitle(title: "Response body contains", icon: "text.magnifyingglass")
                 TextEditor(text: $request.bodyContains)

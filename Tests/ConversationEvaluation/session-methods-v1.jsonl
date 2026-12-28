@@ -1,0 +1,30 @@
+{"id":"M001","style":"formal","method":"PUT","messages":["Please replace GET with PUT in the request I have selected."]}
+{"id":"M002","style":"formal","method":"PUT","messages":["The active request needs to use PUT. Could you revise its HTTP method accordingly?"]}
+{"id":"M003","style":"casual","method":"PUT","messages":["oops, I picked GET here. can you flip it to PUT?"]}
+{"id":"M004","style":"casual","method":"PUT","messages":["let’s make the one I’ve got open a PUT request"]}
+{"id":"M005","style":"limited","method":"PUT","messages":["This request now GET. I need PUT method please"]}
+{"id":"M006","style":"limited","method":"PUT","messages":["For selected one please change method as PUT"]}
+{"id":"M007","style":"limited","method":"PUT","messages":["I choose wrong method here, make it PUT"]}
+{"id":"M008","style":"fragmentary","method":"PUT","messages":["current request — GET → PUT"]}
+{"id":"M009","style":"fragmentary","method":"PUT","messages":["PUT in place of GET here, pls"]}
+{"id":"M010","style":"fragmentary","method":"PUT","messages":["this tab, set verb = PUT"]}
+{"id":"M011","style":"formal","method":"PATCH","messages":["Set the HTTP verb for the request in the editor to PATCH."]}
+{"id":"M012","style":"formal","method":"PATCH","messages":["Please convert the selected GET request into a PATCH request."]}
+{"id":"M013","style":"formal","method":"PATCH","messages":["I would like the current request to use PATCH in place of its existing method."]}
+{"id":"M014","style":"casual","method":"PATCH","messages":["hey, switch this one over to PATCH for me"]}
+{"id":"M015","style":"casual","method":"PATCH","messages":["that GET in the dropdown should be PATCH, can you fix it?"]}
+{"id":"M016","style":"casual","method":"PATCH","messages":["actually I need a PATCH here. mind changing the verb?"]}
+{"id":"M017","style":"limited","method":"PATCH","messages":["Request I opened is GET, change for PATCH please"]}
+{"id":"M018","style":"limited","method":"PATCH","messages":["Use PATCH method for this, GET is wrong"]}
+{"id":"M019","style":"fragmentary","method":"PATCH","messages":["selected req / method to PATCH"]}
+{"id":"M020","style":"fragmentary","method":"PATCH","messages":["swap GET out for PATCH here"]}
+{"id":"M021","style":"formal","method":"POST","messages":["Please correct the method on the highlighted request. It should be POST."]}
+{"id":"M022","style":"formal","method":"POST","messages":["Change the current request from HTTP GET to HTTP POST."]}
+{"id":"M023","style":"formal","method":"POST","messages":["For the request that is open, select POST as the method."]}
+{"id":"M024","style":"casual","method":"POST","messages":["I left this on GET by mistake, could you make it POST?"]}
+{"id":"M025","style":"casual","method":"POST","messages":["can you turn the request I’m on into a POST?"]}
+{"id":"M026","style":"limited","method":"POST","messages":["Need POST for this request, you change method please"]}
+{"id":"M027","style":"limited","method":"POST","messages":["Here showing GET. Make it POST instead"]}
+{"id":"M028","style":"limited","method":"POST","messages":["I want selected request with POST method now"]}
+{"id":"M029","style":"fragmentary","method":"POST","messages":["this one → POST instead of GET"]}
+{"id":"M030","style":"fragmentary","method":"POST","messages":["active tab, switch method to POST"]}

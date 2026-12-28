@@ -96,6 +96,10 @@ struct LiveStreamsView: View {
                     retainedBytes = 0
                 }.disabled(running || busy || records.isEmpty)
             }.rillControls(size: .compact)
+            if !running && !records.isEmpty {
+                Text(StreamObservation.disconnected.summary).font(.caption).foregroundStyle(
+                    .secondary)
+            }
             RillScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     if records.isEmpty {
@@ -109,6 +113,10 @@ struct LiveStreamsView: View {
                             Text(record.direction.rawValue + " · " + record.kind.rawValue).font(
                                 .caption
                             ).foregroundStyle(record.kind == .error ? .red : .secondary)
+                            if let fact = record.observation {
+                                Text(fact.summary).font(.callout.weight(.medium)).textSelection(
+                                    .enabled)
+                            }
                             Text(preview(record)).font(.system(.body, design: .monospaced))
                                 .textSelection(.enabled)
                         }.frame(maxWidth: .infinity, alignment: .leading)
@@ -161,7 +169,7 @@ struct LiveStreamsView: View {
     private func add(_ record: StreamRecord, id: UUID) {
         guard generation == id else { return }
         guard records.count < 1000, retainedBytes <= 8 * 1024 * 1024 - record.data.count else {
-            error = "Timeline limit reached; connection stopped."
+            error = "Timeline limit reached. Connection stopped. " + StreamObservation.gap.summary
             stop()
             return
         }
@@ -216,7 +224,8 @@ struct LiveStreamsView: View {
                             await MainActor.run {
                                 add(
                                     StreamRecord(
-                                        direction: .inbound, kind: .text, data: Data(text.utf8)),
+                                        direction: .inbound, kind: .text, data: Data(text.utf8),
+                                        observation: .serverEvent),
                                     id: id)
                             }
                         })

@@ -16,7 +16,7 @@ Choose a chapter for the full walkthrough or jump straight to a topic. On your M
 
 | Chapter | Jump to a topic |
 | --- | --- |
-| **[Start here](guide/start-here.md)** | [First request](guide/start-here.md#send-your-first-request) · [Installation](guide/start-here.md#install-rill-on-a-mac) · [API basics](guide/start-here.md#what-is-rill) · [What changed](guide/start-here.md#what-changed-in-11) |
+| **[Start here](guide/start-here.md)** | [First request](guide/start-here.md#send-your-first-request) · [Installation](guide/start-here.md#install-rill-on-a-mac) · [API basics](guide/start-here.md#what-is-rill) · [What changed](guide/start-here.md#what-changed-in-12) |
 | **[Organize work](guide/organize-work.md)** | [Workspaces](guide/organize-work.md#create-or-switch-a-workspace) · [Collections](guide/organize-work.md#create-a-collection) · [Move or copy](guide/organize-work.md#rename-move-or-copy-requests) · [Recover edits](guide/organize-work.md#save-changes-and-recover-drafts) · [Postman import](guide/organize-work.md#import-a-postman-collection) · [Export](guide/organize-work.md#export-a-collection) · [Backups](guide/organize-work.md#back-up-and-restore-a-workspace) |
 | **[Send and inspect](guide/send-and-inspect.md)** | [Build a request](guide/send-and-inspect.md#build-and-send-a-request) · [Headers](guide/send-and-inspect.md#add-a-header) · [JSON](guide/send-and-inspect.md#send-a-json-body) · [Checks and captures](guide/send-and-inspect.md#add-a-check-or-capture-a-value) · [Variables](guide/send-and-inspect.md#set-up-environment-variables) · [Authentication](guide/send-and-inspect.md#use-a-token-or-authentication-profile) · [OAuth](guide/send-and-inspect.md#set-up-oauth) · [Certificates](guide/send-and-inspect.md#fix-certificate-and-mutual-tls-errors) · [Responses](guide/send-and-inspect.md#read-and-search-a-response) · [Compare replies](guide/send-and-inspect.md#compare-earlier-responses) · [Cookies](guide/send-and-inspect.md#inspect-cookies) |
 | **[Ask Rill](guide/ask-rill.md)** | [Help and actions](guide/ask-rill.md#get-help-or-ask-for-an-action) · [Apple Intelligence](guide/ask-rill.md#set-up-apple-intelligence) · [IBM Bob](guide/ask-rill.md#connect-ibm-bob) · [Chat history](guide/ask-rill.md#find-or-delete-a-saved-chat) |
@@ -39,7 +39,7 @@ Choose a chapter for the full walkthrough or jump straight to a topic. On your M
 
 ## Find help in the app
 
-In **Ask Rill** (⇧⌘J), ask *How do I create a workspace?* Choose **Read in Rill Help** to see the steps. Guide answers work without a model. For a problem with the app, [find a fix or contact the maintainer](../SUPPORT.md).
+Choose **Help → Rill Offline Help** and search for a topic. In **Ask Rill** (⇧⌘J), choose **Local tools** for reviews and recent results or [enable the chat preview](ASK-RILL.md#enable-the-chat-preview). For a problem with the app, [find a fix or contact the maintainer](../SUPPORT.md).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="images/offline-guide-dark.png">

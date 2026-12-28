@@ -13,14 +13,14 @@ public struct SavedChat: Codable, Identifiable, Sendable, Equatable {
         /// Only the display version of the question is eligible for storage. Do not accept
         /// raw drafts, file names, provider inputs, edit payloads or receipt destinations.
         public init(
-            question: AgentConversation, answer: String, provider: AgentPlanner.Provider?
+            displayQuestion: String, answer: String, provider: String?
         ) {
             id = UUID()
             date = Date()
-            self.question = question.display
+            self.question = displayQuestion
             self.answer = answer
             // Explicit collection reviews are prepared locally without a model call.
-            self.provider = provider?.rawValue ?? "Rill on this Mac"
+            self.provider = provider ?? "Rill on this Mac"
         }
     }
 

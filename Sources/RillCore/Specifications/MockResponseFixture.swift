@@ -2,6 +2,39 @@ import CoreFoundation
 import Foundation
 
 public enum MockResponseFixture {
+    public struct NegativeExample: Identifiable, Sendable {
+        public let id: UUID
+        public let ordinal: Int
+        public let path: String
+        public let route: MockRoute
+    }
+
+    /// Only fixed public keys and Boolean values. No captured response or request URL,
+    /// user-defined selector, method, path, headers or auth are copied into the route.
+    public static func negativeExamples(for request: RequestDraft) -> [NegativeExample] {
+        (request.assertions ?? []).prefix(128).enumerated().compactMap { index, rule in
+            guard rule.enabled, rule.kind == .jsonEquals,
+                rule.selector.utf8.count <= 32,
+                let tokens = try? ResponseJSON.pathTokens(rule.selector),
+                tokens.count == 1, let key = tokens.first,
+                ["ok", "healthy", "success"].contains(key),
+                rule.expected == "true" || rule.expected == "false"
+            else { return nil }
+            var route = MockRoute()
+            route.path = "/check-example"
+            let expected = rule.expected == "true"
+            func body(_ value: Bool) -> String { "{\"\(key)\":\(value)}" }
+            func passes(_ value: Bool) -> Bool {
+                let example = ResponseRuleSuggestions.example(
+                    for: request, status: route.status, body: body(value))
+                return ResponseRules.evaluate([rule], response: example).first?.passed == true
+            }
+            guard passes(expected), !passes(!expected) else { return nil }
+            route.body = body(!expected)
+            return NegativeExample(id: rule.id, ordinal: index + 1, path: "$." + key, route: route)
+        }
+    }
+
     /// Structural replay template: every scalar value is replaced, rather than guessing secrets.
     /// Object key names remain and require review. Original URLs, headers and payload values do not.
     public static func route(_ response: Exchange, anonymizeKeys: Bool = false) throws -> MockRoute

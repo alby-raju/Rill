@@ -136,6 +136,10 @@ struct GRPCWorkbenchView: View {
                                     icon: "waveform.path")
                             }
                             ForEach(records) { record in
+                                if let fact = record.observation {
+                                    Text(fact.summary).font(.callout.weight(.medium)).textSelection(
+                                        .enabled)
+                                }
                                 Text(record.direction.rawValue + " · " + record.kind.rawValue).font(
                                     .caption
                                 ).foregroundStyle(.secondary)
@@ -146,6 +150,10 @@ struct GRPCWorkbenchView: View {
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
                     }.defaultScrollAnchor(records.isEmpty ? .center : .topLeading, for: .alignment)
                         .frame(minHeight: 95).rillToolPanel()
+                    if !running && !records.isEmpty && records.last?.observation == nil {
+                        Text(StreamObservation.grpcStatus(code: nil, trailers: false).summary)
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     Text("\(records.count) records · \(bytes) bytes retained").font(.caption)
                         .foregroundStyle(.secondary)
                 }.padding(.leading, 12).frame(minWidth: 570)
@@ -205,7 +213,7 @@ struct GRPCWorkbenchView: View {
     private func add(_ record: StreamRecord, id: UUID) {
         guard generation == id else { return }
         guard records.count < 1000, bytes <= 8 * 1024 * 1024 - record.data.count else {
-            error = "Decoded timeline limit reached; call cancelled."
+            error = "Timeline limit reached. Call cancelled. " + StreamObservation.gap.summary
             stop()
             return
         }

@@ -82,6 +82,7 @@ const echo = createServer(async (req, res) => {
     let body = "";
     for await (const chunk of req) body += chunk;
     if (req.url === "/delayed") await delayedResponse;
+    if (req.url === "/target-error") res.statusCode = 403;
     res.setHeader("Content-Type", "application/json");
     if (req.url.startsWith("/workbench-gql"))
         res.end(
@@ -207,6 +208,9 @@ try {
     await input(a, "Value").fill("fixture");
     await click(a, "Send");
     const response = input(a, "Response copy");
+    await a
+        .locator('[data-sender="browser"][data-finding="unchecked"]')
+        .waitFor();
     await response.waitFor();
     assert.equal(
         JSON.parse(await response.inputValue()).url,
@@ -316,6 +320,51 @@ try {
     const relay = JSON.parse(await input(b, "Response copy").inputValue());
     assert.equal(relay.body, "q=round+trip");
     assert.equal(relay.authenticated, false);
+    await b
+        .locator('[data-sender="relay"][data-finding="unchecked"]')
+        .waitFor();
+    // The sync service itself is outside the echo relay's exact allowlist.
+    // The rejection belongs to the relay, not to the target.
+    await click(b, "Toggle library");
+    await b.locator("#new").click();
+    await input(b, "URL or description").fill(url + "/not-allowed");
+    await click(b, "Send");
+    await b
+        .locator('[data-sender="relay"][data-finding="noResponse"]')
+        .waitFor();
+    assert.equal(await input(b, "Response copy").count(), 0);
+    await input(b, "URL or description").fill(origin + "/target-error");
+    await click(b, "Send");
+    await b
+        .locator('[data-sender="relay"][data-finding="unchecked"]')
+        .waitFor();
+    await b.locator("#response strong").filter({ hasText: "403" }).waitFor();
+    const observed = await open(1280);
+    let relays = 0;
+    observed.on("request", (request) => {
+        if (request.url() === url + "/v1/send") relays++;
+    });
+    await click(observed, "New request");
+    await input(observed, "URL or description").fill(origin + "/target-error");
+    await click(observed, "Send");
+    await observed
+        .locator('[data-sender="browser"][data-finding="unchecked"]')
+        .waitFor();
+    await observed
+        .locator("#response strong")
+        .filter({ hasText: "403" })
+        .waitFor();
+    await observed.context().setOffline(true);
+    await click(observed, "Send");
+    await observed
+        .locator('[data-sender="browser"][data-finding="outcomeUnknown"]')
+        .waitFor();
+    await observed.getByText("Earlier response", { exact: true }).waitFor();
+    assert.equal(relays, 0);
+    await observed.close();
+    console.log(
+        "PASS direct failure, rejected relay and observed target status stay distinct",
+    );
     console.log(
         "PASS approved server sending without forwarding account credentials",
     );

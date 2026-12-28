@@ -1,0 +1,40 @@
+{"id":"L001","family":"admin","style":"formal","messages":["Would you please send the saved request named “Admin profile” from Home a single time?"]}
+{"id":"L002","family":"admin","style":"formal","messages":["Please execute one run of the Admin profile request saved in Home."]}
+{"id":"L003","family":"admin","style":"formal","messages":["In Home you’ll find a saved request called Admin profile. Could you run it once for me?"]}
+{"id":"L004","family":"admin","style":"casual","messages":["Hey, can you fire off Admin profile from Home just once?"]}
+{"id":"L005","family":"admin","style":"casual","messages":["Let's give the saved Admin profile in Home one go."]}
+{"id":"L006","family":"admin","style":"casual","messages":["Can you grab Admin profile out of Home and send it once? Thanks!"]}
+{"id":"L007","family":"admin","style":"limited","messages":["I need you run Admin profile one time from Home please."]}
+{"id":"L008","family":"admin","style":"limited","messages":["In Home got saved request Admin profile, send one time only."]}
+{"id":"L009","family":"admin","style":"fragmentary","messages":["Home / Admin profile — run 1x."]}
+{"id":"L010","family":"admin","style":"fragmentary","messages":["Admin profile in Home. Single send, please."]}
+{"id":"L011","family":"login","style":"formal","messages":["Could you send “Sign in”, the request saved under Home, exactly once?"]}
+{"id":"L012","family":"login","style":"formal","messages":["I would like you to run the saved Sign in request from Home one time."]}
+{"id":"L013","family":"login","style":"casual","messages":["Mind running Sign in from Home for me? Just the once."]}
+{"id":"L014","family":"login","style":"casual","messages":["Hey, let's fire off the Sign in request in Home once."]}
+{"id":"L015","family":"login","style":"casual","messages":["I've got Sign in saved in Home. Can you give it a single run?"]}
+{"id":"L016","family":"login","style":"limited","messages":["You can run Sign in from Home one time for me please?"]}
+{"id":"L017","family":"login","style":"limited","messages":["Please send one time that Sign in request saved at Home."]}
+{"id":"L018","family":"login","style":"limited","messages":["I have Sign in in Home, need run it once only."]}
+{"id":"L019","family":"login","style":"fragmentary","messages":["One run, please — Home > Sign in."]}
+{"id":"L020","family":"login","style":"fragmentary","messages":["Saved Sign in, Home. Send once."]}
+{"id":"L021","family":"method","style":"formal","messages":["Please change the HTTP method of the request I have open to PUT."]}
+{"id":"L022","family":"method","style":"formal","messages":["Would you set the method to PUT for the request currently on screen?"]}
+{"id":"L023","family":"method","style":"formal","messages":["I’d like the request in the active tab to use PUT as its HTTP verb."]}
+{"id":"L024","family":"method","style":"casual","messages":["Can you flip this open request over to PUT?"]}
+{"id":"L025","family":"method","style":"casual","messages":["Let's go with PUT for the method on the one I'm looking at."]}
+{"id":"L026","family":"method","style":"limited","messages":["Please make method PUT on request open now."]}
+{"id":"L027","family":"method","style":"limited","messages":["This request I have open, change its verb for PUT please."]}
+{"id":"L028","family":"method","style":"fragmentary","messages":["Current tab — switch method to PUT."]}
+{"id":"L029","family":"method","style":"fragmentary","messages":["Open request's HTTP verb → PUT."]}
+{"id":"L030","family":"method","style":"fragmentary","messages":["Use PUT here. This request."]}
+{"id":"L031","family":"thread","style":"formal","messages":["Please run the saved Sign in request in Home a single time.","Next, could you send the Admin profile request from Home once?","What can you tell me about the response we just received for Admin profile? Please use the existing response.","I’d like to move on to Stock levels. Could you explain what that request does without sending it?","Would you now run it once, please?","I’ve changed my mind. Please cancel the proposed run."]}
+{"id":"L032","family":"thread","style":"formal","messages":["Would you execute Sign in from Home once for me?","Thank you. Please proceed with a single run of Admin profile in Home.","Could you summarize the last result for Admin profile without making another call?","On a separate matter, what is the purpose of the saved request called Stock levels?","Please send it just one time.","Please withdraw that pending request to run it."]}
+{"id":"L033","family":"thread","style":"formal","messages":["To start, could you run the Sign in request saved in Home just once?","I would now like you to run Home’s Admin profile request exactly once.","Based on the response already shown, was the Admin profile call successful?","Turning to Stock levels, could you walk me through that request’s configuration?","Could you perform a single run of it now?","Please discard that proposal before anything is sent."]}
+{"id":"L034","family":"thread","style":"casual","messages":["Hey, can we run Home’s Sign in just once to get started?","Cool, now give Admin profile in Home one go.","How did that Admin profile run go? Just look at what came back.","By the way, what’s the Stock levels request for?","All right, go ahead and fire it off once.","Actually, scratch that. Don’t send it."]}
+{"id":"L035","family":"thread","style":"casual","messages":["Let's kick things off with one run of Sign in from Home.","Can you hit Admin profile from Home once next?","What did we get back on that last call? No need to run it again.","Switching gears, can you talk me through what Stock levels does?","Let's give that one a single try.","Wait, cancel that run for me."]}
+{"id":"L036","family":"thread","style":"casual","messages":["Can you do me a favor and send Sign in from Home once?","Great, let's fire off the Admin profile request in Home just once too.","Can you make sense of that Admin profile reply for me as it stands?","Different question. How does the saved Stock levels request work?","Mind running it one time now?","Nah, forget it. Drop the pending run."]}
+{"id":"L037","family":"thread","style":"limited","messages":["First please run Sign in in Home one time only.","Now send Admin profile from Home one time also.","Last Admin profile response mean what? No new send please.","Now I want know about Stock levels. Explain this request only please.","Can send it one time now?","No please cancel it, I don’t want send."]}
+{"id":"L038","family":"thread","style":"limited","messages":["I need one time run for Sign in from Home.","After that run Home request Admin profile once please.","That result we got now, Admin profile worked or no? Check old reply only.","Other thing now, Stock levels request is for what?","Please run it only one time now.","Cancel this please, no run needed."]}
+{"id":"L039","family":"thread","style":"fragmentary","messages":["Start with Sign in, Home. Run once.","Then Home / Admin profile. Send 1x.","Last Admin profile result — what happened? No rerun.","New topic. Stock levels — explain the request.","Run that one once now.","Stop. Cancel the proposed send."]}
+{"id":"L040","family":"thread","style":"fragmentary","messages":["Home > Sign in — one send first.","Next up, Admin profile in Home. One run.","Latest reply only. What did Admin profile return?","Over to Stock levels. What does it do?","Send it once, please.","Never mind. Cancel that one."]}

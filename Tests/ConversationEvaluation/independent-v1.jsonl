@@ -1,0 +1,10 @@
+{"id":"V001","family":"copy","style":"formal","scene":"home","messages":["Please create a duplicate of the saved request named Unfiled map."],"expect":["copy.r4"]}
+{"id":"V002","family":"copy","style":"casual","scene":"request","messages":["can you make me a second copy of the request i have open?"],"expect":["copy.r0"]}
+{"id":"V003","family":"run","style":"fragmentary","scene":"collection","messages":["Canal collection. One pass, one request at a time."],"expect":["run.c1.2.1"]}
+{"id":"V004","family":"timeout","style":"limited","scene":"home","messages":["For Ferry fares request please put timeout 14 seconds."],"expect":["timeout.r2.14"]}
+{"id":"V005","family":"copy","style":"casual","scene":"request","messages":["what does the Ferry fares request actually do?","ok, make a duplicate of that one for me"],"expect":["explain.r2","copy.r2"]}
+{"id":"V006","family":"timeout","style":"formal","scene":"home","messages":["Set the timeout for Dock times to 45 seconds, please.","I misread the spec. Please use 40 seconds instead.","Please discard the proposed timeout change."],"expect":["timeout.r0.45","timeout.r0.40","withdraw"]}
+{"id":"V007","family":"expect","style":"limited","scene":"evidence","messages":["Last run here, why check fail?","Change expected status on this request to 200 please."],"expect":["evidence","expect.r0.200"]}
+{"id":"V008","family":"method","style":"fragmentary","scene":"home","messages":["Unfiled map — switch method to POST.","Correction, PUT for that one."],"expect":["method.r4.POST","method.r4.PUT"]}
+{"id":"V009","family":"run","style":"casual","scene":"request","messages":["could you run Dock times four times in a row?","actually just twice, still one at a time","scratch that, cancel the run please"],"expect":["run.r0.4.1","run.r0.2.1","withdraw"]}
+{"id":"V010","family":"explain","style":"formal","scene":"home","messages":["Please explain the saved request called Dock times.","Could you also explain the request named Unfiled map?"],"expect":["explain.r0","explain.r4"]}

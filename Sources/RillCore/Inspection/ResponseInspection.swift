@@ -101,6 +101,8 @@ public enum ResponseInspection {
     ) -> Exchange {
         let hidden = context.map { $0.request.id != exchange.requestID || hideAddress($0) } ?? false
         var snapshot = exchange
+        // The in-memory archive cache must expose the same facts as reopening the file.
+        snapshot.evidence = nil
         snapshot.url = hidden ? "[redacted]" : maskedURL(exchange.url)
         snapshot.headers = snapshot.headers.map { field in
             var copy = field

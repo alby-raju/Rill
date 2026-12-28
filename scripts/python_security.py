@@ -33,6 +33,8 @@ ASSERTION_SCRIPTS = {
 # Other rules still apply inside these expressions. A change to a call or
 # its multiplicity requires fresh review. Unrelated line shifts are fine.
 REVIEWED_PROCESSES = {
+    "Tests/ConversationEvaluation/evaluate.py": "9dfd5c31acebb284206318fe",
+    "Tests/ConversationEvaluation/session_language.py": "db15d7924f72e4f804db9d58",
     "scripts/benchmark-cli.py": "3c59de27634f4afe27c46d39",
     "scripts/benchmark-desktop.py": "739ee09cf8f0f4d28ac938b2",
     "scripts/build-verification-kit.py": "19b08b48d0ab319ca5bfa45d",

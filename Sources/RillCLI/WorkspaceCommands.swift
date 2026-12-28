@@ -397,6 +397,11 @@ extension RillCLI {
         _ report: RunReport, arguments args: Arguments, reproduction: RunReproduction
     ) async throws {
         var primary: (String, RunReportFormat)?
+        if args.flags.contains("evidence") {
+            var output = try RunReportExporter.evidence(report)
+            output.append(10)
+            try FileHandle.standardError.write(contentsOf: output)
+        }
         if let destination = args.value("report") {
             let format: RunReportFormat
             switch args.value("report-format") ?? "json" {

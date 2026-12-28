@@ -21,7 +21,11 @@ import RillCore
                 let server = try arguments.serverOverride()
                 try await RunServer.$current.withValue(server) {
                     try await OAuthOptions.withAuthorization(arguments) { @Sendable in
-                        try await execute(arguments)
+                        if arguments.flags.contains("evidence") {
+                            try await RunEvidence.recording { try await execute(arguments) }
+                        } else {
+                            try await execute(arguments)
+                        }
                     }
                 }
                 return Task.isCancelled ? 130 : 0

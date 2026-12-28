@@ -12,6 +12,25 @@ struct SelectionRow: View {
     @FocusState private var focused: Bool
     @ViewState private var hovered = false
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    // These rows keep their editor alongside the list. After selection, hand
+    // focus to that item's existing name field. Pickers have no rename action.
+    func renamable(_ id: UUID, focus: FocusState<UUID?>.Binding) -> some View {
+        func rename() {
+            action()
+            Task { @MainActor in
+                await Task.yield()
+                focus.wrappedValue = id
+            }
+        }
+        return
+            self
+            .simultaneousGesture(TapGesture(count: 2).onEnded { rename() })
+            .accessibilityAction(named: "Rename") { rename() }
+            .help(title + " · Double-click to rename")
+            .rillControlProbe("editable.row." + id.uuidString)
+    }
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {

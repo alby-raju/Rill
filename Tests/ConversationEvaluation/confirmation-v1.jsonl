@@ -1,0 +1,10 @@
+{"id":"K001","family":"request_reference","scene":"home","messages":["hey, what does the Ferry fares request do?","ok, send that one twice, one after the other"],"expect":["explain.r2","run.r2.2.1"],"style":"casual"}
+{"id":"K002","family":"timeout_change","scene":"request","messages":["This request wait too long. Set timeout 8 seconds please","Sorry I mean 18 seconds for it"],"expect":["timeout.r0.8","timeout.r0.18"],"style":"limited"}
+{"id":"K003","family":"collection_run","scene":"collection","messages":["Please run each request in the open collection once, in sequence."],"expect":["run.c0.2.1"],"style":"formal"}
+{"id":"K004","family":"status_check","scene":"evidence","messages":["Last response here. Which check failed?","Expected status for this request: change to 200."],"expect":["evidence","expect.r0.200"],"style":"fragmentary"}
+{"id":"K005","family":"copy_request","scene":"home","messages":["Need one copy of Unfiled map request please"],"expect":["copy.r4"],"style":"limited"}
+{"id":"K006","family":"cancel_edit","scene":"request","messages":["can we switch the open request over to POST?","nah, scrap that change, leave it as it was"],"expect":["method.r0.POST","withdraw"],"style":"casual"}
+{"id":"K007","family":"named_collection","scene":"request","messages":["Run Canal collection. One pass. Sequential.","Correction: Harbour collection instead. Still one pass, sequential."],"expect":["run.c1.2.1","run.c0.2.1"],"style":"fragmentary"}
+{"id":"K008","family":"run_count","scene":"home","messages":["Please send the Dock times request four times, with two calls in parallel.","Revise that to six calls in total, keeping the same level of concurrency."],"expect":["run.r0.4.2","run.r0.6.2"],"style":"formal"}
+{"id":"K009","family":"request_scope","scene":"home","messages":["Only Dock times send 3 times one by one please"],"expect":["run.r0.3.1"],"style":"limited"}
+{"id":"K010","family":"inspect_request","scene":"request","messages":["could you walk me through what this request does without sending it anywhere?"],"expect":["explain.r0"],"style":"casual"}

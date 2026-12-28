@@ -1,5 +1,6 @@
 import Foundation
 import RillCore
+import RillIntelligence
 
 /// A local snapshot for a review or a conversational reference. The model cannot
 /// supply a request ID or a destination. Keep file and URL runs separate from drafts.
@@ -7,13 +8,15 @@ import RillCore
 struct AgentChatTarget {
     typealias Item = AgentWorkspaceContext.Target
     enum Identity: Equatable {
-        case saved(Item), allCollections([UUID]), address(String?), attachment(String?)
+        case saved(Item, String?), allCollections([UUID], String?)
+        case address(String?), attachment(UUID, Int, String?)
     }
 
     var identity: Identity {
-        if allCollections { return .allCollections(collections.map(\.id)) }
-        if let item { return .saved(item) }
-        return file ? .attachment(address?.origin) : .address(address?.address)
+        if allCollections { return .allCollections(collections.map(\.id), address?.origin) }
+        if let item { return .saved(item, address?.origin) }
+        if let fileID, let operation { return .attachment(fileID, operation, address?.origin) }
+        return .address(address?.address)
     }
 
     let item: Item?
@@ -22,9 +25,14 @@ struct AgentChatTarget {
     var group: RequestCollection? { allCollections ? nil : collections.first }
     var isCollection: Bool { allCollections || group != nil }
     var isSaved: Bool { allCollections || item != nil }
+    // An inspection needs the collection identity but never a copy of every member.
+    private let deferredMembers: Bool
     let requests: [RequestDraft]
     let environment: RillCore.Environment?
-    let file: Bool
+    var file: Bool { fileID != nil }
+    private let fileID: UUID?
+    private let operation: Int?
+    private let secrets: UUID
     var address: AgentTarget?
     private let owner: ObjectIdentifier
     private let generation: UUID
@@ -63,26 +71,34 @@ struct AgentChatTarget {
     }
 
     init(
-        _ store: WorkbenchStore, item: Item? = nil, file: Bool = false,
-        allCollections: Bool = false
+        _ store: WorkbenchStore, item: Item? = nil, file: AgentFileSnapshot? = nil,
+        operation: Int? = nil,
+        allCollections: Bool = false, inspection: Bool = false
     ) throws {
-        guard !allCollections || (item == nil && !file) else {
+        guard !allCollections || (item == nil && file == nil) else {
             throw AgentMessageInput.Failure.conflict
         }
+        self.deferredMembers = inspection && item?.kind == .collection
         self.allCollections = allCollections
         self.item = item
-        self.file = file
+        self.fileID = file?.id
+        self.operation = operation
+        self.secrets = store.secretRevision
         self.owner = ObjectIdentifier(store)
         self.generation = store.syncGeneration
         self.selection = store.selection
         self.drafts = store.editor.drafts
-        self.environment = store.environment
+        self.environment = file == nil ? store.environment : nil
         let workspace = store.workspace
         switch (item, allCollections) {
         case (.collection(let id), _):
             collections = workspace.collections.filter { $0.id == id }
-            requests = try AgentSource.savedRequests(
-                in: workspace, drafts: drafts, scope: .one(id))
+            guard collections.count == 1 else { throw AgentMessageInput.Failure.changed }
+            requests =
+                deferredMembers
+                ? []
+                : try AgentSource.savedRequests(
+                    in: workspace, drafts: drafts, scope: .one(id))
         case (nil, true):
             collections = workspace.collections
             requests = try AgentSource.savedRequests(in: workspace, drafts: drafts, scope: .all)
@@ -93,17 +109,54 @@ struct AgentChatTarget {
             requests = [draft]
             collections = []
         case (nil, false):
-            requests = []
+            if let file {
+                guard let operation, file.operations.indices.contains(operation) else {
+                    throw AgentMessageInput.Failure.attachment
+                }
+                requests = [file.operations[operation]]
+            } else {
+                requests = []
+            }
             collections = []
         }
     }
 
+    func includingMembers(in store: WorkbenchStore) throws -> Self {
+        guard deferredMembers else { return self }
+        try checkUnchanged(in: store)
+        var target = try Self(store, item: item)
+        target.address = address
+        return target
+    }
+
     func checkUnchanged(in store: WorkbenchStore) throws {
-        guard isSaved else { return }
+        guard secrets == store.secretRevision,
+            !file || store.agentChat.attachments.collection?.snapshot?.id == fileID
+        else {
+            throw AgentMessageInput.Failure.changed
+        }
         guard owner == ObjectIdentifier(store), generation == store.syncGeneration,
             store.localSpaces == nil || store.localSpaces?.store === store,
             store.canEdit, store.selection == selection, drafts == store.editor.drafts
         else { throw AgentMessageInput.Failure.changed }
+    }
+
+    func currentReference(in store: WorkbenchStore) -> Self? {
+        guard owner == ObjectIdentifier(store), generation == store.syncGeneration,
+            secrets == store.secretRevision,
+            !file || store.agentChat.attachments.collection?.snapshot?.id == fileID
+        else { return nil }
+        if selection == store.selection, drafts == store.editor.drafts { return self }
+        if deferredMembers && drafts != store.editor.drafts { return nil }
+        guard
+            var next = try? Self(
+                store, item: item,
+                file: file ? store.agentChat.attachments.collection?.snapshot : nil,
+                operation: operation, allCollections: allCollections, inspection: deferredMembers),
+            requests == next.requests, environment == next.environment
+        else { return nil }
+        next.address = address
+        return next
     }
 
     func explanation(insight: String?) -> String {
@@ -145,7 +198,8 @@ struct AgentChatTarget {
             guard let collection = attachments.collection else {
                 throw AgentMessageInput.Failure.attachment
             }
-            source = .json(collection.data, environment: attachments.environment?.data)
+            source = .json(
+                collection.data, environment: attachments.environment?.data, operation: operation)
         } else if standalone {
             guard let address else { throw AgentTarget.Failure.missing }
             var draft = RequestDraft()
@@ -170,6 +224,10 @@ struct AgentChatTarget {
                     profiles: profiles, tlsProfiles: tls, definitions: definitions)
             }
         }
-        return try await AgentRun.prepare(source: source, origin: origin, intent: intent)
+        // The model cannot opt a pasted URL, an imported file, an override or a load
+        // test into the Workbench session. Core also verifies the actual destination.
+        let jar = isSaved && address == nil && intent.kind == .run ? store.cookieJar : nil
+        return try await AgentRun.prepare(
+            source: source, origin: origin, intent: intent, cookieJar: jar)
     }
 }

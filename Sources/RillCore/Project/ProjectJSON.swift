@@ -13,12 +13,12 @@ public enum ComparisonError: LocalizedError {
         }
     }
 }
-struct JSONKey: Hashable {
+package struct JSONKey: Hashable {
     let bytes: Data
     init(_ value: String) { bytes = Data(value.utf8) }
     var text: String { String(decoding: bytes, as: UTF8.self) }
 }
-indirect enum JSONValue: Equatable {
+package indirect enum JSONValue: Equatable {
     case object([JSONKey: JSONValue]), array([JSONValue]), string(Data), number(String), bool(Bool),
         null
     var summary: String {
@@ -34,7 +34,7 @@ indirect enum JSONValue: Equatable {
         }
     }
 }
-struct JSONValueParser {
+package struct JSONValueParser {
     let bytes: [UInt8]
     let preserveNumberSpelling: Bool
     var index = 0
@@ -46,7 +46,7 @@ struct JSONValueParser {
         "requests", "item", "values", "log", "entries", "resources", "entry",
         "collections", "drafts", "environments", "variables",
     ]
-    init(_ data: Data, preserveNumberSpelling: Bool = false) throws {
+    package init(_ data: Data, preserveNumberSpelling: Bool = false) throws {
         guard data.count <= 8 * 1024 * 1024 else { throw ComparisonError.limit }
         bytes = Array(data)
         self.preserveNumberSpelling = preserveNumberSpelling
@@ -62,7 +62,7 @@ struct JSONValueParser {
         }
         return false
     }
-    func parse() throws -> JSONValue {
+    package func parse() throws -> JSONValue {
         var parser = self
         let result = try parser.value(depth: 0)
         parser.whitespace()

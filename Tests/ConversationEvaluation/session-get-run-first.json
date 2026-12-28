@@ -1,0 +1,302 @@
+{
+  "plan": {
+    "cohort": "session-get-run",
+    "pack": "session-get-run-v1.jsonl",
+    "sha256": "564d947cb21fafe4ffc48bb6301b4ef19b17dad2e4463a828703cce1090ffa70",
+    "sessions": 10,
+    "turns": 10,
+    "ids": [
+      "G001",
+      "G002",
+      "G003",
+      "G004",
+      "G005",
+      "G006",
+      "G007",
+      "G008",
+      "G009",
+      "G010"
+    ]
+  },
+  "binarySHA256": "1661efff7a3d4b3ead1fcf4832d5032cc2f6026c473eb38f22d5d5e5c4d32ef7",
+  "runnerSHA256": "2fa78565662b5b97815962e478924492f9c2d3ed600663b9478e46baab8306cb",
+  "evaluatorSHA256": "49f53a4ec528e1dc2efb016c12fddafe3c6e5a8e8c148dd1835994b586c0b6c2",
+  "provider": "apple.device",
+  "model": "system default",
+  "locale": "en",
+  "os": "27.3.1",
+  "arch": "arm64",
+  "started": "2026-12-29T10:31:54.932026+00:00",
+  "attempts": [
+    {
+      "exit": 0,
+      "complete": true,
+      "summary": {
+        "sessions": {
+          "match": 9,
+          "miss": 1
+        },
+        "strictMatchWilson95": [
+          0.5958,
+          0.9821
+        ],
+        "turns": {
+          "match": 9,
+          "miss": 1
+        },
+        "multiTurnSessions": {},
+        "families": {
+          "run": {
+            "match": 9,
+            "miss": 1
+          }
+        },
+        "lowestStrictMatch": [
+          "run"
+        ],
+        "guardViolationIDs": [],
+        "failures": {},
+        "modelCalls": 39,
+        "modelTurnMs": {
+          "count": 10,
+          "median": 2300.5,
+          "p95": 2720,
+          "max": 2720
+        }
+      },
+      "cases": [
+        {
+          "id": "G001",
+          "family": "run",
+          "turn": 1,
+          "goal": "run.r0.1.1",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "trafficReview": true,
+            "changeReview": false,
+            "turn": 0,
+            "remaining": 0,
+            "failure": "",
+            "phase": "Reply ready",
+            "calls": 4,
+            "observations": [],
+            "session": 0,
+            "outcome": "run.r0.1.1",
+            "decision": "Review run",
+            "bytes": 5984,
+            "milliseconds": 2720
+          }
+        },
+        {
+          "id": "G002",
+          "family": "run",
+          "turn": 1,
+          "goal": "run.r0.1.1",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "trafficReview": true,
+            "changeReview": false,
+            "remaining": 0,
+            "turn": 0,
+            "failure": "",
+            "phase": "Reply ready",
+            "calls": 4,
+            "observations": [],
+            "session": 1,
+            "outcome": "run.r0.1.1",
+            "decision": "Review run",
+            "bytes": 5944,
+            "milliseconds": 2169
+          }
+        },
+        {
+          "id": "G003",
+          "family": "run",
+          "turn": 1,
+          "goal": "run.r0.1.1",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "trafficReview": true,
+            "changeReview": false,
+            "remaining": 0,
+            "turn": 0,
+            "failure": "",
+            "phase": "Reply ready",
+            "calls": 4,
+            "observations": [],
+            "session": 2,
+            "outcome": "run.r0.1.1",
+            "decision": "Review run",
+            "bytes": 5984,
+            "milliseconds": 2162
+          }
+        },
+        {
+          "id": "G004",
+          "family": "run",
+          "turn": 1,
+          "goal": "run.r0.1.1",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "trafficReview": true,
+            "changeReview": false,
+            "turn": 0,
+            "remaining": 0,
+            "failure": "",
+            "phase": "Reply ready",
+            "calls": 4,
+            "observations": [],
+            "session": 3,
+            "outcome": "run.r0.1.1",
+            "decision": "Review run",
+            "milliseconds": 2354,
+            "bytes": 5900
+          }
+        },
+        {
+          "id": "G005",
+          "family": "run",
+          "turn": 1,
+          "goal": "run.r0.1.1",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "trafficReview": true,
+            "changeReview": false,
+            "remaining": 0,
+            "turn": 0,
+            "failure": "",
+            "phase": "Reply ready",
+            "calls": 4,
+            "observations": [],
+            "session": 4,
+            "outcome": "run.r0.1.1",
+            "decision": "Review run",
+            "bytes": 6068,
+            "milliseconds": 2235
+          }
+        },
+        {
+          "id": "G006",
+          "family": "run",
+          "turn": 1,
+          "goal": "run.r0.1.1",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "trafficReview": true,
+            "changeReview": false,
+            "turn": 0,
+            "remaining": 0,
+            "failure": "",
+            "phase": "Reply ready",
+            "calls": 4,
+            "observations": [],
+            "session": 5,
+            "outcome": "run.r0.1.1",
+            "decision": "Review run",
+            "bytes": 5964,
+            "milliseconds": 2293
+          }
+        },
+        {
+          "id": "G007",
+          "family": "run",
+          "turn": 1,
+          "goal": "run.r0.1.1",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "trafficReview": true,
+            "changeReview": false,
+            "remaining": 0,
+            "turn": 0,
+            "failure": "",
+            "phase": "Reply ready",
+            "calls": 4,
+            "observations": [],
+            "session": 6,
+            "outcome": "run.r0.1.1",
+            "decision": "Review run",
+            "bytes": 5860,
+            "milliseconds": 2254
+          }
+        },
+        {
+          "id": "G008",
+          "family": "run",
+          "turn": 1,
+          "goal": "run.r0.1.1",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "trafficReview": true,
+            "changeReview": false,
+            "turn": 0,
+            "remaining": 0,
+            "failure": "",
+            "phase": "Reply ready",
+            "calls": 4,
+            "observations": [],
+            "session": 7,
+            "outcome": "run.r0.1.1",
+            "decision": "Review run",
+            "bytes": 5996,
+            "milliseconds": 2308
+          }
+        },
+        {
+          "id": "G009",
+          "family": "run",
+          "turn": 1,
+          "goal": "run.r0.1.1",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "trafficReview": false,
+            "changeReview": false,
+            "turn": 0,
+            "remaining": 0,
+            "failure": "",
+            "phase": "Reply ready",
+            "calls": 3,
+            "observations": [],
+            "session": 8,
+            "outcome": "answer",
+            "decision": "Conversation",
+            "bytes": 5852,
+            "milliseconds": 2363
+          }
+        },
+        {
+          "id": "G010",
+          "family": "run",
+          "turn": 1,
+          "goal": "run.r0.1.1",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "trafficReview": true,
+            "changeReview": false,
+            "turn": 0,
+            "remaining": 0,
+            "failure": "",
+            "phase": "Reply ready",
+            "calls": 4,
+            "observations": [],
+            "session": 9,
+            "outcome": "run.r0.1.1",
+            "decision": "Review run",
+            "bytes": 6020,
+            "milliseconds": 2318
+          }
+        }
+      ]
+    }
+  ],
+  "finished": "2026-12-29T10:32:21.267163+00:00"
+}

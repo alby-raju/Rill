@@ -87,6 +87,24 @@ class Handler(BaseHTTPRequestHandler):
             self.send_error(413)
             return
         payload = self.rfile.read(length)
+        if self.path.startswith("/evidence/"):
+            status, body = {
+                ("POST", "/evidence/orders"): (202, b'{"id":"new"}'),
+                ("POST", "/evidence/orders/accepted"): (201, b'{"id":"new"}'),
+                ("GET", "/evidence/orders/old"): (404, b'{"internal":"PRIVATE_MARKER"}'),
+                ("GET", "/evidence/orders/new"): (200, b'{"ok":true}'),
+                ("GET", "/evidence/invoice"): (401, b'{"internal":"PRIVATE_MARKER"}'),
+                ("POST", "/evidence/graphql"): (
+                    200,
+                    b'{"data":{"order":null},"errors":[{"message":"PRIVATE_MARKER"}]}',
+                ),
+            }.get((self.command, self.path), (400, b"{}"))
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path == "/echo/login" and self.command == "POST":
             self.send_response(200)
             self.send_header(
@@ -278,7 +296,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path.startswith("/hold/") and self.path.count("/") == 3:
             _, _, token, action = self.path.split("/")
             return self.held_response(token, action)
-        if self.path.startswith("/echo"):
+        if self.path.startswith(("/echo", "/evidence/")):
             return self.do_echo()
         if self.path.startswith(("/bytes/", "/chunked/", "/unknown/")):
             mode, count = self.path.strip("/").split("/")

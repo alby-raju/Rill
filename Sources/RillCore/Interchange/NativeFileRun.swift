@@ -26,6 +26,7 @@ public struct NativeFileRun: Sendable {
     private let definitions: [APIDefinitionSource]
     private let iterationData: IterationData?
     private let iterationOverrides: [String: String]
+    private let overrideNames: Set<String>
     private let fileTLS: FileTLSConfiguration?
 
     public static func prepare(
@@ -199,6 +200,7 @@ public struct NativeFileRun: Sendable {
             profiles: profiles, tlsProfiles: tlsProfiles, definitions: definitions,
             iterationData: iterationData,
             iterationOverrides: iterationData == nil ? [:] : overrides,
+            overrideNames: Set(overrides.keys),
             fileTLS: fileTLS
         )
     }
@@ -244,6 +246,7 @@ public struct NativeFileRun: Sendable {
             iterationData: iterationData, iterationOverrides: iterationOverrides,
             activity: activity, exportEnvironment: exportEnvironment,
             executor: { request, variables in
+                AttemptTrace.current?.inputLayers(overrides: overrideNames, merged: false)
                 var result: WorkflowStepResult
                 do {
                     result = try await WorkflowEngine.execute(

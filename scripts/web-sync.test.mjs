@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { space, field, request, uuid } from "../web/model.js";
-import { Sync, portable, envelope } from "../web/sync.js";
+import { Sync, portable, envelope, RelayError, call } from "../web/sync.js";
 
 const key = "K".repeat(43),
     name = "example",
@@ -168,4 +168,19 @@ test("turning off automatic sync cancels an in-flight read before replacement", 
     await client.refresh();
     assert.notEqual(local.document.requests[0].name, "newer");
     assert.equal(local.sync.tag, tag);
+});
+
+test("relay refusals are distinct from the nested target status and never retried", async (t) => {
+    const calls = [];
+    t.mock.method(globalThis, "fetch", async (url, options) => {
+        calls.push([url, options.method, options.redirect]);
+        return new Response("PRIVATE", { status: 403 });
+    });
+    await assert.rejects(call("send", key, "POST"), (error) => {
+        assert(error instanceof RelayError);
+        assert.equal(error.status, 403);
+        assert.doesNotMatch(error.message, /PRIVATE/);
+        return true;
+    });
+    assert.deepEqual(calls, [["/v1/send", "POST", "error"]]);
 });

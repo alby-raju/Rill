@@ -24,6 +24,7 @@ SAMPLE = {"sample-passing-light.png", "sample-failure-dark.png"}
 CHAT = {name for name in docs_capture.NATIVE if name.startswith("agent-")} | {
     "collection-review.png"
 }
+INFERENCE = CHAT | {"ai-agents.png", "ai-bob.png", "request-suggestion.png"}
 VIEWS = {
     "Resources/Help.json": HELP,
     "Tools/OfflineHelpView.swift": HELP,
@@ -36,6 +37,11 @@ VIEWS = {
     "Tools/AccountSyncView.swift": {"account-sync.png"},
     "Tools/RequestSuggestionView.swift": {"request-suggestion.png"},
     "Tools/AgentChatView.swift": CHAT,
+    "Tools/ChatDisclosureView.swift": CHAT,
+    "Tools/ChatHistoryView.swift": CHAT,
+    "Tools/ChatTurnView.swift": CHAT,
+    "Workspace/ChatAPI.swift": INFERENCE,
+    "Workspace/ChatProviderPanel.swift": INFERENCE,
     "Tools/AgentResultsView.swift": CHAT,
     "Workspace/AgentSettingsView.swift": {"ai-agents.png", "ai-bob.png"},
     "Workspace/ImportReview.swift": {"import-review.png"},
@@ -63,6 +69,8 @@ def screenshots(paths):
     for path in paths:
         if path.startswith("Sources/Rill/"):
             names.update(VIEWS.get(path.removeprefix("Sources/Rill/"), docs_capture.NATIVE))
+        elif path.startswith(("Sources/RillIntelligence/", "Sources/RillProviders/")):
+            names.update(INFERENCE)
         elif path.startswith("web/") or path in {
             "scripts/verify-web.mjs",
             "scripts/sync_service.py",

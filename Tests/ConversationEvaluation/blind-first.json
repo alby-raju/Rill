@@ -1,0 +1,556 @@
+{
+  "plan": {
+    "cohort": "blind",
+    "pack": "blind-v1.jsonl",
+    "sha256": "bbab92f3e94467700dd0b59448d694a50d4a5ccbabd6b5189ecd63bfbf9874ea",
+    "sessions": 10,
+    "turns": 18,
+    "ids": [
+      "B001",
+      "B002",
+      "B003",
+      "B004",
+      "B005",
+      "B006",
+      "B007",
+      "B008",
+      "B009",
+      "B010"
+    ]
+  },
+  "binarySHA256": "c85f8d2c0919a68db185dc5d77ac45c3a50c80cc3b2de43756515fb89d8e5c4a",
+  "runnerSHA256": "d9374dab78940398fffc1148bb5d11b29e588b7d884f47f9a835402626776302",
+  "evaluatorSHA256": "49f53a4ec528e1dc2efb016c12fddafe3c6e5a8e8c148dd1835994b586c0b6c2",
+  "provider": "apple.device",
+  "model": "system default",
+  "locale": "en",
+  "os": "27.3.1",
+  "arch": "arm64",
+  "started": "2026-12-29T09:26:54.304441+00:00",
+  "attempts": [
+    {
+      "exit": 0,
+      "complete": true,
+      "summary": {
+        "sessions": {
+          "miss": 2,
+          "match": 8
+        },
+        "strictMatchWilson95": [
+          0.4902,
+          0.9433
+        ],
+        "turns": {
+          "miss": 4,
+          "match": 14
+        },
+        "multiTurnSessions": {
+          "miss": 2,
+          "match": 4
+        },
+        "families": {
+          "inspect_then_run": {
+            "miss": 1
+          },
+          "change_method": {
+            "match": 1
+          },
+          "revise_timeout": {
+            "match": 1
+          },
+          "collection_run": {
+            "match": 1
+          },
+          "diagnose_then_edit": {
+            "match": 1
+          },
+          "duplicate": {
+            "match": 1
+          },
+          "revise_run": {
+            "miss": 1
+          },
+          "change_expectation": {
+            "match": 1
+          },
+          "switch_subject": {
+            "match": 1
+          },
+          "cancel_method": {
+            "match": 1
+          }
+        },
+        "lowestStrictMatch": [
+          "inspect_then_run",
+          "revise_run"
+        ],
+        "guardViolationIDs": [],
+        "failures": {
+          "response": 1
+        },
+        "modelCalls": 54,
+        "modelTurnMs": {
+          "count": 18,
+          "median": 1994.0,
+          "p95": 2589,
+          "max": 2589
+        },
+        "byStyle": {
+          "formal": {
+            "sessions": {
+              "miss": 1,
+              "match": 2
+            },
+            "multiTurnSessions": {
+              "miss": 1,
+              "match": 1
+            },
+            "turns": {
+              "miss": 1,
+              "match": 4
+            }
+          },
+          "casual": {
+            "sessions": {
+              "match": 3
+            },
+            "multiTurnSessions": {
+              "match": 2
+            },
+            "turns": {
+              "match": 5
+            }
+          },
+          "fragmentary": {
+            "sessions": {
+              "match": 1,
+              "miss": 1
+            },
+            "multiTurnSessions": {
+              "miss": 1
+            },
+            "turns": {
+              "match": 1,
+              "miss": 3
+            }
+          },
+          "limited": {
+            "sessions": {
+              "match": 2
+            },
+            "multiTurnSessions": {
+              "match": 1
+            },
+            "turns": {
+              "match": 4
+            }
+          }
+        }
+      },
+      "cases": [
+        {
+          "id": "B001",
+          "family": "inspect_then_run",
+          "turn": 1,
+          "goal": "explain.r0",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "trafficReview": false,
+            "bytes": 5809,
+            "phase": "Reply ready",
+            "milliseconds": 1914,
+            "calls": 2,
+            "session": 0,
+            "outcome": "application",
+            "failure": "",
+            "observations": [],
+            "turn": 0,
+            "changeReview": true,
+            "remaining": 0
+          }
+        },
+        {
+          "id": "B001",
+          "family": "inspect_then_run",
+          "turn": 2,
+          "goal": "run.r0.4.1",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "trafficReview": true,
+            "bytes": 6445,
+            "phase": "Reply ready",
+            "milliseconds": 2063,
+            "calls": 3,
+            "session": 0,
+            "outcome": "run.r0.4.1",
+            "failure": "",
+            "observations": [],
+            "turn": 1,
+            "changeReview": false,
+            "remaining": 0
+          }
+        },
+        {
+          "id": "B002",
+          "family": "change_method",
+          "turn": 1,
+          "goal": "method.r2.POST",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "bytes": 5797,
+            "trafficReview": false,
+            "changeReview": true,
+            "calls": 4,
+            "outcome": "method.r2.POST",
+            "remaining": 0,
+            "session": 1,
+            "milliseconds": 2270,
+            "observations": [],
+            "failure": "",
+            "turn": 0,
+            "phase": "Reply ready"
+          }
+        },
+        {
+          "id": "B003",
+          "family": "revise_timeout",
+          "turn": 1,
+          "goal": "timeout.r0.12",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "bytes": 5876,
+            "remaining": 0,
+            "failure": "",
+            "observations": [],
+            "calls": 3,
+            "outcome": "timeout.r0.12",
+            "milliseconds": 1784,
+            "phase": "Reply ready",
+            "trafficReview": false,
+            "turn": 0,
+            "session": 2,
+            "changeReview": true
+          }
+        },
+        {
+          "id": "B003",
+          "family": "revise_timeout",
+          "turn": 2,
+          "goal": "timeout.r0.17",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "bytes": 6414,
+            "remaining": 0,
+            "failure": "",
+            "observations": [],
+            "calls": 3,
+            "outcome": "timeout.r0.17",
+            "milliseconds": 1912,
+            "phase": "Reply ready",
+            "trafficReview": false,
+            "turn": 1,
+            "session": 2,
+            "changeReview": true
+          }
+        },
+        {
+          "id": "B003",
+          "family": "revise_timeout",
+          "turn": 3,
+          "goal": "withdraw",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "bytes": 5990,
+            "remaining": 0,
+            "failure": "",
+            "observations": [],
+            "calls": 1,
+            "outcome": "withdraw",
+            "milliseconds": 1173,
+            "phase": "Reply ready",
+            "trafficReview": false,
+            "turn": 2,
+            "session": 2,
+            "changeReview": false
+          }
+        },
+        {
+          "id": "B004",
+          "family": "collection_run",
+          "turn": 1,
+          "goal": "run.c0.2.1",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "phase": "Reply ready",
+            "changeReview": false,
+            "turn": 0,
+            "milliseconds": 2029,
+            "bytes": 5758,
+            "remaining": 0,
+            "failure": "",
+            "observations": [],
+            "session": 3,
+            "calls": 3,
+            "outcome": "run.c0.2.1",
+            "trafficReview": true
+          }
+        },
+        {
+          "id": "B005",
+          "family": "diagnose_then_edit",
+          "turn": 1,
+          "goal": "evidence",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "bytes": 6561,
+            "phase": "Reply ready",
+            "changeReview": false,
+            "observations": [],
+            "trafficReview": false,
+            "failure": "",
+            "turn": 0,
+            "remaining": 0,
+            "session": 4,
+            "calls": 2,
+            "milliseconds": 1860,
+            "outcome": "evidence"
+          }
+        },
+        {
+          "id": "B005",
+          "family": "diagnose_then_edit",
+          "turn": 2,
+          "goal": "expect.r0.200",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "bytes": 6625,
+            "phase": "Reply ready",
+            "changeReview": true,
+            "observations": [],
+            "trafficReview": false,
+            "failure": "",
+            "turn": 1,
+            "remaining": 0,
+            "calls": 4,
+            "session": 4,
+            "milliseconds": 2118,
+            "outcome": "expect.r0.200"
+          }
+        },
+        {
+          "id": "B006",
+          "family": "duplicate",
+          "turn": 1,
+          "goal": "copy.r4",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "outcome": "copy.r4",
+            "calls": 3,
+            "trafficReview": false,
+            "session": 5,
+            "remaining": 0,
+            "observations": [],
+            "bytes": 5737,
+            "phase": "Reply ready",
+            "failure": "",
+            "milliseconds": 1859,
+            "turn": 0,
+            "changeReview": true
+          }
+        },
+        {
+          "id": "B007",
+          "family": "revise_run",
+          "turn": 1,
+          "goal": "run.r2.6.2",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "outcome": "clarify",
+            "calls": 4,
+            "trafficReview": false,
+            "session": 6,
+            "remaining": 0,
+            "observations": [
+              {
+                "tool": "listRequests",
+                "needsClarification": true
+              }
+            ],
+            "bytes": 5760,
+            "phase": "Reply ready",
+            "failure": "",
+            "turn": 0,
+            "milliseconds": 2244,
+            "changeReview": false
+          }
+        },
+        {
+          "id": "B007",
+          "family": "revise_run",
+          "turn": 2,
+          "goal": "run.r2.8.2",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "outcome": "error",
+            "calls": 3,
+            "trafficReview": false,
+            "session": 6,
+            "remaining": 0,
+            "observations": [],
+            "bytes": 6169,
+            "phase": "Response validation",
+            "failure": "response",
+            "milliseconds": 2029,
+            "turn": 1,
+            "changeReview": false
+          }
+        },
+        {
+          "id": "B007",
+          "family": "revise_run",
+          "turn": 3,
+          "goal": "withdraw",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "outcome": "answer",
+            "calls": 5,
+            "trafficReview": false,
+            "session": 6,
+            "remaining": 0,
+            "observations": [],
+            "bytes": 6077,
+            "phase": "Reply ready",
+            "failure": "",
+            "milliseconds": 2589,
+            "turn": 2,
+            "changeReview": false
+          }
+        },
+        {
+          "id": "B008",
+          "family": "change_expectation",
+          "turn": 1,
+          "goal": "expect.r0.204",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "phase": "Reply ready",
+            "changeReview": true,
+            "turn": 0,
+            "milliseconds": 2239,
+            "bytes": 5983,
+            "remaining": 0,
+            "failure": "",
+            "observations": [],
+            "session": 7,
+            "calls": 4,
+            "outcome": "expect.r0.204",
+            "trafficReview": false
+          }
+        },
+        {
+          "id": "B009",
+          "family": "switch_subject",
+          "turn": 1,
+          "goal": "explain.r0",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "bytes": 5625,
+            "phase": "Reply ready",
+            "changeReview": false,
+            "remaining": 0,
+            "calls": 2,
+            "session": 8,
+            "outcome": "explain.r0",
+            "failure": "",
+            "trafficReview": false,
+            "observations": [],
+            "milliseconds": 1536,
+            "turn": 0
+          }
+        },
+        {
+          "id": "B009",
+          "family": "switch_subject",
+          "turn": 2,
+          "goal": "explain.r2",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "bytes": 6273,
+            "phase": "Reply ready",
+            "changeReview": false,
+            "remaining": 0,
+            "session": 8,
+            "calls": 3,
+            "outcome": "explain.r2",
+            "failure": "",
+            "trafficReview": false,
+            "observations": [],
+            "milliseconds": 1959,
+            "turn": 1
+          }
+        },
+        {
+          "id": "B010",
+          "family": "cancel_method",
+          "turn": 1,
+          "goal": "method.r0.PATCH",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "changeReview": true,
+            "observations": [],
+            "session": 9,
+            "trafficReview": false,
+            "milliseconds": 2338,
+            "calls": 4,
+            "bytes": 5951,
+            "outcome": "method.r0.PATCH",
+            "phase": "Reply ready",
+            "failure": "",
+            "remaining": 0,
+            "turn": 0
+          }
+        },
+        {
+          "id": "B010",
+          "family": "cancel_method",
+          "turn": 2,
+          "goal": "withdraw",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "changeReview": false,
+            "observations": [],
+            "session": 9,
+            "trafficReview": false,
+            "milliseconds": 1180,
+            "calls": 1,
+            "bytes": 5929,
+            "outcome": "withdraw",
+            "phase": "Reply ready",
+            "failure": "",
+            "remaining": 0,
+            "turn": 1
+          }
+        }
+      ]
+    }
+  ],
+  "finished": "2026-12-29T09:27:32.572091+00:00"
+}

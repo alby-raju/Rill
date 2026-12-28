@@ -63,6 +63,36 @@ public struct VariableRefactoring: Sendable {
             references: pass.references)
     }
 
+    /// Reuse the editor's escaping and field order. These are potential uses only.
+    static func dependencies(in draft: RequestDraft) throws -> Set<String> {
+        var copy = draft
+        copy.headers.removeAll { !$0.enabled }
+        copy.parameters.removeAll { !$0.enabled }
+        copy.pathParameters?.removeAll { !$0.enabled }
+        copy.formFields?.removeAll { !$0.enabled }
+        copy.inactiveGraphQL = nil
+        copy.preHook = nil
+        copy.postHook = nil
+        if copy.graphql != nil || (copy.bodyMode != nil && copy.bodyMode != .text) {
+            copy.body = ""
+        }
+        if copy.bodyMode != .form { copy.formFields = nil }
+        if copy.bodyMode != .multipart { copy.multipartParts = nil }
+        if copy.auth == .none { copy.credential = "" }
+        if copy.auth != .basic { copy.username = "" }
+        if copy.auth != .apiKey { copy.apiKeyName = nil }
+        let pass = VariableEdit(name: "", action: .dependencies)
+        try pass.request(&copy)
+        return pass.dependencies
+    }
+
+    static func dependencies(in text: String) throws -> Set<String> {
+        var copy = text
+        let pass = VariableEdit(name: "", action: .dependencies)
+        try pass.field(&copy, "")
+        return pass.dependencies
+    }
+
     /// Reference positions are local to an immutable request snapshot, in editor field order.
     public static func locations(_ name: String, in draft: RequestDraft) throws -> [String] {
         var copy = draft
@@ -89,13 +119,14 @@ public struct VariableRefactoring: Sendable {
 
 private final class VariableEdit {
     enum Action {
-        case rename(String), locate, replace(Int, Environment?, Bool)
+        case rename(String), locate, dependencies, replace(Int, Environment?, Bool)
     }
     let name: String
     let action: Action
     var definitions = 0
     var references = 0
     var locations = [String]()
+    var dependencies = Set<String>()
     private var remaining = ResourceLimits.workspaceBytes
     init(name: String, action: Action) {
         self.name = name
@@ -112,6 +143,12 @@ private final class VariableEdit {
     }
     func field(_ text: inout String, _ location: String) throws {
         try Task.checkCancellation()
+        if case .dependencies = action {
+            remaining -= text.utf8.count
+            guard remaining >= ResourceLimits.workspaceBytes - 256 * 1024 else {
+                throw WorkflowError.limit
+            }
+        }
         guard text.contains("{{") else { return }
         let source = text
         var expected: [String] = []
@@ -134,6 +171,14 @@ private final class VariableEdit {
                     guard expected.count < 10_000 else { throw WorkflowError.limit }
                     expected.append(value)
                 }
+                if case .dependencies = action {
+                    guard references < 2_000, value.utf8.count <= 256 else {
+                        throw WorkflowError.limit
+                    }
+                    references += 1
+                    dependencies.insert(value)
+                    return
+                }
                 guard value == name else { return }
                 try Task.checkCancellation()
                 guard references < 100_000 else { throw WorkflowError.limit }
@@ -141,6 +186,7 @@ private final class VariableEdit {
                 references += 1
                 let replacement: String
                 switch action {
+                case .dependencies: return
                 case .locate:
                     guard locations.count < 10_000 else { throw WorkflowError.limit }
                     locations.append(location)

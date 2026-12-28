@@ -32,8 +32,15 @@ import PackageDescription
                     .product(name: "Kafka", package: "swift-kafka-client"),
                     .product(name: "Logging", package: "swift-log"),
                 ]),
+            .target(name: "RillIntelligence", dependencies: ["RillCore"]),
+            .target(name: "RillProviders", dependencies: ["RillIntelligence", "RillCore"]),
+            .testTarget(
+                name: "RillIntelligenceTests", dependencies: ["RillIntelligence", "RillCore"]),
+            .testTarget(
+                name: "RillProvidersTests",
+                dependencies: ["RillProviders", "RillIntelligence", "RillCore"]),
             .executableTarget(
-                name: "Rill", dependencies: ["RillCore"],
+                name: "Rill", dependencies: ["RillCore", "RillIntelligence", "RillProviders"],
                 resources: [
                     .copy("Resources/Help.json"), .copy("Resources/Rill.icns"),
                     .copy("../../LICENSE"), .copy("../../THIRD_PARTY_NOTICES.txt"),
