@@ -83,6 +83,9 @@ jobs:
     if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     strategy:
       fail-fast: false
+      # A second pending macos-15 arm64 job can expire before a runner is free.
+      # Keep both release toolchains and acquire one runner at a time.
+      max-parallel: ${{ needs.plan.outputs.tier == 'release' && 1 || 2 }}
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
     # Allow for cold compilation, up to 75 minutes of benchmarks and UI checks.

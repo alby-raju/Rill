@@ -492,29 +492,33 @@ struct WorkbenchView: View {
             }
         }.frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
             .padding(.vertical, 5).contentShape(Rectangle())
-        Group {
-            if editing {
-                row
-            } else {
-                row.draggable(drag.value(for: request.id))
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAction(named: "Rename request") { beginRequestRename(request.id) }
-                    .help(request.name + " · Double-click to rename")
-            }
-        }
-        .tag(SidebarItem.request(request.id))
-        .modifier(SidebarSelection(selected: selected, editing: editing))
-        .dropDestination(for: String.self) { values, point in
-            store.handleRequestDrop(
-                values, to: request.collectionID, relativeTo: request.id, after: point.y > 19)
-        }
-        #if DEBUG
-            .background {
-                if RillPreview.checkingControls {
-                    ControlProbe(name: "sidebar." + request.id.uuidString, selected: selected)
+        // Keep a single draggable List row per request so only visible rows need
+        // rendering. Its field editor owns the text selection during a rename.
+        row.draggable(drag.value(for: request.id))
+            .accessibilityElement(children: editing ? .contain : .combine)
+            .accessibilityActions {
+                if !editing {
+                    Button("Rename request") { beginRequestRename(request.id) }
                 }
             }
-        #endif
+            .help(
+                editing
+                    ? "Return to save · Escape to cancel"
+                    : request.name + " · Double-click to rename"
+            )
+            .tag(SidebarItem.request(request.id))
+            .modifier(SidebarSelection(selected: selected, editing: editing))
+            .dropDestination(for: String.self) { values, point in
+                store.handleRequestDrop(
+                    values, to: request.collectionID, relativeTo: request.id, after: point.y > 19)
+            }
+            #if DEBUG
+                .background {
+                    if RillPreview.checkingControls {
+                        ControlProbe(name: "sidebar." + request.id.uuidString, selected: selected)
+                    }
+                }
+            #endif
     }
     private func detail(inlineRequestTabs: Bool) -> some View {
         VStack(spacing: 0) {
