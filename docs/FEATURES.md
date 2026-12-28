@@ -2,16 +2,16 @@
 
 Rill lets you send requests, save working examples and check that an API still behaves as expected. The Mac app and CLI share a request engine. A separate [browser editor](WEB.md) runs on a private server. No account is required for local work.
 
-Start with the [step-by-step handbook](README.md). The [published Mac app](https://github.com/alby-raju/Rill/releases/tag/v1.0.0) is **1.0.0**. Choose **Rill → Copy Rill version** to check your build.
+Start with the [step-by-step handbook](README.md). This page covers **Rill 1.1.0, build 15**. Find the current download on [GitHub Releases](https://github.com/alby-raju/Rill/releases/latest). Choose **Rill → Copy Rill version** to check your build.
 
-## New in the 1.1.0 preview
+## New in 1.1.0
 
 | Task | Where to start |
 | --- | --- |
 | Try a request with a passing check, then make it fail | [Send the sample from Home](wiki/Workbench-Quick-Start.md#try-the-sample). |
 | Find instructions without a model | Search [offline help](WORKBENCH-TOOLS.md#use-the-offline-guide) or [ask a how-to question](ASK-RILL.md#find-instructions-offline) and open the source topic. |
 | Start a new project | Ask Rill to [create a named workspace and collection](ASK-RILL.md#create-a-workspace-and-a-collection). Review each separately. |
-| Organize a library or test a group | [Rename and move requests](WORKBENCH-TOOLS.md#rename-and-organize-requests-in-the-110-preview) or [review a collection run](ASK-RILL.md#run-a-saved-collection). |
+| Organize a library or test a group | [Rename and move requests](WORKBENCH-TOOLS.md#rename-and-organize-requests-in-110) or [review a collection run](ASK-RILL.md#run-a-saved-collection). |
 | Get help or suggest a feature | Open **Help → Rill Offline Help → Contact & feedback** or use the [GitHub forms](../SUPPORT.md). |
 
 ## Everyday API work

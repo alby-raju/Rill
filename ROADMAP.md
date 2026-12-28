@@ -1,5 +1,14 @@
 # Roadmap for CLI-first API testing
 
+## First after 1.1.0 · Local Jenkins builds
+
+Move the slow Mac release checks off GitHub-hosted runners. Keep fast pull request checks and release downloads on GitHub.
+
+1. Start a Jenkins controller in Podman with no build executors. Connect a dedicated Apple silicon Mac with Xcode and a GUI session for the app tests. Use disposable Linux agents for portable checks. Keep signing identities and release credentials away from pull request jobs.
+2. Run the [release test matrix](docs/TESTING.md#ci-and-distribution) at one reviewed commit. Archive the toolchain versions, layout results, benchmarks, package digests and standalone CLI evidence.
+3. Have a GitHub App report each result for the exact commit. Test failed builds, stale commits and offline agents. Verify that none can satisfy a required check.
+4. Compare the results with hosted runs. Test rollback before updating branch requirements and the [release validator](scripts/validate-release.py) to trust the new reporter. Retire the corresponding hosted jobs after parity is verified.
+
 ## Next Mac release
 
 Prioritize a safe upgrade from [Rill 1.0.0](https://github.com/alby-raju/Rill/releases/tag/v1.0.0) on Apple silicon. Use a disposable workspace with saved requests and collections. Keep [release checks](docs/RELEASE.md#prepare-the-revision) tied to the final commit on `main`.

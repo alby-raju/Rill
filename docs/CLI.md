@@ -27,7 +27,7 @@ Look for the installed version, **GET** and `"sendsRequests" : false`. The examp
 
 ## Installation and discovery
 
-The published 1.0.0 app and CLI require Apple silicon (`arm64`) and macOS 15 or later. Check the chip and macOS version in **Apple menu → About This Mac**. Choose the [app disk image or standalone CLI ZIP](https://github.com/alby-raju/Rill/releases/tag/v1.0.0). If a command is missing, [check which version Terminal found](#troubleshooting).
+The 1.1.0 app and CLI require Apple silicon (`arm64`) and macOS 15 or later. Check the chip and macOS version in **Apple menu → About This Mac**. Choose the [app disk image or standalone CLI ZIP](https://github.com/alby-raju/Rill/releases/latest). If a command is missing, [check which version Terminal found](#troubleshooting).
 
 Open **Terminal** with Command-Space, type `Terminal` and press Return. Choose **one** setup below. Paste each block and press Return. The first command previews the install. The second creates a link named `rill` in your personal `~/.local/bin` folder.
 

@@ -3,13 +3,13 @@
 A request tells a server what to do. A response contains its answer. You can try both on your Mac without an API account, credentials or Terminal.
 
 - **1.0.0 download** · [Create a local API](#create-a-local-api), then [ask for a reply](#ask-for-a-reply).
-- **1.1.0 preview** · [Try the sample](#try-the-sample) to start the same exercise with one click.
+- **1.1.0** · [Try the sample](#try-the-sample) to start the same exercise with one click.
 
 ## Try the sample
 
-In the **1.1.0 preview**, choose the wave icon at the top left to go Home.
+In **1.1.0**, choose the wave icon at the top left to go Home.
 
-![The preview Home screen with Send sample request above the quick actions](https://raw.githubusercontent.com/alby-raju/Rill/main/docs/images/welcome-light.png)
+![The Rill 1.1.0 Home screen with Send sample request above the quick actions](https://raw.githubusercontent.com/alby-raju/Rill/main/docs/images/welcome-light.png)
 
 1. Choose **Send sample request**. Rill saves a sample API and a request in this workspace. It starts the API on this Mac and sends `GET /health`.
 2. Look at **Checks**. The reply is `200 OK`, just as the request expected. **View reply** opens the JSON body. Select **Checks** in the response to return.

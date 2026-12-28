@@ -117,8 +117,8 @@ def render():
         "In the app, open **Help → Rill Offline Help** to use this guide without a connection.",
         "**[Start with a sample](guide/start-here.md)** · [Ask Rill](guide/ask-rill.md) · "
         "[Terminal walkthrough](CLI.md) · [Contact & feedback](guide/help-and-support.md#contact--feedback)",
-        "> [!NOTE]\n> This guide follows the **1.1.0 preview**. "
-        "Using the [1.0.0 download](../README.md)? "
+        "> [!NOTE]\n> This guide follows **Rill 1.1.0**. "
+        "Using [1.0.0](https://github.com/alby-raju/Rill/releases/tag/v1.0.0)? "
         "[Create a local API by hand](wiki/Workbench-Quick-Start.md#create-a-local-api) for the same exercise.",
         "![Rill Help showing the first request, four numbered steps and an Ask Rill shortcut](images/offline-guide.png)",
         "## Choose a task",

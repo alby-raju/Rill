@@ -5,7 +5,7 @@ Send a request from your Mac, check the reply and save it as a test. You can pra
 ## Install the Mac app
 
 1. Check **Apple menu → About This Mac**. You need Apple silicon and macOS 15 or later.
-2. Download the signed and notarized [Rill 1.0.0 disk image](https://github.com/alby-raju/Rill/releases/download/v1.0.0/Rill-1.0.0-arm64.dmg).
+2. Open the [latest release](https://github.com/alby-raju/Rill/releases/latest) and download the arm64 disk image. For 1.1.0, choose `Rill-1.1.0-arm64.dmg`.
 3. Open the disk image, drag **Rill** to **Applications** and open it there. The app includes the command-line tool.
 
 ## Pick a first task
@@ -25,6 +25,6 @@ Send a request from your Mac, check the reply and save it as a test. You can pra
 
 Open **Help → Rill Offline Help** on your Mac or read the [step-by-step handbook](https://github.com/alby-raju/Rill/blob/main/docs/README.md).
 
-The **1.1.0 preview** adds [a one-click sample request](https://github.com/alby-raju/Rill/wiki/Workbench-Quick-Start#try-the-sample). Ask Rill can also [find instructions](https://github.com/alby-raju/Rill/blob/main/docs/ASK-RILL.md#find-instructions-offline) and [prepare a new workspace or collection](https://github.com/alby-raju/Rill/blob/main/docs/ASK-RILL.md#create-a-workspace-and-a-collection) without an AI provider. Choose **Rill → Copy Rill version** to check your build.
+**Rill 1.1.0** adds [a one-click sample request](https://github.com/alby-raju/Rill/wiki/Workbench-Quick-Start#try-the-sample). Ask Rill can also [find instructions](https://github.com/alby-raju/Rill/blob/main/docs/ASK-RILL.md#find-instructions-offline) and [prepare a new workspace or collection](https://github.com/alby-raju/Rill/blob/main/docs/ASK-RILL.md#create-a-workspace-and-a-collection) without an AI provider. Choose **Rill → Copy Rill version** to check your build.
 
 [Get help or send feedback](https://github.com/alby-raju/Rill/wiki/Contributing-and-Support) · [Features and limits](https://github.com/alby-raju/Rill/blob/main/docs/FEATURES.md) · [Roadmap](https://github.com/alby-raju/Rill/wiki/Roadmap)

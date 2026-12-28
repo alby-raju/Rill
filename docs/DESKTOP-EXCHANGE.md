@@ -19,7 +19,7 @@ A **workspace** holds your requests, collections and environments for a project.
 3. Preview the import. Check the destination, request names, warnings and file placeholders before applying. Importing sends no requests.
 4. Select one imported request and review **Auth**, the active environment, attachments and **Preview**. Send only after you recognize the destination. Workbench [saves requests automatically](WORKBENCH-TOOLS.md#automatic-saving) once you apply the import.
 
-In the **1.1.0 preview**, you can also [create a workspace and a collection from chat](ASK-RILL.md#create-a-workspace-and-a-collection). Switching workspaces stops your local mock servers and closes the active chat.
+In **1.1.0**, you can also [create a workspace and a collection from chat](ASK-RILL.md#create-a-workspace-and-a-collection). Switching workspaces stops your local mock servers and closes the active chat.
 
 Each space has its own saved data, tabs, recovery checkpoints, history and cookie jar. If a previous version left pending drafts, review them when prompted. Rill keeps conflicting recovered edits as separate copies to protect current requests. Restore unreadable spaces from backup first. App preferences and configured process environment providers can apply across spaces.
 

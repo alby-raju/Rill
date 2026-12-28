@@ -7,7 +7,7 @@ Try a real request on your Mac, organize a project or automate a test. In the ap
 **[Start with a sample](guide/start-here.md)** · [Ask Rill](guide/ask-rill.md) · [Terminal walkthrough](CLI.md) · [Contact & feedback](guide/help-and-support.md#contact--feedback)
 
 > [!NOTE]
-> This guide follows the **1.1.0 preview**. Using the [1.0.0 download](../README.md)? [Create a local API by hand](wiki/Workbench-Quick-Start.md#create-a-local-api) for the same exercise.
+> This guide follows **Rill 1.1.0**. Using [1.0.0](https://github.com/alby-raju/Rill/releases/tag/v1.0.0)? [Create a local API by hand](wiki/Workbench-Quick-Start.md#create-a-local-api) for the same exercise.
 
 ![Rill Help showing the first request, four numbered steps and an Ask Rill shortcut](images/offline-guide.png)
 

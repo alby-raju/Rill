@@ -12,7 +12,7 @@ Press **Command-Space**, type `Terminal` and press **Return**. Choose the setup 
 /Applications/Rill.app/Contents/Helpers/rill install
 ```
 
-**[Standalone CLI ZIP](https://github.com/alby-raju/Rill/releases/download/v1.0.0/RillCLI-1.0.0-arm64.zip)** · Keep the extracted folder intact. Type `cd` followed by a space, drag the folder into Terminal and press **Return**. Install the command and run the local demo.
+Download the standalone CLI ZIP from the [latest release](https://github.com/alby-raju/Rill/releases/latest). For 1.1.0, choose `RillCLI-1.1.0-arm64.zip`. Keep the extracted folder intact. Type `cd` followed by a space, drag the folder into Terminal and press **Return**. Install the command and run the local demo.
 
 ```sh
 ./bin/rill install

@@ -1,14 +1,14 @@
 # Distribution and release preparation
 
-Rill 1.0.0 (build 14) requires a Mac with Apple silicon (`arm64`) running macOS 15 or later. The [1.0.0 release](https://github.com/alby-raju/Rill/releases/tag/v1.0.0) includes one disk image, one standalone CLI archive, the [verification kit](../verification/README.md) and checksums.
+Rill 1.1.0 (build 15) requires a Mac with Apple silicon (`arm64`) running macOS 15 or later. Check the version on the [latest published release](https://github.com/alby-raju/Rill/releases/latest). The complete 1.1.0 package includes one disk image, one standalone CLI archive, the [verification kit](../verification/README.md) and checksums.
 
 | Package | Filename | Installation |
 |---|---|---|
-| App and bundled CLI | `Rill-1.0.0-arm64.dmg` | Drag Rill to Applications. |
-| Standalone CLI | `RillCLI-1.0.0-arm64.zip` | Keep the extracted directory intact and follow the [CLI setup guide](CLI.md#installation-and-discovery). |
+| App and bundled CLI | `Rill-1.1.0-arm64.dmg` | Drag Rill to Applications. |
+| Standalone CLI | `RillCLI-1.1.0-arm64.zip` | Keep the extracted directory intact and follow the [CLI setup guide](CLI.md#installation-and-discovery). |
 | Verification kit | `Rill-Verification-Kit.zip` | Extract the kit and follow its README to run the local examples. |
 
-Verify the downloaded file against its matching checksum from the same release. For example, from the download folder run `shasum -a 256 -c Rill-1.0.0-arm64.dmg.sha256`. A first-open confirmation is [normal macOS behavior](https://support.apple.com/en-us/102445). Keep Gatekeeper enabled.
+Verify the downloaded file against its matching checksum from the same release. For example, from the download folder run `shasum -a 256 -c Rill-1.1.0-arm64.dmg.sha256`. A first-open confirmation is [normal macOS behavior](https://support.apple.com/en-us/102445). Keep Gatekeeper enabled.
 
 The [stable workflow](#stable-distribution-for-the-updater) uses Developer ID signing. Development packages use ad hoc signatures. The app uses `RillReleaseTag` for [update comparisons](WORKBENCH-TOOLS.md#updates-and-recovery). Untagged builds fall back to the source version, so a local preview can display the same version as the stable app. Verify the actual distribution file before sharing it.
 

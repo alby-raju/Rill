@@ -5,13 +5,13 @@ Open **Ask Rill** on Home or the request toolbar, or press **⇧⌘J**. Type a q
 | What do you want to do? | Where to start |
 | --- | --- |
 | Try the **1.0.0 download** | [Run one local request](#try-one-request), [edit the open request](#understand-and-edit-a-request) or [attach a collection](#use-your-own-api). |
-| Work **without a model** in the **1.1.0 preview** | [Find instructions on this Mac](#find-instructions-offline), [create a workspace or collection](#create-a-workspace-and-a-collection) or [review the open collection](#run-a-saved-collection). |
-| Get an AI explanation or plan a test | Set up [Apple Intelligence](#use-apple-intelligence) or [IBM Bob](#connect-ibm-bob). In the preview, you can also [ask for saved items by name](#run-a-saved-request-by-name). |
+| Work **without a model** in **1.1.0** | [Find instructions on this Mac](#find-instructions-offline), [create a workspace or collection](#create-a-workspace-and-a-collection) or [review the open collection](#run-a-saved-collection). |
+| Get an AI explanation or plan a test | Set up [Apple Intelligence](#use-apple-intelligence) or [IBM Bob](#connect-ibm-bob). In 1.1.0, you can also [ask for saved items by name](#run-a-saved-request-by-name). |
 | Revisit a result or remove an old conversation | [Read the results](#repeat-a-test-and-read-the-results) or [manage chat history](#find-a-previous-answer). |
 
 ## Find instructions offline
 
-**1.1.0 preview** · Rill can answer questions about using the app from its built-in [handbook](README.md). No model or internet connection is needed for a matching guide answer.
+**1.1.0** · Rill can answer questions about using the app from its built-in [handbook](README.md). No model or internet connection is needed for a matching guide answer.
 
 1. Choose **New chat**. Select **How to start** and press **Return**, or ask “How do I create a workspace?” or “How do I set up IBM Bob?”
 2. Read the steps in chat. Choose **Read in Rill Help** to open the source topic. Asking for instructions leaves your workspace unchanged.
@@ -27,7 +27,7 @@ On the **1.0.0 download**, open **Help → Rill Offline Help** directly. For a q
 
 ## Create a workspace and a collection
 
-**1.1.0 preview** · A workspace separates a project's requests, cookies and history. A collection groups requests inside the current workspace. These two short commands work locally, even without an AI provider.
+**1.1.0** · A workspace separates a project's requests, cookies and history. A collection groups requests inside the current workspace. These two short commands work locally, even without an AI provider.
 
 1. Finish any active sends and start a chat without attachments. Ask “Create a workspace called Sandbox”. Choose a fresh name if Sandbox already exists.
 2. Check **Create local workspace** and the name. Choose **Create and switch** to save your current work and open Sandbox. Switching stops your local mock servers and closes the current chat. Choose **Edit message** to revise the proposal without switching.
@@ -49,7 +49,7 @@ To do this by hand in either version, open the workspace menu in the sidebar, ch
 
 ## Work across Rill
 
-**1.1.0 preview** · For model-assisted actions, [Apple Intelligence](#use-apple-intelligence) is the default on compatible Macs with macOS 26 or later. You can [connect IBM Bob](#connect-ibm-bob) in Settings. The selected model proposes one action at a time. Rill looks up the items on your Mac. Use the names in your workspace, even with all tabs closed.
+**1.1.0** · For model-assisted actions, [Apple Intelligence](#use-apple-intelligence) is the default on compatible Macs with macOS 26 or later. You can [connect IBM Bob](#connect-ibm-bob) in Settings. The selected model proposes one action at a time. Rill looks up the items on your Mac. Use the names in your workspace, even with all tabs closed.
 
 In the Library, **What can you do?** and **Plan a load test** suggest a message. You can edit it before sending. Opening a suggestion preserves an existing draft.
 
@@ -90,11 +90,11 @@ Rill encrypts the archive on this Mac with a key in macOS Keychain. Workspace ex
 
 Open a request and ask “What does this API do?” Follow up with “Which status codes should I test?” In **1.0.0**, keep the request open.
 
-In the **1.1.0 preview**, you can also try “Explain Admin Summary” from Home. Rill shows the method, server, recognizable parts of the path and what the endpoint likely does. It flags relevant settings, such as a body on a GET request. This is an inference from the saved request. Check the API documentation to confirm it.
+In **1.1.0**, you can also try “Explain Admin Summary” from Home. Rill shows the method, server, recognizable parts of the path and what the endpoint likely does. It flags relevant settings, such as a body on a GET request. This is an inference from the saved request. Check the API documentation to confirm it.
 
 Rill creates this overview on your Mac. It hides query values and replaces unfamiliar path segments with an ellipsis. The overview stays in the live chat. Apple Intelligence can use a general hint about the likely purpose and the resolved request’s settings to explain it and answer follow-up questions. For a collection, it sees summaries of up to six steps. Rill keeps this hint out of requests to IBM Bob. For follow-up questions like “Which status codes should I test?”, the model can use the method, authentication type, payload format and a summary of recent results.
 
-Ask for one change at a time. The last two examples require the 1.1.0 preview.
+Ask for one change at a time. The last two examples require Rill 1.1.0.
 
 | Your message | What to review |
 | --- | --- |
@@ -108,13 +108,13 @@ Ask for one change at a time. The last two examples require the 1.1.0 preview.
 
 Review the proposed edit. Choose **Apply change** to update the request. Choose **Cancel** or **Edit message**, depending on the review, to leave it unchanged. Workbench saves an applied change [automatically on this Mac](WORKBENCH-TOOLS.md#automatic-saving). To send the updated request, ask for a run and review the separate plan. If the request changes during review, ask again on the intended request.
 
-You can add or replace up to 16 KiB of JSON or plain text. To preserve fields from an existing payload, edit them in Workbench. In the preview, you can assign an existing authentication profile to an eligible HTTPS request. Use Workbench for templates, structured forms, uploads, credentials, masked headers and sending requests that require a client certificate. The assistant cannot delete saved requests or collections.
+You can add or replace up to 16 KiB of JSON or plain text. To preserve fields from an existing payload, edit them in Workbench. In 1.1.0, you can assign an existing authentication profile to an eligible HTTPS request. Use Workbench for templates, structured forms, uploads, credentials, masked headers and sending requests that require a client certificate. The assistant cannot delete saved requests or collections.
 
 Supported header edits include `Accept`, `Accept-Language`, `Cache-Control`, `Content-Language`, `Content-Type`, `If-Match`, `If-Modified-Since`, `If-None-Match`, `If-Unmodified-Since`, `Prefer`, `User-Agent`, `X-Correlation-ID` and `X-Request-ID`. Rill rejects edits to duplicate, disabled or protected fields.
 
 ## Run a saved request by name
 
-**1.1.0 preview** · From Home, ask “Run Login” or “Load test Admin Summary”. You can use your own words, even with all tabs closed. The selected model interprets your message and recent conversation. Rill looks up the name in the current workspace on this Mac. An exact title takes priority over partial matches.
+**1.1.0** · From Home, ask “Run Login” or “Load test Admin Summary”. You can use your own words, even with all tabs closed. The selected model interprets your message and recent conversation. Rill looks up the name in the current workspace on this Mac. An exact title takes priority over partial matches.
 
 If the Orders and Receipts collections both have a Login request, try “Run Login in Receipts”. When the name is ambiguous or only a close match, choose from the suggestions. Requests show the method, collection and a masked endpoint. Collections show a folder and request count. For more than five choices, filter by name or use **Previous** and **Next**. Choose **Edit message** to clarify. Picking a request for a run opens the review without sending it.
 
@@ -126,7 +126,7 @@ Follow up with “Load test this” for a GET or HEAD request. Say “Run my cur
 
 ## Run a saved collection
 
-In **1.0.0**, use the [collection runner](WORKBENCH-TOOLS.md#run-a-saved-collection) or [attach a JSON file](#use-your-own-api). The following shortcuts are in the **1.1.0 preview**.
+In **1.0.0**, use the [collection runner](WORKBENCH-TOOLS.md#run-a-saved-collection) or [attach a JSON file](#use-your-own-api). The following shortcuts are in **1.1.0**.
 
 1. Open a saved collection. Choose **Test collection with Ask Rill** or choose **Test collection** in a new chat with the collection open. Both shortcuts prepare a review on your Mac without contacting a provider.
 2. Check the collection name, environment and request count. The plan includes every request once, even rows hidden by a filter. Each step can use a different server. Check every method and destination.
@@ -208,7 +208,7 @@ Rill remembers the path and team ID. The key you enter stays in memory until you
 
 ## Repeat a test and read the results
 
-In the **1.1.0 preview**, ask “What happened with Checkout?” to bring back the latest run for that request or collection without sending it again. A preview alone has no results. Rill can recall up to 20 recent run receipts in the live chat. **New chat**, changing attachments or switching providers resets that context. [Chat history](#find-a-previous-answer) keeps short summaries when recording is on.
+In **1.1.0**, ask “What happened with Checkout?” to bring back the latest run for that request or collection without sending it again. A preview alone has no results. Rill can recall up to 20 recent run receipts in the live chat. **New chat**, changing attachments or switching providers resets that context. [Chat history](#find-a-previous-answer) keeps short summaries when recording is on.
 
 After a GET or HEAD, ask `load test this` or `performance test this`. By default, Rill plans 10 repetitions of **each step**, one request at a time.
 
@@ -223,7 +223,7 @@ Only load test servers you have permission to use. Review the destination and to
 
 ## Privacy and limits
 
-- **Local help in the 1.1.0 preview.** Matching guide answers, the direct creation commands above and the open collection shortcut work on your Mac. Use **Help → Rill Offline Help** to search the guide directly.
+- **Local help in 1.1.0.** Matching guide answers, the direct creation commands above and the open collection shortcut work on your Mac. Use **Help → Rill Offline Help** to search the guide directly.
 - **Chat context.** For a model-assisted turn, the selected model receives your message with the explicit HTTP address removed and a short history of recent messages, AI replies and action summaries. Rill can include its available tools, counts of saved items, the kind of item used last, whether a collection is attached, and settings such as layout, redirect handling and whether an environment is selected. For the open request and a request discussed earlier, Rill can include the method, authentication type, body format and counts of headers, parameters and assertions. It can also include expected and observed status codes, check totals and latency. Apple Intelligence can receive hints about the likely purpose and which saved items match names in your message.
 - **Private data.** Workspace lookup and the picker stay on this Mac. Rill does not include the workspace list, internal IDs, raw request URLs, field values, credentials, environment values, files or response bodies in its summaries. Names and other details you type into chat can reach your selected provider. Use synthetic examples. Verify AI explanations against the actual request and results in Rill.
 - **Bob Shell.** Each turn runs in a temporary directory with [tool groups](https://bob.ibm.com/docs/shell/core-concepts/tools), MCP and subagents disabled. Rill checks for global [lifecycle hooks](https://bob.ibm.com/docs/shell/configuration/lifecycle-hooks). Bob Shell can keep [task history and logs](https://bob.ibm.com/docs/shell/configuration/configuring) independently. Deleting local chat history has no effect on Bob’s records.
@@ -235,7 +235,7 @@ Only load test servers you have permission to use. Review the destination and to
 
 | What happened | What to check |
 | --- | --- |
-| I need instructions without an AI provider | Open **Help → Rill Offline Help**. In the 1.1.0 preview, try a [how-to question](#find-instructions-offline) in chat. |
+| I need instructions without an AI provider | Open **Help → Rill Offline Help**. In 1.1.0, try a [how-to question](#find-instructions-offline) in chat. |
 | Apple Intelligence is unavailable | Check **Rill → Settings → AI agents** for the reason. On a compatible Mac, check the macOS version, turn on Apple Intelligence and allow the model download to finish. |
 | Bob can’t respond | Check the Bob Shell executable, Node.js version, license, key, team ID and network. If global hooks are configured, use an approved installation without hooks or choose Apple Intelligence on a compatible Mac. |
 | The assistant needs more context | Describe what the endpoint should do using synthetic examples. Restate relevant details from earlier in a long conversation. |

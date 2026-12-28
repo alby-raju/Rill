@@ -6,7 +6,7 @@ Everyone can ask questions, report bugs and suggest improvements. Pull requests 
 
 1. Open **Help → Rill Offline Help** or browse the [step-by-step handbook](https://github.com/alby-raju/Rill/blob/main/docs/README.md). For Terminal commands, run `rill --help`.
 2. Check the [troubleshooting guide](https://github.com/alby-raju/Rill/blob/main/SUPPORT.md) or [search existing issues](https://github.com/alby-raju/Rill/issues?q=is%3Aissue).
-3. Pick a link below. In the **1.1.0 preview**, the **Contact & feedback** button in offline help also opens the GitHub forms. Review your message in the browser before submitting it.
+3. Pick a link below. In **1.1.0**, the **Contact & feedback** button in offline help also opens the GitHub forms. Review your message in the browser before submitting it.
 
 | I want to… | Where to go |
 | --- | --- |

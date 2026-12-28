@@ -1,6 +1,6 @@
 # Rill manual verification kit
 
-Use this kit to try Rill 1.0.0 on a Mac with Apple silicon running macOS 15 or later. The sample data, credentials and services are synthetic. You need Python 3 (`python3 --version`). The basic server and self-check need no extra packages, Docker or system trust changes.
+Use this kit to try Rill 1.1.0 on a Mac with Apple silicon running macOS 15 or later. The sample data, credentials and services are synthetic. You need Python 3 (`python3 --version`). The basic server and self-check need no extra packages, Docker or system trust changes.
 
 For **CLI only**, start the server in step 1 and jump to [CLI examples](#cli-examples). For **manual app tests**, use a disposable workspace. Applying an import changes the selected workspace. Creating a named credential or importing a test identity can change your Keychain.
 

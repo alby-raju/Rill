@@ -6,9 +6,9 @@
 
 ## Find the right guide
 
-1. Choose **Rill → Copy Rill version** or run `rill --version`. The [1.0.0 download](https://github.com/alby-raju/Rill/releases/tag/v1.0.0) requires Apple silicon and macOS 15 or later.
+1. Choose **Rill → Copy Rill version** or run `rill --version`. [Rill for Mac](https://github.com/alby-raju/Rill/releases/latest) requires Apple silicon and macOS 15 or later.
 2. Open **Help → Rill Offline Help** and search for your task, or use the [handbook](docs/README.md). For a Terminal command, try `rill help run` or `rill --help`.
-3. In the **1.1.0 preview**, use **Contact & feedback** in offline help to open a GitHub form. You can read the steps offline. Opening GitHub requires a connection. You review and submit the form yourself.
+3. In **1.1.0**, use **Contact & feedback** in offline help to open a GitHub form. You can read the steps offline. Opening GitHub requires a connection. You review and submit the form yourself.
 
 | What happened? | Try this first |
 | --- | --- |
@@ -18,7 +18,7 @@
 | The API returns 401 or 403 | Review [Mac authentication](docs/DESKTOP-EXCHANGE.md#add-authentication), [CLI secret bindings](docs/CLI.md#bearer-tokens-and-api-keys) or [OAuth](docs/CLI-OAUTH.md). |
 | A certificate or hostname check fails | Follow [TLS diagnostics](docs/CLI-TLS-DIAGNOSTICS.md) with verification enabled. |
 | An edit failed to save | Keep the workspace open, resolve the reported problem and [retry the save](docs/WORKBENCH-TOOLS.md#automatic-saving). |
-| Ask Rill cannot answer or prepare a test | [Check your provider](docs/ASK-RILL.md#troubleshooting). In the 1.1.0 preview, [look up instructions locally](docs/ASK-RILL.md#find-instructions-offline) even without a model. |
+| Ask Rill cannot answer or prepare a test | [Check your provider](docs/ASK-RILL.md#troubleshooting). In 1.1.0, [look up instructions locally](docs/ASK-RILL.md#find-instructions-offline) even without a model. |
 | A test fails or differs from a previous run | [Investigate the report](docs/RUN-INVESTIGATION.md) or reproduce it with the [local kit](verification/README.md). |
 
 ## Ask the community

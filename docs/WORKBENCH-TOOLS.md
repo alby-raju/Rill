@@ -10,9 +10,9 @@ Choose the wave logo at the top left to go Home without closing your tabs. The g
 
 **Using the 1.0.0 download?** [Set up a mock by hand](#set-up-a-mock-by-hand). If you already have an API, choose **New request → Blank request**, enter its full URL and set the expected status in **Checks**.
 
-**In the 1.1.0 preview**, try a local health check straight from Home. No account or credentials are needed.
+**In 1.1.0**, try a local health check straight from Home. No account or credentials are needed.
 
-![The 1.1.0 preview Home screen with Send sample request, New request, Import request and Ask Rill](images/welcome-light.png)
+![The Rill 1.1.0 Home screen with Send sample request, New request, Import request and Ask Rill](images/welcome-light.png)
 
 1. Choose **Send sample request**. Rill saves **Local health check** under **Unfiled**, starts **Rill sample API** on this Mac and sends `GET /health`.
 2. Look at **Checks** on both sides. The expected and actual statuses are `200`. Select **View reply** for the JSON body.
@@ -23,7 +23,7 @@ Choose **Local Mocks** to inspect calls or stop the server. Quitting or switchin
 
 ## Set up a mock by hand
 
-For the published 1.0.0 app or your own routes, create the server yourself.
+For the 1.0.0 app or your own routes, create the server yourself.
 
 1. Start a [local health check](wiki/Workbench-Quick-Start.md#create-a-local-api) and copy its address. Everything runs on your Mac.
 2. Choose **New request**. If prompted for a collection, choose **Unfiled**. Choose **Blank request**, keep **GET**, paste the mock address and add `/health`.
@@ -66,7 +66,7 @@ URLs, headers, payloads and ordinary variables can contain plain text. Use [auth
 
 For model-assisted chat, set up [Apple Intelligence](ASK-RILL.md#use-apple-intelligence) or [IBM Bob](ASK-RILL.md#connect-ibm-bob). Keep credentials out of messages.
 
-The **1.1.0 preview** adds [saved requests by name](ASK-RILL.md#run-a-saved-request-by-name). You can also open a collection and choose **Test collection with Ask Rill** without a model. The [review](ASK-RILL.md#run-a-saved-collection) includes even the requests hidden by a filter. Check each destination before approving.
+**Rill 1.1.0** adds [saved requests by name](ASK-RILL.md#run-a-saved-request-by-name). You can also open a collection and choose **Test collection with Ask Rill** without a model. The [review](ASK-RILL.md#run-a-saved-collection) includes even the requests hidden by a filter. Check each destination before approving.
 
 ## Run a saved collection
 
@@ -94,9 +94,9 @@ A collection groups requests you want to repeat together. The runner uses the sa
 
 ## Use the offline guide
 
-In **1.0.0**, choose **Help → Rill Offline Help** and search for the tool. The [handbook](README.md) has the expanded steps for the **1.1.0 preview**.
+In **1.0.0**, choose **Help → Rill Offline Help** and search for the tool. The [handbook](README.md) has the expanded steps for **Rill 1.1.0**.
 
-1. In the preview, choose **Help → Rill Offline Help** or **Home → Explore the guide**.
+1. In 1.1.0, choose **Help → Rill Offline Help** or **Home → Explore the guide**.
 2. Press **⌘F** and enter a topic such as `workspace`, `import` or `TLS`. Browse results with the arrow keys and press **Return** to open one.
 3. Follow the numbered steps. Choose **Related topics** for more detail or **Back** (⌘[) to return.
 4. Where available, **Ask Rill** opens a suggested message for review. You can edit it before sending. You can also [ask for guide instructions in chat](ASK-RILL.md#find-instructions-offline) without setting up a model.
@@ -109,7 +109,7 @@ Choose **Request → Tabs → Open Workspace Tab** for collections, autosave sta
 
 In **1.0.0**, Command-click or Shift-click requests to select them, then use the selection menu to copy, move, duplicate or delete.
 
-### Rename and organize requests in the 1.1.0 preview
+### Rename and organize requests in 1.1.0
 
 Double-click a request in the sidebar or right-click it and choose **Rename request**. With one row selected, you can also press **Return** to start renaming. Type to replace the name, or click within it to edit part of it. Press **Return** or click another row to save. **Escape** cancels. An empty name keeps the previous one.
 
