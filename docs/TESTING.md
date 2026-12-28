@@ -276,7 +276,7 @@ The Close All interaction fix was retested successfully by the owner in installe
 
 ### Documentation screenshots
 
-A local Codex task checks changes on `main` and the latest stable release. It reviews the affected instructions, runs the refresh in a separate checkout and opens a pull request for meaningful changes. It leaves review and merging to maintainers. You can reproduce the same refresh locally.
+Refresh documentation as part of [release preparation](RELEASE.md#prepare-the-revision) for both stable and development builds. On the maintainer’s Mac, Codex reviews the changes in a separate checkout and prepares a pull request before the release commit is selected. No timer or background polling is needed.
 
 | To update | Source of truth |
 | --- | --- |
@@ -286,17 +286,21 @@ A local Codex task checks changes on `main` and the latest stable release. It re
 | Mac and browser screenshots | [Preview states, themes and sizes](../scripts/docs_capture.py) and [view selection](../scripts/refresh_docs.py) |
 | README downloads | The latest published stable tag and its uploaded files, checked with GitHub CLI when you pass `--published` |
 
-Run `python3 scripts/refresh_docs.py` to refresh text offline. To preview a larger change, set `base` to the last reviewed commit. The example below compares the current checkout with its first parent.
+For a text-only edit, run `python3 scripts/refresh_docs.py` offline. To reproduce the release refresh, start from the candidate source with any new files tracked by Git.
 
 ```sh
-base="$(git rev-parse HEAD^)"
-python3 scripts/refresh_docs.py --since "$base" --published --plan
-python3 scripts/refresh_docs.py --since "$base" --published
+python3 scripts/refresh_docs.py --prepare-release --plan
+python3 scripts/refresh_docs.py --prepare-release
+python3 scripts/refresh_docs.py --check-release
 python3 scripts/check-docs.py
 git diff --check
 ```
 
-`--plan` lists tracked changes, outdated documents and proposed captures without building or writing. Shared desktop changes select every Mac view. Use `--screenshot graphql.png` to include a particular view, for example when a shared model changes the visible result. Repeat the flag for more views or use `--all-screenshots` for a complete pass.
+The plan lists outdated documents and proposed captures without writing or building. The refresh compares the source for each view with [the last recorded inputs](preview-inputs.json). It captures affected or missing images, handles the import sheet separately and records the new inputs on success. Include the updated record in the same PR. It tracks source changes, so review the wording and images for accuracy.
+
+Shared desktop changes select all Mac views. Add `--screenshot graphql.png` for an extra view, for example when shared code changes the visible result. Repeat the flag for more views or use `--all-screenshots` for a complete pass. Use `--since` with a full commit ID to inspect a specific range.
+
+The release tier of [Swift CI](../.github/workflows/swift.yml) runs `--check-release` offline. It reports outdated generated text, changed inputs and missing images before the Mac build jobs start. Routine pushes, PRs and scheduled test runs skip this release check.
 
 Mac previews require full Xcode, an active desktop and permission to capture the Debug app’s window. Browser previews use the [web test setup](../web/package.json) with Chromium. Install dependencies with `npm ci --prefix web --ignore-scripts` and run `web/node_modules/.bin/playwright install chromium` if needed. Both use disposable sample data. Never capture a real workspace.
 

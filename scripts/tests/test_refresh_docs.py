@@ -122,3 +122,100 @@ class RefreshTests(unittest.TestCase):
                 self.assertEqual(refresh.refresh({page: b"new"}, {name}), ["docs/guide/new.md"])
             self.assertEqual(page.read_bytes(), b"new")
             self.assertEqual(image.stat().st_ino, inode)
+
+
+class ReleaseRefreshTests(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.record = self.root / "docs/preview-inputs.json"
+        self.images = self.root / "docs/images"
+        self.images.mkdir(parents=True)
+        for name in refresh.ALL:
+            (self.images / name).write_bytes(b"reviewed")
+        self.view = "Sources/Rill/Tools/RunnerView.swift"
+        self.cli = "Sources/RillCLI/Commands.swift"
+        self.web = "web/app.js"
+        names = [self.view, self.cli, self.web]
+        for name in names:
+            path = self.root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(b"v1")
+
+        def mocked(target):
+            self.addCleanup(target.stop)
+            return target.start()
+
+        mocked(patch.object(refresh, "ROOT", self.root))
+        mocked(patch("sys.stdout", new=io.StringIO()))
+        self.render = mocked(patch.object(refresh, "documents", return_value={}))
+        mocked(
+            patch.object(refresh.subprocess, "check_output", return_value="\0".join(names).encode())
+        )
+        self.record.write_text(json.dumps(refresh.release_inputs()))
+        self.capture = mocked(patch.object(refresh.docs_capture, "capture", side_effect=self.stage))
+
+    @staticmethod
+    def stage(root, names, target):
+        target.mkdir()
+        for name in names:
+            (target / name).write_bytes(b"new")
+
+    def run_refresh(self, *args):
+        self.render.return_value = {}
+        refresh.main(list(args))
+
+    def test_unchanged_release_and_check_never_launch_previews(self):
+        before = self.record.read_bytes()
+        self.run_refresh("--prepare-release")
+        self.run_refresh("--check-release")
+        self.render.assert_called_with(False)
+        self.capture.assert_not_called()
+        self.assertEqual(before, self.record.read_bytes())
+
+    def test_release_check_and_plan_cannot_refresh_stale_views(self):
+        before = self.record.read_bytes()
+        (self.root / self.view).write_bytes(b"v2")
+        with self.assertRaisesRegex(SystemExit, "collection-runner.png"):
+            self.run_refresh("--check-release")
+        self.run_refresh("--prepare-release", "--plan")
+        self.capture.assert_not_called()
+        self.assertEqual(before, self.record.read_bytes())
+        self.run_refresh("--prepare-release")
+        self.assertEqual(self.capture.call_args.args[1], {"collection-runner.png"})
+        self.assertEqual((self.images / "collection-runner.png").read_bytes(), b"new")
+        self.run_refresh("--check-release")
+        self.run_refresh("--prepare-release")
+        self.capture.assert_called_once()
+
+    def test_cli_only_change_and_stale_text(self):
+        (self.root / self.cli).write_bytes(b"v2")
+        with self.assertRaisesRegex(SystemExit, "preview-inputs.json"):
+            self.run_refresh("--check-release")
+        self.run_refresh("--prepare-release")
+        self.render.return_value = {self.root / "docs/FEATURES.md": b"outdated"}
+        with self.assertRaisesRegex(SystemExit, "FEATURES.md"):
+            refresh.main(["--check-release"])
+        self.capture.assert_not_called()
+
+    def test_capture_failure_preserves_last_review(self):
+        before = self.record.read_bytes()
+        (self.root / self.web).write_bytes(b"v2")
+        self.capture.side_effect = RuntimeError("no Chromium")
+        with self.assertRaisesRegex(RuntimeError, "no Chromium"):
+            self.run_refresh("--prepare-release")
+        self.assertEqual(self.capture.call_args.args[1], set(refresh.docs_capture.WEB))
+        self.assertEqual(self.record.read_bytes(), before)
+
+    def test_missing_images_and_isolated_sheet(self):
+        for name in ("import-review.png", "graphql.png"):
+            (self.images / name).unlink()
+        with self.assertRaisesRegex(SystemExit, "import-review.png"):
+            self.run_refresh("--check-release")
+        self.run_refresh("--prepare-release")
+        self.assertEqual(
+            [c.args[1] for c in self.capture.call_args_list],
+            [{"import-review.png"}, {"graphql.png"}],
+        )
+        self.run_refresh("--check-release")
