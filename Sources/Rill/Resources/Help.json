@@ -949,14 +949,14 @@
     "category": "Help and support",
     "icon": "doc.plaintext",
     "title": "Read the license and notices",
-    "keywords": "license licensing commercial free private source available mit legal branding third party notices",
-    "body": "Rill is free to use at home and at work. Read the full terms before distributing a modified or rebranded version.",
+    "keywords": "license licensing commercial free private source available mit legal branding rebrand rename redistribute mirror white-label third party notices",
+    "body": "Rill is free to use at home and at work. You can make private changes and share unchanged official packages with the Rill name, branding, license and notices.",
     "steps": [
       "Choose Rill → About Rill.",
       "Open the Rill license to read the terms for new material and the earlier MIT notice.",
       "Open the third-party notices to search the dependency licenses offline."
     ],
-    "note": "The Rill Source-Available License allows private changes. External distribution of modified or rebranded versions containing new material requires permission. Earlier MIT grants, including 1.0.0, remain in place.",
+    "note": "Get prior written permission to distribute modified covered material or offer it as another product, even if only the download page changes. Earlier MIT material, including Rill 1.0.0, keeps its MIT terms.",
     "related": [
       "release",
       "contact"

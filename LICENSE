@@ -1,16 +1,18 @@
-Rill Source-Available License 1.0
+Rill Source-Available License 1.1
 Copyright (c) 2026 Rill contributors
 
 1. Scope
 
 This license covers original additions to Rill's code, documentation and
-assets first distributed under these terms, including those additions in
-compiled form ("Covered Material"). It takes effect with the first revision
-of Rill containing this license after Git commit
-cc7d536003906d3d6f2791dbcd1215cdb3e8413f.
+assets distributed under these terms, including those additions in compiled
+form ("Covered Material"). Version 1.1 applies to copies offered under
+this version beginning with the first revision containing it after commit
+915db74f5b8ffdb54354b832eb99fbf3c70b7860. It does not withdraw rights
+already granted under version 1.0 of the Rill Source-Available License.
 
-Rill material released under MIT through that commit, including version
-1.0.0, remains available under the MIT notice below. This license does not
+Rill material released under MIT through commit
+cc7d536003906d3d6f2791dbcd1215cdb3e8413f, including Rill 1.0.0,
+remains available under the MIT notice below. This license does not
 limit any rights in that material, even when it appears in a newer file.
 Third-party material remains under its own terms. See THIRD_PARTY_NOTICES.txt.
 
@@ -37,6 +39,7 @@ You may redistribute unchanged copies of the project's published source
 or official release packages. You may also share builds made from the
 unchanged published source, clearly identified as unofficial and labeled
 with the source revision. Include this license and all applicable notices.
+These permissions are subject to the branding conditions in section 4.
 
 Except as provided here or by applicable law, you need prior written
 permission from the relevant rights holders to distribute any modified
@@ -59,9 +62,18 @@ modified releases, and to license it to recipients under these terms.
 You must have authority to grant these rights. Separately identified
 third-party material retains its own license.
 
-You may refer to Rill accurately and preserve its branding in permitted
-copies. This license grants no other trademark rights. Do not imply
-endorsement or present an unofficial build as an official Rill release.
+When redistributing Covered Material under section 3, you must preserve
+Rill's product name, branding, copyright notices and attribution. Without
+prior written permission from the relevant rights holders, you may not
+rename, rebrand, white-label or present the Covered Material to the public
+as a different product or project. This applies even if the source code
+and binaries are unchanged, including when only the packaging, download
+page, store listing or other promotional material uses a different name.
+
+You may identify yourself as a mirror, distributor or builder and refer
+to Rill accurately. Do not imply endorsement or present an unofficial
+build as an official Rill release. This license grants no other trademark
+rights. The private use and changes allowed by section 2 are unaffected.
 
 5. Warranty and liability
 

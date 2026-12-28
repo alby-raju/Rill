@@ -50,14 +50,14 @@ Use the version and build together when reporting a problem. Local development b
 
 ## Read the license and notices
 
-Rill is free to use at home and at work. Read the full terms before distributing a modified or rebranded version.
+Rill is free to use at home and at work. You can make private changes and share unchanged official packages with the Rill name, branding, license and notices.
 
 1. Choose Rill → **About Rill**.
 2. Open the Rill license to read the terms for new material and the earlier MIT notice.
 3. Open the third-party notices to search the dependency licenses offline.
 
 > [!NOTE]
-> The Rill Source-Available License allows private changes. External distribution of modified or rebranded versions containing new material requires permission. Earlier MIT grants, including 1.0.0, remain in place.
+> Get prior written permission to distribute modified covered material or offer it as another product, even if only the download page changes. Earlier MIT material, including Rill 1.0.0, keeps its MIT terms.
 
 **Try in Ask Rill**　“How do I contact the maintainer?”
 

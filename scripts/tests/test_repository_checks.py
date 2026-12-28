@@ -56,7 +56,15 @@ class RepositoryChecks(unittest.TestCase):
         license_text = (checker.ROOT / "LICENSE").read_bytes()
         checker.check_license(license_text)
         original = license_text.index(b"MIT License\n")
-        for broken in (license_text[original:], license_text[:original], license_text[:-12]):
+        for broken in (
+            license_text[original:],
+            license_text[:original],
+            license_text[:-12],
+            license_text.replace(b"License 1.1", b"License 1.0"),
+            license_text.replace(b"915db74", b"0000000"),
+            license_text.replace(b"cc7d536", b"0000000"),
+            license_text.replace(b"4. Contributions and branding", b""),
+        ):
             with self.assertRaises(ValueError):
                 checker.check_license(broken)
 

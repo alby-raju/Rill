@@ -31,8 +31,10 @@ REQUIRED = [
 
 def check_license(contents):
     terms, heading, legacy = contents.partition(b"MIT License\n")
-    if not terms.startswith(b"Rill Source-Available License 1.0\n") or (
+    if not terms.startswith(b"Rill Source-Available License 1.1\n") or (
         b"cc7d536003906d3d6f2791dbcd1215cdb3e8413f" not in terms
+        or b"915db74f5b8ffdb54354b832eb99fbf3c70b7860" not in terms
+        or b"4. Contributions and branding" not in terms
     ):
         raise ValueError("Missing Rill license or its revision boundary")
     # The published v1.0.0 notice must be carried forward verbatim.
