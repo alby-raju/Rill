@@ -21,18 +21,22 @@ Choose the wave logo at the top left to go Home without closing your tabs. The g
 
 Choose **Local Mocks** to inspect calls or stop the server. Quitting or switching workspaces stops it too. **Restart sample** starts it on an available port and sends again. When requests exist, **Open Library** on Home takes you back to them.
 
+If you change only the expected status, Rill remembers it on the next run. If you customize the request or its mock routes, starting the sample from Home preserves your edits and creates a fresh example.
+
 ## Set up a mock by hand
 
-For the 1.0.0 app or your own routes, create the server yourself.
+Use these steps in 1.0.0 or to practice creating your own routes. Everything runs on your Mac.
 
-1. Start a [local health check](wiki/Workbench-Quick-Start.md#create-a-local-api) and copy its address. Everything runs on your Mac.
-2. Choose **New request**. If prompted for a collection, choose **Unfiled**. Choose **Blank request**, keep **GET**, paste the mock address and add `/health`.
-3. Check the live preview against the address, including the port. Choose **Send** or press ⌘Return. Expect status **200** and body `{"ok":true}`.
-4. In **Checks**, enter an expected status of `200`. Send again and look for a passing check. Rill saves the request automatically.
+1. Open **Workspace tools → Sessions and testing → Local Mocks**. Choose **New project** and leave **Port** at `0` so Rill picks a free port.
+2. Choose **Add route**. Keep **GET**, set the path to `/health` and **Status** to `200`. Enter `{"ok":true}` in the **Response** body.
+3. Choose **Start**. When the project shows **Listening**, choose **Copy URL**, then **Done**. The server keeps running.
+4. Choose **New request**. If prompted for a collection, choose **Unfiled**. Choose **Blank request**, keep **GET**, paste the copied address and add `/health`.
+5. Check the live preview against the address, including the port. Choose **Send** or press ⌘Return. Expect status **200** and body `{"ok":true}`.
+6. In **Checks**, enter an expected status of `200`. Send again and look for a passing check. Rill saves the request automatically.
 
 ![A saved request with its expected status, passing check and sample JSON response](images/workbench-dark.png)
 
-If the server returns **404**, compare the method and path with the mock route. If the connection fails, check that the project is **Listening** and use its latest URL. Keep the mock running for the next exercise.
+If the server returns **404**, compare the method and path with the mock route. If the connection fails, check that the project is **Listening** and use its latest URL. Keep the mock running for the next exercise or [try a slow response or an error](LOCAL-MOCKS.md#test-a-failure).
 
 ## Read the URL and response
 

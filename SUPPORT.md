@@ -12,7 +12,7 @@
 
 | What happened? | Try this first |
 | --- | --- |
-| I can’t find **Send sample request** | In 1.0.0, [create the same health check by hand](docs/wiki/Workbench-Quick-Start.md#create-a-local-api). |
+| I can’t find **Send sample request** | In 1.0.0, [create the same health check by hand](docs/WORKBENCH-TOOLS.md#set-up-a-mock-by-hand). |
 | Terminal says `command not found` or rejects an option | Check [PATH and the active version](docs/CLI.md#troubleshooting). |
 | A collection sends the wrong request | [Check selection](docs/CLI-SELECTION.md), then preview the file with `rill run FILE --dry-run --show-origins`. |
 | The API returns 401 or 403 | Review [Mac authentication](docs/DESKTOP-EXCHANGE.md#add-authentication), [CLI secret bindings](docs/CLI.md#bearer-tokens-and-api-keys) or [OAuth](docs/CLI-OAUTH.md). |
@@ -35,7 +35,7 @@ For sensitive community matters, [request a private conversation](https://github
 
 1. [Search existing reports](https://github.com/alby-raju/Rill/issues?q=is%3Aissue%20label%3Abug). If the problem is new, open the [bug form](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml).
 2. Pick the affected area. Include your Rill version, macOS version, chip and installation method, or the browser for Rill Web.
-3. List the fewest steps that reproduce the problem. Use a [local mock](docs/wiki/Local-Mocks.md) or a named [verification kit](verification/README.md) case when possible.
+3. List the fewest steps that reproduce the problem. Use a [local mock](docs/LOCAL-MOCKS.md) or a named [verification kit](verification/README.md) case when possible.
 4. Describe what you expected and what happened. For a delay, include the number of tabs, requests or bytes involved.
 5. Review screenshots and text before submitting. Remove credentials, private addresses, local paths, personal information and real request data.
 

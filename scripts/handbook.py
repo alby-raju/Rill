@@ -77,11 +77,11 @@ IMAGES = {
     "web": ("rill-web-narrow", "The web workbench in a narrow browser"),
 }
 MORE = {
-    "Start here": "[Mac walkthrough](../wiki/Workbench-Quick-Start.md) · [Release notes](../../CHANGELOG.md)",
+    "Start here": "[Mac walkthrough](../WORKBENCH-TOOLS.md#send-a-first-request) · [Release notes](../../CHANGELOG.md)",
     "Organize work": "[Import formats and limits](../DESKTOP-EXCHANGE.md) · [Workbench](../WORKBENCH-TOOLS.md)",
     "Send and inspect": "[Request editor](../WORKBENCH-TOOLS.md) · [Authentication and certificates](../DESKTOP-EXCHANGE.md)",
     "Ask Rill": "[Conversation examples and privacy](../ASK-RILL.md)",
-    "Test and automate": "[Local Mocks](../wiki/Local-Mocks.md) · [Investigate a run](../RUN-INVESTIGATION.md)",
+    "Test and automate": "[Local Mocks](../LOCAL-MOCKS.md) · [Investigate a run](../RUN-INVESTIGATION.md)",
     "Protocols": "[Protocol support and limits](../FEATURES.md)",
     "Share and connect": "[Terminal](../CLI.md) · [Account Sync](../ACCOUNT-SYNC.md) · [Web](../WEB.md)",
     "Help and support": "[Support](../../SUPPORT.md) · [Security](../../SECURITY.md) · [License](../../LICENSE)",
@@ -119,7 +119,7 @@ def render():
         "[Terminal walkthrough](CLI.md) · [Contact & feedback](guide/help-and-support.md#contact--feedback)",
         "> [!NOTE]\n> This guide follows **Rill 1.1.0**. "
         "Using [1.0.0](https://github.com/alby-raju/Rill/releases/tag/v1.0.0)? "
-        "[Create a local API by hand](wiki/Workbench-Quick-Start.md#create-a-local-api) for the same exercise.",
+        "[Create a local API by hand](WORKBENCH-TOOLS.md#set-up-a-mock-by-hand) for the same exercise.",
         "![Rill Help showing the first request, four numbered steps and an Ask Rill shortcut](images/offline-guide.png)",
         "## Choose a task",
     ]

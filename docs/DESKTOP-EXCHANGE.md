@@ -1,6 +1,6 @@
 # Bring your API into the Mac app
 
-New to APIs? [Send a local test request](wiki/Workbench-Quick-Start.md) first. If you already have a project, [set up a workspace](#keep-projects-separate) or go straight to the relevant guide.
+New to APIs? [Send a local test request](WORKBENCH-TOOLS.md#send-a-first-request) first. If you already have a project, [set up a workspace](#keep-projects-separate) or go straight to the relevant guide.
 
 | What you have | Where to go |
 | --- | --- |
@@ -25,7 +25,7 @@ Each space has its own saved data, tabs, recovery checkpoints, history and cooki
 
 ## Variables and paths
 
-Use an environment to change the server for a whole project. Start with a running [local mock](wiki/Local-Mocks.md).
+Use an environment to change the server for a whole project. Start with a running [local mock](LOCAL-MOCKS.md).
 
 1. Copy the mock's base URL. Under **Workspace tools → Request setup → Environments**, choose **New environment** and name it `Local`.
 2. Add a variable named `base`. Paste the copied address as its value, without a trailing slash. Choose **Done**.
@@ -72,7 +72,7 @@ Open **File → Import Requests and Collections**. Select the matching source.
 | Source | What to do |
 | --- | --- |
 | cURL or HTTPie | Choose **cURL / HTTPie / HAR…**, paste a command such as `curl https://example.test/health`, then choose **Preview import**. Review the result before choosing **Open as request** to add it locally. This example is for preview only. |
-| HAR browser recording | Use **cURL / HTTPie / HAR…** to import requests. To simulate recorded responses, use [Local Mocks](wiki/Local-Mocks.md) instead. Keep the original recording private. |
+| HAR browser recording | Use **cURL / HTTPie / HAR…** to import requests. To simulate recorded responses, use [Local Mocks](LOCAL-MOCKS.md#use-an-existing-example) instead. Keep the original recording private. |
 | Postman | Choose **Postman JSON / ZIP…**. Review v2 collections, environments and globals separately. Select **Current workspace** or **New workspace**, choose **Review**, then check the destination, request list and import notes before choosing **Apply Import**. |
 | Insomnia | Choose **Insomnia JSON / YAML / ZIP…** for v4 JSON or v5 YAML. |
 | Bruno | Choose **Bruno File / Folder / ZIP…** for `.bru` requests. OpenCollection YAML is unsupported. |

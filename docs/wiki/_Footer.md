@@ -1,1 +1,0 @@
-[Handbook](https://github.com/alby-raju/Rill/blob/main/docs/README.md) · [Latest download](https://github.com/alby-raju/Rill/releases/latest) · [Get help or send feedback](https://github.com/alby-raju/Rill/wiki/Contributing-and-Support) · [Report a vulnerability privately](https://github.com/alby-raju/Rill/security/advisories/new)
