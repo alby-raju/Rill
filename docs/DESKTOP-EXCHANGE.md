@@ -1,6 +1,6 @@
 # Bring your API into the Mac app
 
-Choose a starting point based on what you have. New to APIs? [Send a local test request](wiki/Workbench-Quick-Start.md) first.
+New to APIs? [Send a local test request](wiki/Workbench-Quick-Start.md) first. If you already have a project, [set up a workspace](#keep-projects-separate) or go straight to the relevant guide.
 
 | What you have | Where to go |
 | --- | --- |
@@ -12,12 +12,14 @@ Choose a starting point based on what you have. New to APIs? [Send a local test 
 
 ## Keep projects separate
 
-A **workspace** holds your requests, collections, environments and settings for a project. A **collection** groups saved requests within that workspace.
+A **workspace** holds your requests, collections and environments for a project. A **collection** groups saved requests within that workspace.
 
-1. Open the workspace menu in the sidebar. Create a space for the new project or switch to the right one. Finish any active send before switching.
+1. Finish any active sends. Click the workspace name in the sidebar. Choose **New workspace…**, enter a name and choose **Create**. For an existing project, choose its name from the menu instead.
 2. Before a large import, resolve any save errors and choose **Workspace tools → Files and integrations → Create Backup**. Keep the backup private. It can include masked text. Credentials and response history stay out.
 3. Preview the import. Check the destination, request names, warnings and file placeholders before applying. Importing sends no requests.
 4. Select one imported request and review **Auth**, the active environment, attachments and **Preview**. Send only after you recognize the destination. Workbench [saves requests automatically](WORKBENCH-TOOLS.md#automatic-saving) once you apply the import.
+
+In **1.1.0**, you can also [create a workspace and a collection from chat](ASK-RILL.md#create-a-workspace-and-a-collection). Switching workspaces stops your local mock servers and closes the active chat.
 
 Each space has its own saved data, tabs, recovery checkpoints, history and cookie jar. If a previous version left pending drafts, review them when prompted. Rill keeps conflicting recovered edits as separate copies to protect current requests. Restore unreadable spaces from backup first. App preferences and configured process environment providers can apply across spaces.
 
@@ -57,7 +59,7 @@ Rill checks the server's certificate and hostname with macOS trust by default. I
 1. Open **Workspace tools → Request setup → TLS Profiles → New profile**. Name the profile.
 2. Choose **Custom trust → Add DER/PEM certificate…** and select the approved CA certificate. **Also trust system roots** adds macOS trust alongside your custom certificates. Hostname checks stay enabled.
 3. If the server also requires a client certificate (mutual TLS), choose **Load from Keychain** and select the identity. **Import PKCS#12…** adds a certificate and its private key to your default Keychain.
-4. Choose **Done**. In the request's **Auth → Connection security**, select the **TLS profile** and retry.
+4. Choose **Done**. Open **Auth** on your request. Under **TLS profile**, select the profile you just created. Check the HTTPS destination and choose **Send**.
 
 An HTTP **401** means the server replied. Check the authentication settings next. For Terminal, see [TLS diagnostics](CLI-TLS-DIAGNOSTICS.md).
 

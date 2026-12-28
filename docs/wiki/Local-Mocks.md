@@ -2,6 +2,16 @@
 
 A mock server returns replies you choose. You can test a successful request, a failure or a slow connection without using a real service. Rill listens on this Mac only.
 
+```mermaid
+sequenceDiagram
+    participant R as Rill request
+    participant M as Local Mocks on this Mac
+    R->>M: GET /health
+    M-->>R: 200 OK
+    R->>M: GET /missing
+    M-->>R: 404 No matching route
+```
+
 ## Make a working example
 
 For a walkthrough with the app's form editor, see [your first request](https://github.com/alby-raju/Rill/wiki/Workbench-Quick-Start). To use a file instead, save this as `health.json` in a plain-text editor.
@@ -25,7 +35,7 @@ For a walkthrough with the app's form editor, see [your first request](https://g
 1. Open **Workspace tools → Sessions and testing → Local Mocks**.
 2. Choose **Import → Import project…**, select the file and click **Start**. Port `0` asks for a free port.
 3. Choose **Copy URL**, then **Done**. Create a blank GET request, paste the URL and append `/health`. **Send** should return **200** and `{"ok":true}`.
-4. Back in **Local Mocks**, open **Calls** to see the request. **Stop** shuts down that server. Closing the editor leaves it running until you stop it, delete the project or quit Rill.
+4. Back in **Local Mocks**, open **Calls** to see the request. **Stop** shuts down that server. Closing the editor leaves it running until you stop it, delete the project, switch workspaces or quit Rill.
 
 The **JSON** tab edits only the array inside `routes`. **Apply JSON** replaces the routes. **Restart** applies route or port changes to a running server. Copy the address again after restarting. Rill saves unapplied drafts locally. **Export project…** includes only applied settings. Servers never start automatically.
 
@@ -69,3 +79,5 @@ The seed makes generated fallback values repeatable. The generator reads local i
 Rill supports 16 projects, 1,000 routes in total and four running servers. Project files can be up to 2 MiB. Each listener allows 32 active connections, 16 KiB of request headers and 1 MiB per body. Status codes range from 200 to 599 and delays from 0 to 10 seconds. HEAD, 204 and 304 omit response bodies.
 
 The in-memory journal keeps up to 1,000 calls. It omits query strings, headers and payloads. Paths can still contain identifiers. Stopping or restarting clears the journal and scenario state. There is no TLS listener, proxy recording or route scripting.
+
+[Step-by-step handbook](https://github.com/alby-raju/Rill/blob/main/docs/README.md) · [Get help or send feedback](https://github.com/alby-raju/Rill/wiki/Contributing-and-Support)

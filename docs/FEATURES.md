@@ -2,6 +2,18 @@
 
 Rill lets you send requests, save working examples and check that an API still behaves as expected. The Mac app and CLI share a request engine. A separate [browser editor](WEB.md) runs on a private server. No account is required for local work.
 
+Start with the [step-by-step handbook](README.md). This page covers **Rill 1.1.0, build 15**. Find the current download on [GitHub Releases](https://github.com/alby-raju/Rill/releases/latest). Choose **Rill → Copy Rill version** to check your build.
+
+## New in 1.1.0
+
+| Task | Where to start |
+| --- | --- |
+| Try a request with a passing check, then make it fail | [Send the sample from Home](wiki/Workbench-Quick-Start.md#try-the-sample). |
+| Find instructions without a model | Search [offline help](WORKBENCH-TOOLS.md#use-the-offline-guide) or [ask a how-to question](ASK-RILL.md#find-instructions-offline) and open the source topic. |
+| Start a new project | Ask Rill to [create a named workspace and collection](ASK-RILL.md#create-a-workspace-and-a-collection). Review each separately. |
+| Organize a library or test a group | [Rename and move requests](WORKBENCH-TOOLS.md#rename-and-organize-requests-in-110) or [review a collection run](ASK-RILL.md#run-a-saved-collection). |
+| Get help or suggest a feature | Open **Help → Rill Offline Help → Contact & feedback** or use the [GitHub forms](../SUPPORT.md). |
+
 ## Everyday API work
 
 | I want to… | Start here |
@@ -30,6 +42,8 @@ Open **Workspace tools** in the sidebar or **Workspace → Browse Tools…**. Us
 
 Use **Headers** to copy a single value or **Copy all** for names and values in display order, including repeated headers. This omits the status line and body. Headers and replies can contain secrets.
 
+To [compare two JSON replies](WORKBENCH-TOOLS.md#compare-two-json-responses), open **Response History**, select a response and choose **Compare JSON with…**.
+
 Switching tabs can restore the last reply from session history. Editing a request, changing its environment or authentication, closing a tab, clearing history or reaching the limit can remove that link. Saved snapshots remain separate.
 
 | Default limit | What it means |
@@ -40,7 +54,7 @@ Switching tabs can restore the last reply from session history. Editing a reques
 | 50 entries or 32 MiB of session history | Older replies can disappear. Export important results before clearing history. |
 | 20 recently closed tabs | Use ⇧⌘T to reopen a tab. Closing a tab keeps its request in the workspace. |
 
-**Pretty JSON** can indent a partial preview. It cannot recover missing data. Use [search, JSONPath, XPath and offline HTML rendering](WORKBENCH-TOOLS.md#inspect-and-transform-messages) on retained content. **Open live page** makes a new network request.
+**Pretty JSON** can indent a partial preview. It cannot recover missing data. Use [search, JSONPath, XPath and offline HTML rendering](WORKBENCH-TOOLS.md#inspect-and-transform-messages) on retained content. For HTML, the globe opens a destination review. **Open live page** makes a new network request.
 
 ### Collection import and navigation
 
@@ -52,7 +66,9 @@ Click the arrow beside a collection to collapse it. Search temporarily expands m
 
 ## Ad-hoc CLI requests
 
-Use [single requests](CLI-REQUESTS.md) for one API call, or HTTPie-style commands for repeated headers, typed fields, streaming, formatting, proxies, redirect limits and resumable downloads. Cross-origin redirects are blocked. Saved profiles require an explicit workspace. Optional [HTTPie runtime integration](TERMINAL-INTEGRATION.md) covers plugins and session migration.
+Use [`rill request`](CLI-REQUESTS.md) for one API call. It blocks cross-origin redirects. Saved profiles require an explicit workspace.
+
+Use [`rill http` or `rill https`](CLI-REQUESTS.md#building-requests) for HTTPie-style syntax, typed fields, streaming, formatting and resumable downloads. Redirects stop by default. With `--follow`, an eligible cross-origin GET or HEAD starts with fresh headers and no credentials. Optional [HTTPie runtime integration](TERMINAL-INTEGRATION.md) covers plugins and session migration.
 
 ## Direct collection-file execution
 

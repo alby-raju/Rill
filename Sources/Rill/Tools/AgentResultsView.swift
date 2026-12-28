@@ -189,6 +189,7 @@ private struct AgentCollectionReview: View {
 }
 
 struct AgentMessageView: View {
+    @EnvironmentObject private var store: WorkbenchStore
     let message: AgentChat.Message
 
     var body: some View {
@@ -208,7 +209,47 @@ struct AgentMessageView: View {
             } else {
                 Image(systemName: message.error ? "exclamationmark.circle" : "sparkles")
                     .foregroundStyle(message.error ? RillPalette.destructive : RillPalette.accent)
-                if let receipt = message.receipt {
+                if let topic = message.guide {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text(topic.title).font(.headline).accessibilityAddTraits(.isHeader)
+                        Button("Read in Rill Help", systemImage: "book") {
+                            store.openGuide(topic.id)
+                        }
+                        .buttonStyle(.link)
+                        .rillControlProbe("chat.guide." + topic.id)
+                        if message.text == topic.answer {
+                            Text(verbatim: topic.body).fixedSize(horizontal: false, vertical: true)
+                            ForEach(topic.steps.indices, id: \.self) { index in
+                                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                                    Text("\(index + 1).").font(.body.bold()).foregroundStyle(
+                                        RillPalette.accent)
+                                    Text(verbatim: topic.steps[index]).fixedSize(
+                                        horizontal: false, vertical: true)
+                                }.accessibilityElement(children: .combine)
+                            }
+                            if let note = topic.note {
+                                Text(verbatim: note).font(.callout).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        } else {
+                            Text(verbatim: message.text).lineSpacing(3)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if let prompt = topic.prompt, store.agentChat.canReviewCollection,
+                            store.agentChat.awaitingName == nil
+                        {
+                            Button {
+                                store.openAgentChat(prompt: prompt)
+                            } label: {
+                                Label(prompt, systemImage: "arrow.up.left")
+                                    .multilineTextAlignment(.leading).fixedSize(
+                                        horizontal: false, vertical: true)
+                            }
+                            .buttonStyle(.link)
+                            .help("Put this suggestion in the message box for review.")
+                        }
+                    }.frame(maxWidth: .infinity, alignment: .leading)
+                } else if let receipt = message.receipt {
                     results(receipt)
                 } else {
                     Text(verbatim: message.text)

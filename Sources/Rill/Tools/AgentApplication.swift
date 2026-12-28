@@ -5,10 +5,18 @@ import RillCore
 /// can be sent to a provider. The detail belongs to the review UI, never the transcript.
 @MainActor
 struct AgentApplication {
+    enum Creation: String {
+        case workspace, collection
+    }
+
     let title: String
     let detail: String
     let button: String
     let createsRequest: Bool
+    var createsWorkspace: Bool {
+        if case .workspace = plan.operation { return true }
+        return false
+    }
     private let snapshot: Snapshot
     private let plan: Plan
 
@@ -25,6 +33,9 @@ struct AgentApplication {
             "Use Auth in Workbench to review the server and authentication for this request."
         case transfer = "Use the sidebar for this transfer so you can review its authentication."
         case request = "Open a request in Workbench first."
+        case space = "Creating a workspace requires the full Rill app."
+        case switchFailed = "I couldn’t create the workspace. Your current workspace is still open."
+        case name = "Give the new item a short, plain name in your message."
 
         var errorDescription: String? { rawValue }
     }
@@ -54,11 +65,15 @@ struct AgentApplication {
     }
 
     private struct Plan {
+        enum Operation {
+            case apply(String, @MainActor (WorkbenchStore) throws -> Void)
+            case workspace(String)
+        }
+
         let title: String
         let detail: String
         let button: String
-        let receipt: String
-        let perform: @MainActor (WorkbenchStore) throws -> Void
+        let operation: Operation
 
         init(
             _ title: String, _ detail: String, button: String = "Apply change",
@@ -67,8 +82,17 @@ struct AgentApplication {
             self.title = title
             self.detail = detail
             self.button = button
-            self.receipt = receipt
-            self.perform = perform
+            operation = .apply(receipt, perform)
+        }
+
+        init(workspace name: String) {
+            title = "Create local workspace"
+            detail = """
+                \(name)
+                Save this workspace and switch to an empty one on this Mac. This chat will close and local mocks will stop. Requests, cookies and history stay here.
+                """
+            button = "Create and switch"
+            operation = .workspace(name)
         }
     }
 
@@ -77,10 +101,20 @@ struct AgentApplication {
 
     init(_ call: AgentToolCall, in store: WorkbenchStore, address: AgentTarget? = nil) throws {
         try Self.checkAvailability(store)
-        snapshot = Snapshot(store)
-        createsRequest = call.tool == "createRequest"
         guard address == nil || call.tool == "createRequest" else { throw Failure.input }
         let proposed = try Self.propose(call, in: store, address: address)
+        self.init(proposed, in: store, createsRequest: call.tool == "createRequest")
+    }
+
+    /// The title comes directly from local user input, never an inferred provider response.
+    init(creating kind: Creation, named name: String, in store: WorkbenchStore) throws {
+        try Self.checkAvailability(store)
+        try self.init(Self.creation(kind, named: name, in: store), in: store)
+    }
+
+    private init(_ proposed: Plan, in store: WorkbenchStore, createsRequest: Bool = false) {
+        snapshot = Snapshot(store)
+        self.createsRequest = createsRequest
         plan = proposed
         title = proposed.title
         detail = proposed.detail
@@ -94,13 +128,40 @@ struct AgentApplication {
         else { throw Failure.busy }
     }
 
-    func apply(in store: WorkbenchStore) throws -> String {
-        guard !approval.consumed, snapshot == Snapshot(store)
-        else { throw AgentMessageInput.Failure.changed }
+    private func consume(in store: WorkbenchStore) throws {
+        guard !approval.consumed else { throw AgentMessageInput.Failure.changed }
         approval.consumed = true
+        guard snapshot == Snapshot(store) else { throw AgentMessageInput.Failure.changed }
         try Self.checkAvailability(store)
-        try plan.perform(store)
-        return plan.receipt
+    }
+
+    func apply(in store: WorkbenchStore) throws -> String {
+        guard case .apply(let receipt, let perform) = plan.operation else { throw Failure.input }
+        try consume(in: store)
+        try perform(store)
+        return receipt
+    }
+
+    /// A successful space switch resets this chat. Never return a receipt to the new workspace.
+    func createWorkspace(in store: WorkbenchStore) async throws {
+        guard case .workspace(let name) = plan.operation else { throw Failure.input }
+        try consume(in: store)
+        guard let spaces = store.localSpaces, store.allowsLocalSpaces else { throw Failure.space }
+        guard store.persistenceAvailable, store.failedSave == nil else { throw Failure.saving }
+        do {
+            try await spaces.createAndSwitch(to: name, from: store) {
+                guard snapshot == Snapshot(store), store.localSpaces === spaces,
+                    store.settingsSection == nil, store.composingDescription == nil
+                else { throw AgentMessageInput.Failure.changed }
+            }
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let issue as AgentMessageInput.Failure {
+            throw issue
+        } catch {
+            // A filesystem error may include a private path. Keep it out of chat.
+            throw Failure.switchFailed
+        }
     }
 
     private struct Destination {
@@ -237,7 +298,14 @@ struct AgentApplication {
             .init("setEditorFontSize", "Value 10 to 26 points.", arguments: .value),
             .init("selectEnvironment", "Target exact environment name.", arguments: .target),
             .init("clearEnvironment", "Deselect the active environment."),
-            .init("createCollection", "Value new collection name.", arguments: .value),
+            .init(
+                "createWorkspace",
+                "Create and switch to a separate local workspace. Value new workspace name, empty if missing.",
+                arguments: .value),
+            .init(
+                "createCollection",
+                "Group requests inside the current workspace. Value new collection name, empty if missing.",
+                arguments: .value),
             .init("createEnvironment", "Value new local environment name.", arguments: .value),
             .init(
                 "renameCollection", "Target collection, value new name.", arguments: .targetAndValue
@@ -294,13 +362,41 @@ struct AgentApplication {
     }
 
     private static func label(_ call: AgentToolCall) throws -> String {
-        let name = call.value
-        guard call.valueIsGrounded, !name.isEmpty, name.count <= 100,
+        guard call.valueIsGrounded else { throw Failure.input }
+        return try label(call.value)
+    }
+
+    private static func label(_ name: String) throws -> String {
+        guard !name.isEmpty, name.count <= 100, name.utf8.count <= 256,
             name == name.trimmingCharacters(in: .whitespacesAndNewlines),
             !name.contains("{{"), !name.contains("://"),
             RunConsole.label(name, limit: 100) == name
-        else { throw Failure.input }
+        else { throw Failure.name }
         return name
+    }
+
+    private static func creation(_ kind: Creation, named value: String, in store: WorkbenchStore)
+        throws -> Plan
+    {
+        let name = try label(value)
+        switch kind {
+        case .workspace:
+            guard let spaces = store.localSpaces, store.allowsLocalSpaces else {
+                throw Failure.space
+            }
+            guard !spaces.hasWorkspace(named: name) else { throw Failure.duplicate }
+            return Plan(workspace: name)
+        case .collection:
+            guard
+                !store.workspace.collections.contains(where: {
+                    $0.name.caseInsensitiveCompare(name) == .orderedSame
+                })
+            else { throw Failure.duplicate }
+            return change("Create collection", name, "Created a collection.") { store in
+                try store.saveCollection(
+                    .init(creating: true, collection: RequestCollection(name: name)))
+            }
+        }
     }
 
     private static func inspect(_ title: String, _ detail: String) -> Plan {
@@ -436,20 +532,20 @@ struct AgentApplication {
             "setEditorFontSize":
             guard target.isEmpty else { throw Failure.input }
             return try setting(call, in: store)
-        case "createCollection", "createEnvironment":
+        case "createWorkspace", "createCollection":
+            guard target.isEmpty, call.valueIsGrounded else { throw Failure.name }
+            return try creation(
+                call.tool == "createWorkspace" ? .workspace : .collection,
+                named: value, in: store)
+        case "createEnvironment":
             guard target.isEmpty else { throw Failure.input }
             let name = try label(call)
-            let collection = call.tool == "createCollection"
-            let existing = collection ? collections.map(\.name) : environments.map(\.name)
-            guard !existing.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame })
+            guard
+                !environments.contains(where: {
+                    $0.name.caseInsensitiveCompare(name) == .orderedSame
+                })
             else {
                 throw Failure.duplicate
-            }
-            if collection {
-                return change("Create collection", name, "Created a collection.") { store in
-                    try store.saveCollection(
-                        .init(creating: true, collection: RequestCollection(name: name)))
-                }
             }
             return change(
                 "Create local environment",

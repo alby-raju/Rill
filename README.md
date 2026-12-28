@@ -1,79 +1,108 @@
 # <img src="web/icon.svg" width="36" alt=""> Rill
 
-**An API workbench for Mac and Terminal.** Build a request, inspect a response and run a collection from the same local workspace. Try a mock API on your Mac without an account.
+**Build and test APIs on your Mac.** Send a request, inspect the JSON and turn a response into a repeatable check. Run saved tests from the native app or Terminal. You can start with a local sample API without an account or credentials.
 
-[First request](docs/wiki/Workbench-Quick-Start.md) · [CLI walkthrough](docs/CLI.md) · [Ask Rill](docs/ASK-RILL.md) · [What's new](CHANGELOG.md) · [Wiki](https://github.com/alby-raju/Rill/wiki) · [Feedback](#feedback-and-support)
+**[Download for Mac](https://github.com/alby-raju/Rill/releases/latest)** · [First request](#send-your-first-request) · [Visual tour](#build-and-organize-requests) · [Ask Rill](#ask-rill) · [Terminal](#use-terminal) · [Handbook](docs/README.md) · [Get help](#feedback-and-support)
 
-## Download Rill 1.0.0
+[![Rill Home with a paper boat, Send sample request and shortcuts for creating and importing requests](docs/images/welcome-light.png)](docs/images/welcome-light.png)
 
-Requires **Apple silicon and macOS 15 or later**. Check your chip in **Apple menu → About This Mac**.
+*Home in Rill 1.1.0. Start a local API with one click, paste a cURL command or open Ask Rill.*
 
-**[Download the signed and notarized Mac app](https://github.com/alby-raju/Rill/releases/download/v1.0.0/Rill-1.0.0-arm64.dmg)** · [Standalone CLI ZIP](https://github.com/alby-raju/Rill/releases/download/v1.0.0/RillCLI-1.0.0-arm64.zip) · [Checksums and release notes](https://github.com/alby-raju/Rill/releases/tag/v1.0.0)
+## Install Rill on Mac
 
-The disk image includes the app and CLI. Open the DMG, drag **Rill** to **Applications** and open it there. macOS may ask you to [confirm the first launch](https://support.apple.com/en-us/102445). Keep Gatekeeper enabled. If macOS reports a security problem, stop and [check the download](docs/RELEASE.md).
+**Apple silicon · macOS 15 or later** · Check both in **Apple menu → About This Mac**.
+
+This tour covers **Rill 1.1.0 (build 15)**. Open the [latest release](https://github.com/alby-raju/Rill/releases/latest) for downloads, checksums and release notes. If it still lists 1.0.0, use the [previous release](#download-rill-100) until 1.1.0 is published.
+
+| Choose one | File in the 1.1.0 release | Installation |
+| --- | --- | --- |
+| **Mac app and bundled CLI** | `Rill-1.1.0-arm64.dmg` | Open the disk image. Drag **Rill** to **Applications**, then launch it from there. |
+| **Standalone CLI** | `RillCLI-1.1.0-arm64.zip` | Unzip the archive, keep the folder intact and [install the command](docs/CLI.md#installation-and-discovery). |
+
+Choose **Rill → About Rill** to check the version and build. macOS may ask you to [confirm the first launch](https://support.apple.com/en-us/102445). If you see a security warning, stop and [verify the download](docs/RELEASE.md). Keep Gatekeeper enabled.
+
+<a id="download-rill-100"></a>
+**Previous release · 1.0.0** &nbsp; [Mac app and CLI](https://github.com/alby-raju/Rill/releases/download/v1.0.0/Rill-1.0.0-arm64.dmg) · [Standalone CLI](https://github.com/alby-raju/Rill/releases/download/v1.0.0/RillCLI-1.0.0-arm64.zip) · [Checksums and notes](https://github.com/alby-raju/Rill/releases/tag/v1.0.0)
 
 ## Send your first request
 
-Click the wave logo to go Home. In a build from this branch, choose **Send sample request**. Rill starts a local API and sends `GET /health`. In **Checks**, choose **Try 201 → Send**, then **Use 200 → Send** to see why the result changes.
+1. Choose **Send sample request** on Home. Rill starts a server on your Mac, sends `GET /health` and saves the request under **Unfiled**.
+2. Open **Checks** to compare the expected and actual status. Choose **View reply** for the JSON.
+3. Choose **Try 201 → Send**. The server still replies `200`, so the check fails. Choose **Use 200 → Send** to make it pass again.
 
-In **1.0.0**, the grid below the logo opens **Workspace tools**. Use **Import request** for an existing command or follow these steps to start from scratch.
+| A passing check | A deliberate failure |
+| --- | --- |
+| [![The sample returns HTTP 200 and the status check passes](docs/images/sample-passing-light.png)](docs/images/sample-passing-light.png) | [![The sample reports Expected 201, received 200 and offers Use 200](docs/images/sample-failure-dark.png)](docs/images/sample-failure-dark.png) |
+| **200 expected, 200 received.** The local API is working. | **201 expected, 200 received.** Only the expectation changed. |
 
-1. Use a test URL you have permission to call, or [create a practice API on your Mac](docs/wiki/Workbench-Quick-Start.md).
-2. Choose **New request → Blank request**. Keep **GET** and paste the URL.
-3. Choose **Send**. Inspect the status and body. Add an expected status under **Checks**. Rill saves your changes automatically on this Mac.
+Stop the server in **Local Mocks** or quit Rill. Using 1.0.0? [Set up the same health check by hand](docs/WORKBENCH-TOOLS.md#set-up-a-mock-by-hand).
 
-![Rill showing a successful GET request, its status check and the JSON reply](docs/images/workbench-dark.png)
+## Build and organize requests
+
+Choose **New request** to start from a template. You can also [preview an import](docs/DESKTOP-EXCHANGE.md#commands-and-archive-imports) from Postman, cURL or HTTPie. The Mac importer omits Postman scripts and tests. Review the import notes before applying changes.
+
+These screenshots use sample workspaces. Select any image to see it at full size.
+
+| Request templates | Environments |
+| --- | --- |
+| [![New request offers REST, JSON, bearer token, GraphQL and blank requests](docs/images/request-templates-dark.png)](docs/images/request-templates-dark.png) | [![Local development and Staging environments with base_url and api_version variables](docs/images/environment-editor.png)](docs/images/environment-editor.png) |
+| Start with a GET, a JSON body or a [GraphQL query](docs/guide/protocols.md#write-a-graphql-query). | Define `{{base_url}}` once and [switch servers](docs/DESKTOP-EXCHANGE.md#variables-and-paths) without editing each request. |
+
+| Workspace library | Collection |
+| --- | --- |
+| [![Library with the Store API collection and an unfiled health check](docs/images/library-light.png)](docs/images/library-light.png) | [![Store API with two requests, inherited authentication and a collection test button](docs/images/collection-dark.png)](docs/images/collection-dark.png) |
+| Find a saved request or [select several in the sidebar](docs/images/sidebar-selection.png) to move or copy them together. | Set shared authentication, filter by name or method, then [review a run](docs/ASK-RILL.md#run-a-saved-collection) of the whole collection. |
 
 ## Ask Rill
 
-Open [Ask Rill](docs/ASK-RILL.md) from the home screen or request toolbar, or press **⇧⌘J**. The chat floats over Workbench. It defaults to on-device Apple Intelligence, which requires a compatible Mac running macOS 26 or later. To [connect IBM Bob](docs/ASK-RILL.md#connect-ibm-bob), open **Settings → AI agents** and choose **Use IBM Bob** after setup.
+Press **⇧⌘J**. In 1.1.0, you can look up instructions and [create a workspace or collection](docs/ASK-RILL.md#create-a-workspace-and-a-collection) without a model. Try “How do I create a workspace?” for instructions, then “Create a workspace called Sandbox” for a change you can review.
 
-With every tab closed, try “List my collections”, “Run all collections” or “Create a collection called Receipts”. You can [work across Rill](docs/ASK-RILL.md#work-across-rill) by naming a saved request, changing an environment or opening a tool. Review one action at a time.
+| Offline help | A guide answer in chat |
+| --- | --- |
+| [![Rill Help shows searchable topics and numbered steps for the sample request](docs/images/offline-guide-dark.png)](docs/images/offline-guide-dark.png) | [![Ask Rill answers a workspace question with four steps and a link to the source](docs/images/agent-guide.png)](docs/images/agent-guide.png) |
+| Search **Help → Rill Offline Help** or browse the [handbook](docs/README.md). | Choose **Read in Rill Help** to open the source. Ask “What next?” for a related topic. |
 
-Try “What does this request do?” or “What should I check in the response?” Ask for a sample JSON body and review it before applying it. Rill saves an approved edit locally. Keep secrets out of chat. The clock opens [encrypted local history](docs/ASK-RILL.md#find-a-previous-answer). Turn off **Save chats** there to pause recording.
+For model-assisted actions, use [Apple Intelligence](docs/ASK-RILL.md#use-apple-intelligence) on a compatible Mac with macOS 26 or later, or [connect IBM Bob](docs/ASK-RILL.md#connect-ibm-bob). Check [what your provider receives](docs/ASK-RILL.md#privacy-and-limits) and leave secrets out of chat.
 
-For an open request, choose **Test with AI** and press **Return**. For a [saved collection](docs/ASK-RILL.md#run-a-saved-collection), choose **Test collection with Ask Rill** on its tab. Check the destinations and request count, then choose **Approve & Run**. Ask a follow-up like “Why might that check have failed?”
+| Review a change | Review a test run |
+| --- | --- |
+| [![Ask Rill proposes changing the active environment from None to Staging](docs/images/agent-environment-light.png)](docs/images/agent-environment-light.png) | [![Ask Rill previews four requests across two servers before approval](docs/images/agent-collections-dark.png)](docs/images/agent-collections-dark.png) |
+| “Switch to Staging” shows which environment future requests will use. Choose **Apply change** to confirm. | “Run all collections” lists the requests and destinations. Check each server before **Approve & Run**. |
 
-<details>
-<summary>See the Ask Rill workspace</summary>
+## Choose your next task
 
-![Ask Rill chat with a paper plane above the message box for instructions and attachments](docs/images/agent-chat.png)
+| I want to… | Start here |
+| --- | --- |
+| Inspect a response and add a test | [Read the response](docs/WORKBENCH-TOOLS.md#read-the-url-and-response) · [Add a check](docs/guide/send-and-inspect.md#add-a-check-or-capture-a-value) |
+| Sign in to an API | [Credentials](docs/DESKTOP-EXCHANGE.md#add-authentication) · [Certificates](docs/DESKTOP-EXCHANGE.md#test-an-internal-https-server) |
+| Run several tests together | [Mac collection runner](docs/WORKBENCH-TOOLS.md#run-a-saved-collection) · [CLI file runs](docs/CLI.md#run-your-first-collection) |
+| Find out why a test failed | [Inspect a response](docs/WORKBENCH-TOOLS.md#inspect-and-transform-messages) · [Compare reports](docs/RUN-INVESTIGATION.md) |
 
-</details>
+Browse [features and limits](docs/FEATURES.md), [Ask Rill examples](docs/ASK-RILL.md) or the [Wiki](https://github.com/alby-raju/Rill/wiki).
 
 ## Use Terminal
 
-Follow the [CLI setup guide](docs/CLI.md#installation-and-discovery) for the app or ZIP. Replace the example address and filename with your own. The first command sends a request. The second previews a collection without sending it.
+With Rill in Applications, paste these commands into Terminal. The second prepares an example request offline. It sends no traffic.
 
 ```sh
-rill request GET https://api.example.com/health
-rill run ./collection.json --server https://api.example.com --dry-run
+/Applications/Rill.app/Contents/Helpers/rill --version
+/Applications/Rill.app/Contents/Helpers/rill request GET https://example.test/health --offline
 ```
 
-Remove `--dry-run` when the destination and selection are correct. Watch progress in Terminal and check the final summary.
-
-| I need to… | Guide |
-| --- | --- |
-| Set PATH, send a request or run a JSON file | [CLI step by step](docs/CLI.md) |
-| Use variables, credentials or private certificates | [Mac app](docs/DESKTOP-EXCHANGE.md) · [CLI](docs/CLI.md#use-your-own-server) |
-| Run one request from a collection | [Choose by name, path or ID](docs/CLI-SELECTION.md) |
-| Automate a test or troubleshoot a failure | [Command reference](docs/CLI-REFERENCE.md) · [Troubleshooting](docs/CLI.md#troubleshooting) |
-| Explore the rest of Rill | [Features and limits](docs/FEATURES.md) · [Wiki](https://github.com/alby-raju/Rill/wiki) |
-
-## License
-
-Rill is free to use at home and at work. The [Rill Source-Available License](LICENSE) lets you inspect the source and make private changes. You can share unchanged official packages. Distributing modified or rebranded versions that include new Rill material requires written permission.
-
-The published **1.0.0** downloads above and earlier MIT material keep their MIT terms. See [licensing and dependencies](docs/DEPENDENCIES.md) for the exact boundary.
+[Install the `rill` command](docs/CLI.md#installation-and-discovery) from the app or ZIP. Then [run a local practice server](docs/CLI.md#start-a-local-practice-server) and [test a collection](docs/CLI.md#run-your-first-collection) with sample data. For automation, see the [command reference](docs/CLI-REFERENCE.md).
 
 ## Feedback and support
 
-**[Report a bug](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml)** · **[Request an enhancement](https://github.com/alby-raju/Rill/issues/new?template=feature_request.yml)** · [Ask a question](https://github.com/alby-raju/Rill/discussions/categories/q-a)
+[Ask a question](https://github.com/alby-raju/Rill/discussions/categories/q-a) · [Report a bug](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml) · [Request a feature](https://github.com/alby-raju/Rill/issues/new?template=feature_request.yml) · [Report a vulnerability privately](https://github.com/alby-raju/Rill/security/advisories/new)
 
-Everyone can report problems and suggest improvements. Rill is independently maintained, and only invited collaborators can open pull requests. See [how to contribute](CONTRIBUTING.md) for examples.
+Issues and discussions are public. Use sample data and remove credentials, private addresses and personal details. To [request a private conversation](https://github.com/alby-raju/Rill/issues/new?template=contact.yml), post only a neutral title and topic. The initial request is public.
 
-Issues are public. Use sample data and [report security vulnerabilities privately](https://github.com/alby-raju/Rill/security/advisories/new).
+See [troubleshooting and feedback](SUPPORT.md) for examples. Pull requests are open to [invited collaborators](CONTRIBUTING.md).
 
----
+## License
 
-[Support](SUPPORT.md) · [Security](SECURITY.md) · [Roadmap](ROADMAP.md) · [Rill license](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.txt)
+Rill is free to use at home and at work. The [Rill Source-Available License](LICENSE) lets you inspect the source, make private changes and share unchanged official packages. Distributing modified or rebranded versions that include new Rill material requires written permission.
+
+The published **1.0.0** downloads and earlier MIT material keep their MIT terms. See [licensing and dependencies](docs/DEPENDENCIES.md) for the exact boundary.
+
+[Security](SECURITY.md) · [Roadmap](ROADMAP.md) · [Changelog](CHANGELOG.md) · [Third-party notices](THIRD_PARTY_NOTICES.txt)

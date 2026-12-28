@@ -55,9 +55,11 @@ import SwiftUI
                 NSImage(contentsOf: icon) != nil,
                 let help = RillResources.url(forResource: "Help", withExtension: "json")
             else { throw CocoaError(.fileReadCorruptFile) }
-            let sections = try JSONDecoder().decode(
-                [HelpSection].self, from: Data(contentsOf: help))
-            guard !sections.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+            let guide = try HelpGuide(data: BoundedFileInput.read(help, limit: 512 * 1024))
+            let sections = guide.sections
+            guard guide.guidance(for: "How do I create a workspace?")?.id == "workspace",
+                guide.search("Postman").first?.id == "import", guide.section("contact") != nil
+            else { throw CocoaError(.fileReadCorruptFile) }
             for document in RillLegalDocument.allCases {
                 _ = try await document.read()
             }

@@ -87,7 +87,7 @@ import SwiftUI
                 && [
                     "preview-save", "save-retry", "save-notice", "delete-request",
                     "delete-saved", "delete-long", "delete-selection", "delete-collection",
-                    "import-destination", "import-review", "dialog-actions",
+                    "import-destination", "import-review", "dialog-actions", "help-actions",
                     "close-drafts", "request-autosave", "settings-bob",
                     "workflow", "agent-history", "agent-history-expanded", "agent-history-check",
                     "environment-first", "tls-retry-local", "runner-matrix",
@@ -687,7 +687,7 @@ import SwiftUI
                         "agent-chat", "agent-results", "agent-review", "agent-attach",
                         "agent-choice", "agent-named", "agent-explain", "agent-home",
                         "agent-select", "agent-collection", "agent-language", "agent-context",
-                        "agent-application", "agent-app-actions", "agent-receipt",
+                        "agent-application", "agent-app-actions", "agent-receipt", "agent-guide",
                         "agent-all-receipt",
                         "agent-server", "agent-expanded", "agent-edit", "agent-answer",
                         "agent-device", "agent-history", "agent-history-expanded",
@@ -700,6 +700,14 @@ import SwiftUI
                             state)
                         {
                             try await verifyWorkspaceChat(session, store: store, state: state)
+                        } else if state == "agent-guide" {
+                            store.agentChatExpanded = true
+                            session.prompt = "How do I create a workspace?"
+                            session.submit(store)
+                            guard session.messages.last?.guide?.id == "workspace", !session.locked
+                            else {
+                                throw fail("Guide question must be read-only")
+                            }
                         } else if state == "agent-app-actions" {
                             try await verifyApplicationActions(session, store: store)
                         } else if ["agent-context", "agent-application"].contains(state) {
@@ -1272,6 +1280,17 @@ import SwiftUI
                     throw CocoaError(.coderInvalidValue)
                 }
             }
+            try await send("How do I create a workspace?")
+            guard session.messages.last?.guide?.id == "workspace", session.usage == nil else {
+                throw fail("Expected the local workspace guide")
+            }
+            try await send("Explain step 2 in more detail")
+            guard let answer = session.messages.last, let topic = answer.guide,
+                topic.id == "workspace", answer.text != topic.answer, !answer.fromUser,
+                !session.locked, store.selected == request
+            else { throw fail("Expected a read-only guide explanation") }
+            print("RILL_DEVICE_GUIDE_OK local advisor no-traffic")
+            session.reset()
             try await send("Hey, what can you do?")
             guard !session.locked, session.messages.last?.fromUser == false else {
                 throw CocoaError(.coderInvalidValue)
@@ -2113,6 +2132,30 @@ import SwiftUI
                 fputs("Resize fixture viewport too small: \(split.bounds.size)\n", stderr)
                 throw CocoaError(.coderInvalidValue)
             }
+            // Native drags must respect both pane minima. A double click on the
+            // divider restores the balanced layout without changing the window.
+            for (proposed, expected) in [(CGFloat.zero, minimum), (extent, maximum)] {
+                split.setPosition(proposed, ofDividerAt: 0)
+                root.layoutSubtreeIfNeeded()
+                guard abs(position() - expected) <= 2 else {
+                    throw fail("Divider limit \(position()) vs \(expected)")
+                }
+            }
+            let center = position() + split.dividerThickness / 2
+            let point =
+                vertical
+                ? NSPoint(x: center, y: split.bounds.midY)
+                : NSPoint(x: split.bounds.midX, y: center)
+            guard
+                let reset = NSEvent.mouseEvent(
+                    with: .leftMouseDown, location: split.convert(point, to: nil),
+                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+                    clickCount: 2, pressure: 1)
+            else { throw fail("Divider reset event") }
+            split.mouseDown(with: reset)
+            root.layoutSubtreeIfNeeded()
+            guard abs(position() - midpoint) <= 2 else { throw fail("Divider double click") }
             let targets = [
                 minimum + (maximum - minimum) * 0.3,
                 minimum + (maximum - minimum) * 0.7,

@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 · Build 15
 
+- Search the illustrated [Rill handbook](docs/README.md) in **Help → Rill Offline Help**. Follow numbered steps, open related topics and choose a contact form. The import guide now explains which Postman scripts and tests are omitted.
+- Ask “How do I create a workspace?” for steps and a source link. Ask “Create a workspace called Sandbox” to review the action instead. Simple workspace and collection creation works offline, even without an AI provider.
+- Keep the divider in place when switching editor tabs in a compact window. Large request lists load rows as needed.
+- Rename a request in the sidebar, select several requests and move or copy them together. Pick a destination or create a collection during the move.
 - Check Swift and Python security on every pull request and require both scans for release. Use Opengrep with local rules, SwiftSyntax and Ruff. The license for Rill stays independent of these CI tools.
 - Ask Rill to work across the workspace from any tab. Review all saved collections together, change a closed request, assign a saved TLS profile, create or switch environments, adjust preferences and open workspace tools.
 - Open a new Mac workspace on Home and send a local sample request in one click. Change the expected status in **Checks** and compare it with the reply.

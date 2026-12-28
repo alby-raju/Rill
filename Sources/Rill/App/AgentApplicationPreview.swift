@@ -19,6 +19,227 @@
             }
         }
 
+        /// A missing fixture reply fails any accidental model route. All local answers and
+        /// approvals must also be available before yielding to an asynchronous provider task.
+        private static func verifyOfflineGuide(in store: WorkbenchStore) throws {
+            let chat = store.agentChat
+            let settings = AgentSettings.shared
+            guard capturing, !checkingDeviceChat, !InstallationCheck.enabled,
+                !settings.bobReady, !chat.library.saving, chat.fixtureReply == nil
+            else { throw fail("Offline guide requires a disposable, unconfigured provider") }
+            let previous = settings.provider
+            settings.provider = .bob
+            defer {
+                chat.reset()
+                settings.provider = previous
+            }
+            let before = ApplicationState(store)
+            let generation = store.syncGeneration
+            func submit(_ text: String) throws {
+                chat.prompt = text
+                chat.submit(store)
+                guard !settings.isConfigured, !chat.busy, chat.usage == nil, chat.unsent == nil,
+                    chat.plan == nil, chat.choice == nil, chat.review == nil,
+                    !store.running, !store.importing, store.settingsSection == nil,
+                    store.syncGeneration == generation, ApplicationState(store) == before
+                else { throw fail("Expected an offline turn with no changes for " + text) }
+            }
+
+            chat.reset()
+            for (question, id) in [
+                ("How do I create a workspace?", "workspace"),
+                ("What next?", "collection"),
+                ("How do I set up IBM Bob?", "bob"),
+                ("How do I import a Postman collection?", "import"),
+            ] {
+                try submit(question)
+                guard !chat.locked, chat.awaitingName == nil,
+                    let answer = chat.messages.last, !answer.fromUser, !answer.error,
+                    let topic = answer.guide, topic.id == id, answer.text == topic.answer,
+                    topic == HelpGuide.bundled.section(id), !store.showHelp
+                else { throw fail("Missing offline chat answer for " + id) }
+                // This store is not attached to a window. Check the same destination as the
+                // chat source button without opening a sheet or clicking an external link.
+                store.openGuide(topic.id)
+                guard store.showHelp, store.helpTopic == id else { throw fail("Chat source link") }
+                store.showHelp = false
+                store.helpTopic = nil
+            }
+
+            chat.reset()
+            try submit("Create a collection called “Research and Development”")
+            guard chat.application?.detail == "Research and Development" else {
+                throw fail("Quoted collection name should stay local")
+            }
+            chat.reset()
+            try submit("Create a collection called Orders and Receipts")
+            guard chat.awaitingName == .collection, chat.application == nil else {
+                throw fail("Clarify an ambiguous name locally")
+            }
+            try submit("Orders and Receipts")
+            guard chat.application?.detail == "Orders and Receipts" else {
+                throw fail("A standalone collection name should stay local")
+            }
+            chat.reset()
+            try submit("Can you create me a collection?")
+            guard chat.awaitingName == .collection, chat.application == nil else {
+                throw fail("Ask for a missing collection name")
+            }
+            // A title that also matches a guide topic must stay a name during the follow-up.
+            try submit("Authentication")
+            guard chat.application?.detail == "Authentication" else {
+                throw fail("A help topic replaced the requested collection name")
+            }
+            chat.edit()
+            guard chat.prompt == "Authentication", chat.awaitingName == .collection,
+                chat.application == nil, !chat.locked
+            else { throw fail("Edit must restore the name prompt") }
+            try submit("Today")
+            guard let review = chat.application, !review.createsWorkspace,
+                review.detail == "Today", chat.locked
+            else { throw fail("No review for the edited collection name") }
+            chat.applyApplicationAction(store)
+            guard !chat.locked, chat.messages.last?.error == false, !store.running,
+                store.workspace.collections.map(\.name) == ["Today"],
+                store.workspace.requests.isEmpty, store.workspace.history.isEmpty
+            else { throw fail("Only the approved collection should be created") }
+            print("RILL_AGENT_GUIDE_OK workspace follow-up bob import source edit no-provider")
+        }
+
+        /// A separate, empty catalog can exercise the real save, checkpoint and switch path.
+        /// No credential-bearing requests or chat history are ever created in this fixture.
+        private static func verifyWorkspaceCreation() async throws {
+            let domain = "app.rill.space-test." + UUID().uuidString
+            guard let defaults = UserDefaults(suiteName: domain) else { throw fail("Preferences") }
+            let files = FileManager.default
+            let root = files.temporaryDirectory.appendingPathComponent(domain, isDirectory: true)
+            try files.createDirectory(
+                at: root, withIntermediateDirectories: false, attributes: [.posixPermissions: 0o700]
+            )
+            defer {
+                defaults.removePersistentDomain(forName: domain)
+                try? files.removeItem(at: root)
+            }
+            let spaces = LocalSpaces(disposableRoot: root, preferences: defaults)
+            let original = spaces.store
+            defer {
+                original.closing = true
+                spaces.store.closing = true
+            }
+            for _ in 0..<300 where original.loading {
+                try await Task.sleep(for: .milliseconds(20))
+            }
+            guard original.canEdit, original.persistenceAvailable,
+                original.workspace.requests.isEmpty
+            else { throw fail("Cannot open disposable workspace") }
+            let session = original.agentChat
+            session.library.setSaving(false)
+
+            func submit(_ message: String) async throws {
+                session.prompt = message
+                session.submit(original)
+                try await settleChat(session)
+            }
+            try await submit("Hey, can you just create me a workspace?")
+            guard session.awaitingName == .workspace, session.application == nil,
+                session.messages.last?.error == false,
+                session.messages.last?.fromUser == false, spaces.entries.isEmpty
+            else { throw fail("Ask for a missing workspace name") }
+            try await submit("Team QA")
+            guard let review = session.application, review.createsWorkspace,
+                review.detail.contains("Team QA"), spaces.entries.isEmpty,
+                !files.fileExists(atPath: root.appendingPathComponent("Spaces").path)
+            else { throw fail("Workspace follow-up or premature creation") }
+            session.edit()
+            session.applyApplicationAction(original)
+            guard spaces.store === original, spaces.entries.isEmpty, !session.busy else {
+                throw fail("Cancelled workspace review")
+            }
+            try verifyOfflineGuide(in: original)
+            guard spaces.store === original, spaces.entries.isEmpty else {
+                throw fail("Collection must stay in the current workspace")
+            }
+
+            for invalid in [
+                "", " Team", "Team\nQA", "{{token}}", "https://example.test",
+                "Default workspace", String(repeating: "📝", count: 65),
+            ] {
+                guard
+                    (try? AgentApplication(creating: .workspace, named: invalid, in: original))
+                        == nil
+                else { throw fail("Invalid workspace name accepted") }
+            }
+            let phrase = "Create a workspace called Team QA"
+            let turn = try AgentConversation(
+                message: phrase, capabilities: AgentApplication.capabilities)
+            func suggested(_ name: String) throws -> AgentApplication {
+                let text =
+                    #"{"action":"application","tool":"createWorkspace","target":"","value":"\#(name)"}"#
+                guard case .application(let call) = try turn.interpret(text) else {
+                    throw fail("Expected a proposed workspace")
+                }
+                return try AgentApplication(call, in: original)
+            }
+            guard (try? suggested("Invented")) == nil,
+                try suggested("Team QA").createsWorkspace, spaces.entries.isEmpty
+            else { throw fail("Workspace title must come from the current user message") }
+            session.reset()
+            try await submit(phrase)
+            original.workspace.name = "Source"
+            session.applyApplicationAction(original)
+            try await settleChat(session)
+            guard session.messages.last?.error == true, spaces.store === original,
+                original.canEdit, spaces.entries.isEmpty
+            else { throw fail("Stale workspace approval") }
+
+            // Block the storage directory without modifying file permissions or accessing
+            // any path outside this disposable root.
+            let blocked = root.appendingPathComponent("Spaces")
+            try Data().write(to: blocked, options: .withoutOverwriting)
+            session.reset()
+            try await submit(phrase)
+            guard let failed = session.application else { throw fail("Missing workspace review") }
+            session.applyApplicationAction(original)
+            try await settleChat(session)
+            guard session.messages.last?.error == true, original.canEdit,
+                spaces.store === original, spaces.activeID == nil, spaces.entries.isEmpty,
+                original.workspace.name == "Source",
+                session.messages.last?.text.contains(domain) == false
+            else { throw fail("Storage failure must leave the current space open") }
+            try files.removeItem(at: blocked)
+            guard (try? await failed.createWorkspace(in: original)) == nil else {
+                throw fail("Reused workspace approval")
+            }
+            do {
+                try await spaces.createAndSwitch(to: "Interrupted", from: original) {
+                    if files.fileExists(atPath: blocked.path) { throw CancellationError() }
+                }
+                throw fail("Switched after cancellation")
+            } catch is CancellationError {
+                guard spaces.store === original, original.canEdit, spaces.entries.isEmpty,
+                    try files.contentsOfDirectory(atPath: blocked.path).isEmpty
+                else { throw fail("Cancelled creation left a workspace behind") }
+            }
+            session.reset()
+            try await submit(phrase)
+            session.applyApplicationAction(original)
+            session.applyApplicationAction(original)
+            try await settleChat(session)
+            let source = try WorkspaceFile.load(from: root.appendingPathComponent("workspace.json"))
+            guard let id = spaces.activeID, spaces.entries.count == 1,
+                spaces.store !== original, spaces.store.canEdit, spaces.title == "Team QA",
+                spaces.store.workspace.name == "Team QA",
+                spaces.store.workspace.collections.isEmpty,
+                spaces.store.agentChat.messages.isEmpty, session.messages.isEmpty,
+                source.name == "Source", source.collections.map(\.name) == ["Today"],
+                defaults.string(forKey: "RillActiveSpace") == id.uuidString,
+                (try? AgentApplication(creating: .workspace, named: "team qa", in: spaces.store))
+                    == nil
+            else { throw fail("Workspace switch must preserve the source and reset chat") }
+            try LocalSpaceStorage(root: root, id: id).verify()
+            print("RILL_AGENT_SPACE_OK name review cancel stale failure save switch single-use")
+        }
+
         /// Exercise the real chat review flow with synthetic model replies in a disposable store.
         static func verifyApplicationActions(_ chat: AgentChat, store: WorkbenchStore) async throws
         {
@@ -27,6 +248,7 @@
                 store.agentChat === chat, store.canEdit, !store.running
             else { throw fail("Application checks require an isolated preview") }
             defer { chat.fixtureReply = nil }
+            try await verifyWorkspaceCreation()
 
             let hidden = "SYNTHETIC_PRIVATE_VALUE"
             var defaults = Environment(name: "Defaults")

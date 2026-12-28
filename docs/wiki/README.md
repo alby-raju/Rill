@@ -1,7 +1,10 @@
 # Wiki publishing
 
-These Markdown sources are the reviewed onboarding pages for the GitHub Wiki. Keep implementation details and the full task list in the existing versioned docs; Wiki pages link to them.
+These Markdown sources are the reviewed onboarding pages for the GitHub Wiki. Keep implementation details and the full task list in the existing versioned docs. Wiki pages link to them.
 
-GitHub must initialize the Wiki by saving its first Home page through the signed-in repository UI. The Wiki has its own Git repository and does not accept main-repository pull requests. After initialization, clone `https://github.com/alby-raju/Rill.wiki.git`, inspect its current pages, and copy the named pages from this directory (excluding this README) into that checkout. Review the diff and commit/push normally without force. Preserve unrelated existing pages.
+The [GitHub Wiki](https://github.com/alby-raju/Rill/wiki) has a separate Git repository. Use absolute GitHub links for shared guides and images so they resolve in both checkouts.
 
-Publish only after the source documentation PR merges. After pushing, verify Home, navigation, CLI, mocks and roadmap links on GitHub. Future changes should be reviewed in the main repository before mirroring them to the Wiki.
+1. Review the source documentation in the main repository and wait for the PR to merge.
+2. In a separate checkout of `https://github.com/alby-raju/Rill.wiki.git`, inspect the current pages before copying the reviewed files from this directory. Exclude this README. Keep unrelated pages intact.
+3. Review the diff. When authorized to publish, commit and push normally without force.
+4. Verify the Home page, navigation, screenshots and links to the handbook, CLI, mocks, roadmap and feedback forms on GitHub.
