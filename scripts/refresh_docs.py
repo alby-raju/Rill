@@ -1,6 +1,7 @@
 """Refresh Rill's source-backed documentation and selected synthetic previews."""
 
 import argparse
+import hashlib
 import json
 import re
 import subprocess
@@ -85,6 +86,49 @@ def screenshots(paths):
     return names
 
 
+def release_inputs():
+    """Fingerprint tracked inputs, including edits made during local release prep."""
+    paths = subprocess.check_output(
+        [
+            "git",
+            "ls-files",
+            "-z",
+            "--",
+            "Sources",
+            "web",
+            "Package.swift",
+            "Package.resolved",
+            "scripts/docs_capture.py",
+            "scripts/verify-web.mjs",
+            "scripts/sync_service.py",
+        ],
+        cwd=ROOT,
+        timeout=30,
+    )
+    files = {key: hashlib.sha256() for key in ALL | {"source"}}
+    for raw in sorted(filter(None, paths.split(b"\0"))):
+        name = raw.decode()
+        entry = raw + b"\0" + hashlib.sha256((ROOT / name).read_bytes()).digest()
+        for key in screenshots([name]) | {"source"}:
+            files[key].update(entry)
+    return {key: digest.hexdigest() for key, digest in files.items()}
+
+
+def release_changes(pages):
+    # Record the inputs alongside the guides only after capture succeeds. Avoid
+    # comparing regenerated pixels, which include changing ports and timestamps.
+    record = ROOT / "docs/preview-inputs.json"
+    previous = json.loads(record.read_bytes()) if record.exists() else {}
+    current = release_inputs()
+    if previous != current:
+        pages[record] = (json.dumps(current, indent=2, sort_keys=True) + "\n").encode()
+    return {
+        name
+        for name in ALL
+        if previous.get(name) != current[name] or not (ROOT / "docs/images" / name).is_file()
+    }
+
+
 def documents(published):
     pages = handbook.render()
     pages.update(docs_text.render(ROOT))
@@ -105,7 +149,16 @@ def refresh(pages, names):
         images = stage / "images"
         changes = {}
         if names:
-            docs_capture.capture(ROOT, names, images)
+            # Import review is a separate AppKit sheet. Run it in isolation
+            # before any other streams, keeping both batches in the same stage.
+            sheet = "import-review.png"
+            if sheet in names and len(names) > 1:
+                isolated = stage / "import"
+                docs_capture.capture(ROOT, {sheet}, isolated)
+                docs_capture.capture(ROOT, names - {sheet}, images)
+                (isolated / sheet).rename(images / sheet)
+            else:
+                docs_capture.capture(ROOT, names, images)
             for name in sorted(names):
                 dest = ROOT / "docs/images" / name
                 data = (images / name).read_bytes()
@@ -144,10 +197,37 @@ def main(argv=None):
     parser.add_argument(
         "--all-screenshots", action="store_true", help="capture every Mac and web view"
     )
+    release = parser.add_mutually_exclusive_group()
+    release.add_argument(
+        "--prepare-release",
+        action="store_true",
+        help="refresh views affected since the last release review",
+    )
+    release.add_argument(
+        "--check-release",
+        action="store_true",
+        help="verify release documentation offline without writes",
+    )
     args = parser.parse_args(argv)
+    if args.check_release and (
+        args.published or args.since or args.screenshot or args.all_screenshots or args.plan
+    ):
+        parser.error("--check-release must be used alone")
     paths = changed_paths(args.since) if args.since else []
     names = ALL if args.all_screenshots else screenshots(paths) | set(args.screenshot)
     pages = documents(args.published)
+    if args.prepare_release or args.check_release:
+        names = names | release_changes(pages)
+    if args.check_release:
+        if names or pages:
+            changed = sorted(str(path.relative_to(ROOT)) for path in pages) + sorted(names)
+            raise SystemExit(
+                "Release documentation needs review. Run python3 scripts/refresh_docs.py "
+                "--prepare-release on a Mac before selecting the release commit.\n"
+                + "\n".join(changed)
+            )
+        print("Release documentation is current.")
+        return
     if args.plan:
         plan = {
             "changed_paths": paths,

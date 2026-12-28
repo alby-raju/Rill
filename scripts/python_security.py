@@ -51,7 +51,7 @@ REVIEWED_PROCESSES = {
     "scripts/performance.py": "69024c6abd25de94eb31054a",
     "scripts/preview_app.py": "d74e0e531b9400f9be3dd3c5",
     "scripts/python_security.py": "2fff21ec3a1e355a47a9ac7a",
-    "scripts/refresh_docs.py": "dffd04b99e2d5fb4109b8c82",
+    "scripts/refresh_docs.py": "02deff2037bf4ba4c0dc40aa",
     "scripts/script-conformance/run.py": "21efeaa58727537cb3ddf4f7",
     "scripts/security-scan.py": "05c920644cb23e3b49f05036",
     "scripts/stable-release.py": "cde841c5afaafc808ed68d43",

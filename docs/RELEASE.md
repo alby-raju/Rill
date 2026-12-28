@@ -95,6 +95,8 @@ python3 -m unittest discover -s scripts/tests -v
 
 ### Prepare the revision
 
+For every stable release and development prerelease, finish the source and version changes first. Before selecting `COMMIT`, run the [documentation refresh](TESTING.md#documentation-screenshots) on the maintainer’s Mac. Codex does this during release preparation. For a manual release, use `python3 scripts/refresh_docs.py --prepare-release`. Review the instructions, screenshots and generated record together. Merge any updates before running release checks on the final revision.
+
 1. Use the approved 40-character `COMMIT` at the tip of `main`. Check that `$TAG` is available. An existing tag or draft blocks preparation.
 2. Dispatch **Swift CI** with the **release** tier and **Security** on that revision. The [release tests](TESTING.md#ci-and-distribution) run on Apple silicon with macOS 15 and Xcode 26.2 and 26.3. Both development and stable releases require **PR validation**, **Release compatibility**, **Dependency vulnerability scan**, **Security scan / python** and **Security scan / swift**. For each check, the latest GitHub Actions run on the exact commit must finish with `success`. Missing, skipped, cancelled, pending and failed checks block release.
 3. On the signing Mac, authenticate GitHub CLI to `github.com` with access to checks and the [immutable releases setting](https://docs.github.com/en/rest/repos/repos#check-if-immutable-releases-are-enabled-for-a-repository). Immutability must be enabled. Draft creation requires release write access.
@@ -126,7 +128,7 @@ The script rechecks the disk image and its sidecars. It assembles the standalone
 
 Review the exact revision, notes and downloads before publishing. Check that the draft contains `Rill-X.Y.Z-arm64.dmg` and `RillCLI-X.Y.Z-arm64.zip` for the new version. The [README](../README.md) download links follow the latest published stable release. The [documentation refresh](../scripts/docs_release.py) checks both uploads and reads the build and macOS requirement from the published tag. Run [Verify signed Mac app and CLI](../.github/workflows/verify-stable.yml) on the same `main` revision with the team ID, asset IDs and reviewed digests. Follow the [draft verification procedure](TESTING.md#verify-the-standalone-release) and require the check to pass.
 
-Publication freezes the assets and tag. Confirm the release is immutable and test update discovery, installation and rollback on Apple silicon. The updater depends on stable filenames, GitHub SHA-256 digests and a consistent Apple team.
+Publication freezes the assets and tag. After a stable release is public, run `python3 scripts/refresh_docs.py --published` once as part of the publication check and submit any updated README links for review. This step reads GitHub and refreshes text without opening the app. Development releases leave stable download links unchanged. Confirm the release is immutable and test update discovery, installation and rollback on Apple silicon. The updater depends on stable filenames, GitHub SHA-256 digests and a consistent Apple team.
 
 ## Before a public release claim
 
