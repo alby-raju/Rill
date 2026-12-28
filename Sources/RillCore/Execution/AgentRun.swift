@@ -7,6 +7,10 @@ public enum AgentSource: Sendable {
         RequestDraft, environment: Environment?,
         profiles: [AuthenticationProfile] = [], tlsProfiles: [TLSProfile] = [],
         definitions: [APIDefinitionSource] = [])
+    case collection(
+        requests: [RequestDraft], environment: Environment?,
+        profiles: [AuthenticationProfile] = [], tlsProfiles: [TLSProfile] = [],
+        definitions: [APIDefinitionSource] = [])
 }
 
 public struct AgentReceipt: Sendable {
@@ -24,6 +28,7 @@ public struct AgentReceipt: Sendable {
 
 private enum AgentRunError: LocalizedError {
     case limit, target, unsupported, credentials, insecure, loadMethod, invalidInput, consumed
+    case emptyCollection, invalidAttachment
 
     var errorDescription: String? {
         switch self {
@@ -39,8 +44,12 @@ private enum AgentRunError: LocalizedError {
             "Requests with credentials need an HTTPS server or a local loopback address."
         case .loadMethod:
             "Load tests accept only GET and HEAD without method overrides."
+        case .emptyCollection:
+            "This collection is empty. Add a request before running it."
         case .invalidInput:
-            "Check the request, variables and checks. Attach a Postman v2 collection with an optional environment, or a native Rill workspace on its own."
+            "Check the request URLs, environment variables and response checks."
+        case .invalidAttachment:
+            "Check the requests, variables and checks in the attachment. Use a Postman v2 collection with an optional environment or a native Rill workspace on its own."
         case .consumed:
             "This plan has already been used. Prepare and review a new plan."
         }
@@ -49,20 +58,41 @@ private enum AgentRunError: LocalizedError {
 
 /// A reviewed snapshot. Copies share the same single execution permit.
 public struct AgentRun: Sendable {
+    /// A common server or a count for mixed destinations. Review stepOrigins alongside steps.
     public let origin: String
+    public let stepOrigins: [String]
     public let steps: [String]
     public let total: Int
     public let usesCredentials: Bool
     public let intent: AgentIntent
 
-    private let target: RunServer
+    private let targets: [RunServer]
     private let inputs: Inputs
     private final class Permit: Sendable {
         let consumed = Mutex(false)
     }
     private let permit = Permit()
 
-    public static func prepare(source: AgentSource, origin: String, intent: AgentIntent)
+    private struct Destination {
+        let origin: String
+        let server: RunServer
+        let authority: CookieSessionOrigin
+
+        init(_ origin: String?) throws {
+            guard let origin else { throw AgentTarget.Failure.missing }
+            guard let server = try? RunServer(origin), let url = URL(string: origin),
+                let authority = CookieSessionOrigin(url),
+                origin.utf8.allSatisfy({ (33...126).contains($0) })
+            else { throw AgentRunError.target }
+            self.origin = origin.hasSuffix("/") ? String(origin.dropLast()) : origin
+            self.server = server
+            self.authority = authority
+        }
+    }
+
+    /// Saved collections retain each member's server unless the user explicitly
+    /// supplies an override. File imports and individual runs require an origin.
+    public static func prepare(source: AgentSource, origin: String? = nil, intent: AgentIntent)
         async throws -> AgentRun
     {
         try Task.checkCancellation()
@@ -74,52 +104,69 @@ public struct AgentRun: Sendable {
         if case .run = intent.kind, intent.count != 1 || intent.concurrency != 1 {
             throw AgentRunError.limit
         }
-        guard let server = try? RunServer(origin), let url = URL(string: origin),
-            let destination = CookieSessionOrigin(url),
-            origin.utf8.allSatisfy({ (33...126).contains($0) })
-        else { throw AgentRunError.target }
-        let address = origin.hasSuffix("/") ? String(origin.dropLast()) : origin
+        let override = try origin.map { try Destination($0) }
         do {
             return try OAuthAuthorization.$current.withValue(nil) {
-                try RunServer.$current.withValue(server) {
-                    let inputs = try Inputs.load(source, origin: address, limit: 500 / intent.count)
-                    guard !inputs.requests.isEmpty, inputs.requests.count <= 500 / intent.count
-                    else {
-                        throw AgentRunError.limit
-                    }
-                    var steps = [String]()
-                    var sensitive = false
-                    var remaining = 64 * 1024 * 1024 / intent.count
-                    for draft in inputs.requests {
-                        try Task.checkCancellation()
-                        let request = try inputs.validate(draft, intent: intent)
-                        guard let url = request.url, CookieSessionOrigin(url) == destination else {
-                            throw AgentRunError.target
-                        }
-                        remaining -= (request.httpBody?.count ?? 0) + url.absoluteString.utf8.count
-                        for (key, value) in request.allHTTPHeaderFields ?? [:] {
-                            remaining -= key.utf8.count + value.utf8.count
-                        }
-                        guard remaining >= 0 else { throw AgentRunError.limit }
-                        sensitive = sensitive || inputs.hasCredentials(draft, prepared: request)
-                        steps.append(Self.label(draft))
-                    }
-                    guard
-                        !sensitive || destination.scheme == "https"
-                            || ["localhost", "127.0.0.1", "::1", "[::1]"].contains(destination.host)
-                    else { throw AgentRunError.insecure }
-                    return AgentRun(
-                        origin: address, steps: steps, total: steps.count * intent.count,
-                        usesCredentials: sensitive, intent: intent, target: server, inputs: inputs)
+                let inputs = try RunServer.$current.withValue(override?.server) {
+                    try Inputs.load(source, origin: override?.origin, limit: 500 / intent.count)
                 }
+                guard !inputs.requests.isEmpty, inputs.requests.count <= 500 / intent.count
+                else {
+                    throw AgentRunError.limit
+                }
+                var steps = [String]()
+                var destinations = [Destination]()
+                var sensitive = false
+                var remaining = 64 * 1024 * 1024 / intent.count
+                for draft in inputs.requests {
+                    try Task.checkCancellation()
+                    let destination =
+                        try override
+                        ?? Destination(
+                            AgentMessageInput.currentOrigin(draft, environment: inputs.environment))
+                    let request = try RunServer.$current.withValue(destination.server) {
+                        try inputs.validate(draft, intent: intent)
+                    }
+                    guard let url = request.url, CookieSessionOrigin(url) == destination.authority
+                    else { throw AgentRunError.target }
+                    remaining -= (request.httpBody?.count ?? 0) + url.absoluteString.utf8.count
+                    for (key, value) in request.allHTTPHeaderFields ?? [:] {
+                        remaining -= key.utf8.count + value.utf8.count
+                    }
+                    guard remaining >= 0 else { throw AgentRunError.limit }
+                    if inputs.hasCredentials(draft, prepared: request) {
+                        sensitive = true
+                        guard
+                            destination.authority.scheme == "https"
+                                || ["localhost", "127.0.0.1", "::1", "[::1]"].contains(
+                                    destination.authority.host)
+                        else { throw AgentRunError.insecure }
+                    }
+                    destinations.append(destination)
+                    steps.append(Self.label(draft))
+                }
+                let origins = destinations.map(\.origin)
+                let count = Set(origins).count
+                return AgentRun(
+                    origin: count == 1 ? origins[0] : "\(count) servers", stepOrigins: origins,
+                    steps: steps, total: steps.count * intent.count,
+                    usesCredentials: sensitive, intent: intent, targets: destinations.map(\.server),
+                    inputs: inputs)
             }
-        } catch is CancellationError { throw CancellationError() } catch let failure
-            as AgentRunError
-        { throw failure } catch is RunServer.Failure {
+        } catch is CancellationError {
+            throw CancellationError()
+        } catch let failure as AgentTarget.Failure {
+            throw failure
+        } catch let failure as AgentRunError {
+            throw failure
+        } catch is RunServer.Failure {
             throw AgentRunError.target
-        } catch is AuthenticationError { throw AgentRunError.credentials } catch is TLSError {
+        } catch is AuthenticationError {
+            throw AgentRunError.credentials
+        } catch is TLSError, is NativeFileRunError {
             throw AgentRunError.unsupported
-        } catch is NativeFileRunError { throw AgentRunError.unsupported } catch {
+        } catch {
+            if case .json = source { throw AgentRunError.invalidAttachment }
             throw AgentRunError.invalidInput
         }
     }
@@ -154,26 +201,29 @@ public struct AgentRun: Sendable {
                 ResourceLimits.responseBytes, 32 * 1024 * 1024 / intent.concurrency))
         var outcomes = [RunAttempt]()
         try await OAuthAuthorization.$current.withValue(nil) {
-            try await RunServer.$current.withValue(target) {
-                try await withThrowingTaskGroup(of: RunAttempt?.self) { group in
-                    var next = 0
-                    while next < total || !group.isEmpty {
-                        while !Task.isCancelled && next < total
-                            && next - outcomes.count < intent.concurrency
-                        {
-                            let draft = inputs.requests[next % inputs.requests.count]
-                            group.addTask { try await inputs.sample(draft, budget: budget) }
-                            next += 1
+            try await withThrowingTaskGroup(of: RunAttempt?.self) { group in
+                var next = 0
+                while next < total || !group.isEmpty {
+                    while !Task.isCancelled && next < total
+                        && next - outcomes.count < intent.concurrency
+                    {
+                        let index = next % inputs.requests.count
+                        group.addTask {
+                            // Scope the reviewed destination to this step, including concurrent runs.
+                            try await RunServer.$current.withValue(targets[index]) {
+                                try await inputs.sample(inputs.requests[index], budget: budget)
+                            }
                         }
-                        guard let result = try await group.next(), let result,
-                            result.state == .passed || result.state == .failed
-                        else {
-                            group.cancelAll()
-                            break
-                        }
-                        outcomes.append(result)
-                        await progress(outcomes.count, total)
+                        next += 1
                     }
+                    guard let result = try await group.next(), let result,
+                        result.state == .passed || result.state == .failed
+                    else {
+                        group.cancelAll()
+                        break
+                    }
+                    outcomes.append(result)
+                    await progress(outcomes.count, total)
                 }
             }
         }
@@ -232,27 +282,46 @@ extension AgentRun {
         var tlsProfiles: [TLSProfile] = []
         var definitions: [APIDefinitionSource] = []
 
-        static func load(_ source: AgentSource, origin: String, limit: Int) throws -> Self {
+        private static func workbench(
+            _ requests: [RequestDraft], environment: Environment?, origin: String?,
+            profiles: [AuthenticationProfile], tlsProfiles: [TLSProfile],
+            definitions: [APIDefinitionSource]
+        ) throws -> Self {
+            var context = environment ?? Environment(name: "Run")
+            if let origin, WorkflowEngine.variables(in: context)["baseUrl"] == nil {
+                context.variables.append(Field(name: "baseUrl", value: origin))
+            }
+            try WorkflowEngine.validateVariables(WorkflowEngine.variables(in: context))
+            return Self(
+                requests: requests, environment: context, secrets: nil, profiles: profiles,
+                tlsProfiles: tlsProfiles, definitions: definitions)
+        }
+
+        static func load(_ source: AgentSource, origin: String?, limit: Int) throws -> Self {
             switch source {
             case .request(
                 let draft, let environment, let profiles, let tlsProfiles, let definitions):
-                var context = environment ?? Environment(name: "Run")
-                if WorkflowEngine.variables(in: context)["baseUrl"] == nil {
-                    context.variables.append(Field(name: "baseUrl", value: origin))
-                }
-                try WorkflowEngine.validateVariables(WorkflowEngine.variables(in: context))
-                return Self(
-                    requests: [draft], environment: context, secrets: nil, profiles: profiles,
-                    tlsProfiles: tlsProfiles, definitions: definitions)
+                guard let origin else { throw AgentTarget.Failure.missing }
+                return try workbench(
+                    [draft], environment: environment, origin: origin,
+                    profiles: profiles, tlsProfiles: tlsProfiles, definitions: definitions)
+            case .collection(
+                let requests, let environment, let profiles, let tlsProfiles, let definitions):
+                guard !requests.isEmpty else { throw AgentRunError.emptyCollection }
+                guard requests.count <= limit else { throw AgentRunError.limit }
+                return try workbench(
+                    requests, environment: environment, origin: origin,
+                    profiles: profiles, tlsProfiles: tlsProfiles, definitions: definitions)
             case .json(let data, let environment):
+                guard let origin else { throw AgentTarget.Failure.missing }
                 guard data.count <= 8 * 1024 * 1024, (environment?.count ?? 0) <= 4 * 1024 * 1024
                 else { throw AgentRunError.limit }
                 try WorkspaceFile.checkJSONBounds(data)
                 guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-                else { throw AgentRunError.invalidInput }
+                else { throw AgentRunError.invalidAttachment }
                 if object["requests"] != nil {
                     guard environment == nil, object["item"] == nil else {
-                        throw AgentRunError.invalidInput
+                        throw AgentRunError.invalidAttachment
                     }
                     let workspace = try WorkspaceFile.decode(data)
                     guard workspace.requests.count <= limit else { throw AgentRunError.limit }
@@ -270,7 +339,7 @@ extension AgentRun {
                         tlsProfiles: workspace.tlsProfiles ?? [],
                         definitions: workspace.apiDefinitions ?? [])
                 }
-                guard object["item"] != nil else { throw AgentRunError.invalidInput }
+                guard object["item"] != nil else { throw AgentRunError.invalidAttachment }
                 let collection = try PostmanImporter.parse(data, discardUploadPaths: true)
                 guard collection.workspace.requests.count <= limit else {
                     throw AgentRunError.limit

@@ -39,6 +39,8 @@ URLs, headers, payloads and ordinary variables can contain plain text. Use [auth
 
 On the open `/health` request, choose **Test with AI**. The chat floats over Workbench. Press **Return** to send the suggested message. Check the server and path, then choose **Approve & Run**.
 
+From Home you can [ask for a saved request](ASK-RILL.md#run-a-saved-request-by-name) or [run a saved collection](ASK-RILL.md#run-a-saved-collection) with all tabs closed. Try “Run the Practice collection”. If prompted, pick the collection by name and request count. Check every destination before approving. Ask “What happened with Practice?” to see the last run in this chat without sending it again.
+
 Ask “How would I measure latency?” To try a load test, ask “Can you run that ten times, one at a time?” Review the new plan before approving it.
 
 ## Run a saved collection
@@ -68,7 +70,17 @@ A collection groups requests you want to repeat together. The runner uses the sa
 
 Choose **Request → Tabs → Open Workspace Tab** for collections, autosave status and variables. Click a collection name to open it. The disclosure arrow hides or shows its requests. Right-click the collection to rename, move or edit its authentication.
 
-Use Command-click for individual requests or Shift-click for a range. The selection menu can copy, duplicate, move or delete them. Moving keeps open edits. Deleting asks for confirmation.
+Double-click a request in the sidebar or right-click it and choose **Rename request**. With one row selected, you can also press **Return** to start renaming. Type to replace the name, or click within it to edit part of it. Press **Return** or click another row to save. **Escape** cancels. An empty name keeps the previous one.
+
+Use Command-click to select requests across collections or Shift-click for a range. **Select all visible requests** selects the rows currently shown in the sidebar. Drag any selected row onto a collection or **Unfiled** to move the whole selection. Press **Escape** to clear a multi-selection.
+
+![Three selected requests and the selection menu in the sidebar](images/sidebar-selection.png)
+
+Right-click a selected row or open the selection menu at the bottom of the sidebar to act on the selected requests.
+
+- **Move to collection…** keeps each request’s open edits and history. **Copy to collection…** leaves the originals in place. Choose an existing collection, **Unfiled** or **New collection**. For a new collection, enter a name and choose **Create and move** or **Create and copy**.
+- **Duplicate requests** (⌘D) makes a copy of each request in its original collection. Check authentication before sending a moved or copied request.
+- **Move earlier** and **Move later** change the order. **Delete requests…** or the Delete key opens a confirmation with the number of selected requests.
 
 Control-click a tab to pin or close it. ⇧⌘T reopens a closed tab. ⌘N starts a blank request, ⌘L focuses its URL and ⇧⌘[ or ⇧⌘] switches tabs. **Duplicate Request** creates a copy in the same collection and can carry over authentication. Check the destination before sending.
 

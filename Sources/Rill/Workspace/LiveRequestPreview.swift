@@ -381,7 +381,7 @@ struct VariableNavigator: View {
                         expanded = false
                     }
                 }
-            }.rillDialogFrame(height: 488)
+            }.rillDialogFrame(.form, scrolling: true)
         }
     }
 

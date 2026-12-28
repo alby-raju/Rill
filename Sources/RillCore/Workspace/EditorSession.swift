@@ -6,7 +6,7 @@ public enum RequestBatchAction: Sendable {
     case duplicate
     case duplicateDraft
     case copy(to: UUID?)
-    case move(to: UUID?)
+    case move(to: UUID?, relativeTo: UUID? = nil, after: Bool = false)
     case delete
 }
 
@@ -150,10 +150,14 @@ public struct EditorSessionState: Codable, Equatable, Sendable {
         drafts.removeAll { ids.contains($0.id) }
         if activeID.map({ ids.contains($0) }) ?? false { activeID = openTabs.first }
     }
-    /// Apply one selection as a transaction, including any unsaved editor state.
-    @discardableResult public mutating func applyRequestBatch(
-        _ ids: [UUID], action: RequestBatchAction, in workspace: inout Workspace
-    ) throws -> [UUID] {
+    /// Resolve a selection in sidebar order with one scan, including any unsaved edits.
+    package func requests(_ ids: [UUID], in workspace: Workspace) throws -> [RequestDraft] {
+        try resolveRequestBatch(ids, in: workspace).requests
+    }
+
+    private func resolveRequestBatch(_ ids: [UUID], in workspace: Workspace) throws -> (
+        selected: Set<UUID>, saved: [UUID: RequestDraft], requests: [RequestDraft]
+    ) {
         let selected = Set(ids)
         guard !ids.isEmpty, ids.count == selected.count else { throw EditingError.missingItem }
         let saved = Dictionary(
@@ -166,6 +170,14 @@ public struct EditorSessionState: Codable, Equatable, Sendable {
             guard let request = pending[id] ?? saved[id] else { throw EditingError.missingItem }
             return request
         }
+        return (selected, saved, requests)
+    }
+
+    /// Apply one selection as a transaction, including any unsaved editor state.
+    @discardableResult public mutating func applyRequestBatch(
+        _ ids: [UUID], action: RequestBatchAction, in workspace: inout Workspace
+    ) throws -> [UUID] {
+        let (selected, saved, requests) = try resolveRequestBatch(ids, in: workspace)
         var updated = self
         var document = workspace
         var copies: [UUID] = []
@@ -191,17 +203,33 @@ public struct EditorSessionState: Codable, Equatable, Sendable {
                 copies.append(
                     try WorkspaceOperations.copy(request, to: destination, in: &document).id)
             }
-        case .move(let destination):
-            guard
-                destination == nil || document.collections.contains(where: { $0.id == destination })
-            else { throw EditingError.missingItem }
-            for request in requests where saved[request.id] != nil {
-                try WorkspaceOperations.relocate(request.id, to: destination, in: &document)
+        case .move(let destination, let target, let after):
+            let group = document.collections.first { $0.id == destination }
+            guard destination == nil || group != nil else { throw EditingError.missingItem }
+            // Insert one block in sidebar order. Drafts can have unsaved edits, so only
+            // move the persisted version of each row in the workspace document.
+            var block = ids.compactMap { saved[$0] }
+            if target != nil || block.contains(where: { $0.collectionID != destination }) {
+                document.requests.removeAll { selected.contains($0.id) }
+                let insertion: Int
+                if let target {
+                    guard let index = document.requests.firstIndex(where: { $0.id == target }),
+                        document.requests[index].collectionID == destination
+                    else { throw EditingError.missingItem }
+                    insertion = index + (after ? 1 : 0)
+                } else {
+                    let last = document.requests.lastIndex { $0.collectionID == destination }
+                    insertion = last.map { $0 + 1 } ?? document.requests.endIndex
+                }
+                for index in block.indices {
+                    block[index].collectionID = destination
+                    block[index].updateInheritedProfile(group?.authProfileID)
+                }
+                document.requests.insert(contentsOf: block, at: insertion)
             }
             for index in updated.drafts.indices where selected.contains(updated.drafts[index].id) {
                 updated.drafts[index].collectionID = destination
-                updated.drafts[index].updateInheritedProfile(
-                    document.collections.first { $0.id == destination }?.authProfileID)
+                updated.drafts[index].updateInheritedProfile(group?.authProfileID)
             }
         case .delete:
             document.requests.removeAll { selected.contains($0.id) }

@@ -1,9 +1,8 @@
-import Combine
 import RillCore
 import SwiftUI
 
 @MainActor
-private final class HTTPieSelection: ObservableObject {
+final class HTTPieSelection: ObservableObject {
     @Published var ids: Set<String>
     @Published var shape = HTTPieDesktopDocument.Shape.automatic
     @Published var embed = false
@@ -11,12 +10,17 @@ private final class HTTPieSelection: ObservableObject {
     init(_ ids: Set<String>) { self.ids = ids }
 }
 
-private struct HTTPiePicker: View {
+struct HTTPiePicker: View {
     @ObservedObject var selection: HTTPieSelection
     let rows: [HTTPieDesktopDocument.Row]
+    var title = "Export to HTTPie Desktop"
+    var subtitle =
+        "Show private items to select unfiled requests and local environments. Auth passwords and common credential fields are masked. URLs, bodies, custom fields and ordinary environment values may contain private data. Uploads include names only."
     var exporting = false
     var canEmbed = false
     var canRestore = false
+    var hasMetadata = false
+    let finish: (NSApplication.ModalResponse) -> Void
     @ViewState private var showPrivate = false
     @ViewState private var filter = ""
 
@@ -26,7 +30,36 @@ private struct HTTPiePicker: View {
                 && (filter.isEmpty || $0.group.localizedCaseInsensitiveContains(filter)
                     || $0.name.localizedCaseInsensitiveContains(filter))
         }
-        VStack(spacing: 8) {
+        VStack(alignment: .leading, spacing: RillSpacing.section) {
+            RillToolHeading(
+                title: title, subtitle: subtitle,
+                icon: exporting ? "square.and.arrow.up" : "square.and.arrow.down")
+            items(visible).rillControls(size: .compact)
+            RillToolFooter {
+                Text("\(selection.ids.count) selected").foregroundStyle(.secondary)
+                    .monospacedDigit()
+                Spacer()
+                Button("Cancel") { finish(.cancel) }.keyboardShortcut(.cancelAction)
+                if exporting {
+                    let disabled = selection.shape != .workspace && selection.ids.isEmpty
+                    Button("Copy as JSON") { finish(.alertThirdButtonReturn) }
+                        .disabled(disabled)
+                    Button("Save As…") { finish(.alertSecondButtonReturn) }
+                        .buttonStyle(RillButtonStyle(emphasis: .primary))
+                        .disabled(disabled)
+                } else {
+                    Button("Review…") { finish(.OK) }
+                        .buttonStyle(RillButtonStyle(emphasis: .primary))
+                        .disabled(!hasMetadata && selection.ids.isEmpty)
+                        .rillControlProbe("dialog.review")
+                }
+            }
+        }
+        .rillDialogFrame(.review, scrolling: true)
+    }
+
+    private func items(_ visible: [HTTPieDesktopDocument.Row]) -> some View {
+        VStack(alignment: .leading, spacing: RillSpacing.controls) {
             if exporting {
                 HStack {
                     Text("Export as")
@@ -55,7 +88,13 @@ private struct HTTPiePicker: View {
                     "Includes alternate form fields, GraphQL source, media types, timeout and parent relationships."
                 )
             }
-            TextField("Filter items", text: $filter)
+            HStack(spacing: RillSpacing.controls) {
+                TextField("Filter items", text: $filter)
+                Button("Select visible") { selection.ids.formUnion(visible.map(\.id)) }
+                    .disabled(visible.isEmpty)
+                Button("Clear visible") { selection.ids.subtract(visible.map(\.id)) }
+                    .disabled(visible.isEmpty)
+            }
             List(visible) { row in
                 Toggle(
                     isOn: Binding(
@@ -80,13 +119,16 @@ private struct HTTPiePicker: View {
                     }
                 }
             }.listStyle(.inset).scrollContentBackground(.hidden).rillToolPanel()
-            HStack(spacing: RillSpacing.controls) {
-                Text("\(selection.ids.count) selected").foregroundStyle(.secondary)
-                Spacer()
-                Button("Select visible") { selection.ids.formUnion(visible.map(\.id)) }
-                Button("Clear visible") { selection.ids.subtract(visible.map(\.id)) }
-            }
-        }.rillControls(size: .compact)
+                .overlay {
+                    if visible.isEmpty {
+                        Text(
+                            rows.isEmpty && hasMetadata
+                                ? "Workspace details only" : "No matching items"
+                        )
+                        .foregroundStyle(.secondary)
+                    }
+                }
+        }
     }
 }
 
@@ -115,17 +157,12 @@ extension WorkbenchStore {
         canRestore: Bool = false, hasMetadata: Bool = false
     ) -> (Set<String>, Bool)? {
         let selection = HTTPieSelection(Set(rows.map(\.id)))
-        let alert = NSAlert()
-        alert.messageText = title
-        alert.informativeText = description
-        alert.accessoryView = NSHostingView(
-            rootView: HTTPiePicker(selection: selection, rows: rows, canRestore: canRestore).frame(
-                width: 480, height: 320))
-        alert.addButton(withTitle: "Cancel")
-        let proceed = alert.addButton(withTitle: "Review…")
-        let observer = selection.$ids.sink { proceed.isEnabled = hasMetadata || !$0.isEmpty }
-        defer { observer.cancel() }
-        guard alert.runModal() == .alertSecondButtonReturn, hasMetadata || !selection.ids.isEmpty
+        let choice = runRillDialog { finish in
+            HTTPiePicker(
+                selection: selection, rows: rows, title: title, subtitle: description,
+                canRestore: canRestore, hasMetadata: hasMetadata, finish: finish)
+        }
+        guard choice == .OK, hasMetadata || !selection.ids.isEmpty
         else {
             return nil
         }
@@ -141,26 +178,14 @@ extension WorkbenchStore {
                 document.rows.filter {
                     !$0.isPrivate && $0.requestID != nil && $0.requestID == current
                 }.map(\.id)))
-        let alert = NSAlert()
-        alert.messageText = "Export to HTTPie Desktop"
-        alert.informativeText =
-            "Show private items to select unfiled requests and local environments. Auth passwords and common credential fields are masked. URLs, bodies, custom fields and ordinary environment values may contain private data. Uploads include names only."
-        alert.accessoryView = NSHostingView(
-            rootView: HTTPiePicker(
-                selection: selection, rows: document.rows,
-                exporting: true, canEmbed: environment != nil
-            ).frame(width: 510, height: 340))
-        alert.addButton(withTitle: "Cancel")
-        let save = alert.addButton(withTitle: "Save As…")
-        let copy = alert.addButton(withTitle: "Copy as JSON")
-        let observer = selection.$ids.combineLatest(selection.$shape).sink { ids, shape in
-            let enabled = shape == .workspace || !ids.isEmpty
-            save.isEnabled = enabled
-            copy.isEnabled = enabled
+        let choice = runRillDialog { finish in
+            HTTPiePicker(
+                selection: selection, rows: document.rows, exporting: true,
+                canEmbed: environment != nil, finish: finish)
         }
-        defer { observer.cancel() }
-        let choice = alert.runModal()
-        guard choice == .alertSecondButtonReturn || choice == .alertThirdButtonReturn else {
+        guard choice == .alertSecondButtonReturn || choice == .alertThirdButtonReturn,
+            selection.shape == .workspace || !selection.ids.isEmpty
+        else {
             return
         }
         let destination: URL?

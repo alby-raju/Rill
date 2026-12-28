@@ -293,13 +293,13 @@ struct WorkspaceToolsView: View {
             return
         }
         if lan {
-            let alert = NSAlert()
-            alert.messageText = "Expose this snapshot on the LAN?"
-            alert.informativeText =
-                "All IPv4 interfaces will accept connections. HTTP sends the access token and retained labels/URL paths without encryption. Share only with intended recipients on a trusted network."
-            alert.addButton(withTitle: "Cancel")
-            alert.addButton(withTitle: "Start LAN Share")
-            guard alert.runModal() == .alertSecondButtonReturn else { return }
+            guard
+                confirmRillAction(
+                    "Expose this snapshot on the LAN?",
+                    message:
+                        "All IPv4 interfaces will accept connections. HTTP sends the access token and retained labels/URL paths without encryption. Share only with intended recipients on a trusted network.",
+                    action: "Start LAN Share", icon: "network", destructive: true)
+            else { return }
         }
         let workspace = store.workspace
         let token = token
@@ -347,15 +347,15 @@ struct WorkspaceToolsView: View {
     }
     private func enable(_ plugin: DiscoveredPlugin) {
         if !trust.allows(plugin) {
-            let alert = NSAlert()
-            alert.messageText = "Enable this data-only extension?"
-            alert.informativeText =
-                plugin.id
-                + "\n\nReview its manifest and JSON service files first. Approval applies only to fingerprint:\n"
-                + plugin.fingerprint
-            alert.addButton(withTitle: "Cancel")
-            alert.addButton(withTitle: "Enable reviewed content")
-            guard alert.runModal() == .alertSecondButtonReturn else { return }
+            guard
+                confirmRillAction(
+                    "Enable this data-only extension?",
+                    message:
+                        plugin.id
+                        + "\n\nReview its manifest and JSON service files first. Approval applies only to fingerprint:\n"
+                        + plugin.fingerprint,
+                    action: "Enable reviewed content", icon: "puzzlepiece.extension")
+            else { return }
         }
         do {
             if trust.allows(plugin) { trust.disable(plugin.id) } else { trust.enable(plugin) }

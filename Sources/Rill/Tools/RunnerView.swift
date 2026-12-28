@@ -283,13 +283,14 @@ struct RunnerView: View {
             profile.mode == .insecure && selectedRequests.contains { $0.tlsProfileID == profile.id }
         })
         if insecure {
-            let alert = NSAlert()
-            alert.messageText = "Run with insecure TLS?"
-            alert.informativeText =
-                "Selected targets include a profile that disables certificate and hostname verification."
-            alert.addButton(withTitle: "Cancel")
-            alert.addButton(withTitle: "Run with Insecure TLS")
-            guard alert.runModal() == .alertSecondButtonReturn else { return }
+            guard
+                confirmRillAction(
+                    "Run with insecure TLS?",
+                    message:
+                        "Selected targets include a profile that disables certificate and hostname verification.",
+                    action: "Run with Insecure TLS", icon: "exclamationmark.shield",
+                    destructive: true)
+            else { return }
         }
         task?.cancel()
         generation = UUID()

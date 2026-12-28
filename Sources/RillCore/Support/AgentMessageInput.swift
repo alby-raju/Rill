@@ -5,7 +5,7 @@ public struct AgentMessageInput: Sendable {
     public enum Source: Equatable, Sendable { case address, current, file }
 
     public enum Failure: LocalizedError {
-        case attachment, conflict, current, changed, method
+        case attachment, conflict, current, changed, method, methodMismatch
         public var errorDescription: String? {
             switch self {
             case .attachment:
@@ -13,9 +13,11 @@ public struct AgentMessageInput: Sendable {
             case .conflict:
                 "Remove the collection attachment to test a single request."
             case .current:
-                "Open a request in Workbench first, or send a URL for a GET."
+                "Name a saved request, open one in Workbench or send a URL for a GET."
             case .changed:
-                "The active request changed. Choose the request again before continuing."
+                "The request or workspace changed. Ask again to review the latest configuration."
+            case .methodMismatch:
+                "The HTTP method you specified differs from the request. Check the method or name the intended request."
             case .method:
                 "A URL alone sends a GET. For another method, open the request in Workbench and ask to run the current request."
             }
@@ -28,6 +30,8 @@ public struct AgentMessageInput: Sendable {
     private let requestID: UUID?
     private let originalOrigin: String?
 
+    // Compatibility for clients that predate structured workspace actions. Ask Rill
+    // receives the source from the model and does not use this initializer.
     public init(
         message: String, hasCollection: Bool, current: RequestDraft? = nil,
         environment: Environment? = nil, pending: String? = nil, last: Self? = nil
@@ -76,15 +80,8 @@ public struct AgentMessageInput: Sendable {
         } else {
             source = .address
         }
-        if source == .current, let draft = current,
-            let method = words.firstMatch(
-                of: #/\b(get|post|put|delete|patch|head|options) +(?:request|endpoint|api)\b/#),
-            method.1.uppercased() != draft.method.rawValue
-        {
-            throw Failure.changed
-        }
-        if source == .address && words.contains(#/\b(?:post|put|delete|patch|head|options)\b/#) {
-            throw Failure.method
+        if source != .file {
+            try Self.validateMethod(in: input.instruction, for: source == .current ? current : nil)
         }
 
         let requestID = source == .current ? current?.id : nil
@@ -113,6 +110,24 @@ public struct AgentMessageInput: Sendable {
         self.originalOrigin = originalOrigin
         target = try AgentTarget(
             instruction: instruction, address: address, allowPath: source == .address)
+    }
+
+    /// Independent guard for incompatible HTTP methods. Never selects an action or a target.
+    public static func validateMethod(in instruction: String, for current: RequestDraft?) throws {
+        let methods: Set<Substring> = ["GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS"]
+        let words = instruction.uppercased().split { !$0.isLetter && !$0.isNumber }
+        for (i, word) in words.enumerated() where methods.contains(word) {
+            if let current {
+                if let next = words.dropFirst(i + 1).first,
+                    ["REQUEST", "ENDPOINT", "API"].contains(next),
+                    word != current.method.rawValue
+                {
+                    throw Failure.methodMismatch
+                }
+            } else if word != "GET" {
+                throw Failure.method
+            }
+        }
     }
 
     public static func displayText(_ message: String) -> String {

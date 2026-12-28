@@ -1,12 +1,5 @@
 import SwiftUI
 
-/// Confirmations have less chrome than the forms that present them.
-enum RillConfirmationLayout {
-    static let width: CGFloat = 480
-    static let minimumHeight: CGFloat = 168
-    static let inset: CGFloat = 24
-}
-
 /// Keep the decision and its consequences together, including in nested tool sheets.
 struct RillConfirmation<Actions: View>: View {
     let title: String
@@ -15,33 +8,37 @@ struct RillConfirmation<Actions: View>: View {
     @ViewBuilder var actions: () -> Actions
 
     var body: some View {
-        let tint = icon == "trash" ? RillPalette.destructive : RillPalette.info
-        HStack(alignment: .top, spacing: 14) {
-            Image(systemName: icon)
-                .font(.system(size: 18, weight: .medium))
-                .foregroundStyle(tint)
-                .frame(width: 40, height: 40)
-                .background(tint.opacity(0.11), in: RoundedRectangle(cornerRadius: 12))
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 22) {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(verbatim: title).font(.title3.weight(.semibold))
-                        .lineLimit(3).truncationMode(.middle).help(title)
+        VStack(spacing: 20) {
+            let details = VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline, spacing: 9) {
+                    Image(systemName: icon)
+                        .font(.system(size: 17, weight: .medium))
+                        .foregroundStyle(
+                            icon == "trash" ? RillPalette.destructive : RillPalette.info
+                        )
+                        .accessibilityHidden(true)
+                    Text(verbatim: title)
+                        .font(.system(size: 16, weight: .semibold))
                         .accessibilityAddTraits(.isHeader)
-                    Text(verbatim: message).font(.body).foregroundStyle(.secondary).lineSpacing(2)
+                        .rillControlProbe("confirmation.title")
                 }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .rillControlProbe("confirmation.text")
-                HStack(spacing: RillSpacing.controls, content: actions)
-                    .frame(maxWidth: .infinity, alignment: .trailing)
-                    .rillControlProbe("confirmation.footer")
+                Text(verbatim: message).font(.body).foregroundStyle(.secondary).lineSpacing(3)
+                    .rillControlProbe("confirmation.message")
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            ViewThatFits(in: .vertical) {
+                details
+                RillScrollView { details.padding(.trailing, 12) }
+            }
+            .frame(maxHeight: 162)
+            .rillControlProbe("confirmation.text")
+            HStack(spacing: RillSpacing.controls, content: actions)
+                .frame(maxWidth: .infinity)
+                .rillControlProbe("confirmation.footer")
         }
-        .padding(RillConfirmationLayout.inset)
-        .frame(width: RillConfirmationLayout.width)
-        .frame(minHeight: RillConfirmationLayout.minimumHeight)
-        .rillToolControls()
+        .fixedSize(horizontal: false, vertical: true)
+        .rillDialogFrame(.decision)
     }
 }
 
@@ -70,16 +67,31 @@ struct RillConfirmationButton: View {
 
     private func button(role: ButtonRole?, primary: Bool = false) -> some View {
         Button(role: role, action: action) {
-            let label = Text(title).font(.body.weight(.medium)).frame(minWidth: 80)
+            let label = Text(title).font(.body.weight(.semibold))
+                .fixedSize().frame(maxWidth: .infinity)
             if role == .destructive {
                 label.foregroundStyle(RillPalette.destructive)
             } else {
                 label
             }
         }
-        .buttonStyle(RillButtonStyle(emphasis: primary ? .primary : .secondary, size: .compact))
-        .fixedSize()
+        .buttonStyle(RillButtonStyle(emphasis: primary ? .primary : .secondary))
     }
+}
+
+/// Preserve the synchronous decision point of AppKit commands. Only an explicit
+/// acceptance can authorize the operation, including for security warnings.
+@MainActor func confirmRillAction(
+    _ title: String, message: String, action: String, icon: String = "exclamationmark.triangle",
+    destructive: Bool = false
+) -> Bool {
+    runRillDialog { finish in
+        RillConfirmation(title: title, message: message, icon: icon) {
+            RillConfirmationActions(
+                actionTitle: action, role: destructive ? .destructive : nil,
+                cancel: { finish(.cancel) }, confirm: { finish(.OK) })
+        }
+    } == .OK
 }
 
 /// The heading owns the symbol. Keep short labels balanced and allow longer actions to grow.

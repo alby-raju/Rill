@@ -80,7 +80,7 @@ struct NewRequestSheet: View {
                     #endif
             }
         }
-        .rillDialogFrame()
+        .rillDialogFrame(.form)
     }
 
     private func template(

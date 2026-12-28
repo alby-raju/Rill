@@ -47,19 +47,16 @@ struct EnvironmentTable: View {
         } catch { problem = error.localizedDescription }
     }
     private func rename(_ name: String) {
-        let dialog = NSAlert()
-        dialog.messageText = "Rename \(name) across this workspace?"
-        dialog.informativeText =
-            "Renames definitions and references in environments, requests and profiles. History and foreign scripts stay unchanged."
-        let input = NSTextField(string: name)
-        input.frame = NSRect(x: 0, y: 0, width: 300, height: 24)
-        dialog.accessoryView = input
-        dialog.addButton(withTitle: "Cancel")
-        dialog.addButton(withTitle: "Rename")
-        guard dialog.runModal() == .alertSecondButtonReturn else { return }
+        guard
+            let input = promptRillName(
+                "Rename variable across this workspace",
+                detail:
+                    "Updates definitions and references in environments, requests and profiles. History and foreign scripts stay unchanged.",
+                initial: name, action: "Rename")
+        else { return }
         change {
             let result = try VariableRefactoring.rename(
-                name, to: input.stringValue, in: store.workspace, editor: store.editor)
+                name, to: input, in: store.workspace, editor: store.editor)
             store.workspace = result.workspace
             store.editor = result.editor
             query = ""

@@ -208,7 +208,7 @@ struct GraphQLComposer: View {
                 Button("Done") { showingSchema = false }.keyboardShortcut(.cancelAction)
             }
             RillScrollView { schemaTools }
-        }.rillDialogFrame(height: 420)
+        }.rillDialogFrame(.form, scrolling: true)
     }
 
     private var schemaTools: some View {
@@ -319,7 +319,7 @@ struct GraphQLComposer: View {
                 }.padding(RillSpacing.section)
             }
             .rillToolPanel()
-        }.rillDialogFrame(height: 390)
+        }.rillDialogFrame(.form, scrolling: true)
     }
     private func binding<T>(_ key: WritableKeyPath<GraphQLConfiguration, T>) -> Binding<T> {
         Binding(
@@ -545,11 +545,9 @@ struct GraphQLComposer: View {
     guard let profile = profiles.first(where: { $0.id == request.tlsProfileID }),
         profile.mode == .insecure
     else { return true }
-    let alert = NSAlert()
-    alert.messageText = "Connect with insecure TLS?"
-    alert.informativeText =
-        "The selected profile disables certificate and hostname verification for this connection."
-    alert.addButton(withTitle: "Cancel")
-    alert.addButton(withTitle: "Connect with Insecure TLS")
-    return alert.runModal() == .alertSecondButtonReturn
+    return confirmRillAction(
+        "Connect with insecure TLS?",
+        message:
+            "The selected profile disables certificate and hostname verification for this connection.",
+        action: "Connect with Insecure TLS", icon: "exclamationmark.shield", destructive: true)
 }

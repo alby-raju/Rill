@@ -19,23 +19,12 @@
             guard let row = find("collection.Customers", in: window.contentView) else {
                 throw fail("missing collection row")
             }
-            let point = row.convert(NSPoint(x: row.bounds.maxX - 36, y: row.bounds.midY), to: nil)
             let probe = CollectionMenuProbe()
             NotificationCenter.default.addObserver(
                 probe, selector: #selector(CollectionMenuProbe.opened(_:)),
                 name: NSMenu.didBeginTrackingNotification, object: nil)
             defer { NotificationCenter.default.removeObserver(probe) }
-            for type in [NSEvent.EventType.rightMouseDown, .rightMouseUp] {
-                guard
-                    let event = NSEvent.mouseEvent(
-                        with: type, location: point, modifierFlags: [],
-                        timestamp: ProcessInfo.processInfo.systemUptime,
-                        windowNumber: window.windowNumber,
-                        context: nil, eventNumber: 1, clickCount: 1, pressure: 1)
-                else { throw fail("secondary click") }
-                window.sendEvent(event)
-            }
-            try await Task.sleep(for: .milliseconds(200))
+            try await sidebarClick(row, secondary: true, in: window)
             guard probe.titles.contains("Rename and edit…"),
                 probe.titles.contains("Move collection down")
             else { throw fail("wrong context menu: \(probe.titles)") }
@@ -49,7 +38,8 @@
             }
             try await choose(5)  // The first row skips disabled Move up.
             guard store.workspace.collections == [other, group],
-                store.handleCollectionDrop("rill.collection." + group.id.uuidString, on: other.id),
+                store.handleCollectionDrop(
+                    ["rill.collection." + group.id.uuidString], on: other.id),
                 store.workspace.collections == [group, other]
             else { throw fail("menu or drop reorder") }
             try await Task.sleep(for: .milliseconds(200))
@@ -77,6 +67,8 @@
                 store.selected?.method == .POST, store.selected?.body.isEmpty == false,
                 store.workspace.requests.count == 2
             else { throw fail("template destination or content") }
+            try await verifyRequestRename(original, probe: probe, in: window, store: store)
+            try await verifyBulkRequestActions(probe: probe, in: window, store: store)
             print(
                 "RILL_COLLECTION_ACTIONS_OK context=1 keyboard=1 move=1 drop=1 rename=1 template=1 destination=1"
             )
@@ -84,10 +76,192 @@
             guard let reopened = window.attachedSheet else { throw fail("reopen request chooser") }
             return reopened
         }
+
+        private static func sidebarClick(
+            _ row: NSView, secondary: Bool = false, count: Int = 1,
+            modifiers: NSEvent.ModifierFlags = [], in window: NSWindow
+        ) async throws {
+            let point = row.convert(NSPoint(x: row.bounds.maxX - 36, y: row.bounds.midY), to: nil)
+            let events: [NSEvent.EventType] =
+                secondary ? [.rightMouseDown, .rightMouseUp] : [.leftMouseDown, .leftMouseUp]
+            for click in 1...count {
+                for type in events {
+                    guard
+                        let event = NSEvent.mouseEvent(
+                            with: type, location: point, modifierFlags: modifiers,
+                            timestamp: ProcessInfo.processInfo.systemUptime,
+                            windowNumber: window.windowNumber,
+                            context: nil, eventNumber: 1, clickCount: click, pressure: 1)
+                    else { throw fail("sidebar click") }
+                    if secondary {
+                        window.sendEvent(event)
+                    } else {
+                        NSApp.postEvent(event, atStart: false)
+                    }
+                }
+            }
+            try await Task.sleep(for: .milliseconds(320))
+        }
+
+        private static func verifyBulkRequestActions(
+            probe: CollectionMenuProbe, in window: NSWindow, store: WorkbenchStore
+        ) async throws {
+            let ids = store.workspace.requests.map(\.id)
+            guard ids.count == 2, let destination = store.workspace.collections.first,
+                let row = find("sidebar." + ids[0].uuidString, in: window.contentView)
+            else { throw fail("bulk request setup") }
+            try await sidebarClick(row, modifiers: .command, in: window)
+            guard store.selectedRequestRows == Set(ids),
+                let selected = find("sidebar." + ids[1].uuidString, in: window.contentView),
+                selected.selected
+            else { throw fail("Command-click across collections") }
+            probe.action = "Copy to collection…"
+            try await sidebarClick(selected, secondary: true, in: window)
+            probe.action = nil
+            guard probe.titles.contains("Delete requests…"),
+                probe.titles.contains("Duplicate requests"),
+                probe.titles.contains("Move to collection…"), let sheet = window.attachedSheet
+            else { throw fail("bulk request context menu") }
+            try await click("transfer.new", in: sheet)
+            guard let field = sheet.firstResponder as? NSTextView else {
+                throw fail("new destination name focus")
+            }
+            field.insertText("New group", replacementRange: field.selectedRange())
+            // Let SwiftUI propagate the first keystroke to the disabled Apply button.
+            for _ in 0..<40 where find("transfer.apply", in: sheet.contentView)?.selected != true {
+                try await Task.sleep(for: .milliseconds(25))
+            }
+            guard find("transfer.apply", in: sheet.contentView)?.selected == true else {
+                throw fail("new destination did not enable transfer")
+            }
+            try await click("transfer.apply", in: sheet)
+            guard let created = store.workspace.collections.last, created.name == "New group",
+                store.workspace.requests.filter({ $0.collectionID == created.id }).count == 2
+            else {
+                throw fail(
+                    "bulk copy to new collection (\(store.workspace.collections.count) groups, \(store.workspace.requests.count) requests, visible sheet \(window.attachedSheet != nil))"
+                )
+            }
+            let copies = store.workspace.requests.filter { $0.collectionID == created.id }.map(\.id)
+
+            // Exercise both delivery shapes, including a drag started from the second row.
+            let drag = SidebarRequestDrag(ids: ids, generation: store.syncGeneration)
+            let payload = drag.value(for: ids[1])
+            guard store.handleRequestDrop([payload], to: nil),
+                store.workspace.requests.filter({ $0.collectionID == nil }).map(\.id) == ids,
+                !store.handleCollectionDrop([payload], on: destination.id)
+            else { throw fail("bulk unfiled drop or stale drag") }
+            let fresh = SidebarRequestDrag(ids: ids, generation: store.syncGeneration)
+            guard store.handleCollectionDrop(ids.map { fresh.value(for: $0) }, on: created.id),
+                store.workspace.requests.filter({ $0.collectionID == created.id }).map(\.id)
+                    == copies + ids
+            else { throw fail("bulk collection drop") }
+            // The active tab can outlive its sidebar selection after filtering.
+            store.selectedRequestRows = Set(copies)
+            store.reorderSelected(1)
+            guard store.workspace.requests.map(\.id) == [ids[0]] + copies + [ids[1]] else {
+                throw fail("keyboard reorder must follow the visible selection")
+            }
+            let snapshot = store.workspace
+            do {
+                try store.transferRequests(ids + [UUID()], toNewCollection: "Invalid", copy: false)
+                throw fail("invalid transfer accepted")
+            } catch EditingError.missingItem {}
+            guard store.workspace == snapshot else { throw fail("partial new collection transfer") }
+            print(
+                "RILL_BULK_ACTIONS_OK command-click context copy new-collection unfiled drop stale")
+        }
+
+        static func previewRequestRename(in window: NSWindow, store: WorkbenchStore) async throws {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            try await Task.sleep(for: .milliseconds(300))
+            guard let request = store.selected,
+                let row = find("sidebar." + request.id.uuidString, in: window.contentView)
+            else { throw fail("missing sample request") }
+            try await sidebarClick(row, count: 2, in: window)
+            guard let field = window.firstResponder as? NSTextView, field.isFieldEditor,
+                field.string == request.name,
+                field.selectedRange().length == request.name.utf16.count
+            else { throw fail("request name was not ready to replace") }
+            print("RILL_INLINE_RENAME_OK")
+        }
+
+        private static func verifyRequestRename(
+            _ original: RequestDraft, probe: CollectionMenuProbe, in window: NSWindow,
+            store: WorkbenchStore
+        ) async throws {
+            guard let active = store.selected else { throw fail("new request selection") }
+            func row() throws -> NSView {
+                guard let view = find("sidebar." + original.id.uuidString, in: window.contentView)
+                else { throw fail("missing request row") }
+                return view
+            }
+            func replace(_ old: String, with name: String, via action: String) throws {
+                guard find("request.renaming", in: window.contentView) != nil else {
+                    throw fail("missing request editor via \(action)")
+                }
+                guard let field = window.firstResponder as? NSTextView,
+                    field.isFieldEditor, field.string == old
+                else {
+                    let responder = window.firstResponder
+                    let text = (responder as? NSTextView)?.string ?? ""
+                    throw fail(
+                        "request rename focus via \(action) (\(type(of: responder)), \(text.count) chars, expected \(old.count))"
+                    )
+                }
+                guard field.selectedRange().length == old.utf16.count else {
+                    throw fail("request name was not ready to replace via \(action)")
+                }
+                field.insertText(name, replacementRange: field.selectedRange())
+            }
+            probe.action = "Rename request"
+            try await sidebarClick(row(), secondary: true, in: window)
+            probe.action = nil
+            guard probe.titles.contains("Rename request") else { throw fail("request menu") }
+            var renamed = original
+            renamed.name = "List customers"
+            try replace(original.name, with: renamed.name, via: "context menu")
+            try await key("\r", 36, in: window)
+            guard store.workspace.requests == [renamed, active],
+                store.selected == active
+            else { throw fail("secondary click renamed the wrong request") }
+
+            try await sidebarClick(row(), count: 2, in: window)
+            try replace(renamed.name, with: "Discard this change", via: "double-click")
+            try await key("\u{1b}", 53, in: window)
+            guard store.selected == renamed, store.deletion == nil else {
+                throw fail("cancel request rename")
+            }
+            try await sidebarClick(row(), in: window)
+            try await key("\r", 36, in: window)
+            try replace(renamed.name, with: "  Customers  ", via: "Return")
+            try await key("\r", 36, in: window)
+            renamed.name = "Customers"
+            guard store.selected == renamed else { throw fail("keyboard request rename") }
+            try await sidebarClick(row(), count: 2, in: window)
+            try replace(renamed.name, with: "   ", via: "blank name")
+            try await key("\r", 36, in: window)
+            guard store.selected == renamed else { throw fail("blank request rename") }
+
+            try await sidebarClick(row(), count: 2, in: window)
+            try replace(renamed.name, with: "Customer list", via: "click away")
+            guard let anotherRow = find("sidebar." + active.id.uuidString, in: window.contentView)
+            else { throw fail("other request row") }
+            try await sidebarClick(anotherRow, in: window)
+            renamed.name = "Customer list"
+            guard store.selected == active, store.workspace.requests == [renamed, active] else {
+                throw fail("save request rename on focus loss")
+            }
+            print(
+                "RILL_REQUEST_RENAME_OK context=1 double-click=1 keyboard=1 escape=1 blank=1 blur=1"
+            )
+        }
     }
 
     @MainActor private final class CollectionMenuProbe: NSObject {
         var titles = [String]()
+        var action: String?
         @objc func opened(_ note: Notification) {
             guard let menu = note.object as? NSMenu else { return }
             perform(
@@ -96,6 +270,9 @@
         }
         @objc func inspect(_ menu: NSMenu) {
             titles = menu.items.map(\.title)
+            if let action, let index = titles.firstIndex(of: action) {
+                menu.performActionForItem(at: index)
+            }
             menu.cancelTracking()
         }
     }

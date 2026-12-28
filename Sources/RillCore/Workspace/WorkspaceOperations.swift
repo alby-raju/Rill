@@ -115,6 +115,24 @@ public enum WorkspaceOperations {
         guard siblings.indices.contains(target) else { return }
         try move(id, before: siblings[target].id, after: offset > 0, in: &workspace)
     }
+
+    /// Shift each selected run by one sibling, leaving other collections in place.
+    public static func shift(_ ids: Set<UUID>, later: Bool, in workspace: inout Workspace) throws {
+        guard !ids.isEmpty, ids.isSubset(of: workspace.requests.map(\.id)) else {
+            throw EditingError.missingItem
+        }
+        var previous = [UUID?: Int]()
+        for offset in workspace.requests.indices {
+            let index = later ? workspace.requests.count - 1 - offset : offset
+            let request = workspace.requests[index]
+            if ids.contains(request.id), let sibling = previous[request.collectionID],
+                !ids.contains(workspace.requests[sibling].id)
+            {
+                workspace.requests.swapAt(index, sibling)
+            }
+            previous[request.collectionID] = index
+        }
+    }
     public static func deleteEnvironment(_ id: UUID, in workspace: inout Workspace) {
         workspace.environments.removeAll { $0.id == id }
         for index in workspace.environments.indices

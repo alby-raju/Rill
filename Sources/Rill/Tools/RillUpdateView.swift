@@ -248,6 +248,6 @@ struct RillUpdateView: View {
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
-        }.rillDialogFrame().disabled(discovery.installing)
+        }.rillDialogFrame(.form).disabled(discovery.installing)
     }
 }

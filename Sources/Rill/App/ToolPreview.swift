@@ -157,17 +157,22 @@
                 return mark.convert(mark.bounds, to: view)
             }
             let text = bounds("text")
-            let width = text == nil ? RillDialogLayout.width : RillConfirmationLayout.width
-            let minimumHeight =
-                text == nil
-                ? RillDialogLayout.minimumHeight : RillConfirmationLayout.minimumHeight
-            let inset = text == nil ? RillDialogLayout.inset : RillConfirmationLayout.inset
-            guard abs(size.width - width) <= 1, size.height >= minimumHeight - 1
+            let layout = text == nil ? RillDialogLayout.prompt : .decision
+            let inset = layout.inset
+            guard abs(size.width - layout.width) <= 1, size.height >= layout.height - 1,
+                size.width / size.height <= 1.5
             else { throw fail("unexpected dialog size \(size)") }
             if let text {
                 guard let footer = bounds("footer"), abs(text.minX - footer.minX) <= 1,
+                    !text.intersects(footer), view.bounds.contains(text),
+                    abs(max(text.minY - footer.maxY, footer.minY - text.maxY) - 20) <= 1,
                     abs(footer.maxX - (size.width - inset)) <= 1
                 else { throw fail("misaligned confirmation content") }
+                if let message = bounds("message"), text.contains(message) {
+                    let gap = max(message.minY - footer.maxY, footer.minY - message.maxY)
+                    guard abs(gap - 20) <= 1 else { throw fail("confirmation spacing \(gap)") }
+                    print("Confirmation spacing \(gap)")
+                }
             }
             if let cancel = bounds("cancel") {
                 guard let accept = bounds("accept"), abs(cancel.midY - accept.midY) <= 1,
@@ -183,6 +188,10 @@
             async throws
         {
             switch state {
+            case "dialog-actions":
+                try verifyModalActions()
+            case "import-destination", "import-review":
+                try await verifyImport(state, store: store, in: window)
             case "request-autosave":
                 try await verifyAutosave()
             case "preview-save", "save-retry", "save-notice", "delete-request", "delete-selection",
@@ -327,6 +336,166 @@
             print("RILL_TOOLS_OK \(state)")
         }
 
+        /// Exercise AppKit's modal run loop on synthetic decisions only. A timeout
+        /// closes the test panel if keyboard focus or hit testing regresses.
+        private static func verifyModalActions() throws {
+            func exercise<T>(
+                _ layout: RillDialogLayout, _ control: String, _ show: () -> T
+            ) throws -> T {
+                var sent = false
+                var timedOut = false
+                let timeout = Timer(
+                    fire: Date(timeIntervalSinceNow: 4), interval: 0, repeats: false
+                ) { _ in
+                    MainActor.assumeIsolated {
+                        timedOut = true
+                        NSApp.abortModal()
+                    }
+                }
+                let click = Timer(
+                    fire: Date(timeIntervalSinceNow: 0.45), interval: 0, repeats: false
+                ) { _ in
+                    MainActor.assumeIsolated {
+                        print(
+                            "Modal \(control) size \(String(describing: NSApp.modalWindow?.contentView?.bounds))"
+                        )
+                        guard let panel = NSApp.modalWindow, let view = panel.contentView,
+                            abs(view.bounds.width - layout.width) <= 1,
+                            abs(
+                                view.bounds.height
+                                    - (control.hasPrefix("confirmation.") ? 260 : layout.height))
+                                <= 1,
+                            let mark = find(control, in: view)
+                        else {
+                            NSApp.abortModal()
+                            return
+                        }
+                        let rect = mark.convert(mark.bounds, to: nil)
+                        let point = NSPoint(x: rect.midX, y: rect.midY)
+                        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
+                            guard
+                                let event = NSEvent.mouseEvent(
+                                    with: type, location: point, modifierFlags: [],
+                                    timestamp: ProcessInfo.processInfo.systemUptime,
+                                    windowNumber: panel.windowNumber, context: nil, eventNumber: 1,
+                                    clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)
+                            else {
+                                NSApp.abortModal()
+                                return
+                            }
+                            NSApp.postEvent(event, atStart: false)
+                        }
+                        sent = true
+                    }
+                }
+                RunLoop.main.add(timeout, forMode: .modalPanel)
+                RunLoop.main.add(click, forMode: .modalPanel)
+                defer {
+                    click.invalidate()
+                    timeout.invalidate()
+                }
+                let result = show()
+                guard sent && !timedOut else {
+                    throw fail("modal control \(control), sent \(sent), timeout \(timedOut)")
+                }
+                return result
+            }
+            for accepted in [false, true] {
+                let result = try exercise(
+                    .decision, accepted ? "confirmation.accept" : "confirmation.cancel"
+                ) {
+                    confirmRillAction(
+                        "Delete a sample?",
+                        message: String(repeating: "Long sample text. ", count: 80),
+                        action: "Delete sample", icon: "trash", destructive: true)
+                }
+                guard result == accepted else { throw fail("modal confirmation") }
+            }
+            let choice = try exercise(.form, "dialog.second") {
+                chooseRillAction(
+                    "Backup", detail: "Sample", icon: "archivebox",
+                    first: "Workspace Only", second: "Include Drafts")
+            }
+            guard choice == .second else { throw fail("modal option") }
+            let approved = try exercise(.review, "dialog.review") {
+                runRillDialog { finish in
+                    HTTPiePicker(
+                        selection: HTTPieSelection(["sample"]),
+                        rows: [.init("sample", "Document", "Sample.json")],
+                        title: "Choose ZIP documents", subtitle: "Sample", finish: finish)
+                }
+            }
+            guard approved == .OK else { throw fail("modal review") }
+        }
+
+        private static func verifyImport(
+            _ state: String, store: WorkbenchStore, in window: NSWindow
+        ) async throws {
+            let original = store.workspace
+            let rows = (1...36).map { number in
+                [
+                    "name": "Check customer profile \(number)",
+                    "request": "https://api.example.test/customers/\(number)",
+                ]
+            }
+            let source = try PostmanImporter.parse(
+                JSONSerialization.data(withJSONObject: [
+                    "info": ["schema": "https://example.test/v2.1.0/schema", "name": "Customers"],
+                    "item": rows, "event": [["listen": "test"]],
+                    "variable": [["key": "region", "value": "west"]],
+                ]))
+            func sheet(_ controls: [String]) async throws -> NSWindow {
+                for _ in 0..<60 where window.attachedSheet == nil {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                try await Task.sleep(for: .milliseconds(450))
+                guard let panel = window.attachedSheet, let view = panel.contentView
+                else { throw fail("missing import sheet") }
+                view.layoutSubtreeIfNeeded()
+                for name in controls {
+                    guard let mark = find("import." + name, in: view),
+                        !mark.bounds.isEmpty,
+                        view.bounds.insetBy(dx: 16, dy: 16).contains(
+                            mark.convert(mark.bounds, to: view))
+                    else { throw fail("clipped import control \(name)") }
+                }
+                return panel
+            }
+            let choice = Task {
+                await store.chooseDestination(source, in: window, canCreate: true)
+            }
+            let picker = try await sheet(["destination", "review"])
+            if state == "import-destination" { return }
+            try await click("import.destination", in: picker, trailing: true)
+            _ = try await sheet(["name", "review"])
+            try await click("import.review", in: picker)
+            guard let destination = await choice.value, destination.create == "Imported workspace"
+            else { throw fail("new workspace choice") }
+            let plan = try ForeignImportPlan(
+                source, current: destination.baseline(original), metadata: destination.metadata)
+            func review() async -> Bool {
+                await presentImportSheet(in: window) { finish in
+                    ImportReview(
+                        format: ForeignImportFormat.postman.rawValue,
+                        destination: destination.summary(currentName: "Preview"),
+                        preview: plan.preview, finish: finish)
+                }
+            }
+            let controls = ["counts", "requests", "notes", "cancel", "apply"]
+            let preview = Task { await review() }
+            try await click("import.cancel", in: sheet(controls))
+            guard await !preview.value, store.workspace == original else {
+                throw fail("cancelled import changed workspace")
+            }
+            let confirmation = Task { await review() }
+            try await click("import.apply", in: sheet(controls))
+            guard await confirmation.value, store.workspace == original else {
+                throw fail("preview must return approval without writing the plan")
+            }
+            Task { _ = await review() }
+            _ = try await sheet(controls)
+        }
+
         private static func verifyEdits(_ state: String, store: WorkbenchStore, in window: NSWindow)
             async throws
         {
@@ -359,10 +528,13 @@
             case "delete-saved", "delete-long":
                 store.deleteRequests([request.id])
                 let dialog = try await sheet()
-                let wrapped = state == "delete-long"
                 guard store.deletion?.requestIDs == [request.id],
-                    let height = dialog.contentView?.bounds.height,
-                    (height > RillConfirmationLayout.minimumHeight + 1) == wrapped
+                    let content = dialog.contentView,
+                    content.bounds.height <= 261,
+                    (content.bounds.height > RillDialogLayout.decision.height + 1)
+                        == (state == "delete-long"),
+                    let title = find("confirmation.title", in: content),
+                    (title.bounds.height > 30) == (state == "delete-long")
                 else { throw fail("dialog did not fit the deletion message") }
             case "delete-request", "delete-selection", "delete-collection":
                 if state == "delete-selection" {

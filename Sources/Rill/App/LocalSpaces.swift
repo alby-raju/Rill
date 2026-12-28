@@ -86,15 +86,15 @@ import SwiftUI
 
     func editName(create: Bool) {
         guard store.canEdit, store.allowsLocalSpaces else { return }
-        let alert = NSAlert()
-        alert.messageText = create ? "New local workspace" : "Rename workspace"
-        let field = NSTextField(string: create ? "" : title)
-        field.frame = NSRect(x: 0, y: 0, width: 320, height: 24)
-        alert.accessoryView = field
-        alert.addButton(withTitle: create ? "Create" : "Rename")
-        alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        let name = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard
+            let input = promptRillName(
+                create ? "New local workspace" : "Rename workspace",
+                detail: create
+                    ? "Start a separate workspace for requests, cookies and history on this Mac."
+                    : "Only the workspace name will change.",
+                initial: create ? "" : title, action: create ? "Create" : "Rename")
+        else { return }
+        let name = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name.utf8.count <= 256 else {
             store.error = "Choose a workspace name up to 256 UTF-8 bytes."
             return
