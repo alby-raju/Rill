@@ -96,7 +96,7 @@ struct CollectionEditor: View {
                 #endif
             }
         }
-        .rillDialogFrame()
+        .rillDialogFrame(.form)
     }
 
     private func choice<Label: View>(

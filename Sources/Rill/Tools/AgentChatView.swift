@@ -158,7 +158,7 @@ struct AgentChatView: View {
                     } else {
                         conversation
                     }
-                    if !chat.busy && chat.plan == nil && chat.review == nil {
+                    if !chat.busy && chat.plan == nil && chat.review == nil && chat.choice == nil {
                         composer
                             .disabled(chat.attaching)
                             .padding(.horizontal, inset)
@@ -323,7 +323,7 @@ struct AgentChatView: View {
             AgentWave().frame(height: expanded ? 132 : 94)
             Text("What would you like to test?")
                 .font(.system(size: expanded ? 31 : 23, weight: .semibold, design: .rounded))
-            Text("Ask about a request, draft a payload or run a test.")
+            Text("Run a saved request by name or ask what it does.")
                 .font(.system(size: expanded ? 15 : 13)).foregroundStyle(.secondary)
         }
         .multilineTextAlignment(.center).padding(.horizontal, inset)
@@ -416,8 +416,16 @@ struct AgentChatView: View {
                             }
                         }.buttonStyle(RillButtonStyle(size: .compact))
                     }
+                    if let choice = chat.choice {
+                        AgentRequestChoiceView(
+                            choice: choice, choose: { chat.choose($0, in: store) }, edit: chat.edit
+                        ).id(choice.matches)
+                    }
                     if let run = chat.plan {
-                        AgentReviewView(run: run, edit: chat.edit, approve: { chat.approve(store) })
+                        AgentReviewView(
+                            run: run, configuration: chat.configuration,
+                            collection: chat.reviewedCollection, edit: chat.edit,
+                            approve: { chat.approve(store) })
                     }
                     if let review = chat.review {
                         AgentEditReviewView(
@@ -517,11 +525,19 @@ struct AgentChatView: View {
             }
             .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
             .help("Attach a collection or Postman environment")
-            if let origin = chat.lastGETOrigin, chat.pending == nil {
+            if let focus = chat.focusedTarget(in: store), focus.standalone,
+                let origin = focus.address?.origin, chat.pending == nil
+            {
                 Text("GET · " + origin).font(.caption).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle)
                     .help("The last URL in this chat. Mention the open request to switch back.")
-            } else if let request = store.selected, chat.attachments.collection == nil,
+            } else if let focus = chat.focusedTarget(in: store), focus.group != nil,
+                chat.pending == nil
+            {
+                Label(focus.title, systemImage: "folder")
+                    .font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            } else if let request = chat.focusedRequest(in: store),
+                chat.attachments.collection == nil,
                 chat.pending == nil
             {
                 Divider().frame(height: 14)
@@ -529,7 +545,9 @@ struct AgentChatView: View {
                     "\(request.method.rawValue) · \(request.name.isEmpty ? "Untitled request" : request.name)"
                 )
                 .lineLimit(1).truncationMode(.middle).font(.caption).foregroundStyle(.secondary)
-                .help("The open Workbench request. Paste a URL to test a different endpoint.")
+                .help(
+                    "The request in this conversation. Ask for another by name or say “current request” to use the open tab."
+                )
             }
             Spacer()
             if chat.attaching { ProgressView().controlSize(.small) }

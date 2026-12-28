@@ -102,17 +102,17 @@ extension WorkbenchStore {
     private func openResponseLink(_ url: URL, source: UUID, destination: ResponseLinkAction) {
         guard canEdit else { return }
         if destination != .newDraft {
-            let alert = NSAlert()
-            alert.messageText =
-                "Duplicate the current request for \(url.host ?? "this destination")?"
-            alert.informativeText = """
-                The copy retains the current headers, body, credentials and TLS settings. Sending it may expose these to a different server. Review the destination before sending.
+            guard
+                confirmRillAction(
+                    "Duplicate the current request for \(url.host ?? "this destination")?",
+                    message:
+                        """
+                        The copy retains the current headers, body, credentials and TLS settings. Sending it may expose these to a different server. Review the destination before sending.
 
-                \(url.absoluteString.prefix(512))
-                """
-            alert.addButton(withTitle: "Cancel")
-            alert.addButton(withTitle: "Duplicate")
-            guard alert.runModal() == .alertSecondButtonReturn else { return }
+                        \(url.absoluteString.prefix(512))
+                        """,
+                    action: "Duplicate", icon: "doc.on.doc")
+            else { return }
         }
         attempt {
             var document = workspace

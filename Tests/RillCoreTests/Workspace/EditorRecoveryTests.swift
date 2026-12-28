@@ -65,6 +65,24 @@ import XCTest
         XCTAssertEqual(workspace.requests.count, 2)
     }
 
+    func testBatchLookupPreservesSelectionOrderAndRequiresEveryID() throws {
+        var workspace = Workspace()
+        let first = request("Saved")
+        let second = request("Other")
+        workspace.requests = [first, second]
+        var editor = EditorSessionState()
+        var edited = first
+        edited.name = "Edited"
+        let extra = request("Draft only")
+        try editor.update(edited, savedIn: workspace)
+        try editor.update(extra, savedIn: workspace)
+        XCTAssertEqual(
+            try editor.requests([second.id, extra.id, first.id], in: workspace),
+            [second, extra, edited])
+        XCTAssertThrowsError(try editor.requests([first.id, UUID()], in: workspace))
+        XCTAssertThrowsError(try editor.requests([second.id, second.id], in: workspace))
+    }
+
     func testBulkMovePreservesIdentityOrderAndDrafts() throws {
         let source = RequestCollection(name: "Source")
         let destination = RequestCollection(name: "Destination")
@@ -88,6 +106,75 @@ import XCTest
         XCTAssertEqual(editor.drafts.first?.collectionID, destination.id)
         XCTAssertEqual(editor.activeID, first.id)
         XCTAssertEqual(editor.pinnedTabs, [first.id])
+    }
+
+    func testDropMovesWholeSelectionRelativeToAnchorWithoutSavingDrafts() throws {
+        let source = RequestCollection(name: "Source")
+        let destination = RequestCollection(name: "Destination")
+        let first = request("First", collectionID: source.id)
+        let second = request("Unfiled")
+        let anchor = request("Existing", collectionID: destination.id)
+        let last = request("Last", collectionID: destination.id)
+        var workspace = Workspace()
+        workspace.collections = [source, destination]
+        workspace.requests = [second, anchor, last, first]
+        var editor = EditorSessionState()
+        var draft = second
+        draft.body = "unfinished"
+        try editor.update(draft, savedIn: workspace)
+        editor.pinnedTabs = [second.id]
+        let ids = [first.id, second.id]
+        try editor.applyRequestBatch(
+            ids, action: .move(to: destination.id, relativeTo: anchor.id, after: true),
+            in: &workspace)
+        XCTAssertEqual(workspace.requests.map(\.id), [anchor.id, first.id, second.id, last.id])
+        XCTAssertTrue(workspace.requests.allSatisfy { $0.collectionID == destination.id })
+        XCTAssertEqual(workspace.requests[2].body, second.body)
+        XCTAssertEqual(editor.drafts.first?.body, draft.body)
+        XCTAssertEqual(editor.drafts.first?.collectionID, destination.id)
+        XCTAssertEqual(editor.pinnedTabs, [second.id])
+        try editor.applyRequestBatch(
+            ids, action: .move(to: destination.id, relativeTo: anchor.id), in: &workspace)
+        XCTAssertEqual(workspace.requests.map(\.id), [first.id, second.id, anchor.id, last.id])
+        let before = workspace
+        let session = editor
+        for target in [first.id, UUID()] {
+            XCTAssertThrowsError(
+                try editor.applyRequestBatch(
+                    ids, action: .move(to: destination.id, relativeTo: target), in: &workspace))
+        }
+        XCTAssertThrowsError(
+            try editor.applyRequestBatch(
+                ids, action: .move(to: source.id, relativeTo: last.id), in: &workspace))
+        XCTAssertEqual(workspace, before)
+        XCTAssertEqual(editor, session)
+        try editor.applyRequestBatch(ids, action: .move(to: nil), in: &workspace)
+        XCTAssertEqual(workspace.requests.filter { $0.collectionID == nil }.map(\.id), ids)
+        XCTAssertNil(editor.drafts.first?.collectionID)
+    }
+
+    func testShiftSelectedRunsRespectsCollectionBoundariesAndOrder() throws {
+        let group = RequestCollection(name: "Collection")
+        var workspace = Workspace()
+        workspace.collections = [group]
+        let a = request("A")
+        let b = request("B")
+        let c = request("C")
+        let x = request("X", collectionID: group.id)
+        let y = request("Y", collectionID: group.id)
+        workspace.requests = [a, x, b, c, y]
+        let original = workspace
+        let selected: Set<UUID> = [b.id, c.id, y.id]
+        try WorkspaceOperations.shift(selected, later: false, in: &workspace)
+        XCTAssertEqual(workspace.requests, [b, y, c, a, x])
+        try WorkspaceOperations.shift(selected, later: false, in: &workspace)
+        XCTAssertEqual(workspace.requests, [b, y, c, a, x])
+        try WorkspaceOperations.shift(selected, later: true, in: &workspace)
+        XCTAssertEqual(workspace, original)
+        XCTAssertThrowsError(
+            try WorkspaceOperations.shift(
+                [b.id, UUID()], later: false, in: &workspace))
+        XCTAssertEqual(workspace, original)
     }
 
     func testBulkDuplicateAndCopyUseVisibleDraftsWithoutOpeningTabs() throws {

@@ -22,16 +22,15 @@ struct BodyComposer: View {
                 var edited = request
                 var replace = false
                 if edited.hasIndependentForm(for: next) {
-                    let alert = NSAlert()
-                    alert.messageText = "This form already has different fields"
-                    alert.informativeText =
-                        "You can switch to the saved alternative or replace its text fields with the current ones. File parts stay with multipart."
-                    alert.addButton(withTitle: "Use Saved Fields")
-                    alert.addButton(withTitle: "Replace Fields")
-                    alert.addButton(withTitle: "Cancel")
-                    switch alert.runModal() {
-                    case .alertFirstButtonReturn: break
-                    case .alertSecondButtonReturn: replace = true
+                    switch chooseRillAction(
+                        "This form already has different fields",
+                        detail:
+                            "You can switch to the saved alternative or replace its text fields with the current ones. File parts stay with multipart.",
+                        icon: "list.bullet.rectangle", first: "Use Saved Fields",
+                        second: "Replace Fields")
+                    {
+                    case .first: break
+                    case .second: replace = true
                     default: return
                     }
                 }

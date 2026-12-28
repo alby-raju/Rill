@@ -113,6 +113,14 @@ public enum AgentPlanner {
         try TrafficLimits(text, hasTarget: hasTarget).resolve()
     }
 
+    /// A model supplies the operation. Local quantity checks can veto it, but cannot
+    /// turn a single send into a load test or silently downgrade a repeated run.
+    static func workspaceTraffic(_ text: String, proposed: AgentIntent.Kind) throws -> AgentIntent {
+        let checked = try TrafficLimits(text, hasTarget: true, proposed: proposed).resolve()
+        guard checked.kind == proposed else { throw Failure.prompt }
+        return checked
+    }
+
     private struct TrafficLimits {
         private static let units = [
             "zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine",
@@ -147,6 +155,37 @@ public enum AgentPlanner {
         let total: Int?
         let concurrent: Int?
         let load: Bool
+
+        // The structured workspace action already supplies intent. Preserve free-form
+        // wording, checking only for unsafe data, conflicting actions and quantities.
+        // The legacy count-bearing provider format still uses stricter validation.
+        private static func workspaceTokens(_ input: String) throws -> [String] {
+            guard input.utf8.count <= 3072 else { throw Failure.prompt }
+            let text = input.lowercased().replacingOccurrences(of: "’", with: "'")
+            var words: [String] = []
+            for word in text.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "'" }) {
+                if word.hasSuffix("n't") { throw Failure.command }
+                if word.contains(where: \.isNumber) {
+                    let left = text[..<word.startIndex].last
+                    let right = text[word.endIndex...].first
+                    if left == "-" || left == "−" || right == "%" { throw Failure.command }
+                    if let right, ".,:".contains(right),
+                        text[word.endIndex...].dropFirst().first?.isNumber == true
+                    {
+                        throw Failure.command
+                    }
+                    if (word.last == "x" && Int(word.dropLast()) != nil)
+                        || (word.first == "x" && Int(word.dropFirst()) != nil)
+                    {
+                        words += [String(word.filter(\.isNumber)), "times"]
+                        continue
+                    }
+                    guard Int(word) != nil else { throw Failure.prompt }
+                }
+                words.append(String(word))
+            }
+            return try checkedWords(words)
+        }
 
         // Normalize quantity syntax only after a provider has proposed a run.
         private static func tokens(_ input: String) throws -> [String] {
@@ -197,6 +236,10 @@ public enum AgentPlanner {
                 !prose.contains(#/[0-9],[0-9]|[a-z][0-9]|[0-9][a-z]/#)
             else { throw Failure.prompt }
             let tokens = prose.split { $0 == " " || $0 == "," }.map(String.init)
+            return try checkedWords(tokens)
+        }
+
+        private static func checkedWords(_ tokens: [String]) throws -> [String] {
             let forbidden: Set<String> = [
                 "secret", "secrets", "password", "passphrase", "token", "credentials", "bearer",
                 "authorization", "cookie", "key", "apikey", "auth", "ssh", "shell", "script",
@@ -256,10 +299,11 @@ public enum AgentPlanner {
             return result
         }
 
-        init(_ input: String, hasTarget: Bool) throws {
-            let words = try Self.numbers(Self.tokens(input))
+        init(_ input: String, hasTarget: Bool, proposed: AgentIntent.Kind? = nil) throws {
+            let tokens = try proposed == nil ? Self.tokens(input) : Self.workspaceTokens(input)
+            let words = try Self.numbers(tokens)
             let text = words.joined(separator: " ")
-            let unsupported: Set<String> = [
+            var unsupported: Set<String> = [
                 "no", "not", "never", "dont", "cannot", "stop", "cancel", "avoid", "skip",
                 "except", "without", "unless", "instead", "or", "maybe", "then", "before",
                 "after", "later", "tomorrow", "schedule", "dry", "preview", "simulate",
@@ -273,10 +317,15 @@ public enum AgentPlanner {
                 "background", "output", "export", "change", "configure", "diagnostics", "debug",
                 "refuse", "abort", "prevent", "disable", "bypass", "attempts",
             ]
+            if proposed != nil {
+                // Method compatibility is checked against the locally resolved request.
+                unsupported.subtract(["post", "patch", "put", "head", "options"])
+            }
             guard unsupported.isDisjoint(with: words),
-                !text.contains(
-                    #/\b(?:how (?:do|can|could|should|would) (?:i|we)|why|when|should i|if you|do i)\b|^what\b/#
-                )
+                proposed != nil
+                    || !text.contains(
+                        #/\b(?:how (?:do|can|could|should|would) (?:i|we)|why|when|should i|if you|do i)\b|^what\b/#
+                    )
             else { throw Failure.command }
 
             // A single review can include a request to report observations. Check conjunctions
@@ -289,9 +338,22 @@ public enum AgentPlanner {
                         || Self.parallel.contains(suffix.first ?? "")
                 else { throw Failure.command }
             }
-            let load = text.contains(
-                #/\b(?:(?:load|perf|performance|stress|speed) (?:test(?:ing)?|check)|benchmark(?:ing)?|under load|test (?:the )?performance)\b/#
-            )
+            // A default of ten sends needs independent evidence of a performance
+            // test. This guard can reject a proposal, never promote a send to a load.
+            let load: Bool
+            if let proposed {
+                let performance: Set<String> = [
+                    "load", "performance", "stress", "speed", "perf", "benchmark", "benchmarking",
+                    "loadtest", "stresstest", "throughput", "perftest",
+                ]
+                let explicit = !performance.isDisjoint(with: words)
+                guard !explicit || proposed == .load else { throw Failure.prompt }
+                load = proposed == .load && explicit
+            } else {
+                load = text.contains(
+                    #/\b(?:(?:load|perf|performance|stress|speed) (?:test(?:ing)?|check)|benchmark(?:ing)?|under load|test (?:the )?performance)\b/#
+                )
+            }
             guard
                 hasTarget || load || !Self.actions.isDisjoint(with: words)
                     || !Self.availability.isDisjoint(with: words)

@@ -1,3 +1,4 @@
+import AppKit
 import RillCore
 import SwiftUI
 
@@ -33,7 +34,13 @@ struct WorkbenchView: View {
     }
 
     @ViewState private var requestTransfer: RequestTransfer?
-    @ViewState<Set<UUID>> private var selectedRows: Set<UUID> = []
+    private var selectedRows: Set<UUID> {
+        get { store.selectedRequestRows }
+        nonmutating set {
+            if newValue != store.selectedRequestRows { store.selectedRequestRows = newValue }
+        }
+    }
+    @ViewState private var renamingRequestID: UUID?
     @ViewState<WorkspaceTool?> private var pendingTool: WorkspaceTool?
     @AppStorage("collapsedCollectionIDs") private var collapsedCollectionIDs = ""
     @ViewState private var collapsedSearchCollections: Set<UUID> = []
@@ -96,8 +103,10 @@ struct WorkbenchView: View {
                 title: item.title, message: item.message, actionTitle: item.actionTitle
             ) { store.confirmDeletion(item) }
         }
-        .sheet(item: $requestTransfer) {
-            RequestTransferSheet(transfer: $0).environmentObject(store)
+        .sheet(item: $requestTransfer) { transfer in
+            RequestTransferSheet(transfer: transfer) { destination in
+                if let destination { collectionExpansion(destination).wrappedValue = true }
+            }.environmentObject(store)
         }
         .sheet(isPresented: $store.showForeignScripts) {
             ForeignScriptReviewView().environmentObject(store)
@@ -232,17 +241,23 @@ struct WorkbenchView: View {
                     .help("Collection actions").accessibilityLabel("Collection actions")
             }
             .padding(.horizontal, 14).padding(.top, RillSpacing.section).padding(.bottom, 4)
+            let selectedIDs = visibleRequestIDs.filter(selectedRows.contains)
+            let drag = SidebarRequestDrag(ids: selectedIDs, generation: store.syncGeneration)
             List(selection: sidebarSelection) {
                 ForEach(store.workspace.collections) { collection in
                     let expanded = collectionExpansion(collection.id)
                     SidebarCollectionRow(collection: collection, expanded: expanded)
                         .tag(SidebarItem.collection(collection.id))
                     if expanded.wrappedValue {
-                        ForEach(filtered(collection.id)) { request in requestRow(request) }
+                        ForEach(filtered(collection.id)) { request in
+                            requestRow(request, drag: drag)
+                        }
                     }
                 }
-                if !filtered(nil).isEmpty {
-                    Section("Unfiled") { ForEach(filtered(nil)) { request in requestRow(request) } }
+                if !store.workspace.requests.isEmpty {
+                    UnfiledDropTarget(empty: filtered(nil).isEmpty)
+                        .selectionDisabled()
+                    ForEach(filtered(nil)) { request in requestRow(request, drag: drag) }
                 }
             }.listStyle(.sidebar).scrollContentBackground(.hidden)
                 .contextMenu(forSelectionType: SidebarItem.self) { items in
@@ -252,11 +267,33 @@ struct WorkbenchView: View {
                         CollectionSettingsMenu(store: store, collection: collection)
                             .disabled(!store.canEdit)
                     } else {
-                        requestActions(visibleRequestIDs.filter { items.contains(.request($0)) })
+                        let clicked = visibleRequestIDs.filter { items.contains(.request($0)) }
+                        requestActions(
+                            clicked.count == 1 && selectedRows.contains(clicked[0])
+                                ? selectedIDs : clicked)
+                    }
+                } primaryAction: { items in
+                    // Native List double-click keeps single-click selection and drag intact.
+                    if items.count == 1, case .request(let id) = items.first {
+                        beginRequestRename(id)
                     }
                 }
+                .onKeyPress(.return) {
+                    guard renamingRequestID == nil, selectedRows.count == 1,
+                        let id = selectedRows.first, store.canEdit
+                    else { return .ignored }
+                    beginRequestRename(id)
+                    return .handled
+                }
                 .onDeleteCommand {
+                    guard renamingRequestID == nil else { return }
                     store.deleteRequests(visibleRequestIDs.filter(selectedRows.contains))
+                }
+                .onKeyPress(keys: ["d"], phases: .down) { key in
+                    guard key.modifiers == .command, renamingRequestID == nil, !selectedIDs.isEmpty
+                    else { return .ignored }
+                    store.duplicateRequests(selectedIDs)
+                    return .handled
                 }
                 .onExitCommand { clearBulkSelection() }
                 .overlay {
@@ -273,7 +310,6 @@ struct WorkbenchView: View {
                         ).padding(.top, 22).allowsHitTesting(false)
                     }
                 }
-            let selectedIDs = visibleRequestIDs.filter(selectedRows.contains)
             if selectedIDs.count > 1 {
                 Divider()
                 HStack(spacing: RillSpacing.controls) {
@@ -349,9 +385,14 @@ struct WorkbenchView: View {
                 {
                     return [.collection(group.id)]
                 }
-                return Set(selectedRows.intersection(visibleRequestIDs).map(SidebarItem.request))
+                // The name owns keyboard focus during a rename. Keep the logical
+                // selection so it can return without opening or switching tabs.
+                var visible = selectedRows.intersection(visibleRequestIDs)
+                if let renamingRequestID { visible.remove(renamingRequestID) }
+                return Set(visible.map(SidebarItem.request))
             },
             set: { items in
+                if renamingRequestID != nil && items.isEmpty { return }
                 if items.count == 1, case .collection(let id) = items.first {
                     store.openCollectionTab(id)
                     return
@@ -375,9 +416,27 @@ struct WorkbenchView: View {
         selectedRows = Set(store.selected.map { [$0.id] } ?? [])
     }
 
+    private func beginRequestRename(_ id: UUID) {
+        guard store.canEdit, visibleRequestIDs.contains(id) else { return }
+        renamingRequestID = id
+    }
+
+    private func finishRequestRename(_ id: UUID, name: String?) {
+        guard renamingRequestID == id else { return }
+        renamingRequestID = nil
+        guard store.canEdit, let value = name?.trimmingCharacters(in: .whitespacesAndNewlines),
+            !value.isEmpty,
+            let index = store.workspace.requests.firstIndex(where: { $0.id == id }),
+            store.workspace.requests[index].name != value
+        else { return }
+        store.workspace.requests[index].name = value
+    }
+
     @ViewBuilder private func requestActions(_ ids: [UUID]) -> some View {
         if !ids.isEmpty {
             if ids.count == 1, let id = ids.first {
+                Button("Rename request", systemImage: "pencil") { beginRequestRename(id) }
+                    .disabled(!store.canEdit)
                 Button("Test in Ask Rill", systemImage: "sparkles") { store.testInChat(id) }
                 Divider()
             }
@@ -390,19 +449,9 @@ struct WorkbenchView: View {
             Button("Move to collection…") {
                 requestTransfer = RequestTransfer(requestIDs: ids, copy: false)
             }
-            if ids.count == 1, let id = ids.first {
-                Divider()
-                Button("Move earlier") {
-                    store.attempt {
-                        try WorkspaceOperations.move(id, offset: -1, in: &store.workspace)
-                    }
-                }
-                Button("Move later") {
-                    store.attempt {
-                        try WorkspaceOperations.move(id, offset: 1, in: &store.workspace)
-                    }
-                }
-            }
+            Divider()
+            Button("Move earlier") { store.shiftRequests(Set(ids), later: false) }
+            Button("Move later") { store.shiftRequests(Set(ids), later: true) }
             Divider()
             Button(
                 ids.count == 1 ? "Delete request…" : "Delete requests…", systemImage: "trash",
@@ -422,21 +471,59 @@ struct WorkbenchView: View {
     private func filtered(_ collection: UUID?) -> [RequestDraft] {
         store.sidebarGroups[collection] ?? []
     }
-    private func requestRow(_ request: RequestDraft) -> some View {
-        HStack(spacing: 10) {
+    @ViewBuilder private func requestRow(_ request: RequestDraft, drag: SidebarRequestDrag)
+        -> some View
+    {
+        let editing = renamingRequestID == request.id
+        let selected = !editing && selectedRows.contains(request.id)
+        let row = HStack(spacing: 10) {
             Text(request.method.rawValue).font(.system(size: 9, weight: .bold, design: .monospaced))
                 .foregroundStyle(methodColor(request.method)).lineLimit(1)
                 .frame(width: 42, alignment: .leading).help(request.method.rawValue)
-            Text(request.name).font(.system(size: 12)).lineLimit(1)
-        }.frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-            .padding(.vertical, 5).contentShape(Rectangle()).tag(SidebarItem.request(request.id))
-            .draggable(request.id.uuidString)
-            .dropDestination(for: String.self) { values, point in
-                guard let raw = values.first, let id = UUID(uuidString: raw) else { return false }
-                store.reorder(id, target: request.id, after: point.y > 19)
-                return true
+            if editing {
+                SidebarRequestName(name: request.name) { newName in
+                    finishRequestRename(request.id, name: newName)
+                }
+                .onDisappear { finishRequestRename(request.id, name: nil) }
+                .rillControlProbe("request.renaming")
+                Image(systemName: "return")
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(.secondary).accessibilityHidden(true)
+                    .allowsHitTesting(false)
+            } else {
+                Text(request.name).font(.system(size: 12)).lineLimit(1)
+                    .foregroundStyle(Color(nsColor: .labelColor))
+                if selected && selectedRows.count > 1 {
+                    Spacer(minLength: 0)
+                    Image(systemName: "checkmark").font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(RillPalette.accent).accessibilityHidden(true)
+                }
             }
-
+        }.frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+            .padding(.vertical, 5).contentShape(Rectangle())
+        Group {
+            if editing {
+                row
+            } else {
+                row.draggable(drag.value(for: request.id))
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAction(named: "Rename request") { beginRequestRename(request.id) }
+                    .help(request.name + " · Double-click to rename")
+            }
+        }
+        .tag(SidebarItem.request(request.id))
+        .background { SidebarSelection(selected: selected) }
+        .dropDestination(for: String.self) { values, point in
+            store.handleRequestDrop(
+                values, to: request.collectionID, relativeTo: request.id, after: point.y > 19)
+        }
+        #if DEBUG
+            .background {
+                if RillPreview.checkingControls {
+                    ControlProbe(name: "sidebar." + request.id.uuidString, selected: selected)
+                }
+            }
+        #endif
     }
     private func detail(inlineRequestTabs: Bool) -> some View {
         VStack(spacing: 0) {
@@ -715,6 +802,80 @@ struct WorkbenchView: View {
             .padding(.vertical, inlineRequestTabs ? 12 : 9)
     }
 }
+
+/// A plain SwiftUI field still paints a rectangle while editing in a sidebar.
+/// Let AppKit edit the label in place, keeping the draft local until focus leaves
+/// so searching cannot filter out the row while its name is being typed.
+private struct SidebarRequestName: NSViewRepresentable {
+    let name: String
+    var finish: (String?) -> Void
+
+    func makeCoordinator() -> Coordinator { Coordinator(finish) }
+
+    func makeNSView(context: Context) -> NSTextField {
+        let field = NameField(string: name)
+        field.delegate = context.coordinator
+        field.font = .systemFont(ofSize: 12)
+        field.isBezeled = false
+        field.isBordered = false
+        field.backgroundColor = .clear
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.usesSingleLineMode = true
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setAccessibilityLabel("Request name")
+        field.setAccessibilityHelp("Press Return to rename or Escape to cancel")
+        return field
+    }
+
+    private final class NameField: NSTextField {
+        // A List can reattach the same field while animating the row out.
+        private var needsInitialFocus = true
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard window != nil else { return }
+            // Wait for the contextual menu or double-click to finish tracking.
+            RunLoop.main.perform(inModes: [.default]) { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self, self.window != nil, self.needsInitialFocus else { return }
+                    self.needsInitialFocus = false
+                    self.selectText(nil)
+                    self.currentEditor()?.drawsBackground = false
+                }
+            }
+        }
+    }
+
+    func updateNSView(_ field: NSTextField, context: Context) {
+        context.coordinator.finish = finish
+    }
+
+    @MainActor final class Coordinator: NSObject, NSTextFieldDelegate {
+        var finish: (String?) -> Void
+        init(_ finish: @escaping (String?) -> Void) { self.finish = finish }
+
+        func controlTextDidEndEditing(_ notification: Notification) {
+            finish((notification.object as? NSTextField)?.stringValue)
+        }
+
+        func control(
+            _ control: NSControl, textView: NSTextView, doCommandBy selector: Selector
+        ) -> Bool {
+            guard !textView.hasMarkedText() else { return false }
+            let cancel = selector == #selector(NSResponder.cancelOperation(_:))
+            guard cancel || selector == #selector(NSResponder.insertNewline(_:)) else {
+                return false
+            }
+            let value = cancel ? nil : textView.string
+            control.abortEditing()
+            finish(value)
+            return true
+        }
+    }
+}
+
 private struct SidebarCollectionRow: View {
     @EnvironmentObject private var store: WorkbenchStore
     let collection: RequestCollection
@@ -761,13 +922,18 @@ private struct SidebarCollectionRow: View {
             #endif
         }
         .contentShape(Rectangle())
-        .background(
-            targeted ? RillPalette.accent.opacity(0.14) : .clear,
-            in: RoundedRectangle(cornerRadius: 8)
-        )
+        .background {
+            SidebarSelection(
+                selected: targeted
+                    || (store.selected == nil
+                        && store.editor.collectionTab(store.selection, in: store.workspace)?.id
+                            == collection.id)
+            )
+        }
         .dropDestination(for: String.self) { values, _ in
-            guard let value = values.first else { return false }
-            return store.handleCollectionDrop(value, on: collection.id)
+            guard store.handleCollectionDrop(values, on: collection.id) else { return false }
+            if !expanded, values.first?.hasPrefix("rill.collection.") != true { expanded = true }
+            return true
         } isTargeted: {
             targeted = $0
         }

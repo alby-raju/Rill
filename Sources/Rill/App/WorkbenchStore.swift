@@ -111,6 +111,7 @@ import UniformTypeIdentifiers
         sidebarCache = result
         return result
     }
+    @Published var selectedRequestRows = Set<UUID>()
     @Published var focusedCollectionID: UUID?
     @Published var newRequestDestination: NewRequestSheet.Destination?
     @Published var collectionEdit: CollectionEdit?
@@ -751,20 +752,18 @@ import UniformTypeIdentifiers
             if collectionID != nil {
                 let count = requestIDs.count
                 switch count {
-                case 0: detail = "This empty collection will be removed."
-                case 1:
-                    detail = "This will remove the collection and its request, closing both tabs."
+                case 0: detail = "This will remove the empty collection from this workspace."
+                case 1: detail = "This will delete the collection and its only request."
                 default:
-                    detail =
-                        "This will remove all \(count) requests in the collection and close their tabs."
+                    detail = "This will delete the collection and all \(count) requests in it."
                 }
             } else {
                 detail =
                     requestIDs.count == 1
-                    ? "This will remove the request and close its tab."
-                    : "This will remove the selected requests and close their tabs."
+                    ? "This removes the request and closes its tab."
+                    : "This removes the requests and closes their tabs."
             }
-            return detail
+            return detail + "\nYou can’t undo this."
         }
     }
     @Published var deletion: Deletion?
@@ -807,6 +806,14 @@ import UniformTypeIdentifiers
         focusedCollectionID = collectionID
     }
 
+    func transferRequests(_ ids: [UUID], toNewCollection name: String, copy: Bool) throws {
+        let collection = RequestCollection(name: name)
+        try applyRequestBatch(
+            ids, action: copy ? .copy(to: collection.id) : .move(to: collection.id),
+            creating: collection)
+        focusedCollectionID = collection.id
+    }
+
     func openSpaceTab() {
         guard canEdit else { return }
         attempt {
@@ -829,8 +836,7 @@ import UniformTypeIdentifiers
 
     func deleteRequests(_ ids: [UUID]) {
         guard canEdit, !ids.isEmpty else { return }
-        let requests = ids.compactMap { editor.request($0, in: workspace) }
-        guard requests.count == ids.count else {
+        guard let requests = try? editor.requests(ids, in: workspace) else {
             error = EditingError.missingItem.localizedDescription
             return
         }
@@ -840,10 +846,18 @@ import UniformTypeIdentifiers
                 ? "Delete “\(requests[0].name)”?" : "Delete \(requests.count) requests?")
     }
 
-    private func applyRequestBatch(_ ids: [UUID], action: RequestBatchAction) throws {
+    private func applyRequestBatch(
+        _ ids: [UUID], action: RequestBatchAction, creating collection: RequestCollection? = nil
+    ) throws {
         guard canEdit else { throw EditingError.missingItem }
         var document = workspace
         var session = editor
+        // Validate the new collection and the entire transfer before publishing either change.
+        if let collection {
+            document.collections.append(collection)
+            try WorkspaceOperations.renameCollection(
+                collection.id, to: collection.name, in: &document)
+        }
         let copies = try session.applyRequestBatch(ids, action: action, in: &document)
         if ids.count == 1, let copy = copies.first {
             try session.open(copy)
@@ -855,21 +869,30 @@ import UniformTypeIdentifiers
     }
 
     func reorder(_ id: UUID, target: UUID, after: Bool) {
-        guard canEdit else { return }
-        attempt {
-            try WorkspaceOperations.place(id, before: target, after: after, in: &workspace)
-            if let index = editor.drafts.firstIndex(where: { $0.id == id }) {
-                editor.drafts[index].collectionID =
-                    workspace.requests.first(where: { $0.id == id })?.collectionID
-                let collection = editor.drafts[index].collectionID
-                editor.drafts[index].updateInheritedProfile(
-                    workspace.collections.first { $0.id == collection }?.authProfileID)
-            }
-        }
+        guard canEdit, id != target else { return }
+        attempt { try placeRequests([id], relativeTo: target, after: after) }
     }
+
+    func placeRequests(_ ids: [UUID], relativeTo target: UUID, after: Bool) throws {
+        guard let anchor = workspace.requests.first(where: { $0.id == target }) else {
+            throw EditingError.missingItem
+        }
+        try applyRequestBatch(
+            ids, action: .move(to: anchor.collectionID, relativeTo: target, after: after))
+        focusedCollectionID = anchor.collectionID
+    }
+
+    func shiftRequests(_ ids: Set<UUID>, later: Bool) {
+        guard canEdit else { return }
+        attempt { try WorkspaceOperations.shift(ids, later: later, in: &workspace) }
+    }
+
     func reorderSelected(_ offset: Int) {
-        if let selection {
-            attempt { try WorkspaceOperations.move(selection, offset: offset, in: &workspace) }
+        // Filtering or collapsing a collection can hide the active tab's row.
+        if !selectedRequestRows.isEmpty {
+            shiftRequests(selectedRequestRows, later: offset > 0)
+        } else if let selection {
+            shiftRequests([selection], later: offset > 0)
         }
     }
     func togglePin(_ id: UUID) {
@@ -979,13 +1002,14 @@ import UniformTypeIdentifiers
             if let profile = try TLSProfiles.selected(draft.tlsProfileID, from: tlsProfiles),
                 profile.mode == .insecure
             {
-                let alert = NSAlert()
-                alert.messageText = "Send with insecure TLS?"
-                alert.informativeText =
-                    "Profile \(profile.name) disables certificate and hostname verification for this request."
-                alert.addButton(withTitle: "Cancel")
-                alert.addButton(withTitle: "Send with Insecure TLS")
-                guard alert.runModal() == .alertSecondButtonReturn else { return }
+                guard
+                    confirmRillAction(
+                        "Send with insecure TLS?",
+                        message:
+                            "Profile \(profile.name) disables certificate and hostname verification for this request.",
+                        action: "Send with Insecure TLS", icon: "exclamationmark.shield",
+                        destructive: true)
+                else { return }
             }
         } catch {
             self.error = error.localizedDescription
@@ -1324,6 +1348,7 @@ import UniformTypeIdentifiers
     }
     func importWorkspace() {
         guard canEdit, persistenceAvailable else { return }
+        guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { return }
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.json]
         guard panel.runModal() == .OK, let url = panel.url else { return }
@@ -1338,26 +1363,13 @@ import UniformTypeIdentifiers
                     try WorkspaceImportPlan(
                         incoming: WorkspaceFile.load(from: url), current: current)
                 }.value
-                let preview = plan.preview
-                let alert = NSAlert()
-                alert.messageText = "Import Rill workspace?"
-                alert.informativeText =
-                    "Add \(preview.collections) collection(s), \(preview.requests) request(s), \(preview.environments) environment(s), \(preview.profiles) auth profile(s), \(preview.tlsProfiles) TLS profile(s) and \(preview.secretDescriptors) secret descriptor(s).\n\n"
-                    + preview.warnings.joined(separator: "\n\n")
-                if !preview.requestNames.isEmpty {
-                    let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 430, height: 120))
-                    text.isEditable = false
-                    text.string =
-                        preview.requestNames.joined(separator: "\n")
-                        + (preview.requests > preview.requestNames.count ? "\n…" : "")
-                    let scroll = NSScrollView(frame: text.frame)
-                    scroll.documentView = text
-                    scroll.hasVerticalScroller = true
-                    alert.accessoryView = scroll
+                let approved = await presentImportSheet(in: window) { finish in
+                    ImportReview(
+                        format: "Rill workspace",
+                        destination: localSpaces?.title ?? workspace.name ?? "Default workspace",
+                        preview: plan.preview, finish: finish)
                 }
-                alert.addButton(withTitle: "Cancel")
-                alert.addButton(withTitle: "Apply Import")
-                guard alert.runModal() == .alertSecondButtonReturn else { return }
+                guard approved else { return }
                 let merged = try await persistence.applyImport(plan, current: workspace)
                 applyingWorkspace = true
                 workspace = merged
@@ -1375,16 +1387,14 @@ import UniformTypeIdentifiers
     }
     func exportInterchange(_ target: String) {
         guard canEdit else { return }
-        let alert = NSAlert()
-        alert.messageText = "Export " + target + "?"
-        alert.informativeText =
-            "URLs, bodies, file paths and unmarked variables may contain secrets. Postman and Insomnia export current requests; Insomnia includes the selected environment. Foreign scripts are omitted to avoid enabling them in another app; Bruno exports a ZIP bundle with plain environments and omits scripts; form/file-body exports fail explicitly. Native secret references need local configuration. HAR exports the current request without sending it, with an explicitly unexecuted response placeholder. Masked HAR also redacts query values and nonessential headers. File references are exported as metadata only; unsupported profiles or bodies fail before writing."
-        alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: "Export Masked")
-        alert.addButton(withTitle: "Include Auth and Resolved Masked Values")
-        let choice = alert.runModal()
-        guard choice != .alertFirstButtonReturn else { return }
-        let include = choice == .alertThirdButtonReturn
+        let choice = chooseRillAction(
+            "Export " + target + "?",
+            detail:
+                "URLs, bodies, file paths and unmarked variables may contain secrets. Postman and Insomnia export current requests; Insomnia includes the selected environment. Foreign scripts are omitted to avoid enabling them in another app; Bruno exports a ZIP bundle with plain environments and omits scripts; form/file-body exports fail explicitly. Native secret references need local configuration. HAR exports the current request without sending it, with an explicitly unexecuted response placeholder. Masked HAR also redacts query values and nonessential headers. File references are exported as metadata only; unsupported profiles or bodies fail before writing.",
+            icon: "square.and.arrow.up", first: "Export Masked",
+            second: "Include Auth and Resolved Masked Values")
+        guard choice != .cancel else { return }
+        let include = choice == .second
         let panel = NSSavePanel()
         panel.nameFieldStringValue =
             "Rill-" + target
@@ -1440,29 +1450,10 @@ import UniformTypeIdentifiers
             let plan = try await Task.detached {
                 try APIImportPlan(definition, current: current, refreshing: id)
             }.value
-            let alert = NSAlert()
-            alert.messageText = id == nil ? "Import API definition?" : "Apply definition refresh?"
-            let counts = Dictionary(grouping: plan.changes, by: \.state).map {
-                "\($0.key.rawValue): \($0.value.count)"
-            }.sorted().joined(separator: " · ")
-            alert.informativeText =
-                counts
-                + "\n\nLocally edited requests are preserved. Removed locally edited requests are retained unlinked. Source snapshots/examples stay plain text."
-            let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 570, height: 280))
-            text.isEditable = false
-            let changeLines: [String] = plan.changes.prefix(300).map { change in
-                "\(change.state.rawValue) · \(String(change.key.prefix(300)))"
+            let decision = runRillDialog { finish in
+                DefinitionReview(plan: plan, refreshing: id != nil, finish: finish)
             }
-            let warningLines = plan.warnings.prefix(30).map { String($0.prefix(500)) }
-            text.string =
-                changeLines.joined(separator: "\n") + "\n\n" + warningLines.joined(separator: "\n")
-            let scroll = NSScrollView(frame: text.frame)
-            scroll.documentView = text
-            scroll.hasVerticalScroller = true
-            alert.accessoryView = scroll
-            alert.addButton(withTitle: "Cancel")
-            alert.addButton(withTitle: "Apply")
-            guard alert.runModal() == .alertSecondButtonReturn else { return false }
+            guard decision == .OK else { return false }
             let updated = try await persistence.applyAPIPlan(plan, current: workspace)
             applyingWorkspace = true
             workspace = updated
@@ -1475,7 +1466,9 @@ import UniformTypeIdentifiers
         }
     }
     func importForeign(_ format: ForeignImportFormat) {
-        guard canEdit, persistenceAvailable else { return }
+        guard canEdit, persistenceAvailable, let window = NSApp.keyWindow ?? NSApp.mainWindow else {
+            return
+        }
         let panel = NSOpenPanel()
         panel.canChooseDirectories = format == .bruno
         panel.allowedContentTypes =
@@ -1484,19 +1477,23 @@ import UniformTypeIdentifiers
             : (format == .insomnia
                 ? [.json, .yaml, .zip] : format == .postman ? [.json, .zip] : [.json])
         guard panel.runModal() == .OK, let url = panel.url else { return }
-        importForeign(format, file: url)
+        importForeign(format, in: window, file: url)
     }
     func pasteForeign(_ format: ForeignImportFormat) {
-        guard canEdit, persistenceAvailable else { return }
+        guard canEdit, persistenceAvailable, let window = NSApp.keyWindow ?? NSApp.mainWindow else {
+            return
+        }
         guard let text = NSPasteboard.general.string(forType: .string),
             text.utf8.count <= ResourceLimits.workspaceBytes
         else {
             error = "Paste a text document up to 32 MiB."
             return
         }
-        importForeign(format, data: Data(text.utf8))
+        importForeign(format, in: window, data: Data(text.utf8))
     }
-    private func importForeign(_ format: ForeignImportFormat, file: URL? = nil, data: Data? = nil) {
+    private func importForeign(
+        _ format: ForeignImportFormat, in window: NSWindow, file: URL? = nil, data: Data? = nil
+    ) {
         importing = true
         cancel()
         Task {
@@ -1536,7 +1533,12 @@ import UniformTypeIdentifiers
                 } else {
                     throw WorkspaceError.invalidStructure
                 }
-                guard let destination = try chooseDestination(incoming) else { return }
+                guard
+                    let destination = await chooseDestination(
+                        incoming, in: window,
+                        canCreate: localSpaces != nil && allowsLocalSpaces && !running
+                    )
+                else { return }
                 let baseline = destination.baseline(workspace)
                 let plan = try await Task.detached {
                     // After explicit review, import the selected tabs in the same atomic
@@ -1547,26 +1549,15 @@ import UniformTypeIdentifiers
                     return try ForeignImportPlan(
                         proposed, current: baseline, metadata: destination.metadata)
                 }.value
-                let preview = plan.preview
-                let alert = NSAlert()
-                alert.messageText = "Import " + format.rawValue + "?"
-                alert.informativeText =
-                    destination.summary + "\n"
-                    + "Add \(preview.collections) collection(s), \(preview.requests) request(s), \(preview.environments) environment(s) and \(preview.secretDescriptors) secret descriptor(s).\n\n"
-                    + (incoming.drafts.isEmpty
-                        ? ""
-                        : "Includes \(incoming.drafts.count) imported draft(s) that will be saved as requests.\n\n")
-                    + preview.warnings.joined(separator: "\n\n")
-                let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 460, height: 160))
-                text.isEditable = false
-                text.string = preview.requestNames.joined(separator: "\n")
-                let scroll = NSScrollView(frame: text.frame)
-                scroll.documentView = text
-                scroll.hasVerticalScroller = true
-                alert.accessoryView = scroll
-                alert.addButton(withTitle: "Cancel")
-                alert.addButton(withTitle: "Apply Import")
-                guard alert.runModal() == .alertSecondButtonReturn else { return }
+                let approved = await presentImportSheet(in: window) { finish in
+                    ImportReview(
+                        format: format.rawValue,
+                        destination: destination.summary(
+                            currentName: localSpaces?.title ?? workspace.name ?? "Default workspace"
+                        ),
+                        preview: plan.preview, drafts: incoming.drafts.count, finish: finish)
+                }
+                guard approved else { return }
                 if let name = destination.create {
                     guard let localSpaces, await checkpoint() else { return }
                     try await localSpaces.applyImportInNewSpace(plan, name: name)
@@ -1617,20 +1608,17 @@ import UniformTypeIdentifiers
     }
     func createBackup() {
         guard canEdit else { return }
-        let alert = NSAlert()
-        alert.messageText = "Create workspace backup"
-        alert.informativeText =
-            "Auth passwords and tokens are omitted. URLs, headers, bodies, environment values and foreign script text remain as entered and may contain sensitive data."
-        alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: "Workspace Only")
-        alert.addButton(withTitle: "Include Drafts")
-        let choice = alert.runModal()
-        guard choice != .alertFirstButtonReturn else { return }
+        let choice = chooseRillAction(
+            "Create workspace backup",
+            detail:
+                "Auth passwords and tokens are omitted. URLs, headers, bodies, environment values and foreign script text remain as entered and may contain sensitive data.",
+            icon: "archivebox", first: "Workspace Only", second: "Include Drafts")
+        guard choice != .cancel else { return }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "Rill-workspace.rillbackup"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let snapshot = workspace
-        let session = choice == .alertThirdButtonReturn ? editor : nil
+        let session = choice == .second ? editor : nil
         Task {
             do {
                 try await Task.detached {
@@ -1650,13 +1638,13 @@ import UniformTypeIdentifiers
             var restoreAttempted = false
             do {
                 let contents = try await Task.detached { try WorkspaceBackup.load(from: url) }.value
-                let alert = NSAlert()
-                alert.messageText = "Replace this workspace?"
-                alert.informativeText =
-                    "Restore \(contents.workspace.collections.count) collection(s), \(contents.workspace.requests.count) request(s) and \(contents.editor?.drafts.count ?? 0) draft(s). Restored drafts will be saved as requests. Current editors will be replaced. A pre-restore backup will be retained locally. Auth secrets are not in this backup; matching local Keychain entries are retained."
-                alert.addButton(withTitle: "Cancel")
-                alert.addButton(withTitle: "Restore Backup")
-                guard alert.runModal() == .alertSecondButtonReturn else { return }
+                guard
+                    confirmRillAction(
+                        "Replace this workspace?",
+                        message:
+                            "Restore \(contents.workspace.collections.count) collection(s), \(contents.workspace.requests.count) request(s) and \(contents.editor?.drafts.count ?? 0) draft(s). Restored drafts will be saved as requests. Current editors will be replaced. A pre-restore backup will be retained locally. Auth secrets are not in this backup; matching local Keychain entries are retained.",
+                        action: "Restore Backup", icon: "arrow.counterclockwise", destructive: true)
+                else { return }
                 guard await saveWorkspaceNow() else { return }
                 let previous = directory.appendingPathComponent(
                     "backups/before-restore-\(UUID().uuidString).rillbackup")

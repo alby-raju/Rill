@@ -6,25 +6,30 @@ import SwiftUI
 struct AgentEditTarget {
     private let owner: ObjectIdentifier
     private let generation: UUID
-    private let original: RequestDraft?
+    private let selection: UUID?
+    let original: RequestDraft?
 
-    init(_ store: WorkbenchStore) {
+    init(_ store: WorkbenchStore, request: RequestDraft? = nil) {
         owner = ObjectIdentifier(store)
         generation = store.syncGeneration
-        original = store.selected
+        selection = store.selection
+        original = request ?? store.selected
     }
 
     func checkUnchanged(in store: WorkbenchStore) throws {
         guard let original else { throw AgentMessageInput.Failure.current }
         guard owner == ObjectIdentifier(store), generation == store.syncGeneration,
             store.localSpaces == nil || store.localSpaces?.store === store,
-            store.canEdit, store.selected == original
+            store.canEdit, store.selection == selection,
+            store.editor.request(original.id, in: store.workspace) == original
         else { throw AgentMessageInput.Failure.changed }
     }
 
     func review(_ edit: AgentDraftEdit, in store: WorkbenchStore) throws -> AgentEditReview {
         try checkUnchanged(in: store)
         guard let original else { throw AgentMessageInput.Failure.current }
+        // Only the open editor accepts changes. A named test never switches tabs.
+        guard store.selected == original else { throw AgentMessageInput.Failure.current }
         let updated = try edit.applying(to: original, profiles: store.workspace.authProfiles ?? [])
         // The ordinary editor refreshes inherited auth when a field changes. Don't let
         // a stale collection binding introduce an extra, unreviewed change here.

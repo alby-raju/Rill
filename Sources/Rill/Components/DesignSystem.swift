@@ -129,28 +129,27 @@ struct RillGlassSurface: ViewModifier {
                     }
             } else if role == .control {
                 content.background {
-                    Color.clear.glassEffect(.clear.interactive(interactive), in: shape)
+                    Color.clear.glassEffect(.regular.interactive(interactive), in: shape)
+                        .opacity(0.65)
+                        .overlay { RillOutline(shape: shape) }
+                        .scaleEffect(pressed && interactive ? 0.98 : 1)
+                }
+            } else if role == .menu {
+                // Keep the reflective rim, but isolate the labels from refracted editor
+                // text even when macOS is set to its clearest glass appearance.
+                content.background {
+                    Color.clear.glassEffect(.regular, in: shape)
                         .overlay {
-                            if scheme == .light { RillOutline(shape: shape) }
+                            shape.inset(by: 1).fill(RillPalette.response.opacity(0.92))
                         }
-                        .scaleEffect(pressed && interactive ? 0.95 : 1)
+                        .overlay { RillOutline(shape: shape) }
                 }
             } else {
-                content.background {
-                    if role == .menu {
-                        // Soften the text behind a menu even at the clearest system setting.
-                        // Keep the labels and selection above this backing at full contrast.
-                        shape.fill(RillPalette.surface.opacity(0.20))
+                content
+                    .glassEffect(.regular.interactive(role == .selection && interactive), in: shape)
+                    .overlay {
+                        if role == .floating && scheme == .light { RillOutline(shape: shape) }
                     }
-                }
-                .glassEffect(
-                    role == .selection ? .regular.interactive(interactive) : .clear, in: shape
-                )
-                .overlay {
-                    if (role == .floating || role == .menu) && scheme == .light {
-                        RillOutline(shape: shape)
-                    }
-                }
             }
         } else {
             content.background {

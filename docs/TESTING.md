@@ -281,21 +281,31 @@ Run the debug app on a Mac with an active display. These states use a synthetic 
 swift build --product Rill
 app="$(swift build --show-bin-path)/Rill"
 out="$(mktemp -d)"
-for state in agent-navigation agent-chat agent-expanded agent-review agent-edit agent-results agent-history agent-history-expanded agent-history-check settings-agents settings-bob; do
+for state in agent-navigation agent-chat agent-expanded agent-choice agent-select agent-collection agent-named agent-home agent-explain agent-review agent-edit agent-results agent-history agent-history-expanded agent-history-check settings-agents settings-bob; do
     "$app" --ui-state "$state" --ui-snapshot "$out/$state.png" --ui-window-preview yes || exit 1
 done
 ```
 
-Check for `RILL_AGENT_NAVIGATION_OK` after Return, expansion, collapse, opening AI settings over a pending review, checking the Bob path controls, reopening General with ⌘, and returning to the same chat. `RILL_AGENT_EDIT_OK` confirms that the model proposal left the draft unchanged until review and that an intervening edit invalidated approval. `RILL_AGENT_OK` covers single-use approval, controlled traffic and receipts. The fixture-backed Swift tests exercise Bob Shell with a temporary executable and synthetic credentials.
+Inspect `agent-select` for the Home picker with a collection and two requests. In `agent-collection`, look for `RILL_WORKSPACE_CHAT_OK` with `live=false`. The fixture selects a request, looks up closed requests by name, checks that a preview has no results, reviews a saved collection with two servers and rejects a stale approval. These checks supply the model’s proposed action. Use the live check below to assess how the model interprets the messages.
+
+Check for `RILL_HOME_REQUEST_OK` with no open tabs. The check covers an empty URL, a missing server, a server reply and a new named command while a URL prompt is pending. No approval is granted.
+
+Check for `RILL_NAMED_REQUEST_OK` after choosing between two similarly named requests without open tabs, rejecting a changed target, switching requests in one conversation and reviewing a named load test. Check for `RILL_AGENT_NAVIGATION_OK` after Return, expansion, collapse, opening AI settings over a pending review, checking the Bob path controls, reopening General with ⌘, and returning to the same chat. `RILL_AGENT_EDIT_OK` confirms that the model proposal left the draft unchanged until review and that an intervening edit invalidated approval. Look for `RILL_AGENT_OK` for single-use approval and controlled traffic, and `RILL_RESULT_FOLLOWUP_OK` for retrieving a named run receipt without sending another request. The fixture-backed Swift tests exercise Bob Shell with a temporary executable and synthetic credentials.
 
 Look for `RILL_CHAT_HISTORY_OK` after cancelling a question, opening a saved conversation, deleting it, returning to an unsent draft, pausing recording and clearing the archive. The preview uses memory only. `ChatHistoryArchiveTests` exercises encrypted files in temporary directories with a test credential store.
 
-For an optional live integration check, use the same debug executable on a Mac with Apple Intelligence enabled. This sends synthetic questions to the on-device model and stops at the POST review. The sample API receives no traffic.
+For optional live integration checks, use the same debug executable on a Mac with Apple Intelligence enabled. The first three checks send synthetic questions to the on-device model and stop before approval. The receipt check approves one GET to an isolated loopback server.
 
 ```sh
 "$app" --ui-state agent-device --ui-snapshot "$out/agent-device.png" --ui-window-preview yes
 "$app" --ui-state agent-typing --ui-snapshot "$out/agent-typing.png" --ui-window-preview yes
+"$app" --ui-state agent-language --ui-snapshot "$out/agent-language.png" --ui-window-preview yes
+"$app" --ui-state agent-receipt --ui-snapshot "$out/agent-receipt.png" --ui-window-preview yes
 ```
+
+For `agent-language`, look for `RILL_WORKSPACE_CHAT_OK` with `live=true`. Check that “Send” offers a choice, both “Hit Ahaa request” and “can we execute Ahaa API” resolve the right request and “What happened with Ahaa?” reports no completed run. Inspect the step destinations for “Execute Boobo” and “Execute Boobo collection”.
+
+For `agent-receipt`, look for `RILL_DEVICE_RECEIPT_OK`. After one approved request, both a named question and a pronoun follow-up must retrieve the same HTTP 200 receipt without further traffic.
 
 Look for `RILL_DEVICE_CHAT_OK` and `RILL_CHAT_TYPING_OK`. The typing check tries two messages with an unavailable provider, retries on Apple, starts a new chat and sends three on-device turns via Return and the arrow button. On macOS 27 with its SDK it also checks streamed and final token counts. Add `--ui-chat usage` to capture the usage panel in Settings. The exact words and example JSON may vary by model version. Provider availability, on-topic reasoning and the quality of generated payloads still need review.
 
@@ -310,10 +320,16 @@ Run one window at a time so keyboard focus stays with the sheet under test.
 swift build --product Rill
 app="$(swift build --show-bin-path)/Rill"
 out="$(mktemp -d)"
-for state in request-autosave preview-save save-notice save-retry close-drafts delete-request delete-selection delete-collection environment-first tls-first mock-first; do
+for state in request-autosave preview-save save-notice save-retry close-drafts delete-request delete-selection delete-collection delete-saved delete-long dialog-actions import-destination import-review environment-first tls-first mock-first; do
     "$app" --ui-state "$state" --ui-snapshot "$out/$state.png" --ui-button-audit yes || exit 1
 done
 ```
+
+The deletion checks verify that long titles wrap at the standard width and that the buttons sit 20 points below the message. The `dialog-actions` state tests Cancel and confirmation with a long message, choosing a backup option and reviewing a synthetic ZIP selection. These actions run in an isolated test window without changing files.
+
+The import states check the destination selector and both review columns with 36 synthetic Postman requests. They exercise Cancel and Apply without writing the import. For visual inspection, use a signed debug bundle with `--ui-window-preview yes`. Capture `request-rename` to inspect the inline sidebar editor. The `collection-actions` state checks that typing replaces the name immediately after a context menu action, double-click or Return. It also checks Escape, rejecting a blank name and saving to the original row when you click another request. Look for `RILL_REQUEST_RENAME_OK`.
+
+Capture `bulk-requests` to inspect selected rows and check for `RILL_BULK_SELECTION_OK` with the active tab and open tabs unchanged. In `collection-actions`, look for `RILL_BULK_ACTIONS_OK`. It exercises Command-click across collections, the selection’s context menu, copying to a new collection and handling single and multiple drop providers. It checks that stale drags and incomplete transfers are rejected. For a manual check, drag from the second selected row onto **Unfiled**, then onto a collection. Verify both requests move together. Check that **Delete requests…** shows the correct count and Cancel keeps both rows.
 
 The autosave check uses temporary files and a simulated credential store. It verifies
 rapid edits, a reversal during an active write, immediate close, Close All, reopen,

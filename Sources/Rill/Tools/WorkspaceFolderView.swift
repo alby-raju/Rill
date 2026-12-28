@@ -157,21 +157,22 @@ struct WorkspaceFolderView: View {
         return plan.keepsBoth ? "Import alongside local…" : "Apply folder changes…"
     }
     private func confirm(_ plan: WorkspaceFolderSync) {
-        let alert = NSAlert()
-        alert.messageText = actionTitle(plan)
+        let detail: String
         if plan.status.canPublish {
-            alert.informativeText =
+            detail =
                 "Writes the entire selection to Rill Sync.json in \(plan.folder.path). This replaces any previous selection there after saving a local backup. Ordinary fields and bodies can contain private data."
         } else {
-            alert.informativeText =
+            detail =
                 (plan.keepsBoth
                     ? "Keeps all local items."
                     : "Replaces the previously linked collections and environments after a local backup.")
                 + " Imported requests get fresh identities. Inspect URLs and variables before sending. No request runs automatically."
         }
-        alert.addButton(withTitle: "Cancel")
-        alert.addButton(withTitle: plan.status.canPublish ? "Publish" : "Import")
-        guard alert.runModal() == .alertSecondButtonReturn else { return }
+        guard
+            confirmRillAction(
+                actionTitle(plan), message: detail,
+                action: plan.status.canPublish ? "Publish" : "Import", icon: "folder")
+        else { return }
         busy = true
         Task {
             defer { busy = false }

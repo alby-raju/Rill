@@ -546,13 +546,13 @@ struct MockWorkbenchContent: View {
     }
     private func responseFixture() {
         guard let response = store.response else { return }
-        let alert = NSAlert()
-        alert.messageText = "Create a sanitized response template?"
-        alert.informativeText =
-            "All payload scalar values are replaced. JSON key names remain: review them before sharing. Original headers and URL are omitted. The route uses /recorded-response; edit it to suit your test."
-        alert.addButton(withTitle: "Create template")
-        alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        guard
+            confirmRillAction(
+                "Create a sanitized response template?",
+                message:
+                    "All payload scalar values are replaced. JSON key names remain: review them before sharing. Original headers and URL are omitted. The route uses /recorded-response; edit it to suit your test.",
+                action: "Create template", icon: "doc.badge.plus")
+        else { return }
         busy = true
         Task {
             defer { busy = false }
@@ -581,13 +581,13 @@ struct MockWorkbenchContent: View {
                         BoundedFileInput.read(url, limit: MockProjectFile.maximumBytes))
                 }.value
                 if recording {
-                    let alert = NSAlert()
-                    alert.messageText = "Add \(project.routes.count) sanitized routes?"
-                    alert.informativeText =
-                        "Replay at /recordings/1, /recordings/2 and so on. Only HTTP methods, status codes and anonymized JSON shapes are kept. Review the routes before starting the server."
-                    alert.addButton(withTitle: "Cancel")
-                    alert.addButton(withTitle: "Add Project")
-                    guard alert.runModal() == .alertSecondButtonReturn else { return }
+                    guard
+                        confirmRillAction(
+                            "Add \(project.routes.count) sanitized routes?",
+                            message:
+                                "Replay at /recordings/1, /recordings/2 and so on. Only HTTP methods, status codes and anonymized JSON shapes are kept. Review the routes before starting the server.",
+                            action: "Add Project", icon: "square.and.arrow.down")
+                    else { return }
                 }
                 add(project)
             } catch { self.error = "Invalid mock project file. Existing projects were preserved." }

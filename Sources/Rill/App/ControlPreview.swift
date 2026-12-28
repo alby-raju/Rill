@@ -91,7 +91,8 @@
             isRendering
             && CommandLine.arguments.contains(
                 where: [
-                    "control-clicks", "collection-actions", "method-colors", "tls-dropdown",
+                    "control-clicks", "collection-actions", "request-rename", "method-colors",
+                    "tls-dropdown",
                     "dropdown-edge", "checks-preview", "preview-format", "rail-actions",
                 ]
                 .contains)

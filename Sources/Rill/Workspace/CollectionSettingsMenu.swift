@@ -107,9 +107,9 @@ extension WorkbenchStore {
         workspace.collections.swapAt(source, source + offset)
     }
 
-    func handleCollectionDrop(_ value: String, on target: UUID) -> Bool {
+    func handleCollectionDrop(_ values: [String], on target: UUID) -> Bool {
         guard canEdit else { return false }
-        if value.hasPrefix("rill.collection."),
+        if values.count == 1, let value = values.first, value.hasPrefix("rill.collection."),
             let id = UUID(uuidString: String(value.dropFirst("rill.collection.".count)))
         {
             guard id != target,
@@ -121,14 +121,7 @@ extension WorkbenchStore {
             workspace.collections = groups
             return true
         }
-        guard let id = UUID(uuidString: value) else { return false }
-        do {
-            try transferRequest(id, to: target, copy: false)
-            return true
-        } catch {
-            self.error = error.localizedDescription
-            return false
-        }
+        return handleRequestDrop(values, to: target)
     }
 
     func saveCollection(_ edit: CollectionEdit) throws {

@@ -58,7 +58,9 @@ import SwiftUI
 
     #if DEBUG
         static let checkingDeviceChat =
-            capturing && ["agent-device", "agent-typing"].contains(argument("--ui-state") ?? "")
+            capturing
+            && ["agent-device", "agent-typing", "agent-language", "agent-receipt"].contains(
+                argument("--ui-state") ?? "")
         static let checkingAgentNavigation =
             capturing && argument("--ui-state") == "agent-navigation"
         static weak var chatAnchor: NSView?
@@ -70,6 +72,7 @@ import SwiftUI
                 && [
                     "preview-save", "save-retry", "save-notice", "delete-request",
                     "delete-saved", "delete-long", "delete-selection", "delete-collection",
+                    "import-destination", "import-review", "dialog-actions",
                     "close-drafts", "request-autosave", "settings-bob",
                     "workflow", "agent-history", "agent-history-expanded", "agent-history-check",
                     "environment-first", "tls-retry-local", "runner-matrix",
@@ -148,6 +151,14 @@ import SwiftUI
                         RillCore.Environment(
                             name: "Synthetic environment \(index) with a long descriptive name")
                     }
+                }
+                if state == "request-rename", var request = store.selected {
+                    request.name = "List customers"
+                    request.method = .GET
+                    store.update(request)
+                    var other = RequestDraft()
+                    other.name = "List orders"
+                    store.workspace.requests.append(other)
                 }
                 if state == "bulk-requests" {
                     let collection = RequestCollection(name: "Sample API")
@@ -622,6 +633,8 @@ import SwiftUI
                         view = host
                     } else if [
                         "agent-chat", "agent-results", "agent-review", "agent-attach",
+                        "agent-choice", "agent-named", "agent-explain", "agent-home",
+                        "agent-select", "agent-collection", "agent-language", "agent-receipt",
                         "agent-server", "agent-expanded", "agent-edit", "agent-answer",
                         "agent-device", "agent-history", "agent-history-expanded",
                         "agent-history-check",
@@ -629,8 +642,18 @@ import SwiftUI
                         let session = store.agentChat
                         if state.hasPrefix("agent-history") {
                             store.agentChatExpanded = state == "agent-history-expanded"
+                        } else if ["agent-language", "agent-select", "agent-collection"].contains(
+                            state)
+                        {
+                            try await verifyWorkspaceChat(session, store: store, state: state)
+                        } else if state == "agent-receipt" {
+                            try await verifyDeviceReceipt(session, store: store)
                         } else if checkingDeviceChat {
                             try await verifyDeviceChat(session, store: store)
+                        } else if ["agent-choice", "agent-named", "agent-explain", "agent-home"]
+                            .contains(state)
+                        {
+                            try await verifyNamedRequests(session, store: store, state: state)
                         } else if state == "agent-results" {
                             try await verifyChat(session, store: store)
                         } else if state == "agent-edit" || state == "agent-answer" {
@@ -801,6 +824,8 @@ import SwiftUI
                         captureWindow = try await verifyEdge(in: window)
                     case "collection-actions":
                         captureWindow = try await verifyCollectionActions(in: window, store: store)
+                    case "request-rename":
+                        try await previewRequestRename(in: window, store: store)
                     case "preview-format":
                         captureWindow = try await verifyDropdown(
                             "Preview format", in: window, store: store)
@@ -1261,7 +1286,7 @@ import SwiftUI
             else {
                 throw fail("history changed current chat")
             }
-            try await ask("Explain this request", "Private session reply")
+            try await ask("Explain HTTP 429", "Private session reply")
             try await click("chat.history", in: window)
             await library.flush()
             guard library.chats.count == 1, library.chats.first?.matches("Private session") == false
@@ -1335,7 +1360,7 @@ import SwiftUI
                 throw CocoaError(.coderInvalidValue)
             }
             session.reset()
-            changed.url = ""
+            changed.url = "{{baseUrl}}/health"
             store.update(changed)
             session.fixtureReply = singleRun
             session.prompt = "Run my current request"
@@ -1347,7 +1372,9 @@ import SwiftUI
             session.prompt = "https://staging.example.com"
             session.submit(store)
             try await settleChat(session)
-            guard session.plan == nil, session.messages.last?.error == true else {
+            guard session.plan == nil, session.messages.last?.error == true,
+                session.pending == nil, session.prompt == "Run my current request"
+            else {
                 throw CocoaError(.coderInvalidValue)
             }
             session.reset()
@@ -1406,6 +1433,297 @@ import SwiftUI
                 try await Task.sleep(for: .milliseconds(20))
             }
             throw CocoaError(.coderInvalidValue)
+        }
+
+        private static func workspaceReply(_ operation: String, _ source: String, _ name: String)
+            -> String
+        {
+            #"{"action":"workspace","operation":"\#(operation)","source":"\#(source)","name":"\#(name)","collection":""}"#
+        }
+
+        /// Use the same Home workspace for deterministic UI tests and the opt-in real model check.
+        private static func verifyWorkspaceChat(
+            _ session: AgentChat, store: WorkbenchStore, state: String
+        ) async throws {
+            let live = state == "agent-language"
+            if live {
+                guard AgentSettings.deviceIssue == nil else {
+                    throw CocoaError(.featureUnsupported)
+                }
+                AgentSettings.shared.provider = .device
+            }
+            let group = RequestCollection(name: "Boobo")
+            var first = RequestDraft()
+            first.collectionID = group.id
+            first.name = "Ahaa"
+            first.url = "https://example.test/health"
+            var second = RequestDraft()
+            second.name = "Aha copy"
+            second.collectionID = group.id
+            second.url = "https://staging.example.test/status"
+            store.selection = nil
+            store.editor = EditorSessionState()
+            store.workspace.collections = [group]
+            store.workspace.requests = [first, second]
+            store.workspace.selectedEnvironmentID = nil
+            func send(_ text: String, _ op: String, _ source: String, _ name: String = "")
+                async throws
+            {
+                session.fixtureReply = live ? nil : workspaceReply(op, source, name)
+                session.prompt = text
+                session.submit(store)
+                try await settleChat(session)
+                print(
+                    "Synthetic workspace turn", text, "choices", session.choice?.matches.count ?? 0,
+                    "review", session.plan?.total ?? 0,
+                    session.messages.last?.text.prefix(140) ?? "")
+                guard !store.running, session.messages.last?.error != true,
+                    store.editor.openTabs.isEmpty
+                else { throw fail("Unexpected workspace turn failure") }
+            }
+            try await send("Send", "run", "unspecified")
+            guard
+                session.choice?.matches == [
+                    .collection(group.id), .request(first.id), .request(second.id),
+                ], session.plan == nil
+            else {
+                throw fail("Send should open the workspace picker")
+            }
+            if state == "agent-select" { return }
+            session.choose(.request(first.id), in: store)
+            try await settleChat(session)
+            guard session.focusedRequest(in: store)?.id == first.id, session.plan?.total == 1 else {
+                throw fail("Picker target")
+            }
+            session.reset()
+            for text in ["Hit Ahaa request", "can we execute Ahaa API"] {
+                try await send(text, "run", "request", first.name)
+                guard session.plan?.origin == "https://example.test", session.plan?.total == 1
+                else { throw fail("Closed named request") }
+                session.edit()
+            }
+            try await send("What happened with Ahaa?", "results", "named", first.name)
+            guard session.plan == nil, session.messages.last?.fromUser == false,
+                session.messages.last?.text.contains("completed run") == true
+            else { throw fail("Invented result") }
+            try await send("Execute Boobo", "run", "named", group.name)
+            guard
+                session.plan?.stepOrigins == [
+                    "https://example.test", "https://staging.example.test",
+                ],
+                session.reviewedCollection?.group == group
+            else { throw fail("Saved collection lookup") }
+            // Never approve a valid plan for external addresses. A stale plan must be rejected.
+            if !live {
+                store.workspace.requests[1].name = "Changed"
+                session.approve(store)
+                guard !session.busy, session.plan == nil, session.messages.last?.error == true
+                else {
+                    throw fail("Changed collection kept approval")
+                }
+                store.workspace.requests[1] = second
+            }
+            session.reset()
+            try await send("Execute Boobo collection", "run", "collection", group.name)
+            guard session.plan?.total == 2, session.reviewedCollection?.group == group else {
+                throw fail("Explicit collection lookup")
+            }
+            print(
+                "RILL_WORKSPACE_CHAT_OK picker requests collection mixed-origins results live=\(live)"
+            )
+        }
+
+        /// A real on-device conversation. Only approve a single local fixture request.
+        private static func verifyDeviceReceipt(_ session: AgentChat, store: WorkbenchStore)
+            async throws
+        {
+            guard AgentSettings.deviceIssue == nil else { throw CocoaError(.featureUnsupported) }
+            AgentSettings.shared.provider = .device
+            var route = MockRoute()
+            route.path = "/health"
+            let server = MockServer()
+            let origin = try await server.start(routes: [route]).absoluteString
+            do {
+                var first = RequestDraft()
+                first.name = "Ahaa"
+                first.url = "\(origin)/health"
+                var second = RequestDraft()
+                second.name = "Aha copy"
+                second.url = "\(origin)/status"
+                store.selection = nil
+                store.editor = EditorSessionState()
+                store.workspace.collections = []
+                store.workspace.requests = [first, second]
+                store.workspace.selectedEnvironmentID = nil
+                session.prompt = "Could we give Ahaa a try?"
+                session.submit(store)
+                try await settleChat(session)
+                guard session.plan?.origin == origin, session.plan?.total == 1,
+                    session.focusedRequest(in: store)?.id == first.id,
+                    await server.requestCount() == 0
+                else { throw fail("Local fixture review") }
+                session.approve(store)
+                try await settleChat(session)
+                guard session.messages.last?.receipt?.passed == 1 else {
+                    throw fail("Local fixture run")
+                }
+                for question in ["What happened with Ahaa?", "Did it pass?"] {
+                    session.prompt = question
+                    session.submit(store)
+                    try await settleChat(session)
+                    guard session.plan == nil, session.messages.last?.receipt?.statuses == [200: 1],
+                        await server.requestCount() == 1
+                    else { throw fail("Missing on-device receipt follow-up: \(question)") }
+                }
+                print("RILL_DEVICE_RECEIPT_OK approved=1 follow-ups=2 extra-traffic=0")
+            } catch {
+                await server.stop()
+                throw error
+            }
+            await server.stop()
+        }
+
+        /// Exercise lookup, stale approvals and fresh turns without touching the user's workspace.
+        private static func verifyNamedRequests(
+            _ session: AgentChat, store: WorkbenchStore, state: String
+        ) async throws {
+            func request(_ name: String, _ url: String) -> RequestDraft {
+                var draft = RequestDraft()
+                draft.name = name
+                draft.url = url
+                draft.expectedStatus = "200"
+                return draft
+            }
+            func ask(
+                _ prompt: String, _ source: String = "current", _ name: String = "",
+                _ operation: String = "run"
+            ) async throws {
+                session.fixtureReply = workspaceReply(operation, source, name)
+                session.prompt = prompt
+                session.submit(store)
+                try await settleChat(session)
+                guard !store.running, session.messages.last?.error != true else {
+                    throw fail("Unexpected error for synthetic request: \(prompt)")
+                }
+            }
+            let north = request("North Login API", "https://north.example.test/login")
+            let south = request("South Login API", "https://south.example.test/login")
+            let summary = request(
+                "Admin Summary", "https://sandbox.example.test/api/v1/admin/summary")
+            let environment = RillCore.Environment(name: "Sandbox")
+            store.selection = nil
+            store.editor = EditorSessionState()
+            if state == "agent-home" || state == "agent-named" {
+                let draft = request("Ahaa", "https://example.test/health")
+                let copy = request("Aha copy", "https://copy.example.test/status")
+                store.workspace.selectedEnvironmentID = nil
+                store.workspace.requests = [
+                    draft, copy, request("Empty", ""), request("Staging", "{{baseUrl}}/health"),
+                ]
+                try await ask("Hit Empty request", "request", "Empty")
+                guard session.pending == nil, session.plan == nil,
+                    session.messages.last?.text.contains("Empty") == true,
+                    session.messages.last?.text.contains("no URL") == true
+                else { throw fail("Empty saved URL should identify its request") }
+                try await ask("Hit Staging API", "request", "Staging")
+                guard session.pending != nil,
+                    session.messages.last?.text.contains("Staging") == true
+                else { throw fail("Unresolved saved server should identify its request") }
+                try await ask("https://stage.example.test")
+                guard session.configuration?.name == "Staging",
+                    session.plan?.origin == "https://stage.example.test"
+                else { throw fail("Lost the named request after supplying a server") }
+                session.reset()
+                store.workspace.requests = [draft, copy]
+                try await ask("Hit Ahaa request", "request", "Ahaa")
+                guard session.plan?.origin == "https://example.test", session.plan?.total == 1,
+                    session.configuration?.name == draft.name, store.editor.openTabs.isEmpty
+                else { throw fail("Hit did not select the saved request from Home") }
+                session.reset()
+                // Reproduce a previous question asking for a URL in the same chat.
+                session.fixtureReply = singleRun
+                try await ask("Hit the API", "address")
+                guard session.pending != nil else { throw fail("Expected a pending URL prompt") }
+                session.fixtureReply = nil
+                try await ask("can we execute Ahaa API", "request", "Ahaa")
+                guard session.pending == nil, session.plan?.origin == "https://example.test",
+                    session.plan?.total == 1, session.configuration?.name == draft.name,
+                    store.editor.openTabs.isEmpty, store.selected == nil
+                else { throw fail("New named command did not replace the pending URL prompt") }
+                print(
+                    "RILL_HOME_REQUEST_OK hit can-we pending-url empty-url server-reply no-traffic")
+                if state == "agent-home" { return }
+                session.reset()
+            }
+            store.workspace.requests = [north, south, summary]
+            store.workspace.environments = [environment]
+            store.workspace.selectedEnvironmentID = environment.id
+            try await ask("Hey, let’s execute the login API.", "request", "login API")
+            guard session.choice?.matches == [.request(north.id), .request(south.id)],
+                session.plan == nil
+            else {
+                throw fail("Ambiguous request should prompt for a choice")
+            }
+            if state == "agent-choice" { return }
+            session.choose(.request(south.id), in: store)
+            try await settleChat(session)
+            guard store.editor.openTabs.isEmpty,
+                session.plan?.origin == "https://south.example.test",
+                session.configuration?.environment == "Sandbox"
+            else { throw fail("Named request failed to bind to the reviewed configuration") }
+            // Change the chosen target before approval. The attempted approval must be rejected.
+            store.workspace.requests[1].name = "South sign in"
+            session.approve(store)
+            guard !session.busy, session.plan == nil, session.messages.last?.error == true else {
+                throw fail("A changed target kept its old approval")
+            }
+            try await ask("Execute North Login API", "request", "North Login API")
+            guard session.plan?.origin == "https://north.example.test" else {
+                throw fail("Closed request lookup")
+            }
+            session.edit()
+            try await ask(
+                "Run North Login API against https://other.example.test", "request",
+                "North Login API")
+            session.edit()
+            try await ask("Explain this request", "previous", "", "explain")
+            guard session.messages.last?.text.contains("https://other.example.test/login") == true
+            else {
+                throw fail("Explanation dropped the explicit server")
+            }
+            store.selection = summary.id
+            session.fixtureReply = #"{"action":"load","count":10,"concurrency":1}"#
+            try await ask("Try that again", "previous")
+            guard session.choice != nil, session.plan == nil else {
+                throw fail("Stale chat reference silently switched to a different tab")
+            }
+            session.edit()
+            try await ask("Lets load test this", "current", "", "load")
+            guard session.plan?.total == 10, session.plan?.origin == "https://sandbox.example.test"
+            else {
+                throw fail("Fresh load test reused the previous request")
+            }
+            session.edit()
+            store.closeTab(summary.id)
+            store.selection = north.id
+            session.fixtureReply = singleRun
+            try await ask("execute the API end point")
+            guard session.plan?.origin == "https://north.example.test" else {
+                throw fail("Fresh command kept the old destination")
+            }
+            session.edit()
+            store.selection = summary.id
+            try await ask("Explain this request", "current", "", "explain")
+            guard let answer = session.messages.last?.text,
+                answer.contains("/api/v1/admin/summary"),
+                answer.contains("administrative"), session.plan == nil
+            else { throw fail("Missing local route explanation") }
+            if state == "agent-explain" { return }
+            try await ask("Lets load test Admin Summary", "request", "Admin Summary", "load")
+            guard session.plan?.total == 10, session.configuration?.name == summary.name else {
+                throw fail("Named load test")
+            }
+            print("RILL_NAMED_REQUEST_OK choice closed-tab stale-review fresh-run explanation load")
         }
 
         /// Exercise the same session, review action and receipt the chat uses.
@@ -1472,6 +1790,30 @@ import SwiftUI
                         session.messages.last?.receipt?.passed == expected
                     else { throw CocoaError(.coderInvalidValue) }
                 }
+                session.fixtureReply = workspaceReply("results", "named", "Service health")
+                session.prompt = "What happened with Service health?"
+                session.submit(store)
+                try await settleChat(session)
+                guard session.messages.last?.receipt?.passed == 10, session.plan == nil,
+                    await server.requestCount() == sent
+                else { throw fail("Receipt follow-up sent extra traffic") }
+                // Another preview must not claim the result for Service health.
+                let otherURL = origin + "/status"
+                session.fixtureReply = workspaceReply("run", "address", "")
+                session.prompt = "Try " + otherURL
+                session.submit(store)
+                try await settleChat(session)
+                guard session.plan != nil else { throw fail("New URL review") }
+                session.edit()
+                session.fixtureReply = workspaceReply("results", "previous", "")
+                session.prompt = "Did that pass?"
+                session.submit(store)
+                try await settleChat(session)
+                guard session.messages.last?.receipt == nil, session.plan == nil,
+                    session.messages.last?.text.contains("completed run") == true,
+                    await server.requestCount() == sent
+                else { throw fail("Wrong result for a different target") }
+                print("RILL_RESULT_FOLLOWUP_OK")
                 print(
                     "RILL_AGENT_OK review edit rejected-target follow-up concurrency approve receipt current performance"
                 )
