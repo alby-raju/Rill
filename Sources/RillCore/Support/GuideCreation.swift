@@ -16,13 +16,17 @@ public struct GuideCreation: Equatable, Sendable {
             )
         else { return nil }
         kind = match.1.lowercased()
-        if let raw = match.2 {
-            let title = Self.clean(String(raw))
-            guard !title.isEmpty, !title.lowercased().contains(" and ") else { return nil }
-            name = title
-        } else {
+        guard let raw = match.2 else {
             name = nil
+            return
         }
+        // Keep the whole request local even if "and" could introduce a second action.
+        // Ask for the name on its own unless the user quoted a single title.
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        let quoted = value.wholeMatch(of: #/(?:"[^"]+"|“[^“”]+”)/#) != nil
+        let title = Self.clean(value)
+        let ambiguous = !quoted && title.contains(#/(?i)\band\b/#)
+        name = title.isEmpty || ambiguous ? nil : title
     }
 
     public static func followUpName(_ text: String) -> String? {

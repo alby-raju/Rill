@@ -104,6 +104,24 @@ final class HelpGuideTests: XCTestCase {
         XCTAssertThrowsError(try AgentConversation(message: "Create a workspace called {{token}}"))
     }
 
+    func testCreationNamesWithAndStayLocal() throws {
+        for kind in ["workspace", "collection"] {
+            for name in ["“Research and Development”", #""Research and Development""#] {
+                let turn = try AgentConversation(message: "Create a \(kind) named \(name).")
+                let creation = try XCTUnwrap(GuideCreation(turn))
+                XCTAssertEqual(creation.kind, kind)
+                XCTAssertEqual(creation.name, "Research and Development")
+            }
+            for name in ["Orders and Receipts", "Testing and run it", "“One” and “Two”", "“”"] {
+                let turn = try AgentConversation(message: "Create a \(kind) called \(name)")
+                let creation = try XCTUnwrap(GuideCreation(turn))
+                XCTAssertEqual(creation.kind, kind)
+                XCTAssertNil(creation.name)
+            }
+        }
+        XCTAssertEqual(GuideCreation.followUpName("Orders and Receipts"), "Orders and Receipts")
+    }
+
     func testRejectBrokenReferencesAndOversizedGuide() throws {
         let topic = try XCTUnwrap(guide().section("welcome"))
         XCTAssertThrowsError(try HelpGuide(data: JSONEncoder().encode([topic])))

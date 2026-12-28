@@ -67,6 +67,20 @@
             }
 
             chat.reset()
+            try submit("Create a collection called “Research and Development”")
+            guard chat.application?.detail == "Research and Development" else {
+                throw fail("Quoted collection name should stay local")
+            }
+            chat.reset()
+            try submit("Create a collection called Orders and Receipts")
+            guard chat.awaitingName == .collection, chat.application == nil else {
+                throw fail("Clarify an ambiguous name locally")
+            }
+            try submit("Orders and Receipts")
+            guard chat.application?.detail == "Orders and Receipts" else {
+                throw fail("A standalone collection name should stay local")
+            }
+            chat.reset()
             try submit("Can you create me a collection?")
             guard chat.awaitingName == .collection, chat.application == nil else {
                 throw fail("Ask for a missing collection name")
