@@ -2132,6 +2132,30 @@ import SwiftUI
                 fputs("Resize fixture viewport too small: \(split.bounds.size)\n", stderr)
                 throw CocoaError(.coderInvalidValue)
             }
+            // Native drags must respect both pane minima. A double click on the
+            // divider restores the balanced layout without changing the window.
+            for (proposed, expected) in [(CGFloat.zero, minimum), (extent, maximum)] {
+                split.setPosition(proposed, ofDividerAt: 0)
+                root.layoutSubtreeIfNeeded()
+                guard abs(position() - expected) <= 2 else {
+                    throw fail("Divider limit \(position()) vs \(expected)")
+                }
+            }
+            let center = position() + split.dividerThickness / 2
+            let point =
+                vertical
+                ? NSPoint(x: center, y: split.bounds.midY)
+                : NSPoint(x: split.bounds.midX, y: center)
+            guard
+                let reset = NSEvent.mouseEvent(
+                    with: .leftMouseDown, location: split.convert(point, to: nil),
+                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber, context: nil, eventNumber: 1,
+                    clickCount: 2, pressure: 1)
+            else { throw fail("Divider reset event") }
+            split.mouseDown(with: reset)
+            root.layoutSubtreeIfNeeded()
+            guard abs(position() - midpoint) <= 2 else { throw fail("Divider double click") }
             let targets = [
                 minimum + (maximum - minimum) * 0.3,
                 minimum + (maximum - minimum) * 0.7,

@@ -1129,8 +1129,6 @@ struct RequestEditor: View {
                     RequestSplitView(
                         vertical: horizontal,
                         size: geometry.size,
-                        leadingMinimum: horizontal ? 350 : min(140, geometry.size.height * 0.35),
-                        trailingMinimum: horizontal ? 350 : min(180, geometry.size.height * 0.4),
                         leading: paneStyle(
                             boundedPane { composition }.background(RillPalette.request)),
                         trailing: paneStyle(
