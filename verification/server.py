@@ -120,8 +120,9 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/delay/"):
             try:
                 delay = float(path.split("/")[-1])
-                assert 0 <= delay <= 10
-            except (ValueError, AssertionError):
+                if not 0 <= delay <= 10:
+                    raise ValueError
+            except ValueError:
                 self.send(400, {"error": "delay 0..10"})
                 return
             time.sleep(delay)
@@ -130,8 +131,9 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/status/"):
             try:
                 status = int(path.split("/")[-1])
-                assert 200 <= status <= 599
-            except (ValueError, AssertionError):
+                if not 200 <= status <= 599:
+                    raise ValueError
+            except ValueError:
                 self.send(400, {"error": "status 200..599"})
                 return
             self.send(status, {"status": status})
@@ -139,8 +141,9 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith("/bytes/"):
             try:
                 size = int(path.split("/")[-1])
-                assert 0 <= size <= 17 * 1024 * 1024
-            except (ValueError, AssertionError):
+                if not 0 <= size <= 17 * 1024 * 1024:
+                    raise ValueError
+            except ValueError:
                 self.send(400, {"error": "size 0..17825792"})
                 return
             self.send(200, b"x" * size, "application/octet-stream")

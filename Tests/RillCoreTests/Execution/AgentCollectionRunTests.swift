@@ -11,6 +11,93 @@ import XCTest
         return request
     }
 
+    func testAllSavedCollectionsUseSidebarOrderAndDraftContents() async throws {
+        var profile = AuthenticationProfile()
+        profile.credentialVariable = "access"
+        var environment = Environment(name: "Test")
+        environment.variables = [Field(name: "access", value: "PRIVATE")]
+        var north = RequestCollection(name: "Store")
+        north.authProfileID = profile.id
+        let south = RequestCollection(name: "Store")
+        var workspace = Workspace()
+        workspace.collections = [north, RequestCollection(name: "Empty"), south]
+        var first = draft("Orders", "https://old.example.test/orders")
+        first.collectionID = north.id
+        var second = draft("Customers", "https://north.example.test/customers")
+        second.collectionID = north.id
+        second.inheritsCollectionAuth = false
+        var third = draft("Orders", "https://south.example.test/orders")
+        third.collectionID = south.id
+        let unfiled = draft("Unfiled", "")
+        workspace.requests = [third, first, unfiled, second]
+
+        var edit = first
+        edit.url = "https://draft.example.test/orders"
+        edit.updateInheritedProfile(UUID())
+        let unsaved = RequestDraft(collectionID: north.id)
+        let members = try AgentSource.savedRequests(
+            in: workspace, drafts: [unsaved, edit], scope: .all)
+        XCTAssertEqual(members.map(\.id), [first.id, second.id, third.id])
+        XCTAssertEqual(members.map(\.authProfileID), [profile.id, nil, nil])
+        XCTAssertEqual(
+            try AgentSource.savedRequests(in: workspace, drafts: [edit], scope: .one(south.id)),
+            [third])
+        let plan = try await AgentRun.prepare(
+            source: .collection(requests: members, environment: environment, profiles: [profile]),
+            intent: .init(kind: .run))
+        XCTAssertEqual(plan.total, 3)
+        XCTAssertTrue(plan.usesCredentials)
+        XCTAssertEqual(
+            plan.stepOrigins,
+            [
+                "https://draft.example.test", "https://north.example.test",
+                "https://south.example.test",
+            ])
+    }
+
+    func testAllSavedCollectionsRejectStaleMembership() throws {
+        var workspace = Workspace.starter
+        let other = RequestCollection(name: "Other")
+        workspace.collections.append(other)
+        var moved = workspace.requests[0]
+        moved.collectionID = other.id
+        XCTAssertThrowsError(
+            try AgentSource.savedRequests(in: workspace, drafts: [moved], scope: .all))
+        workspace.collections.removeFirst()
+        XCTAssertThrowsError(
+            try AgentSource.savedRequests(in: workspace, drafts: [], scope: .all))
+    }
+
+    func testAllSavedCollectionsSharePreflightAndRepetitionLimits() async throws {
+        let north = RequestCollection(name: "North")
+        let south = RequestCollection(name: "South")
+        var first = draft("Health", "https://north.example.test/health")
+        first.collectionID = north.id
+        var second = draft("Status", "https://south.example.test/status")
+        second.collectionID = south.id
+        var workspace = Workspace()
+        workspace.collections = [north, south]
+        workspace.requests = [first, second]
+        let members = try AgentSource.savedRequests(in: workspace, drafts: [], scope: .all)
+        let source = AgentSource.collection(requests: members, environment: nil)
+        let plan = try await AgentRun.prepare(
+            source: source, intent: .init(kind: .load, count: 250))
+        XCTAssertEqual(plan.total, 500)
+        do {
+            _ = try await AgentRun.prepare(source: source, intent: .init(kind: .load, count: 251))
+            XCTFail("Each collection received a separate budget")
+        } catch {}
+
+        second.postHook = RequestHook()
+        let invalid = try AgentSource.savedRequests(
+            in: workspace, drafts: [second], scope: .all)
+        do {
+            _ = try await AgentRun.prepare(
+                source: .collection(requests: invalid, environment: nil), intent: .init(kind: .run))
+            XCTFail("An unsafe later group allowed a partial plan")
+        } catch {}
+    }
+
     func testSavedCollectionPinsEachServerAndRunsOnceInOrder() async throws {
         var first = MockRoute()
         first.path = "/first"

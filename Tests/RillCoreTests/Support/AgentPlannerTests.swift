@@ -255,6 +255,40 @@ final class AgentPlannerTests: XCTestCase, @unchecked Sendable {
         XCTAssertEqual(draft.body, "")
     }
 
+    func testBobReceivesActionCatalogWithoutWorkspaceContents() async throws {
+        let program = try fixture(
+            #"""
+            text=$(/bin/cat)
+            case "$text" in
+              *HiddenProject*|*hidden.test*|*private-value*) exit 8 ;;
+              *'selectEnvironment: Target environment.'*'Conversation data:'*'Use Staging'*)
+                printf '%s\n' '{"type":"result","status":"success","stats":{"tool_calls":0},"last_message":"{\"action\":\"application\",\"tool\":\"selectEnvironment\",\"target\":\"Staging\",\"value\":\"\"}"}' ;;
+              *) exit 7 ;;
+            esac
+            """#)
+        var workspace = Workspace()
+        var staging = Environment(name: "Staging")
+        staging.variables = [Field(name: "token", value: "private-value")]
+        workspace.environments = [staging]
+        var draft = RequestDraft()
+        draft.name = "HiddenProject"
+        draft.url = "https://hidden.test/data"
+        workspace.requests = [draft]
+        let turn = try AgentConversation(
+            message: "Use Staging", workspace: workspace,
+            capabilities: [.init("selectEnvironment", "Target environment.", arguments: .target)])
+        let response = try await AgentPlanner.bob(
+            turn.input(for: .bob), executable: program, key: "demo", team: "",
+            home: program.deletingLastPathComponent(), capabilities: turn.capabilities)
+        guard case .application(let call) = try turn.interpret(response) else {
+            return XCTFail("Expected one environment proposal")
+        }
+        XCTAssertEqual(call.tool, "selectEnvironment")
+        XCTAssertEqual(call.target, "Staging")
+        XCTAssertTrue(call.value.isEmpty)
+        XCTAssertNil(workspace.selectedEnvironmentID)
+    }
+
     func testBobRefusesHooksAndInvalidSettingsBeforeStarting() async throws {
         let bob = try fixture("touch \"$0.invoked\"")
         let home = bob.deletingLastPathComponent()

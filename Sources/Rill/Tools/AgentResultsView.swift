@@ -5,13 +5,14 @@ struct AgentReviewView: View {
     let run: AgentRun
     let configuration: AgentRunConfiguration?
     let collection: AgentChatTarget?
+    let hasEditablePrompt: Bool
     let edit: () -> Void
     let approve: () -> Void
     private var heading: String {
         if run.intent.kind == .load { return "Review load test" }
-        if collection != nil {
-            return run.total == 1
-                ? "Review collection · 1 request" : "Review collection · \(run.total) requests"
+        if let collection {
+            let label = collection.allCollections ? "Review collections" : "Review collection"
+            return label + (run.total == 1 ? " · 1 request" : " · \(run.total) requests")
         }
         return run.total == 1 ? "Review request" : "Review \(run.total) requests"
     }
@@ -28,7 +29,7 @@ struct AgentReviewView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 13) {
+        VStack(alignment: .leading, spacing: collection == nil ? 13 : 10) {
             VStack(alignment: .leading, spacing: 5) {
                 Label(heading, systemImage: "checkmark.shield")
                     .font(.headline).foregroundStyle(RillPalette.accent)
@@ -90,16 +91,23 @@ struct AgentReviewView: View {
                     .padding(8).background(
                         RillPalette.canvas.opacity(0.7), in: RoundedRectangle(cornerRadius: 12))
             }
-            Text("Does this configuration look right?").fontWeight(.medium)
+            if collection == nil {
+                Text("Does this configuration look right?").fontWeight(.medium)
+            }
             Text(caution)
                 .font(.callout).foregroundStyle(
                     run.usesCredentials ? RillPalette.destructive : Color.secondary)
             HStack(spacing: 10) {
                 Spacer()
-                Button("Edit", systemImage: "pencil", action: edit)
-                    .buttonStyle(RillButtonStyle())
+                Button(
+                    hasEditablePrompt ? "Edit" : "Cancel",
+                    systemImage: hasEditablePrompt ? "pencil" : "xmark", action: edit
+                )
+                .buttonStyle(RillButtonStyle())
+                .rillControlProbe("chat.cancelRun")
                 Button("Approve & Run", systemImage: "play.fill", action: approve)
                     .buttonStyle(RillButtonStyle(emphasis: .primary))
+                    .rillControlProbe("chat.approve")
             }
         }.padding(19)
             .background(RillPalette.accent.opacity(0.045), in: RoundedRectangle(cornerRadius: 19))
@@ -117,6 +125,9 @@ private struct AgentCollectionReview: View {
         let count = Set(run.stepOrigins).count
         VStack(alignment: .leading, spacing: 8) {
             Label(collection.title, systemImage: "folder").fontWeight(.semibold)
+            if let scope = collection.collectionScope {
+                Text(verbatim: scope).font(.callout).foregroundStyle(.secondary)
+            }
             HStack(spacing: 8) {
                 Label(
                     RunConsole.label(collection.environment?.name ?? "No environment"),
@@ -140,7 +151,8 @@ private struct AgentCollectionReview: View {
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(height: min(162, CGFloat(run.steps.count) * 54))
+            .frame(
+                height: min(162, CGFloat(run.steps.count) * (collection.allCollections ? 76 : 54)))
         }
         .fixedSize(horizontal: false, vertical: true)
         .frame(maxWidth: .infinity, alignment: .leading).padding(12)
@@ -154,6 +166,9 @@ private struct AgentCollectionReview: View {
             Text("\(index + 1)").font(.caption.monospacedDigit())
                 .foregroundStyle(.secondary).frame(minWidth: 15, alignment: .trailing)
             VStack(alignment: .leading, spacing: 3) {
+                if let label = collection.collectionLabel(for: request) {
+                    Text(verbatim: label).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+                }
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     Text(verbatim: request.method.rawValue)
                         .font(.caption.monospaced().bold())

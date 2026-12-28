@@ -4,12 +4,15 @@ import UniformTypeIdentifiers
 
 @MainActor final class WorkbenchStore: ObservableObject {
     weak var localSpaces: LocalSpaces?
-    @Published var workspace = Workspace.starter {
+    @Published var workspace = Workspace() {
         didSet {
             if workspace.requests != oldValue.requests { sidebarCache = nil }
             let removedMocks = Set((oldValue.mockProjects ?? []).map(\.id))
                 .subtracting((workspace.mockProjects ?? []).map(\.id))
             if !removedMocks.isEmpty {
+                if let welcomeDemo, removedMocks.contains(welcomeDemo.project.id) {
+                    welcomeDemoListening = false
+                }
                 Task { for id in removedMocks { await mockSessions.stop(id) } }
             }
             guard !loading, !installationFixture, workspace.needsSave(comparedTo: oldValue) else {
@@ -200,6 +203,10 @@ import UniformTypeIdentifiers
     @Published var showAPITools = false
     @Published var showMocks = false
     let mockSessions = MockSessions()
+    private var welcomeDemo: WelcomeDemo?
+    private var welcomeDemoKey: String { "WelcomeDemo/" + directory.path }
+    @Published private(set) var startingWelcomeDemo = false
+    @Published private var welcomeDemoListening = false
     @Published var showLiveStreams = false
     @Published var showBrokers = false
     @Published var showGRPC = false
@@ -377,6 +384,9 @@ import UniformTypeIdentifiers
         editorPersistence = EditorSessionPersistence(
             url: directory.appendingPathComponent("editor-session.json"),
             credentials: credentials ?? KeychainCredentialStore(service: "app.rill.drafts"))
+        if let data = preferences.data(forKey: welcomeDemoKey) {
+            welcomeDemo = try? JSONDecoder().decode(WelcomeDemo.self, from: data)
+        }
         if preferences.string(forKey: "defaultRequestScheme") == "http" {
             defaultRequestScheme = "http"
         }
@@ -446,7 +456,7 @@ import UniformTypeIdentifiers
                         id: id)
                     try await Task.detached { try target.verify() }.value
                 }
-                workspace = try await persistence.open()
+                workspace = try await persistence.open(emptyIfMissing: true)
                 startupStatus = "Restoring your workspace…"
                 persistenceHealth = .saved
                 if responseSettings.recordSnapshots { await loadDurableHistory() }
@@ -531,6 +541,7 @@ import UniformTypeIdentifiers
             return false
         }
         await agentChat.library.flush()
+        welcomeDemoListening = false
         await mockSessions.stopAll()
         return true
     }
@@ -960,11 +971,101 @@ import UniformTypeIdentifiers
     func flushPendingChanges() async -> Bool {
         await agentChat.library.flush()
         guard await saveWorkspaceNow(), await checkpoint() else { return false }
+        welcomeDemoListening = false
         await mockSessions.stopAll()
         return true
     }
 
+    var canRunWelcomeDemo: Bool {
+        canEdit && persistenceAvailable && !running && !startingWelcomeDemo
+            && composingDescription == nil
+            && (selection == nil || isWelcomeDemo)
+    }
+    var isWelcomeDemo: Bool {
+        guard let selected, let welcomeDemo else { return false }
+        return welcomeDemo.matches(selected)
+    }
+    var welcomeDemoNeedsRestart: Bool { isWelcomeDemo && !welcomeDemoListening }
+    var welcomeDemoProjectID: UUID? { isWelcomeDemo ? welcomeDemo?.project.id : nil }
+    func mockListenerWillChange(_ id: UUID) {
+        if welcomeDemo?.project.id == id { welcomeDemoListening = false }
+    }
+
+    func runWelcomeDemo() {
+        guard canRunWelcomeDemo else { return }
+        let token = UUID()
+        let generation = syncGeneration
+        activeContext = token
+        startingWelcomeDemo = true
+        running = true
+        task = Task {
+            defer {
+                startingWelcomeDemo = false
+                if activeContext == token {
+                    running = false
+                    activeContext = nil
+                    task = nil
+                }
+            }
+            var projectID: UUID?
+            do {
+                var plan = try WelcomeDemo.prepare(
+                    previous: welcomeDemo, in: workspace, editor: editor)
+                let project = plan.demo.project
+                projectID = project.id
+                let url = try await mockSessions.startIfNeeded(project, token: token)
+                try Task.checkCancellation()
+                guard activeContext == token, canEdit, generation == syncGeneration
+                else { throw CancellationError() }
+                let request = try plan.demo.bind(to: url, expectedStatus: plan.expectedStatus)
+                var session = editor
+                try session.open(request.id)
+                var document = workspace
+                document.mockProjects = plan.projects
+                if let index = document.requests.firstIndex(where: { $0.id == request.id }) {
+                    document.requests[index] = request
+                } else {
+                    document.requests.append(request)
+                }
+                // Publish the request, tab and project only after all three are ready.
+                // Release the startup task before selection and Send take ownership.
+                running = false
+                activeContext = nil
+                task = nil
+                welcomeDemo = plan.demo
+                preferences.set(try? JSONEncoder().encode(plan.demo), forKey: welcomeDemoKey)
+                welcomeDemoListening = true
+                workspace = document
+                editor = session
+                selection = request.id
+                send()
+            } catch {
+                if let projectID { await mockSessions.stop(projectID, ifStartedBy: token) }
+                guard activeContext == token, !Task.isCancelled else { return }
+                switch error {
+                case EditingError.invalidSession:
+                    self.error = "Close a tab to make room for the sample, then try again."
+                case WorkflowError.limit where projectID == nil:
+                    self.error =
+                        "Local Mocks is full. Free up space for the sample project and try again."
+                case WorkflowError.limit:
+                    self.error =
+                        "Four APIs are already running. Stop one in Local Mocks and try again."
+                case _ where generation != syncGeneration:
+                    self.error = "The workspace changed. Try the sample again."
+                default:
+                    self.error =
+                        "Couldn’t start the sample API on this Mac. Try again or check Local Mocks."
+                }
+            }
+        }
+    }
+
     func send() {
+        if welcomeDemoNeedsRestart {
+            runWelcomeDemo()
+            return
+        }
         send(retry: nil)
     }
 
@@ -1019,6 +1120,7 @@ import UniformTypeIdentifiers
         let profiles = workspace.authProfiles ?? []
         let definitions = workspace.apiDefinitions ?? []
         let secrets = NamedSecretResolver(catalog: workspace.namedSecrets ?? [])
+        let sample = isWelcomeDemo ? welcomeDemo : nil
         let context = ExecutionContext(request: draft, environment: environment)
         activeContext = context.id
         running = true
@@ -1033,14 +1135,20 @@ import UniformTypeIdentifiers
                 }
             }
             do {
-                let result = try await WorkflowEngine.execute(
-                    draft, variables: WorkflowEngine.variables(in: environment),
-                    budget: try ResponseBudget(
-                        downloadBytes: settings.downloadBytes, previewBytes: settings.previewBytes),
-                    profiles: profiles, secrets: secrets, tlsProfiles: tlsProfiles,
-                    definitions: definitions, fileTLS: try retry?.configuration(),
-                    cookieJar: cookieJar, followRedirects: followSameOriginRedirects)
-                let exchange = result.exchange
+                let budget = try ResponseBudget(
+                    downloadBytes: settings.downloadBytes, previewBytes: settings.previewBytes)
+                let exchange: Exchange
+                if let sample {
+                    exchange = try await sample.execute(draft, using: mockSessions, budget: budget)
+                } else {
+                    try await welcomeDemo?.checkEditedDestination(draft, using: mockSessions)
+                    exchange = try await WorkflowEngine.execute(
+                        draft, variables: WorkflowEngine.variables(in: environment), budget: budget,
+                        profiles: profiles, secrets: secrets, tlsProfiles: tlsProfiles,
+                        definitions: definitions, fileTLS: try retry?.configuration(),
+                        cookieJar: cookieJar, followRedirects: followSameOriginRedirects
+                    ).exchange
+                }
                 try Task.checkCancellation()
                 guard activeContext == context.id else { return }
                 recordResponse(exchange, context: context)
@@ -1061,6 +1169,7 @@ import UniformTypeIdentifiers
             {} catch {
                 guard activeContext == context.id else { return }
                 lastFailure = DiagnosticFailure.classify(error)
+                if case WelcomeDemo.Failure.stopped = error { welcomeDemoListening = false }
                 if context.matches(request: selected, environment: self.environment) {
                     if retry == nil, draft.tlsProfileID == nil,
                         let target = TLSRetryTarget(error: error)

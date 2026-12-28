@@ -21,10 +21,18 @@ final class RillResourcesTests: XCTestCase {
                 .write(to: app.appendingPathComponent("Contents/Info.plist"))
             let help = directory.appendingPathComponent("Help.json")
             try Data("[]".utf8).write(to: help)
+            let license = directory.appendingPathComponent("LICENSE")
+            try Data("Example".utf8).write(to: license)
             let bundle = try XCTUnwrap(Bundle(url: app))
             XCTAssertEqual(
                 RillResources.url(forResource: "Help", withExtension: "json", bundle: bundle)?
                     .standardizedFileURL, help.standardizedFileURL)
+            XCTAssertEqual(
+                RillResources.url(forResource: "LICENSE", bundle: bundle)?.standardizedFileURL,
+                license.standardizedFileURL)
+            XCTAssertNil(
+                RillResources.url(forResource: "LICENSE", withExtension: "", bundle: bundle))
+            XCTAssertNil(RillResources.url(forResource: "../LICENSE", bundle: bundle))
         }
     }
     func testMissingOrEscapingResourceReturnsNilInsteadOfTrapping() throws {

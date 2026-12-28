@@ -15,8 +15,7 @@ import SwiftUI
             try FileManager.default.createDirectory(
                 at: directory, withIntermediateDirectories: false,
                 attributes: [.posixPermissions: 0o700])
-            // An absent workspace would hydrate the normal starter request via
-            // Keychain. The installation check must never query user credentials.
+            // Use an explicitly empty document and never query user credentials.
             try WorkspaceFile.create(
                 Workspace(), at: directory.appendingPathComponent("workspace.json"))
         } catch {
@@ -59,6 +58,9 @@ import SwiftUI
             let sections = try JSONDecoder().decode(
                 [HelpSection].self, from: Data(contentsOf: help))
             guard !sections.isEmpty else { throw CocoaError(.fileReadCorruptFile) }
+            for document in RillLegalDocument.allCases {
+                _ = try await document.read()
+            }
             stage = "workspace upgrade and recovery"
             try await checkRecovery(in: directory)
             stage = "mock replay"

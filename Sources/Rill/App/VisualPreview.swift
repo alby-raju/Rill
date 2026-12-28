@@ -9,8 +9,17 @@ import SwiftUI
 /// Debug-only, synthetic visual QA. Release builds never interpret preview arguments.
 @MainActor enum RillPreview {
     #if DEBUG
-        // Finder launches this separate review bundle without snapshot arguments.
-        // Keep it on the synthetic store even when relaunched or opened in a new window.
+        // Finder launches these separate review bundles without snapshot arguments.
+        // Use synthetic stores even when relaunched or opened in a new window.
+        private enum WorkspaceReview: String {
+            case welcome = "app.rill.workbench.preview.welcome"
+            case returning = "app.rill.workbench.preview.returning"
+            case library = "app.rill.workbench.preview.library"
+            case collection = "app.rill.workbench.preview.collection"
+            case agent = "app.rill.workbench.preview.agent"
+        }
+        private static let workspaceReview =
+            capturing ? nil : WorkspaceReview(rawValue: Bundle.main.bundleIdentifier ?? "")
         static let layoutReview =
             capturing
             ? argument("--ui-state") == "response-layout"
@@ -34,7 +43,9 @@ import SwiftUI
             .contains(Bundle.main.bundleIdentifier ?? "") && !capturing
         private static let chatServer = MockServer()
         static let interactive =
-            (layoutReview || glassReview || toolsReview || buttonsReview || chatReview
+            (workspaceReview != nil || layoutReview || glassReview || toolsReview
+                || buttonsReview
+                || chatReview
                 || requestsReview
                 || Bundle.main.bundleIdentifier == "app.rill.workbench.preview.review"
                 || Bundle.main.bundleIdentifier == "app.rill.workbench.preview")
@@ -59,7 +70,11 @@ import SwiftUI
     #if DEBUG
         static let checkingDeviceChat =
             capturing
-            && ["agent-device", "agent-typing", "agent-language", "agent-receipt"].contains(
+            && [
+                "agent-device", "agent-typing", "agent-language", "agent-context", "agent-receipt",
+                "agent-all-receipt",
+            ]
+            .contains(
                 argument("--ui-state") ?? "")
         static let checkingAgentNavigation =
             capturing && argument("--ui-state") == "agent-navigation"
@@ -99,6 +114,22 @@ import SwiftUI
     static func makeStore() -> WorkbenchStore {
         if InstallationCheck.enabled { return InstallationCheck.makeStore() }
         #if DEBUG
+            if let workspaceReview {
+                let store = WorkbenchStore(preview: "empty", preferences: preferences)
+                switch workspaceReview {
+                case .welcome: break
+                case .returning: addSavedRequests(to: store)
+                case .library: openSampleLibrary(in: store)
+                case .collection, .agent:
+                    if workspaceReview == .agent {
+                        openAgentSample(in: store)
+                    } else {
+                        openSampleCollection(in: store)
+                    }
+                    previewStore = store
+                }
+                return store
+            }
             if interactive || layoutReview || checkingClipboard {
                 let store = WorkbenchStore(preview: "response-passed", preferences: preferences)
                 previewStore = store
@@ -132,7 +163,8 @@ import SwiftUI
             }
             if let state = argument("--ui-state"), capturing {
                 let store = WorkbenchStore(
-                    preview: ["blank", "intro"].contains(state) ? "empty" : state,
+                    preview: ["blank", "intro", "welcome-demo", "welcome-failure"].contains(state)
+                        ? "empty" : state,
                     preferences: preferences)
                 previewStore = store
                 if state == "agent-chat", var request = store.selected {
@@ -141,9 +173,17 @@ import SwiftUI
                     request.url = "https://staging.example.com/health"
                     store.update(request)
                 }
-                if state == "welcome-returning" {
-                    store.selection = nil
-                    store.editor = EditorSessionState()
+                if state == "welcome-returning" { addSavedRequests(to: store) }
+                if state == "library-actions" { openSampleLibrary(in: store) }
+                if [
+                    "collection-home", "collection-chat", "collection-review",
+                    "collection-actions-ai",
+                    "collection-empty",
+                ].contains(state) {
+                    openSampleCollection(
+                        in: store, empty: state == "collection-empty",
+                        duplicate: state == "collection-actions-ai")
+                    if state == "collection-chat" { store.openAgentChat() }
                 }
                 if state == "workspace-overview" { store.openSpaceTab() }
                 if state.hasPrefix("selector-environment") {
@@ -277,6 +317,18 @@ import SwiftUI
     }
     static func captureIfRequested() async {
         #if DEBUG
+            if workspaceReview == .collection || workspaceReview == .agent, let store = previewStore
+            {
+                if store.workspace.requests.first?.url == "https://api.example.test/v1/customers" {
+                    do {
+                        try await connectCollectionFixture(
+                            store, server: chatServer, payments: workspaceReview == .agent)
+                    } catch {
+                        store.error = "Could not start the local sample API."
+                    }
+                }
+                return
+            }
             if chatReview || requestsReview, let store = previewStore, let selected = store.selected
             {
                 // Make the isolated review copy usable without an IBM account when possible.
@@ -634,7 +686,9 @@ import SwiftUI
                     } else if [
                         "agent-chat", "agent-results", "agent-review", "agent-attach",
                         "agent-choice", "agent-named", "agent-explain", "agent-home",
-                        "agent-select", "agent-collection", "agent-language", "agent-receipt",
+                        "agent-select", "agent-collection", "agent-language", "agent-context",
+                        "agent-application", "agent-app-actions", "agent-receipt",
+                        "agent-all-receipt",
                         "agent-server", "agent-expanded", "agent-edit", "agent-answer",
                         "agent-device", "agent-history", "agent-history-expanded",
                         "agent-history-check",
@@ -646,8 +700,15 @@ import SwiftUI
                             state)
                         {
                             try await verifyWorkspaceChat(session, store: store, state: state)
+                        } else if state == "agent-app-actions" {
+                            try await verifyApplicationActions(session, store: store)
+                        } else if ["agent-context", "agent-application"].contains(state) {
+                            try await verifyChatContext(
+                                session, store: store, live: checkingDeviceChat)
                         } else if state == "agent-receipt" {
                             try await verifyDeviceReceipt(session, store: store)
+                        } else if state == "agent-all-receipt" {
+                            try await verifyAllCollectionsReceipt(session, store: store)
                         } else if checkingDeviceChat {
                             try await verifyDeviceChat(session, store: store)
                         } else if ["agent-choice", "agent-named", "agent-explain", "agent-home"]
@@ -816,6 +877,19 @@ import SwiftUI
                 }
                 if checkingControls, let store = previewStore {
                     switch argument("--ui-state") {
+                    case "about": captureWindow = try await verifyAbout(in: window)
+                    case "collection-actions-ai", "collection-review":
+                        try await verifyCollection(
+                            in: window, store: store,
+                            reviewOnly: argument("--ui-state") == "collection-review")
+                    case "library-actions":
+                        try await verifyLibrary(in: window, store: store)
+                    case "welcome-returning":
+                        try await verifyReturningHome(in: window, store: store)
+                    case "welcome-demo", "welcome-failure":
+                        try await verifyWelcome(
+                            in: window, store: store,
+                            leaveFailed: argument("--ui-state") == "welcome-failure")
                     case "rail-actions":
                         try await verifyRail(in: window, store: store)
                     case "checks-preview":
@@ -1189,6 +1263,10 @@ import SwiftUI
                 session.prompt = question
                 session.submit(store)
                 try await settleChat(session)
+                print(
+                    "Synthetic device turn", question, "review", session.review != nil, "plan",
+                    session.plan?.total ?? 0, "choices", session.choice?.matches.count ?? 0,
+                    "application", session.application?.title ?? "-")
                 guard session.messages.last?.error != true, !store.running else {
                     print("Agent check failed", session.messages.last?.text ?? "no reply")
                     throw CocoaError(.coderInvalidValue)
@@ -1427,7 +1505,7 @@ import SwiftUI
             print("RILL_CHAT_ATTACHMENTS_OK environment collection server review")
         }
 
-        private static func settleChat(_ session: AgentChat) async throws {
+        static func settleChat(_ session: AgentChat) async throws {
             for _ in 0..<(checkingDeviceChat ? 1500 : 300) {
                 if !session.busy && !session.attaching { return }
                 try await Task.sleep(for: .milliseconds(20))
@@ -1435,7 +1513,7 @@ import SwiftUI
             throw CocoaError(.coderInvalidValue)
         }
 
-        private static func workspaceReply(_ operation: String, _ source: String, _ name: String)
+        static func workspaceReply(_ operation: String, _ source: String, _ name: String)
             -> String
         {
             #"{"action":"workspace","operation":"\#(operation)","source":"\#(source)","name":"\#(name)","collection":""}"#
@@ -1994,10 +2072,10 @@ import SwiftUI
             let vertical = argument("--ui-layout") == "horizontal"
             func find(_ view: NSView) -> NSSplitView? {
                 for child in view.subviews { if let found = find(child) { return found } }
-                if let split = view as? NSSplitView {
-                    if split.isVertical == vertical {
-                        return split
-                    }
+                if let split = view as? NSSplitView, split.isVertical == vertical,
+                    split.identifier?.rawValue == "rill.request.split"
+                {
+                    return split
                 }
                 return nil
             }
@@ -2051,10 +2129,21 @@ import SwiftUI
                 for requestTab in [
                     "Parameters", "Headers", "Body", "GraphQL", "Auth", "Checks", "Workflow",
                 ] {
+                    let previous = position()
                     requestSections.send(requestTab)
                     try await Task.sleep(for: .milliseconds(60))
+                    // Settle pending native editor changes before simulating the next drag.
+                    // A tab change itself must preserve the user's divider position.
+                    root.layoutSubtreeIfNeeded()
+                    guard abs(position() - previous) <= 3 else {
+                        fputs(
+                            "Divider shifted on request tab \(requestTab): \(position()) vs \(previous)\n",
+                            stderr)
+                        throw CocoaError(.coderInvalidValue)
+                    }
                     for target in targets {
                         split.setPosition(target, ofDividerAt: 0)
+                        split.layoutSubtreeIfNeeded()
                         try await Task.sleep(for: .milliseconds(60))
                         root.layoutSubtreeIfNeeded()
                         guard abs(position() - target) <= 3 else {

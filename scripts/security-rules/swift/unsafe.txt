@@ -1,0 +1,7 @@
+let example = "-----BEGIN PRIVATE KEY-----\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+let service = "RILL_SYNTHETIC_TOKEN"
+let option = SecTrustSetExceptions(trust, nil)
+try number(CURLOPT_SSL_VERIFYPEER, 0)
+web.evaluateJavaScript("debug(\(value))")
+log.info("Value \(password, privacy: .public)")
+defaults.set(text, forKey: "refreshToken")

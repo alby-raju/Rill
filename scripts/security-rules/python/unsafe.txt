@@ -1,0 +1,14 @@
+import os
+import pickle
+import requests
+import jinja2
+from sources import untrusted
+
+def handle(db, archive):
+    db.execute(untrusted())
+    print(os.environ["TOKEN"])
+    archive.extractall("staging")
+    pickle.load(stream)
+    requests.get(url, verify=False)
+    jinja2.Environment(autoescape=False)
+    os.system("demo")

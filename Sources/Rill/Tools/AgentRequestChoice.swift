@@ -53,6 +53,7 @@ struct AgentRequestChoiceView: View {
 
     private var hint: String {
         switch choice.operation {
+        case .edit: "Review the proposed change"
         case .run, .load: "Review the configuration before sending"
         case .explain: "Explain this selection"
         case .results: "Show results for this selection"

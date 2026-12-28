@@ -10,12 +10,15 @@ import uuid
 from pathlib import Path
 
 from installed_mock import check_export
+from package_notices import verify_app_notices
 
-app = Path(sys.argv[1]).resolve()
+app = Path(sys.argv[1]).absolute()
 build_products = Path(sys.argv[2]).resolve()
-repository_build = Path(__file__).resolve().parent.parent / ".build"
+root = Path(__file__).resolve().parent.parent
+repository_build = root / ".build"
 if not build_products.is_dir() or not build_products.is_relative_to(repository_build):
     raise SystemExit("Expected this checkout’s SwiftPM build-products directory")
+verify_app_notices(root, app)
 with (app / "Contents/Info.plist").open("rb") as stream:
     info = plistlib.load(stream)
 if info.get("CFBundleIdentifier") != "app.rill.workbench":
@@ -24,6 +27,7 @@ with tempfile.TemporaryDirectory(prefix="rill-installed-smoke-") as temporary:
     relocated = Path(temporary) / "Relocated Rill.app"
     subprocess.run(["ditto", str(app), str(relocated)], check=True)
     subprocess.run(["codesign", "--verify", "--deep", "--strict", str(relocated)], check=True)
+    verify_app_notices(root, relocated)
     environment = os.environ.copy()
     for key in ["PACKAGE_RESOURCE_BUNDLE_PATH", "PACKAGE_RESOURCE_BUNDLE_URL"]:
         environment.pop(key, None)

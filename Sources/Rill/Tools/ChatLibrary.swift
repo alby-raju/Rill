@@ -12,7 +12,7 @@ final class ChatLibrary: ObservableObject {
     private var conversation = UUID()
     private var queue: Task<Void, Never>?
     private var reading = false
-    private var pending: (question: AgentConversation, provider: AgentPlanner.Provider)?
+    private var pending: (question: AgentConversation, provider: AgentPlanner.Provider?)?
     let temporary: Bool
     @Published private(set) var saving: Bool
     @Published private(set) var chats: [SavedChat] = []
@@ -39,7 +39,7 @@ final class ChatLibrary: ObservableObject {
         if !temporary { preferences.set(enabled, forKey: preference) }
     }
 
-    func begin(_ turn: AgentConversation, provider: AgentPlanner.Provider) {
+    func begin(_ turn: AgentConversation, provider: AgentPlanner.Provider?) {
         pending = saving ? (turn, provider) : nil
     }
 

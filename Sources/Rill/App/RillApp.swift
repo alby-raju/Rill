@@ -7,6 +7,7 @@ typealias ViewState<Value> = SwiftUI.State<Value>
 
 @main struct RillApp: App {
     @NSApplicationDelegateAdaptor(RillAppDelegate.self) private var delegate
+    @SwiftUI.Environment(\.openWindow) private var openWindow
     @StateObject private var discovery = ReleaseDiscovery()
     @ViewState private var showAccount = false
     @ViewState private var showSuggestion = false
@@ -74,7 +75,8 @@ typealias ViewState<Value> = SwiftUI.State<Value>
                     .keyboardShortcut(",", modifiers: .command)
                     .disabled(store.loading || store.closing)
             }
-            CommandGroup(after: .appInfo) {
+            CommandGroup(replacing: .appInfo) {
+                Button("About Rill") { openWindow(id: "about-rill") }
                 Button("Copy Rill version · " + RillUpdates.currentTag) {
                     MessageClipboard.copy(RillUpdates.currentTag + " (" + RillVersion.build + ")")
                 }
@@ -216,6 +218,16 @@ typealias ViewState<Value> = SwiftUI.State<Value>
                 }.disabled(store.settingsSection != nil)
             }
         }
+
+        Window("About Rill", id: "about-rill") {
+            RillAboutView().environment(\.colorScheme, colors.scheme)
+        }
+        .windowStyle(.hiddenTitleBar)
+        .windowResizability(.contentSize)
+        .defaultPosition(.center)
+        .defaultLaunchBehavior(.suppressed)
+        .restorationBehavior(.disabled)
+        .commandsRemoved()
     }
 }
 

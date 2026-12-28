@@ -158,7 +158,9 @@ struct AgentChatView: View {
                     } else {
                         conversation
                     }
-                    if !chat.busy && chat.plan == nil && chat.review == nil && chat.choice == nil {
+                    if !chat.busy && chat.plan == nil && chat.review == nil
+                        && chat.application == nil && chat.choice == nil
+                    {
                         composer
                             .disabled(chat.attaching)
                             .padding(.horizontal, inset)
@@ -182,7 +184,7 @@ struct AgentChatView: View {
                 RillPalette.chrome
                 if welcome && !browsing {
                     RadialGradient(
-                        colors: [RillPalette.info.opacity(0.09), .clear],
+                        colors: [RillPalette.accent.opacity(0.07), .clear],
                         center: UnitPoint(x: 0.5, y: 0.32), startRadius: 0, endRadius: 310)
                 }
             }
@@ -318,13 +320,30 @@ struct AgentChatView: View {
         .padding(.leading, inset).padding(.trailing, inset - 6).frame(height: 56)
     }
 
+    private var currentCollection: RequestCollection? {
+        guard store.selected == nil, chat.attachments.collection == nil,
+            chat.attachments.environment == nil,
+            let group = store.editor.collectionTab(store.selection, in: store.workspace),
+            store.workspace.requests.contains(where: { $0.collectionID == group.id })
+        else { return nil }
+        return group
+    }
+
     private var introduction: some View {
         VStack(spacing: 9) {
-            AgentWave().frame(height: expanded ? 132 : 94)
-            Text("What would you like to test?")
-                .font(.system(size: expanded ? 31 : 23, weight: .semibold, design: .rounded))
-            Text("Run a saved request by name or ask what it does.")
-                .font(.system(size: expanded ? 15 : 13)).foregroundStyle(.secondary)
+            ChatIllustration()
+                .frame(
+                    minHeight: 0, idealHeight: expanded ? 190 : 118,
+                    maxHeight: expanded ? 200 : 124)
+            Text("What would you like to do?")
+                .font(.system(size: expanded ? 32 : 23, weight: .bold, design: .rounded))
+                .accessibilityAddTraits(.isHeader)
+            Text(
+                currentCollection == nil
+                    ? "Run a collection, edit a request, or change a setting."
+                    : "Review this collection or ask about a request by name."
+            )
+            .font(.system(size: expanded ? 15 : 13)).foregroundStyle(.secondary)
         }
         .multilineTextAlignment(.center).padding(.horizontal, inset)
     }
@@ -333,6 +352,13 @@ struct AgentChatView: View {
         HStack(spacing: 10) {
             if chat.attachments.collection != nil {
                 suggestion("play", "Run collection", prompt: "Run this attached collection")
+            } else if let group = currentCollection {
+                Button("Test collection", systemImage: "checklist") {
+                    chat.reviewCollection(group.id, in: store)
+                }
+                .buttonStyle(RillButtonStyle(emphasis: .primary))
+                .help("Review every request in this collection before approving the run.")
+                .rillControlProbe("chat.collection")
             } else if store.selected != nil {
                 suggestion(
                     "text.alignleft", "Explain request", prompt: "Walk me through this request.")
@@ -424,8 +450,29 @@ struct AgentChatView: View {
                     if let run = chat.plan {
                         AgentReviewView(
                             run: run, configuration: chat.configuration,
-                            collection: chat.reviewedCollection, edit: chat.edit,
+                            collection: chat.reviewedCollection,
+                            hasEditablePrompt: chat.hasEditablePrompt,
+                            edit: chat.edit,
                             approve: { chat.approve(store) })
+                    }
+                    if let action = chat.application {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(verbatim: action.title).font(.headline)
+                            Text(verbatim: action.detail).font(.callout)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .textSelection(.enabled)
+                            HStack {
+                                Spacer()
+                                Button("Edit message", action: chat.edit).buttonStyle(
+                                    RillButtonStyle())
+                                Button(action.button) { chat.applyApplicationAction(store) }
+                                    .buttonStyle(RillButtonStyle(emphasis: .primary))
+                                    .rillControlProbe("chat.applyAction")
+                            }
+                        }
+                        .padding(16)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RillPalette.canvas, in: RoundedRectangle(cornerRadius: 14))
                     }
                     if let review = chat.review {
                         AgentEditReviewView(
@@ -492,7 +539,7 @@ struct AgentChatView: View {
 
     private var messageField: some View {
         TextField(
-            chat.pending == nil ? "Ask about an API or paste a URL…" : "Paste the server address…",
+            chat.pending == nil ? "Ask Rill or paste a URL…" : "Paste the server address…",
             text: $chat.prompt, axis: .vertical
         )
         .textFieldStyle(.plain).font(.system(size: expanded ? 16 : 14)).lineLimit(2...4)
@@ -531,7 +578,7 @@ struct AgentChatView: View {
                 Text("GET · " + origin).font(.caption).foregroundStyle(.secondary)
                     .lineLimit(1).truncationMode(.middle)
                     .help("The last URL in this chat. Mention the open request to switch back.")
-            } else if let focus = chat.focusedTarget(in: store), focus.group != nil,
+            } else if let focus = chat.focusedTarget(in: store), focus.isCollection,
                 chat.pending == nil
             {
                 Label(focus.title, systemImage: "folder")

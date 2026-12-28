@@ -3,9 +3,10 @@ import Foundation
 /// The model identifies the operation and quotes a name from the user's message.
 /// Identifiers, URLs, actual matches and approval are kept on the client.
 public struct AgentWorkspaceAction: Equatable, Sendable {
-    public enum Operation: String, Sendable { case run, load, explain, results }
+    public enum Operation: String, Sendable { case run, load, explain, results, edit }
     public enum Source: String, Sendable {
-        case unspecified, named, request, collection, current, previous, address, attachment
+        case unspecified, named, request, collection, allCollections, current, previous, address,
+            attachment
     }
 
     public let operation: Operation
@@ -13,10 +14,12 @@ public struct AgentWorkspaceAction: Equatable, Sendable {
     public let name: String
     public let collection: String
     public let intent: AgentIntent?
+    public let edit: AgentDraftEdit?
 
     init(_ object: JSONValue, user: String) throws {
-        guard let fields = object.object, fields.count == 5,
+        guard let fields = object.object,
             let operation = object["operation"]?.string.flatMap(Operation.init(rawValue:)),
+            fields.count == (operation == .edit ? 6 : 5),
             let source = object["source"]?.string.flatMap(Source.init(rawValue:)),
             let name = object["name"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines),
             let collection = object["collection"]?.string?.trimmingCharacters(
@@ -25,12 +28,22 @@ public struct AgentWorkspaceAction: Equatable, Sendable {
             collection.isEmpty || (!name.isEmpty && (source == .request || source == .named)),
             name.isEmpty || source == .named || source == .request || source == .collection
         else { throw AgentPlanner.Failure.response }
+        if operation == .edit {
+            guard [.request, .named, .current, .previous, .unspecified].contains(source),
+                let proposal = object["edit"]
+            else { throw AgentPlanner.Failure.response }
+            let change = try AgentDraftEdit(proposal)
+            try change.validateReference(in: user)
+            edit = change
+        } else {
+            edit = nil
+        }
         self.operation = operation
         self.source = source
         self.name = name
         self.collection = collection
         if operation == .run || operation == .load {
-            let quantities = Self.masked(user, name: name, collection: collection) ?? user
+            let quantities = Self.maskingTitles(in: user, first: name, second: collection) ?? user
             intent = try AgentPlanner.workspaceTraffic(
                 quantities, proposed: operation == .load ? .load : .run)
         } else {
@@ -40,14 +53,14 @@ public struct AgentWorkspaceAction: Equatable, Sendable {
 
     /// A suggestion copied from history, or a guessed parent, needs an explicit choice.
     public func hasGroundedName(in text: String) -> Bool {
-        Self.masked(text, name: name, collection: collection) != nil
+        Self.maskingTitles(in: text, first: name, second: collection) != nil
     }
 
     /// Match both titles against the same user turn. Reserve the longer span first so
     /// “Login” cannot be counted twice when it also occurs in “Login Services”.
-    private static func masked(_ text: String, name: String, collection: String) -> String? {
-        guard !name.isEmpty else { return nil }
-        let titles = [name, collection].filter { !$0.isEmpty }.sorted { $0.count > $1.count }
+    static func maskingTitles(in text: String, first: String, second: String) -> String? {
+        guard !first.isEmpty else { return nil }
+        let titles = [first, second].filter { !$0.isEmpty }.sorted { $0.count > $1.count }
         var result = text
         for title in titles {
             guard !title.contains("\0"), let span = titleSpan(title, in: result) else { return nil }

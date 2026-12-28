@@ -65,9 +65,9 @@
                 throw failure(stage)
             }
 
-            @MainActor func open() async throws -> WorkbenchStore {
+            @MainActor func open(at location: URL) async throws -> WorkbenchStore {
                 let store = WorkbenchStore(
-                    storageDirectory: directory, preferences: preferences, credentials: credentials)
+                    storageDirectory: location, preferences: preferences, credentials: credentials)
                 try await wait("open") { !store.loading }
                 guard store.canEdit, store.persistenceAvailable, store.error == nil,
                     !store.checkpointFailed
@@ -75,8 +75,69 @@
                 return store
             }
 
-            let store = try await open()
+            let demoDirectory = directory.appendingPathComponent("Demo", isDirectory: true)
+            try FileManager.default.createDirectory(
+                at: demoDirectory, withIntermediateDirectories: false)
+            let demo = try await open(at: demoDirectory)
+            defer { demo.closing = true }
+            guard demo.selection == nil, demo.canRunWelcomeDemo else { throw failure("Home") }
+            demo.runWelcomeDemo()
+            demo.cancel()
+            try await wait("cancel startup") { !demo.startingWelcomeDemo }
+            guard demo.workspace.requests.isEmpty, await demo.mockSessions.runningIDs().isEmpty
+            else { throw failure("sample cancellation") }
+            demo.runWelcomeDemo()
+            demo.runWelcomeDemo()
+            try await wait("sample run") { !demo.running }
+            guard var sample = demo.selected, demo.isWelcomeDemo, !demo.welcomeDemoNeedsRestart,
+                demo.response?.status == 200, demo.response?.checks.map(\.passed) == [true],
+                let project = demo.workspace.mockProjects?.first,
+                await demo.mockSessions.snapshot(project.id)?.requestCount == 1
+            else { throw failure("first check") }
+            sample.expectedStatus = "201"
+            demo.update(sample)
+            demo.closing = true
+            guard await demo.flushPendingChanges(), await demo.mockSessions.runningIDs().isEmpty
+            else { throw failure("sample save and stop") }
+            let resumed = try await open(at: demoDirectory)
+            defer { resumed.closing = true }
+            guard resumed.selected == sample, resumed.welcomeDemoNeedsRestart,
+                await resumed.mockSessions.runningIDs().isEmpty
+            else { throw failure("sample relaunch") }
+            var renamed = sample
+            renamed.name = "Renamed sample"
+            resumed.update(renamed)
+            resumed.send()
+            try await wait("stale address") { !resumed.running }
+            guard resumed.error == WelcomeDemo.Failure.editedSampleStopped.localizedDescription,
+                resumed.response == nil, resumed.selected == renamed
+            else { throw failure("stopped sample must preserve edits and reject stale address") }
+            resumed.error = nil
+            resumed.update(sample)
+            resumed.send()
+            try await wait("sample restart") { !resumed.running }
+            guard resumed.selected?.id == sample.id, resumed.workspace.requests.count == 1,
+                resumed.workspace.mockProjects == [project],
+                resumed.response?.checks.map(\.passed) == [false],
+                resumed.response?.checks.first?.title == "Expected 201, received 200",
+                await resumed.mockSessions.snapshot(project.id)?.requestCount == 1
+            else { throw failure("saved check") }
+            resumed.workspace.mockProjects = []
+            guard resumed.welcomeDemoNeedsRestart else { throw failure("deleted project") }
+            resumed.send()
+            try await wait("replace deleted sample") { !resumed.running }
+            guard resumed.workspace.requests.count == 1, resumed.selected?.id == sample.id,
+                resumed.workspace.mockProjects?.count == 1,
+                resumed.workspace.mockProjects?.first?.id != project.id,
+                resumed.response?.checks.map(\.passed) == [false],
+                await resumed.flushPendingChanges()
+            else { throw failure("recreated sample") }
+            resumed.closing = true
+            print("RILL_WELCOME_OK cancel start save quit relaunch restart recreate")
+
+            let store = try await open(at: directory)
             defer { store.closing = true }
+            store.newRequest()
             guard var first = store.selected else { throw failure("starter request") }
             first.method = .POST
             first.url = "https://example.invalid/orders"
@@ -174,7 +235,7 @@
             guard tabs.drafts.isEmpty, tabs.activeID == second.id else {
                 throw failure("final checkpoint")
             }
-            let reopened = try await open()
+            let reopened = try await open(at: directory)
             defer { reopened.closing = true }
             guard reopened.workspace.requests == [first, second], reopened.selected == second,
                 reopened.editor.openTabs == tabs.openTabs, !reopened.hasUnsavedChanges

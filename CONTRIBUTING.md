@@ -110,4 +110,8 @@ For a release, follow the [release guide](docs/RELEASE.md#stable-distribution-fo
 
 </details>
 
-Submit only work you have the right to share under the [MIT license](LICENSE). Retain attribution and compatible licenses for third-party material.
+### Contribution terms
+
+Submit only work you have authority to contribute, including any necessary employer permission. You keep ownership of your original contributions. By submitting them for inclusion, you grant the maintainers the rights in section 4 of the [Rill Source-Available License](LICENSE), including permission to modify them and ship Rill releases under those terms. Invited collaborators may share proposed changes for review in the official project.
+
+Identify third-party material and retain its license and attribution. Earlier MIT material stays under MIT. Check [the licensing boundary](docs/DEPENDENCIES.md) before submitting.

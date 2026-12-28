@@ -72,6 +72,21 @@ browser and the macOS Workspace menu. Keep request commands with the request edi
 menu, file-format interchange in File, and tool-specific actions with the section or result they affect.
 Keep destructive collection-wide actions in a separate footer or menu group.
 
+### Ask Rill
+
+`AgentApplication` builds the model's action catalog from the workspace tool groups, settings
+sections and explicit Workbench operations. Each operation declares the arguments it needs.
+`AgentConversation` supplies the selected model with a bounded workspace summary, recent
+turns and the current context. The model chooses an operation and identifies its scope.
+The active tab is one possible reference. Named items can be closed.
+
+`AgentChat` resolves references on the Mac and separates files, pasted URLs, saved requests,
+single collections and all saved collections. RillCore builds the run plan. Keep choices,
+destination checks, local inventory results, revision checks and approval in the client.
+Each application proposal either presents a local summary, previews one change or opens
+a native tool. Register new actions with a typed argument shape, a local validation and
+review path, and tests for stale proposals. The provider cannot apply a proposal.
+
 ### Control sizing
 
 Rill's shared SwiftUI controls use points. Choose a size by where the control appears.

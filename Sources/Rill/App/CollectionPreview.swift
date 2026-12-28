@@ -81,6 +81,18 @@
             _ row: NSView, secondary: Bool = false, count: Int = 1,
             modifiers: NSEvent.ModifierFlags = [], in window: NSWindow
         ) async throws {
+            // Closing a sheet or contextual menu can leave the synthetic window inactive.
+            // Its first click would then activate the window instead of selecting the row.
+            if !secondary && !window.isKeyWindow {
+                if NSApp.activationPolicy() == .prohibited { NSApp.setActivationPolicy(.regular) }
+                window.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: true)
+                for _ in 0..<20 where !window.isKeyWindow {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                guard window.isKeyWindow else { throw fail("sidebar window did not regain focus") }
+                try await Task.sleep(for: .milliseconds(150))
+            }
             let point = row.convert(NSPoint(x: row.bounds.maxX - 36, y: row.bounds.midY), to: nil)
             let events: [NSEvent.EventType] =
                 secondary ? [.rightMouseDown, .rightMouseUp] : [.leftMouseDown, .leftMouseUp]

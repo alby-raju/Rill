@@ -52,6 +52,7 @@ jobs:
           git ls-files -z -- 'Sources/*.swift' 'Tests/*.swift' | xargs -0 swiftc -frontend -parse
           swiftc -frontend -parse Package.swift
           swiftc -frontend -parse scripts/make-icon.swift
+          swiftc -frontend -parse scripts/swift-security.swift
       - run: python3 scripts/check-docs.py
       - run: python3 -m unittest discover -s scripts/tests -v
       - name: Check Python automation formatting

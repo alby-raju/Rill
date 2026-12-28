@@ -58,7 +58,14 @@ states = [
     ("delete-long", "light", 1050),
     ("edit-collection", "dark", 1050),
     ("workspace-library", "dark", 1050),
+    ("library-actions", "light", 1050),
+    ("library-actions", "dark", 1440),
     ("collection-overview", "light", 1050),
+    ("collection-home", "light", 1050),
+    ("collection-chat", "dark", 1050),
+    ("collection-review", "light", 1440),
+    ("collection-actions-ai", "dark", 1440),
+    ("collection-empty", "dark", 1050),
     ("find-request", "light", 1050),
     ("command-import", "dark", 1050),
     ("command-export", "light", 1050),
@@ -93,7 +100,12 @@ states = [
     ("move-request", "light", 1440),
     ("close-drafts", "dark", 1050),
     ("close-drafts", "light", 1440),
+    ("welcome-returning", "light", 1050),
     ("welcome-returning", "dark", 1440),
+    ("welcome-demo", "light", 1050),
+    ("welcome-failure", "dark", 1440),
+    ("about", "light", 1050),
+    ("about", "dark", 1050),
     ("empty", "dark", 1440),
     ("empty", "light", 1050),
     ("blank", "light", 1050),
@@ -147,6 +159,13 @@ for state, theme, width in states:
         else f"{state}-{theme}"
     )
     target = destination / (name + ".png")
+    compact = state.startswith("selector-") or (
+        width == 1050 and (
+            state.startswith("welcome-") or state in (
+                "library-actions", "workspace-library", "collection-home", "collection-chat", "collection-empty"
+            )
+        )
+    )
     subprocess.run(
         [
             executable,
@@ -157,13 +176,14 @@ for state, theme, width in states:
             "--ui-width",
             str(width),
             "--ui-height",
-            "700" if state.startswith("selector-") else "750" if mode == "--services" else "920",
+            "700" if compact else "750" if mode == "--services" else "920",
             *(["--ui-layout", "horizontal"] if state == "form" else []),
             *(["--ui-layout", "vertical"] if state in ("control-clicks","auth-collection") else []),
             *(["--ui-layout", "horizontal" if width == 1050 else "vertical"] if state in ("checks-preview", "rail-actions") else []),
             *(
                 ["--ui-window-preview", "yes"]
                 if mode in ("--screenshots", "--services")
+                or state in ("collection-chat", "collection-review", "collection-actions-ai")
                 or state.startswith(("agent-", "settings-", "close-drafts", "delete-", "save-"))
                 else []
             ),

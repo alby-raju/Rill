@@ -34,7 +34,10 @@ import PackageDescription
                 ]),
             .executableTarget(
                 name: "Rill", dependencies: ["RillCore"],
-                resources: [.copy("Resources/Help.json"), .copy("Resources/Rill.icns")],
+                resources: [
+                    .copy("Resources/Help.json"), .copy("Resources/Rill.icns"),
+                    .copy("../../LICENSE"), .copy("../../THIRD_PARTY_NOTICES.txt"),
+                ],
                 linkerSettings: [
                     .unsafeFlags([
                         "-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks",

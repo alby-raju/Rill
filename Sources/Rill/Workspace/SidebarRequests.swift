@@ -64,19 +64,33 @@ extension WorkbenchStore {
     }
 }
 
-/// Preserve native List keyboard, range selection and context menus while
-/// drawing the selected background with the workbench's own colors.
-struct SidebarSelection: View {
+/// Leave range selection, drag and keyboard events with the native List.
+/// Hover is local to each row and never changes the workbench selection.
+struct SidebarSelection: ViewModifier {
     let selected: Bool
-    var body: some View {
-        ZStack {
-            SidebarTableAppearance()
-            if selected {
-                RoundedRectangle(cornerRadius: 8)
-                    .fill(RillPalette.accent.opacity(0.12))
+    var editing = false
+    var targeted = false
+    @ViewState private var hovered = false
+    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
+
+    private var fill: Color {
+        if editing { return .clear }
+        if targeted { return RillPalette.accent.opacity(0.20) }
+        if selected { return RillPalette.info.opacity(contrast == .increased ? 0.30 : 0.18) }
+        return hovered ? Color.primary.opacity(0.05) : .clear
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .onHover { hovered = $0 }
+            .background {
+                SidebarTableAppearance()
+                    .background(fill, in: RoundedRectangle(cornerRadius: 7, style: .continuous))
                     .padding(.horizontal, -6)
+                    .allowsHitTesting(false)
+                    .animation(RillMotion.transition(reduceMotion), value: hovered)
             }
-        }.allowsHitTesting(false)
     }
 }
 

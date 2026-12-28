@@ -1,6 +1,10 @@
 # Dependencies and licensing
 
-Rill's original code is MIT licensed. Third-party libraries, vendored components, compiler resources and runtime compatibility libraries retain their own terms. The authoritative collected texts are [THIRD_PARTY_NOTICES.txt](../THIRD_PARTY_NOTICES.txt), generated from clean checkouts at the exact revisions in [Package.resolved](../Package.resolved). The app bundles both its own LICENSE and third-party notices.
+The [Rill Source-Available License 1.0](../LICENSE) applies to new first-party material starting with the first revision that includes it after [cc7d536](https://github.com/alby-raju/Rill/commit/cc7d536003906d3d6f2791dbcd1215cdb3e8413f). The [MIT terms at that revision](https://github.com/alby-raju/Rill/blob/cc7d536003906d3d6f2791dbcd1215cdb3e8413f/LICENSE) remain in the license file and still cover the original MIT material, including [Rill 1.0.0](https://github.com/alby-raju/Rill/releases/tag/v1.0.0). Check the license shipped with a copy, since development builds can share a version number with a release.
+
+You can use Rill for commercial work and make private changes. You can share unchanged official packages with their notices. Label builds from unmodified source as unofficial and include the revision and notices. For permission to distribute modified or rebranded versions containing new Rill material, [contact the maintainers](https://github.com/alby-raju/Rill/discussions). Public forks retain the rights granted by [GitHub's terms](https://docs.github.com/en/site-policy/github-terms/github-terms-of-service#5-license-grant-to-other-users). See [contribution terms](../CONTRIBUTING.md#contribution-terms) for invited changes.
+
+Third-party libraries, vendored components, compiler resources and runtime compatibility libraries retain their own terms. The authoritative collected texts are [THIRD_PARTY_NOTICES.txt](../THIRD_PARTY_NOTICES.txt), generated from clean checkouts at the exact revisions in [Package.resolved](../Package.resolved). The app bundles both its own LICENSE and third-party notices.
 
 ## System libraries
 
@@ -19,6 +23,18 @@ On macOS 15 and newer the terminal sender links the system libcurl and zlib thro
 | [Swift Log](https://github.com/apple/swift-log) | 1.18.0 | Logging interface; Apache-2.0 |
 
 SwiftPM resolves 26 pinned packages. Not every transitive source component is linked into every artifact. Kafka uses the stable 1.0 API and is isolated behind an adapter. No office/reference runtime or Java bundle is shipped. MQTT/AMQP use first-party bounded codecs and Apple's Network framework; HTTP and native UI use Apple platform APIs.
+
+## Security tools
+
+The [security checks](TESTING.md#security-scans) run separately from Rill. None of these tools, their runtimes or the test cases for security rules ship with the app or CLI.
+
+| Tool | Use and license |
+| --- | --- |
+| [Opengrep 2.2.0](https://github.com/opengrep/opengrep/releases/tag/v2.2.0) | [LGPL 2.1](https://github.com/opengrep/opengrep/blob/v2.2.0/LICENSE). The [runner](../scripts/security-scan.py) pins the SHA-256 digest for each supported release binary. It uses [Rill’s own rules](../scripts/security-rules) and local files. It never requests an external rule registry. |
+| [SwiftSyntax](https://github.com/swiftlang/swift-syntax) | [Apache 2.0 with Swift runtime library exception](https://github.com/swiftlang/swift-syntax/blob/main/LICENSE.txt). The active Swift toolchain supplies SwiftParser, SwiftParserDiagnostics and SwiftSyntax. Missing modules, parser errors and incomplete source round trips fail the check. |
+| [Ruff](https://github.com/astral-sh/ruff) | [MIT](https://github.com/astral-sh/ruff/blob/main/LICENSE). The Python job uses the existing [development pin](../requirements-dev.txt) for its security rules. The OSV audit covers that pin. |
+
+Before changing the Opengrep version, review upstream security advisories, the binary license and release digests for each supported platform. Test the local controls and the full inventory on macOS and Linux. The OSV package audit does not cover standalone scanner binaries or the compiler toolchain. Keep each check required when replacing a scanner. Verify the replacement on the proposed revision before switching the branch rule and keep both language checks in the release validator.
 
 ## Parser and transport review boundaries
 

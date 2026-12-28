@@ -20,7 +20,8 @@ def load(name):
     path = Path(__file__).resolve().parents[1] / (name + ".py")
     spec = importlib.util.spec_from_file_location(name, path)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    with patch.object(sys, "path", [str(path.parent), *sys.path]):
+        spec.loader.exec_module(module)
     return module
 
 
@@ -111,13 +112,23 @@ class StableReleaseTests(unittest.TestCase):
         valid = [{"sha": SHA}, {"enabled": True}]
         checks = {
             "check_runs": [
-                {"name": name, "conclusion": "success", "app": {"slug": "github-actions"}}
-                for name in (
-                    "PR validation",
-                    "Release compatibility",
-                    "Dependency vulnerability scan",
-                    "CodeQL / swift",
-                    "CodeQL / python",
+                {
+                    "id": index,
+                    "name": name,
+                    "head_sha": SHA,
+                    "status": "completed",
+                    "conclusion": "success",
+                    "app": {"id": 15368, "slug": "github-actions"},
+                }
+                for index, name in enumerate(
+                    (
+                        "PR validation",
+                        "Release compatibility",
+                        "Dependency vulnerability scan",
+                        "Security scan / swift",
+                        "Security scan / python",
+                    ),
+                    start=1,
                 )
             ]
         }
@@ -286,6 +297,8 @@ class StableReleaseTests(unittest.TestCase):
             binary = app / "Contents" / file
             binary.parent.mkdir(parents=True)
             binary.write_text("arm64")
+        for name in ("LICENSE", "THIRD_PARTY_NOTICES.txt"):
+            (app / "Contents/Resources" / name).write_bytes((release.ROOT / name).read_bytes())
         native = app / "Contents/Helpers/rill"
 
         def complete(command, **kwargs):
@@ -305,7 +318,11 @@ class StableReleaseTests(unittest.TestCase):
                             package.write(file, file.relative_to(folder.parent))
             elif args[:2] == ("/usr/bin/ditto", "-x"):
                 with zipfile.ZipFile(args[-2]) as package:
-                    package.extractall(args[-1])
+                    target = Path(args[-1]).resolve()
+                    for member in package.infolist():
+                        if not (target / member.filename).resolve().is_relative_to(target):
+                            raise ValueError("Unexpected archive member")
+                        package.extract(member, target)
             elif "scripts/verify-cli-team.py" in args:
                 self.assertEqual(args[-1].read_text(), "arm64")
             else:

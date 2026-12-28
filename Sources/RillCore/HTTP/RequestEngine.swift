@@ -561,7 +561,7 @@ public enum RequestEngine {
         let pooled: URLSession?
         if let url = request.url, url.scheme == "http", url.user == nil, url.password == nil,
             draft.method == .GET || draft.method == .HEAD, fileTLS == nil, tlsProfile == nil,
-            transport.proxy == nil, transport.stream == nil,
+            transport.proxy == nil, transport.stream == nil, !transport.directLoopback,
             cookieJar == nil, request.value(forHTTPHeaderField: "Authorization") == nil,
             request.value(forHTTPHeaderField: "Proxy-Authorization") == nil,
             request.value(forHTTPHeaderField: "Cookie") == nil
@@ -576,6 +576,11 @@ public enum RequestEngine {
         } else {
             let configuration = HTTPClientConfiguration.make()
             cookieJar?.configure(configuration)
+            if transport.directLoopback {
+                guard request.url?.host == "127.0.0.1", !followRedirects, transport.proxy == nil
+                else { throw RillError.invalidURL }
+                configuration.connectionProxyDictionary = [:]
+            }
             if let proxy = transport.proxy { configuration.proxyConfigurations = [proxy] }
             session = URLSession(
                 configuration: configuration, delegate: delegate, delegateQueue: nil)
@@ -668,10 +673,13 @@ public enum RequestEngine {
     ) -> Exchange {
         var checks: [CheckResult] = []
         if !draft.expectedStatus.isEmpty {
+            let matches = Int(draft.expectedStatus) == http.statusCode
             checks.append(
                 CheckResult(
-                    title: "Status equals \(draft.expectedStatus)",
-                    passed: Int(draft.expectedStatus) == http.statusCode))
+                    title: matches
+                        ? "Status equals \(draft.expectedStatus)"
+                        : "Expected \(draft.expectedStatus), received \(http.statusCode)",
+                    passed: matches))
         }
         if !draft.bodyContains.isEmpty {
             checks.append(

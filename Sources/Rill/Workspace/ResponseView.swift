@@ -100,6 +100,10 @@ struct ResponseView: View {
                                 exchange.url + "\n"
                                     + (exchange.preparedRequest?.maskedMessage ?? ""), exchange)
                             requestDetails(exchange)
+                        } else if workbench, store.isWelcomeDemo,
+                            exchange.requestID == store.selection
+                        {
+                            sampleChecks(exchange)
                         } else if exchange.checks.isEmpty {
                             RillScrollView {
                                 RillToolEmpty(
@@ -134,6 +138,11 @@ struct ResponseView: View {
                 }
             }
         }
+        .onChange(of: exchange?.id, initial: true) {
+            if workbench, store.isWelcomeDemo, let exchange, exchange.requestID == store.selection {
+                section = "Checks"
+            }
+        }
         #if DEBUG
             .onAppear {
                 guard workbench, let exchange, exchange.id == store.sampleResponseID else { return }
@@ -146,6 +155,55 @@ struct ResponseView: View {
             .onReceive(RillPreview.responseSections) { section = $0 }
             .onReceive(RillPreview.responseFormatting) { pretty = $0 }
         #endif
+    }
+
+    private func sampleHint(for exchange: Exchange) -> String {
+        guard let result = exchange.checks.first else {
+            return "You can check this reply automatically. Choose Use 200, then Send."
+        }
+        return result.passed
+            ? "HTTP 200 means OK. It matches your expected status. Try 201, then choose Send to see a failed check."
+            : "The API still works. Only the expected status changed. Choose Use 200, then Send to make the check pass."
+    }
+
+    private func sampleChecks(_ exchange: Exchange) -> some View {
+        let result = exchange.checks.first
+        let passed = result?.passed == true
+        let next = passed ? "201" : "200"
+        return RillScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                if let result {
+                    Label(
+                        result.title,
+                        systemImage: passed ? "checkmark.circle.fill" : "xmark.circle.fill"
+                    )
+                    .font(.headline)
+                    .foregroundStyle(passed ? RillPalette.accent : RillPalette.destructive)
+                }
+                Text(sampleHint(for: exchange))
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: RillSpacing.controls) {
+                    Button(passed ? "Try 201" : "Use 200") {
+                        guard var request = store.selected, store.isWelcomeDemo,
+                            request.id == exchange.requestID, store.response?.id == exchange.id
+                        else { return }
+                        request.expectedStatus = next
+                        store.update(request)
+                    }
+                    .help("Set Expected status to \(next) without sending the request.")
+                    .accessibilityHint(
+                        "Changes the expected status to \(next). Choose Send to run the check."
+                    )
+                    .rillControlProbe("sample.change")
+                    Button("View reply") { section = "Body" }
+                    Button("Local Mocks") { store.showMocks = true }
+                        .help("Inspect the sample API or stop it.")
+                }
+                .buttonStyle(RillButtonStyle(size: .compact))
+            }
+            .padding(RillSpacing.section)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
     }
 
     private func header(compact: Bool, narrow: Bool) -> some View {

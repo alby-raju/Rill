@@ -1,16 +1,42 @@
-# Ask Rill about an API
+# Ask Rill
 
 Choose **Ask Rill** on the home screen or request toolbar, or press **⇧⌘J**. You can also find it in the Library or under **Workspace tools → Sessions and testing**.
+
+In the Library, **Ask Rill** opens your chat. **What can you do?** and **Plan a load test** fill in a suggested message when the draft is empty. You can edit it before sending. Opening either suggestion keeps an existing draft and leaves your requests untouched.
 
 The chat floats over Workbench. Use **Expand** for more room and **Collapse** to return to the compact panel. **Close** hides the chat. **New chat** clears the active conversation and attachments. Saved conversations remain in [Chat history](#find-a-previous-answer).
 
 [Apple Intelligence](#use-apple-intelligence) is the default. It runs on a compatible Mac with macOS 26 or later. If it’s unavailable, Rill explains what to check. Only you can [connect IBM Bob](#connect-ibm-bob).
 
-Ask about HTTP APIs, testing or using Rill. Press **Return** or **⌘Return** to send a message. Keep secrets out of chat.
+Ask about your workspace, settings, HTTP APIs or testing. Press **Return** or **⌘Return** to send a message. Keep secrets out of chat.
 
 Start with “What can you do?” You can ask a question before opening a request or choosing a server. The assistant can ask for clarification, explain an API concept or suggest a next step. Rill asks you to review each draft change and each API run separately.
 
-![Ask Rill with a welcome wave and a message box for questions and JSON attachments](images/agent-chat.png)
+![Ask Rill with a paper plane above the message box for questions and JSON attachments](images/agent-chat.png)
+
+## Work across Rill
+
+Start from Home with every tab closed. Use the names in your current workspace. The selected model interprets your message and proposes one action at a time. Rill looks up the items on your Mac and shows you what it found.
+
+| Try asking | What happens |
+| --- | --- |
+| “List my collections” | See a local summary. Use a collection name to ask about its requests. |
+| “Create a collection called Receipts” | Review the new name before saving it. |
+| “Switch to the Staging environment” | Confirm the environment before using it for other requests. |
+| “Move List orders to Receipts” | Check the request and destination collection. Transfers that affect inherited authentication require Workbench. |
+| “Switch to dark mode” | Review the appearance change. You can also ask about editor size, wrapping and pane layout. |
+| “Take me to Local Mocks” | Choose **Open** to continue in the native tool. |
+
+**Apply change** saves the displayed change. **Open** takes you to a tool where you complete the task. Check the card before continuing. **Edit message** returns to your wording without applying the proposal. For a task with several steps, review each change and ask for the next step separately.
+
+### What you can change in chat
+
+- **Library** — Create or rename a collection. Create a GET request with an optional URL, rename a request, duplicate it or move it to another collection. Use exact titles for these changes.
+- **Request setup** — Change the method, replace a text or JSON body, edit a supported header, set a timeout in seconds or set an expected status code. You can assign an existing authentication or TLS profile to an eligible HTTPS request.
+- **Environments and mocks** — Create a local environment, rename one, select it or clear the selection. You can also create a mock project. Starting a listener and editing routes happen in Local Mocks.
+- **Preferences** — Change appearance, pane layout, editor font size, line wrapping or same-origin redirects.
+
+For tasks such as importing a file, configuring certificates, editing credentials, connecting to a message broker or restoring a backup, ask Rill to open the relevant tool. You choose the files, credentials and final settings there.
 
 ## Find a previous answer
 
@@ -29,7 +55,7 @@ Try “Explain Admin Summary” from Home, or open a request and ask “What doe
 
 Rill creates this overview on your Mac. It hides query values and replaces unfamiliar path segments with an ellipsis. The overview stays in the live chat. Apple Intelligence can use a general hint about the likely purpose and the resolved request’s settings to explain it and answer follow-up questions. For a collection, it sees summaries of up to six steps. Rill keeps this hint out of requests to IBM Bob. For follow-up questions like “Which status codes should I test?”, the model can use the method, authentication type, payload format and a summary of recent results.
 
-Ask for one change at a time. Here are examples for an unsent draft.
+Name a saved request even if its tab is closed, or refer to the open request. Ask for one change at a time.
 
 | Your message | What to review |
 | --- | --- |
@@ -38,10 +64,12 @@ Ask for one change at a time. Here are examples for an unsent draft.
 | “Remove the body.” | Removal of the entire text or JSON payload. |
 | “Set Accept to application/json.” | The header name and new value. |
 | “Remove the Accept header.” | The header to remove. |
+| “Change List orders to POST.” | The saved request, its collection and the new method. |
+| “Use the Sandbox TLS profile for List orders.” | The saved profile and destination for an HTTPS request. Omit the profile name to choose one locally. |
 
-Review the proposed edit. Choose **Apply change** to update the open request or **Cancel** to leave it unchanged. Workbench saves an applied change [automatically on this Mac](WORKBENCH-TOOLS.md#automatic-saving). To send the updated request, ask for a run and review the separate plan. If the request changes during review, ask again on the intended request.
+Review the proposed edit. Choose **Apply change** to update the named request or **Cancel** to leave it unchanged. Workbench saves an applied change [automatically on this Mac](WORKBENCH-TOOLS.md#automatic-saving). To send the updated request, ask for a run and review the separate plan. If the request changes during review, ask again on the intended request.
 
-You can add or replace up to 16 KiB of JSON or plain text. To preserve fields from an existing payload, edit them in Workbench. Use Workbench for templates, structured forms, uploads, authentication and masked headers. The assistant cannot delete saved requests or collections.
+You can add or replace up to 16 KiB of JSON or plain text. To preserve fields from an existing payload, edit them in Workbench. You can assign an existing authentication profile to an eligible HTTPS request. Use Workbench for templates, structured forms, uploads, credentials, masked headers and sending requests that require a client certificate. The assistant cannot delete saved requests or collections.
 
 Supported header edits include `Accept`, `Accept-Language`, `Cache-Control`, `Content-Language`, `Content-Type`, `If-Match`, `If-Modified-Since`, `If-None-Match`, `If-Unmodified-Since`, `Prefer`, `User-Agent`, `X-Correlation-ID` and `X-Request-ID`. Rill rejects edits to duplicate, disabled or protected fields.
 
@@ -59,7 +87,15 @@ Follow up with “Load test this” for a GET or HEAD request. Say “Run my cur
 
 ## Run a saved collection
 
-Try “Execute Checkout” or “Run the Checkout collection”. A collection saved in your workspace needs no JSON attachment. To see what it contains first, ask “Explain Checkout”. The overview covers up to ten requests.
+Open the collection and choose **Test collection with Ask Rill**. You can also choose **Test collection** in a new chat while the collection is open. Both shortcuts prepare a review on your Mac without contacting an AI provider. The review includes every request in this collection once, even when the filter hides some rows.
+
+Choose **Cancel** to leave the review or **Approve & Run** to send the requests. If you change the collection before approving, start a fresh review. If you see **Resume Ask Rill**, your current draft, attachments or review are waiting for you in chat.
+
+You can also ask by name from any tab. Try “Execute Checkout” or “Run the Checkout collection”. A collection saved in your workspace needs no JSON attachment. To see what it contains first, ask “Explain Checkout”. The overview covers up to ten requests.
+
+“Run the collection” uses the open collection, the parent of the current request or the only saved collection. If several collections could fit, choose a collection in chat. A collection lookup never falls back to a similarly named request.
+
+“Run all collections” prepares one review across the current workspace, in collection order. It includes the requests filed in those collections and skips **Unfiled**. The 500-request limit applies to the combined run. Review every destination before approving.
 
 Review the collection name, active environment and total number of requests. Check each step’s method, name and destination. Rill uses the current drafts and each request’s own server, so one collection can contact several servers. If a URL is missing or cannot be resolved, check that request and its environment in Workbench.
 
@@ -142,8 +178,8 @@ Only load test servers you have permission to use. Review the destination and to
 
 ## Privacy and limits
 
-- **Chat context.** The selected model receives your message with the explicit HTTP address removed and a short history of recent messages, AI replies and action summaries. Rill can include the number of saved requests and collections, the kind of item used last and whether a collection is attached. For the open request and a request discussed earlier, Rill can include the method, authentication type, body format and counts of headers, parameters and assertions. It can also include expected and observed status codes, check totals and latency. Apple Intelligence can receive hints about the likely purpose and whether a name in your message refers to a saved request or collection.
-- **Private data.** Workspace lookup and the picker stay on this Mac. Rill does not include the workspace list, internal IDs, raw request URLs, field values, credentials, environment data, files or response bodies in its summaries. Names and other details you type into chat can reach your selected provider. Use synthetic examples. Verify AI explanations against the actual request and results in Rill.
+- **Chat context.** The selected model receives your message with the explicit HTTP address removed and a short history of recent messages, AI replies and action summaries. Rill can include its available tools, counts of saved items, the kind of item used last, whether a collection is attached, and settings such as layout, redirect handling and whether an environment is selected. For the open request and a request discussed earlier, Rill can include the method, authentication type, body format and counts of headers, parameters and assertions. It can also include expected and observed status codes, check totals and latency. Apple Intelligence can receive hints about the likely purpose and which saved items match names in your message.
+- **Private data.** Workspace lookup and the picker stay on this Mac. Rill does not include the workspace list, internal IDs, raw request URLs, field values, credentials, environment values, files or response bodies in its summaries. Names and other details you type into chat can reach your selected provider. Use synthetic examples. Verify AI explanations against the actual request and results in Rill.
 - **Bob Shell.** Each turn runs in a temporary directory with [tool groups](https://bob.ibm.com/docs/shell/core-concepts/tools), MCP and subagents disabled. Rill checks for global [lifecycle hooks](https://bob.ibm.com/docs/shell/configuration/lifecycle-hooks). Bob Shell can keep [task history and logs](https://bob.ibm.com/docs/shell/configuration/configuring) independently. Deleting local chat history has no effect on Bob’s records.
 - **Execution.** Rill validates proposed actions locally. A provider cannot select a file, supply a server address or approve a run. Attached collections use one server. [Saved collections](#run-a-saved-collection) can use several. Review each destination before approving. A server can receive credentials already loaded in Workbench and literal values from requests or collections. This also applies when you change servers. Ask Rill does not look up additional Keychain or shell secrets to run a test.
 - Load tests accept GET and HEAD only. The maximum is 500 total requests, 10 at once and 30 seconds per request. JSON files are limited to 8 MiB and optional environment files to 4 MiB. Redirects are off. Requests run independently.

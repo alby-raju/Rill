@@ -1,0 +1,321 @@
+#if DEBUG
+    import RillCore
+    import SwiftUI
+
+    extension RillPreview {
+        static func addSavedRequests(to store: WorkbenchStore) {
+            let collection = RequestCollection(name: "Store API")
+            store.workspace.collections = [collection]
+            store.workspace.requests = ["customers", "orders"].map { resource in
+                var request = RequestDraft(collectionID: collection.id)
+                request.name = "List " + resource
+                request.url = "https://api.example.test/v1/" + resource
+                return request
+            }
+            store.selection = nil
+            store.editor = EditorSessionState()
+        }
+
+        static func openSampleLibrary(in store: WorkbenchStore) {
+            addSavedRequests(to: store)
+            var request = RequestDraft()
+            request.name = "Service health"
+            request.url = "https://api.example.test/health"
+            store.workspace.requests.append(request)
+            store.openSpaceTab()
+        }
+
+        static func openSampleCollection(
+            in store: WorkbenchStore, empty: Bool = false, duplicate: Bool = false
+        ) {
+            openSampleLibrary(in: store)
+            guard let group = store.workspace.collections.first else { return }
+            if empty { store.workspace.requests.removeAll { $0.collectionID == group.id } }
+            if duplicate {
+                // Legacy documents can share identifiers across types and repeat names.
+                let other = RequestCollection(name: group.name)
+                store.workspace.collections.append(other)
+                store.workspace.requests[2].id = group.id
+                store.workspace.requests[2].collectionID = other.id
+                store.selection = group.id
+                store.agentChat.reviewCollection(group.id, in: store)
+                precondition(!store.agentChatVisible)
+            }
+            store.openCollectionTab(group.id)
+        }
+
+        static func connectCollectionFixture(
+            _ store: WorkbenchStore, server: MockServer, payments: Bool = false
+        )
+            async throws
+        {
+            let saved = store.workspace.requests
+            let paths = ["v1/customers", "v1/orders", "health"] + (payments ? ["v1/invoice"] : [])
+            let routes = paths.map { path in
+                var route = MockRoute()
+                route.path = "/" + path
+                route.body = #"{"ok":true}"#
+                return route
+            }
+            let base = try await server.start(routes: routes)
+            guard saved.count == paths.count, store.workspace.requests == saved else {
+                await server.stop()
+                throw fail("sample workspace changed")
+            }
+            var requests = saved
+            for (index, path) in paths.enumerated() {
+                requests[index].url = base.appendingPathComponent(path).absoluteString
+                requests[index].expectedStatus = "200"
+            }
+            store.workspace.requests = requests
+        }
+
+        static func verifyCollection(in window: NSWindow, store: WorkbenchStore, reviewOnly: Bool)
+            async throws
+        {
+            if NSApp.activationPolicy() == .prohibited { NSApp.setActivationPolicy(.regular) }
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            try await Task.sleep(for: .milliseconds(300))
+            guard let group = store.workspace.collections.first,
+                store.editor.collectionTab(store.selection, in: store.workspace)?.id == group.id
+            else { throw fail("expected sample collection tab") }
+            let chat = store.agentChat
+            let ids = store.workspace.requests.filter { $0.collectionID == group.id }.map(\.id)
+            let server = MockServer()
+            defer { Task { await server.stop() } }
+            if !reviewOnly {
+                try await connectCollectionFixture(store, server: server)
+                guard let filter = find("collection.filter", in: window.contentView) else {
+                    throw fail("collection filter missing")
+                }
+                let point = NSPoint(x: filter.bounds.midX, y: filter.bounds.midY)
+                try await selectorClick(at: filter.convert(point, to: nil), in: window)
+                try await Task.sleep(for: .milliseconds(230))
+                guard let field = window.firstResponder as? NSTextView else {
+                    throw fail("filter focus")
+                }
+                field.insertText("customers", replacementRange: field.selectedRange())
+                try await Task.sleep(for: .milliseconds(250))
+                guard ids.count == 2, store.selection != group.id else {
+                    throw fail("legacy alias")
+                }
+                let shown = ids.filter {
+                    find("collection.item." + $0.uuidString, in: window.contentView) != nil
+                }
+                guard shown == [ids[0]] else { throw fail("filter showed \(shown.count) requests") }
+                chat.prompt = "Keep this draft"
+                try await click("collection.test", in: window)
+                guard store.agentChatVisible, chat.prompt == "Keep this draft", !chat.locked,
+                    chat.messages.isEmpty
+                else { throw fail("preserve chat draft") }
+                store.closeAgentChat()
+                chat.prompt = ""
+                try await Task.sleep(for: .milliseconds(300))
+            }
+
+            func checkReview(_ name: String) async throws {
+                try await click(name, in: window)
+                try await settleChat(chat)
+                guard store.agentChatVisible, chat.plan?.total == 2,
+                    chat.reviewedCollection?.group?.id == group.id,
+                    chat.reviewedCollection?.requests.map(\.id) == ids,
+                    await server.requestCount() == 0
+                else { throw fail("expected both collection members and no traffic from " + name) }
+            }
+            try await checkReview("collection.test")
+            if reviewOnly {
+                print("RILL_COLLECTION_REVIEW_OK members=2")
+                return
+            }
+            store.workspace.requests[1].name = "Changed after review"
+            chat.approve(store)
+            try await settleChat(chat)
+            guard chat.plan == nil, chat.messages.last?.error == true,
+                await server.requestCount() == 0
+            else { throw fail("stale review sent a request") }
+            chat.reset()
+            try await Task.sleep(for: .milliseconds(300))
+            try await checkReview("chat.collection")
+            try await click("chat.cancelRun", in: window)
+            guard chat.canReviewCollection, chat.messages.isEmpty else {
+                throw fail("cancel review")
+            }
+            try await checkReview("chat.collection")
+            try await click("chat.approve", in: window)
+            try await settleChat(chat)
+            guard chat.messages.last?.receipt?.passed == 2, await server.requestCount() == 2
+            else { throw fail("expected exactly two approved local requests") }
+            chat.library.open()
+            await chat.library.flush()
+            guard let turn = chat.library.chats.first?.turns.first,
+                turn.provider == "Rill on this Mac",
+                !turn.answer.contains("127.0.0.1"), !turn.answer.contains(group.name)
+            else { throw fail("local collection receipt history") }
+            chat.library.close()
+            print("RILL_COLLECTION_ACTIONS_OK filter alias draft stale cancel approved=2 history")
+        }
+
+        static func verifyLibrary(in window: NSWindow, store: WorkbenchStore) async throws {
+            if NSApp.activationPolicy() == .prohibited { NSApp.setActivationPolicy(.regular) }
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            try await Task.sleep(for: .milliseconds(300))
+            guard let library = store.editor.spaceTabID, store.selection == library,
+                let collection = store.workspace.collections.first
+            else { throw fail("missing Library") }
+            let saved = store.workspace.requests
+            let chat = store.agentChat
+            let row = "library.collection." + collection.id.uuidString
+            for name in ["library.ask", "library.explore", "library.load", row] {
+                guard let action = find(name, in: window.contentView),
+                    action.visibleRect.contains(action.bounds.insetBy(dx: 1, dy: 1))
+                else { throw fail("Library clipped " + name) }
+            }
+            for (name, draft, expected) in [
+                ("library.ask", "", ""),
+                ("library.explore", "", "What can you do?"),
+                ("library.load", "", "Load test 20 requests with concurrency 2"),
+                ("library.load", "Keep my draft", "Keep my draft"),
+            ] {
+                chat.prompt = draft
+                try await click(name, in: window)
+                guard store.agentChatVisible, chat.prompt == expected, chat.messages.isEmpty,
+                    !chat.locked, !store.running, store.selection == library
+                else { throw fail("unexpected Library chat state for " + name) }
+                store.closeAgentChat()
+                try await Task.sleep(for: .milliseconds(300))
+            }
+            chat.prompt = ""
+            func checkMenu(_ name: String) async throws {
+                let selection = store.selection
+                try await click(name, in: window)
+                guard store.selection == selection,
+                    let panel = window.childWindows?.first(where: {
+                        $0.isVisible && find("actions", in: $0.contentView) != nil
+                    })
+                else { throw fail("row actions " + name) }
+                try await key("\u{1b}", 53, in: panel)
+                try await Task.sleep(for: .milliseconds(280))
+            }
+            try await checkMenu("row.settings")
+            try await click(row, in: window)
+            let folder = "collection." + collection.name
+            guard let tab = store.selection,
+                store.editor.collectionTab(tab, in: store.workspace)?.id == collection.id,
+                find(folder, in: window.contentView)?.selected == true
+            else { throw fail("open Library collection and select its sidebar row") }
+            try await checkMenu("row.actions")
+            guard let request = saved.first(where: { $0.collectionID == collection.id }),
+                let item = find("collection.item." + request.id.uuidString, in: window.contentView)
+            else { throw fail("missing request row") }
+            let edge = NSPoint(x: item.bounds.midX, y: item.bounds.minY + 4)
+            try await selectorClick(at: item.convert(edge, to: nil), in: window)
+            try await Task.sleep(for: .milliseconds(300))
+            guard store.selected?.id == request.id, !store.agentChatVisible,
+                find(folder, in: window.contentView)?.selected == false,
+                find("sidebar." + request.id.uuidString, in: window.contentView)?.selected == true
+            else { throw fail("open request from row padding and move sidebar selection") }
+            store.closeTab(request.id)
+            try await Task.sleep(for: .milliseconds(300))
+            guard store.selection == tab else { throw fail("return to collection") }
+            store.closeTab(tab)
+            try await Task.sleep(for: .milliseconds(300))
+            guard store.selection == library, store.workspace.requests == saved,
+                find("library.ask", in: window.contentView) != nil
+            else { throw fail("return from Library collection") }
+            try await click("chat.test", in: window)
+            guard store.agentChatVisible, chat.prompt == "Run my current request",
+                store.selected?.id == saved.first(where: { $0.collectionID == nil })?.id,
+                let id = store.selection, !store.running
+            else { throw fail("unfiled request action") }
+            store.closeAgentChat()
+            chat.prompt = ""
+            store.closeTab(id)
+            try await Task.sleep(for: .milliseconds(300))
+            guard store.selection == library else { throw fail("return from unfiled request") }
+            print("RILL_LIBRARY_OK ask prompts draft collection menus row-padding unfiled")
+        }
+
+        static func verifyReturningHome(in window: NSWindow, store: WorkbenchStore) async throws {
+            if NSApp.activationPolicy() == .prohibited { NSApp.setActivationPolicy(.regular) }
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            try await Task.sleep(for: .milliseconds(300))
+            let saved = store.workspace.requests
+            guard saved.count == 2, store.selection == nil else { throw fail("returning Home") }
+            for name in ["welcome.library", "welcome.ask", "welcome.send"] {
+                guard let action = find(name, in: window.contentView),
+                    action.visibleRect.contains(action.bounds.insetBy(dx: 1, dy: 1))
+                else { throw fail("missing Home action " + name) }
+            }
+            try await click("welcome.ask", in: window)
+            guard store.agentChatVisible, store.selection == nil, store.agentChat.prompt.isEmpty
+            else { throw fail("Ask Rill should open without starting a task") }
+            store.closeAgentChat()
+            try await Task.sleep(for: .milliseconds(350))
+            try await click("welcome.library", in: window)
+            guard let tab = store.editor.spaceTabID, store.selection == tab else {
+                throw fail("Open Library should select the workspace tab")
+            }
+            store.closeTab(tab)
+            try await Task.sleep(for: .milliseconds(350))
+            guard store.selection == nil, store.workspace.requests == saved,
+                store.workspace.mockProjects?.isEmpty != false,
+                find("welcome.ask", in: window.contentView) != nil
+            else { throw fail("returning Home should preserve saved requests") }
+            print("RILL_RETURNING_HOME_OK requests=2 library ask")
+        }
+
+        /// Exercise the real Home, Checks and Send controls in a synthetic workspace.
+        static func verifyWelcome(in window: NSWindow, store: WorkbenchStore, leaveFailed: Bool)
+            async throws
+        {
+            if NSApp.activationPolicy() == .prohibited { NSApp.setActivationPolicy(.regular) }
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            try await Task.sleep(for: .milliseconds(300))
+            guard store.workspace.requests.isEmpty, store.selection == nil,
+                let action = find("welcome.send", in: window.contentView),
+                action.visibleRect.contains(action.bounds.insetBy(dx: 1, dy: 1))
+            else { throw fail("missing Home action") }
+
+            func check(passed: Bool, previousID: UUID? = nil) async throws -> UUID {
+                for _ in 0..<100 {
+                    if !store.running, let exchange = store.response, exchange.id != previousID,
+                        store.isWelcomeDemo, exchange.status == 200, exchange.checks.count == 1,
+                        exchange.checks.first?.passed == passed,
+                        find("checks.status", in: window.contentView) != nil,
+                        find("sample.change", in: window.contentView) != nil
+                    {
+                        return exchange.id
+                    }
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                throw fail("expected sample Checks with HTTP 200, pass=\(passed)")
+            }
+
+            try await click("welcome.send", in: window)
+            let success = try await check(passed: true)
+            try await click("sample.change", in: window)
+            guard store.selected?.expectedStatus == "201", store.response == nil else {
+                throw fail("sample change must invalidate the old response")
+            }
+            try await click("request.send", in: window)
+            let failure = try await check(passed: false, previousID: success)
+            guard store.response?.checks.first?.title == "Expected 201, received 200" else {
+                throw fail("missing expected and actual status")
+            }
+            if !leaveFailed {
+                try await click("sample.change", in: window)
+                try await click("request.send", in: window)
+                _ = try await check(passed: true, previousID: failure)
+            }
+            guard store.workspace.requests.count == 1, store.workspace.mockProjects?.count == 1
+            else {
+                throw fail("duplicate samples")
+            }
+            print("RILL_WELCOME_OK HTTP=200 expected=200,201 restored=\(!leaveFailed)")
+        }
+    }
+#endif

@@ -4,79 +4,102 @@ import SwiftUI
 struct WorkspaceOverview: View {
     @EnvironmentObject private var store: WorkbenchStore
     @ViewState private var showVariables = false
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
-            HStack(spacing: RillSpacing.controls) {
-                WorkspaceIconView(icon: store.workspace.icon).font(.title)
-                Text(store.workspace.name ?? "Default workspace").font(.title2.bold()).lineLimit(1)
-                Spacer()
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
                 if store.allowsLocalSpaces {
-                    LocalSpacesMenu().frame(maxWidth: 180)
+                    LocalSpacesMenu().frame(maxWidth: 220)
+                } else {
+                    WorkspaceIconView(icon: store.workspace.icon).font(.title2)
+                    Text(store.workspace.name ?? "Default workspace")
+                        .font(.headline).lineLimit(1)
                 }
+                Spacer(minLength: 0)
+                RillSegments(
+                    title: "Show", selection: $showVariables,
+                    options: [(false, "Library"), (true, "Variables")],
+                    icons: [false: "books.vertical", true: "curlybraces"]
+                ).frame(width: 244)
                 Button("Environments…") { store.showEnvironments = true }
-            }.padding(.horizontal, 20)
-            RillSegments(
-                title: "Show", selection: $showVariables,
-                options: [(false, "Library"), (true, "Variables")]
-            )
-            .frame(width: 250).padding(.horizontal, 20)
+            }
+            .frame(maxWidth: 920)
+            .padding(.horizontal, 28).padding(.vertical, 14)
             Divider()
             if showVariables {
                 EnvironmentTable(embedded: true)
             } else {
                 RillScrollView {
-                    LazyVStack(alignment: .leading, spacing: 12) {
-                        AskRillHero()
-                        HStack {
-                            Text("Collections").font(.headline)
-                            Spacer()
-                            Button("New collection…", systemImage: "folder.badge.plus") {
-                                store.newCollection()
-                            }.buttonStyle(RillButtonStyle(emphasis: .primary))
-                        }
-                        let counts = Dictionary(
-                            grouping: store.workspace.requests, by: \.collectionID)
-                        ForEach(store.workspace.collections) { group in
-                            HStack {
-                                Button {
-                                    store.openCollectionTab(group.id)
-                                } label: {
-                                    HStack {
-                                        WorkspaceIconView(icon: group.icon)
-                                        Text(group.name).lineLimit(1)
-                                        Spacer()
-                                        let count = counts[group.id]?.count ?? 0
-                                        Text(count == 1 ? "1 request" : "\(count) requests")
-                                            .foregroundStyle(.secondary).monospacedDigit()
-                                    }.contentShape(Rectangle())
-                                }.buttonStyle(RillInlineButtonStyle())
-                                RillMenu("Settings") {
-                                    CollectionSettingsMenu(store: store, collection: group)
-                                }.rillMenu(size: .compact).fixedSize().disabled(!store.canEdit)
-                            }
-                            .padding(10).rillToolPanel().contentShape(Rectangle())
-                            .contextMenu {
-                                CollectionSettingsMenu(store: store, collection: group)
-                                    .disabled(!store.canEdit)
-                            }
-                        }
-                        if store.workspace.collections.isEmpty {
-                            Text("Create a collection to group requests and share authentication.")
-                                .foregroundStyle(.secondary)
-                        }
-                        if let unfiled = counts[nil], !unfiled.isEmpty {
-                            Divider()
-                            Text("Unfiled").font(.headline)
-                            ForEach(unfiled) { item in
-                                OverviewRequestRow(request: item)
-                            }
-                        }
-                        Divider()
-                        autosave
-                    }.padding(.horizontal, 20).padding(.bottom, 20)
+                    library
+                        .frame(maxWidth: 920)
+                        .padding(.horizontal, 28).padding(.vertical, 20)
+                        .frame(maxWidth: .infinity)
+                }
+                .background(RillPalette.request)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+
+    private var library: some View {
+        let groups = Dictionary(grouping: store.workspace.requests, by: \.collectionID)
+        return LazyVStack(alignment: .leading, spacing: 10) {
+            LibraryAssistant().padding(.bottom, 10)
+            HStack {
+                sectionTitle("Collections")
+                Spacer()
+                Button("New collection", systemImage: "plus") {
+                    store.newCollection()
+                }
+                .buttonStyle(RillButtonStyle())
+                .disabled(!store.canEdit)
+            }
+            ForEach(store.workspace.collections) { group in
+                collectionRow(group, count: groups[group.id]?.count ?? 0)
+            }
+            if store.workspace.collections.isEmpty {
+                Text("Create a collection to group requests and share authentication.")
+                    .foregroundStyle(.secondary)
+            }
+            if let unfiled = groups[nil], !unfiled.isEmpty {
+                sectionTitle("Unfiled").padding(.top, 10)
+                ForEach(unfiled) { item in
+                    OverviewRequestRow(request: item)
                 }
             }
-        }.padding(.top, 20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            Divider().padding(.top, 10)
+            autosave
+        }
+    }
+
+    private func sectionTitle(_ title: String) -> some View {
+        Text(title)
+            .font(.system(size: 19, weight: .semibold, design: .rounded))
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    private func collectionRow(_ group: RequestCollection, count: Int) -> some View {
+        LibraryRow(height: 54, open: { store.openCollectionTab(group.id) }) {
+            WorkspaceIconView(icon: group.icon)
+                .font(.system(size: 17, weight: .medium))
+                .frame(width: 34, height: 34)
+                .background(
+                    RillPalette.accent.opacity(0.09), in: RoundedRectangle(cornerRadius: 10))
+            Text(group.name).font(.headline).lineLimit(1)
+            Spacer()
+            Text(count == 1 ? "1 request" : "\(count) requests")
+                .foregroundStyle(.secondary).monospacedDigit()
+        } actions: {
+            RillMenu("Settings") {
+                CollectionSettingsMenu(store: store, collection: group)
+            }.rillMenu(size: .compact).fixedSize().disabled(!store.canEdit)
+                .rillControlProbe("row.settings")
+        }
+        .rillControlProbe("library.collection." + group.id.uuidString)
+        .contextMenu {
+            CollectionSettingsMenu(store: store, collection: group)
+                .disabled(!store.canEdit)
+        }
     }
 
     private var autosave: some View {
@@ -112,83 +135,251 @@ struct WorkspaceOverview: View {
     }
 }
 
+/// The row owns the highlight. Its menu and AI actions remain separate buttons.
+private struct LibraryRow<Label: View, Actions: View>: View {
+    let height: CGFloat
+    let open: () -> Void
+    @ViewBuilder let label: Label
+    @ViewBuilder let actions: Actions
+    @ViewState private var hovered = false
+    @FocusState private var focused: Bool
+    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        HStack(spacing: 0) {
+            Button(action: open) {
+                HStack(spacing: 12) { label }
+                    .padding(.horizontal, 14)
+                    .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .focusEffectDisabled().focused($focused)
+            HStack(spacing: RillSpacing.controls) { actions }
+                .padding(.trailing, 12)
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 14))
+        .onHover { hovered = $0 }
+        .background {
+            LibrarySurface(hovered: hovered, focused: focused)
+                .animation(RillMotion.transition(reduceMotion), value: hovered)
+        }
+    }
+}
+
+private struct LibrarySurface: View {
+    var hovered = false
+    var focused = false
+    @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
+        let accent = RillPalette.accent
+        shape.fill(RillPalette.response)
+            .overlay { RillOutline(shape: shape) }
+            .overlay {
+                if hovered || focused {
+                    shape.fill(
+                        LinearGradient(
+                            colors: [accent.opacity(0.14), accent.opacity(0.055)],
+                            startPoint: .leading, endPoint: .trailing))
+                    shape.strokeBorder(
+                        accent.opacity(focused || contrast == .increased ? 1 : 0.48),
+                        lineWidth: focused ? 2 : 1)
+                }
+            }
+            .allowsHitTesting(false)
+    }
+}
+
+private struct LibraryAssistant: View {
+    @EnvironmentObject private var store: WorkbenchStore
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("What are you testing today?")
+                    .font(.system(size: 29, weight: .bold, design: .rounded))
+                    .accessibilityAddTraits(.isHeader)
+                Text("Explain a request, draft JSON or get ideas for checks.")
+                    .font(.system(size: 15)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 10) {
+                    Button("Ask Rill", systemImage: "sparkles") {
+                        store.openAgentChat()
+                    }
+                    .buttonStyle(RillButtonStyle(emphasis: .primary, size: .send))
+                    .help("Open Ask Rill (⇧⌘J)")
+                    .accessibilityHint("Open your AI assistant for API testing.")
+                    .rillControlProbe("library.ask")
+                    Button("What can you do?") {
+                        store.openAgentChat(prompt: "What can you do?")
+                    }
+                    .help("Ask about API testing and editing")
+                    .rillControlProbe("library.explore")
+                    Button("Plan a load test", systemImage: "waveform.path.ecg") {
+                        store.openAgentChat(prompt: "Load test 20 requests with concurrency 2")
+                    }
+                    .help("Prepare a prompt for 20 requests, up to 2 at once")
+                    .rillControlProbe("library.load")
+                }
+                .buttonStyle(RillButtonStyle())
+                .padding(.top, 8)
+            }
+            .layoutPriority(1)
+            Spacer(minLength: 0)
+            LibraryIllustration()
+                .aspectRatio(1.52, contentMode: .fit)
+                .frame(maxWidth: 266)
+        }
+    }
+}
+
 struct CollectionOverview: View {
     @EnvironmentObject private var store: WorkbenchStore
     let collection: RequestCollection
     @ViewState private var search = ""
 
-    private var requests: [RequestDraft] {
-        store.workspace.requests.filter {
-            $0.collectionID == collection.id
-                && (search.isEmpty
-                    || $0.name.localizedCaseInsensitiveContains(search)
-                    || $0.method.rawValue.localizedCaseInsensitiveContains(search))
+    var body: some View {
+        let members = store.workspace.requests.filter { $0.collectionID == collection.id }
+        let visible =
+            search.isEmpty
+            ? members
+            : members.filter {
+                $0.name.localizedCaseInsensitiveContains(search)
+                    || $0.method.rawValue.localizedCaseInsensitiveContains(search)
+            }
+        return RillScrollView {
+            LazyVStack(alignment: .leading, spacing: 12) {
+                header(count: members.count)
+                authentication
+                if !members.isEmpty {
+                    HStack(spacing: RillSpacing.controls) {
+                        TextField("Filter by name or method", text: $search)
+                            .rillControlProbe("collection.filter")
+                        NewRequestControl(collectionID: collection.id, emphasis: .secondary)
+                            .fixedSize()
+                    }.padding(.top, 6)
+                    if visible.isEmpty {
+                        Text("No requests match your filter.").foregroundStyle(.secondary)
+                    }
+                    ForEach(visible) { item in
+                        OverviewRequestRow(request: item)
+                    }
+                }
+            }
+            .frame(maxWidth: 920)
+            .padding(.horizontal, 28).padding(.vertical, 20)
+            .frame(maxWidth: .infinity)
+        }
+        .background(RillPalette.request)
+    }
+
+    private func header(count: Int) -> some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 11) {
+                HStack(spacing: 8) {
+                    WorkspaceIconView(icon: collection.icon)
+                    Text(collection.name)
+                        .font(.system(size: 29, weight: .bold, design: .rounded))
+                        .lineLimit(1).truncationMode(.middle)
+                        .accessibilityAddTraits(.isHeader).help(collection.name)
+                }
+                .font(.title2)
+                Text(summary(count: count))
+                    .font(.system(size: 15)).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: 8) {
+                    if count == 0 {
+                        NewRequestControl(collectionID: collection.id).fixedSize()
+                    } else {
+                        CollectionTestButton(chat: store.agentChat, collectionID: collection.id)
+                    }
+                    Button("Edit", systemImage: "pencil") {
+                        store.renameCollection(collection)
+                    }.disabled(!store.canEdit).help("Rename or edit this collection")
+                    RillMenu {
+                        CollectionSettingsMenu(
+                            store: store, collection: collection, showOpen: false)
+                    } label: {
+                        Image(systemName: "ellipsis")
+                    }.rillMenu(size: .icon).disabled(!store.canEdit)
+                        .accessibilityLabel("Collection actions").help("Collection actions")
+                }
+                .padding(.top, 7)
+            }
+            .frame(maxWidth: 426, alignment: .leading)
+            .layoutPriority(1)
+            Spacer(minLength: 0)
+            CollectionIllustration()
+                .aspectRatio(1.52, contentMode: .fit)
+                .frame(maxWidth: 266)
+        }
+        .contentShape(Rectangle())
+        .contextMenu {
+            CollectionSettingsMenu(store: store, collection: collection, showOpen: false)
+                .disabled(!store.canEdit)
         }
     }
+
+    private func summary(count: Int) -> String {
+        switch count {
+        case 0: "Add a request to start testing this collection."
+        case 1: "Review this request before you run it."
+        case 2: "Review both requests before you run them."
+        default: "Review all \(count) requests before you run them."
+        }
+    }
+
+    private var authentication: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: RillSpacing.controls) {
+                Label("Inherited authentication", systemImage: "lock")
+                    .font(.headline).fixedSize()
+                Spacer(minLength: 0)
+                RillSelect(
+                    title: "Profile",
+                    value: store.workspace.authProfiles?.first {
+                        $0.id == collection.authProfileID
+                    }?.name ?? "None",
+                    selection: Binding(
+                        get: { collection.authProfileID },
+                        set: { store.setCollectionAuth($0, for: collection.id) }
+                    ),
+                    options: [(nil, "None")]
+                        + (store.workspace.authProfiles ?? []).map {
+                            (Optional($0.id), $0.name)
+                        }
+                ).frame(maxWidth: 280)
+                Button("Manage profiles…") { store.showAuthentication = true }.fixedSize()
+            }
+            Text("Applies only to requests that inherit this collection’s profile.")
+                .font(.callout).foregroundStyle(.secondary)
+        }
+        .padding(14).background { LibrarySurface() }
+    }
+}
+
+private struct CollectionTestButton: View {
+    @EnvironmentObject private var store: WorkbenchStore
+    @ObservedObject var chat: AgentChat
+    let collectionID: UUID
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: RillSpacing.controls) {
-                WorkspaceIconView(icon: collection.icon).font(.title)
-                Text(collection.name).font(.title2.bold()).lineLimit(1)
-                Spacer()
-                Button("Edit", systemImage: "pencil") {
-                    store.renameCollection(collection)
-                }.disabled(!store.canEdit).help("Rename or edit this collection")
-                RillMenu {
-                    CollectionSettingsMenu(store: store, collection: collection, showOpen: false)
-                } label: {
-                    Image(systemName: "ellipsis")
-                }.rillMenu(size: .icon).disabled(!store.canEdit)
-                    .accessibilityLabel("Collection actions").help("Collection actions")
-            }
-            .contentShape(Rectangle())
-            .contextMenu {
-                CollectionSettingsMenu(store: store, collection: collection, showOpen: false)
-                    .disabled(!store.canEdit)
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Inherited authentication").font(.headline)
-                HStack(spacing: RillSpacing.controls) {
-                    RillSelect(
-                        title: "Profile",
-                        value: store.workspace.authProfiles?.first {
-                            $0.id == collection.authProfileID
-                        }?.name ?? "None",
-                        selection: Binding(
-                            get: { collection.authProfileID },
-                            set: { store.setCollectionAuth($0, for: collection.id) }
-                        ),
-                        options: [(nil, "None")]
-                            + (store.workspace.authProfiles ?? []).map {
-                                (Optional($0.id), $0.name)
-                            }
-                    ).frame(maxWidth: 340)
-                    Button("Manage profiles…") { store.showAuthentication = true }
-                }
-                Text(
-                    "Changes apply to requests that inherit this collection’s profile. Request-specific settings stay unchanged."
-                )
-                .font(.caption).foregroundStyle(.secondary)
-            }.frame(maxWidth: .infinity, alignment: .leading)
-                .padding(RillSpacing.section).rillToolPanel()
-            HStack(spacing: RillSpacing.controls) {
-                TextField("Filter by name or method", text: $search)
-                NewRequestControl(collectionID: collection.id).fixedSize()
-            }
-            let visible = requests
-            if visible.isEmpty {
-                Text(
-                    search.isEmpty
-                        ? "No requests in this collection yet." : "No requests match your filter."
-                )
-                .foregroundStyle(.secondary)
-            }
-            RillScrollView {
-                LazyVStack(alignment: .leading, spacing: 8) {
-                    ForEach(visible) { item in OverviewRequestRow(request: item) }
-                }
-            }
-        }.padding(20).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        Button(
+            chat.canReviewCollection ? "Test collection with Ask Rill" : "Resume Ask Rill",
+            systemImage: "sparkles"
+        ) {
+            chat.reviewCollection(collectionID, in: store)
+        }
+        .buttonStyle(RillButtonStyle(emphasis: .primary, size: .send))
+        .disabled(!store.canEdit)
+        .help(
+            chat.canReviewCollection
+                ? "Review every request, including any hidden by the filter. Nothing runs until you approve."
+                : "Finish your current draft or review in Ask Rill before testing this collection."
+        )
+        .rillControlProbe("collection.test")
     }
 }
 
@@ -196,20 +387,14 @@ private struct OverviewRequestRow: View {
     @EnvironmentObject private var store: WorkbenchStore
     let request: RequestDraft
     var body: some View {
-        HStack {
-            Button {
-                store.selection = request.id
-            } label: {
-                HStack(spacing: 12) {
-                    Text(request.method.rawValue).font(
-                        .system(.caption, design: .monospaced).bold()
-                    )
-                    .foregroundStyle(methodColor(request.method)).frame(
-                        width: 82, alignment: .leading)
-                    Text(request.name).lineLimit(1)
-                    Spacer()
-                }.contentShape(Rectangle())
-            }.buttonStyle(RillInlineButtonStyle())
+        LibraryRow(height: 46, open: { store.selection = request.id }) {
+            Text(request.method.rawValue)
+                .font(.system(.caption, design: .monospaced).bold())
+                .foregroundStyle(methodColor(request.method))
+                .frame(width: 82, alignment: .leading)
+            Text(request.name).lineLimit(1)
+            Spacer()
+        } actions: {
             TestWithAIButton(compact: true) { store.testInChat(request.id) }
                 .accessibilityLabel("Test \(request.name) in Ask Rill")
             RillMenu {
@@ -220,6 +405,8 @@ private struct OverviewRequestRow: View {
             } label: {
                 Image(systemName: "ellipsis")
             }.rillMenu(size: .compactIcon).accessibilityLabel("Request actions")
-        }.padding(.horizontal, 10).padding(.vertical, 6)
+                .rillControlProbe("row.actions")
+        }
+        .rillControlProbe("collection.item." + request.id.uuidString)
     }
 }

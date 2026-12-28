@@ -96,6 +96,22 @@ The first check needs only Python and the read-only project tools. It exercises 
 
 After packaging, run `python3 scripts/verify-tab-resizing.py` at the default size and again with `--width 1050 --height 700`. Each size covers 252 combinations per orientation with the Preview tab, selectable formatted JSON and response restoration. The CLI benchmark also times inventory and translation of 600 separate status scripts. Compare only like workloads.
 
+## Home and About
+
+Run the DEBUG preview states `welcome-demo` (1050 × 700, light) and `welcome-failure` (1440 × 920, dark) with a WindowServer. Each clicks **Send sample request**, checks both **Checks** panes, changes the expectation to 201, sends again and verifies both status values. The first also restores the passing check. Look for `RILL_WELCOME_OK HTTP=200`. The `request-autosave` state tests a missing workspace, cancellation, repeat clicks, saving, shutdown and restart using disposable storage.
+
+Run `welcome-returning` at both sizes with two saved requests. It checks that the sample action is visible, opens **Ask Rill** with an empty prompt, visits the Library and returns to Home with the same saved requests. Look for `RILL_RETURNING_HOME_OK`.
+
+The `library-actions` state opens **Ask Rill** and both suggested prompts. It checks that no message is sent, an existing draft survives and the saved requests remain intact. It also opens both row menus, clicks near the edge of a request and uses **Test with AI** on an unfiled request. Look for `RILL_LIBRARY_OK`.
+
+In light and dark mode, hover over a collection and a request. The tint and fine outline should follow the rounded edge of the whole row. Check the gap between rows, then move over **Settings**, **Test with AI** and the ellipsis. Each control should respond independently. With keyboard navigation enabled, tab to the main action and check for a stronger outline.
+
+Check the four illustrations in light and dark appearances. Home shows a boat, the Library an open book, the collection a lighthouse and the chat a paper plane. Use `collection-home`, `collection-empty`, `collection-chat` and `collection-review` to check the controls at minimum size. The last opens a review without approval and prints `RILL_COLLECTION_REVIEW_OK`.
+
+Run `collection-actions-ai` with the DEBUG app. It opens a collection with a duplicate name and a legacy tab alias, filters down to one row and preserves an existing chat draft. It verifies both shortcuts, rejects a stale approval, cancels a review and checks that only the approved run reaches the loopback server. Look for `RILL_COLLECTION_ACTIONS_OK` with `approved=2` and the history check.
+
+The `about` state opens the real menu command and compares both read-only documents with the bundled text. Look for `RILL_ABOUT_OK`. The [preview script](../scripts/render-ui-previews.sh) includes both appearances. Production builds ignore these preview arguments.
+
 ## Repository checks
 
 ```sh
@@ -106,9 +122,34 @@ python3 -m unittest discover -s scripts/tests -v
 python3 scripts/stable-release.py plan v1.0.0
 ```
 
-Formatting tools and setup are in [CONTRIBUTING.md](../CONTRIBUTING.md). The docs check validates local links/screenshots, MIT/license packaging inputs and the preserved capability checklist. Dependency notices are generated from exact pinned clean checkouts; do not hand-edit the collected license text.
+Formatting tools and setup are in [CONTRIBUTING.md](../CONTRIBUTING.md). The docs check validates local links/screenshots, the Rill license and preserved MIT notice and the preserved capability checklist. Dependency notices are generated from exact pinned clean checkouts; do not hand-edit the collected license text.
 
 The offline release tests use synthetic inputs to check version and build consistency, arm64 CLI packaging, signing order and draft checksums. The plan reads the source version and names the expected arm64 disk image without submitting anything to Apple or GitHub.
+
+### Security scans
+
+Run both scans from the repository root. Use the pinned Ruff from [the development environment](../CONTRIBUTING.md) and a Swift toolchain with the SwiftParser and SwiftSyntax host libraries. On a Mac, select full Xcode before running the Swift scan.
+
+```sh
+export PATH="$PWD/.venv/bin:$PATH"
+ruff --version
+swiftc --version
+python3 scripts/security-scan.py python
+python3 scripts/security-scan.py swift
+```
+
+The runner downloads the pinned Opengrep executable for the host. To use a copy you’ve already downloaded, set `RILL_OPENGREP` to its executable path. The runner checks the SHA-256 digest in either case.
+
+Both scans exercise positive and negative examples and check all Git-tracked files for their language, including tests. Stage new files so Git includes them. Inspect the job logs for the rule, file and line when a scan reports a finding.
+
+| Required check | What it checks |
+| --- | --- |
+| **Security scan / python** | Ruff security rules (the `S` family), Python syntax-tree checks and Opengrep rules, including taint analysis that follows selected inputs to sensitive operations. |
+| **Security scan / swift** | The toolchain’s SwiftParser and SwiftSyntax parse every file and check syntax trees, local assignments and direct returns from uniquely named functions across files. Opengrep also checks the original source text, including inactive build branches. |
+
+The [Python checker](../scripts/python_security.py) records reviewed exceptions for test assertions, synthetic values and specific calls. A changed subprocess call can invalidate the recorded fingerprint for that file. Review the executable, arguments, environment and input sources before accepting a new exception.
+
+We chose the native parser because Opengrep 2.2.0’s Swift mode misparsed 26 of the 423 Swift files in the migration trial. The scans cover selected patterns and data flows. The Swift analysis follows one call across files. Overloads, longer call chains, runtime configuration and full type resolution require separate review. The CLI’s two opt-out settings match only the reviewed explicit flag branch with verification enabled by default. The [dependency audit](../SECURITY.md#automated-checks-and-maintenance) checks known advisories independently.
 
 ## Manual verification
 
@@ -181,7 +222,7 @@ Expect version `1.0.0`, successful diagnostics, four passing requests and an int
 
 ## Installed application checks
 
-The existing `--verify-installation` path opens only a disposable workspace. It verifies the real window and packaged help, reopens a synthetic 0.4.5 workspace through fresh session actors, exercises draft recovery, conflicts, failed checksums and retained backups, and uses in-memory credential stores for recovery. It locates Local Mocks through the tool registry, presents the sheet and starts the workbench listener. Closing the sheet leaves the listener available. The check verifies a port conflict, response sequence and reset, then flushes pending changes and checks shutdown. The external Python driver replays the exported project through the CLI, including an oversized request. The final in-memory benchmark runs on production views. No owner workspace is opened. This is automated installed behavior. Keyboard, visual appearance, VoiceOver and an actual machine upgrade remain separate.
+The existing `--verify-installation` path opens only a disposable workspace. It verifies the real window, packaged help and both offline legal documents, reopens a synthetic 0.4.5 workspace through fresh session actors, exercises draft recovery, conflicts, failed checksums and retained backups, and uses in-memory credential stores for recovery. It locates Local Mocks through the tool registry, presents the sheet and starts the workbench listener. Closing the sheet leaves the listener available. The check verifies a port conflict, response sequence and reset, then flushes pending changes and checks shutdown. The external Python driver replays the exported project through the CLI, including an oversized request. The final in-memory benchmark runs on production views. No owner workspace is opened. This is automated installed behavior. Keyboard, visual appearance, VoiceOver and an actual machine upgrade remain separate.
 
 ## Visual and performance diagnostics
 
@@ -244,20 +285,20 @@ These tests exercise the native libraries on plaintext loopback. Broker TLS and 
 
 | Tier | Trigger | Coverage |
 |---|---|---|
-| Fast | PRs to main and pushes to main | Swift syntax, docs, Python tests and formatting, web formatting and JavaScript tests, Firefox, workflow lint, dependency audit and Python CodeQL. All jobs use Ubuntu. The target is under five minutes. |
+| Fast | PRs to main and pushes to main | Swift syntax, docs, Python tests and formatting, web formatting and JavaScript tests, Firefox, workflow lint, dependency audit and both [security scans](#security-scans). All jobs use Ubuntu. The target is under five minutes. |
 | Nightly | Monday through Saturday at 03:41 UTC | Apple silicon, Xcode 26.3, Debug desktop and CLI, fixture-backed Swift tests, terminal mTLS, HTTPie comparisons, formatting, notices, project and migration checks, script conformance, manual kit, Chromium and native interoperability |
-| Weekly | Sunday at 03:41 UTC in place of the nightly run | Nightly tests across the compatibility matrix, optimized app packaging and installed app checks, packaged CLI and browser interoperability, both UI resize runs and selector previews, desktop and CLI benchmarks, all 81 executable generated-client cases. Security runs deep Swift CodeQL on Sunday at 02:23 UTC. |
-| Before release | Dispatch **Swift CI** with the **release** tier and **Security** on the same revision | Full weekly coverage plus mounted DMG, CLI ZIP, shell and installed mTLS tests on each configuration. Both development and stable releases require **Release compatibility**, **PR validation**, the dependency scan and both CodeQL results on that commit. |
+| Weekly | Sunday at 03:41 UTC in place of the nightly run | Nightly tests across the compatibility matrix, optimized app packaging and installed app checks, packaged CLI and browser interoperability, both UI resize runs and selector previews, desktop and CLI benchmarks, all 81 executable generated-client cases. Security repeats the dependency audit and both language scans on Sunday at 02:23 UTC. |
+| Before release | Dispatch **Swift CI** with the **release** tier and **Security** on the same revision | Full weekly coverage plus mounted DMG, CLI ZIP, shell and installed mTLS tests on each configuration. Development and stable releases require [all five checks](RELEASE.md#prepare-the-revision) on the exact candidate commit. |
 
 All Mac jobs run on Apple silicon. Nightly uses macOS 26 with Xcode 26.3. Weekly tests both Xcode 26.2 and 26.3 on macOS 26. The release matrix tests the same two toolchains on macOS 15. Browser integration and the HTTPie reference comparison run on the primary toolchain. Manual **nightly** and **weekly** runs use the same jobs as the matching schedules.
 
-Weekly and release Mac jobs have a three-hour limit, including up to 75 minutes for benchmarks. Deep Swift CodeQL has a two-hour limit. If GitHub reports that no hosted runner acquired the job, retry the affected jobs on the same revision once capacity returns. Check the failing step and its log before retrying a test failure.
+Weekly and release Mac jobs have a three-hour limit, including up to 75 minutes for benchmarks. Each security scan has a ten-minute limit on Ubuntu 24.04. If GitHub reports that no hosted runner acquired the job, retry the affected jobs on the same revision once capacity returns. Check the failing step and its log before retrying a test failure.
 
-The required **PR validation** aggregate checks the planner and expected web results. Fast runs do not allocate macOS runners, build Swift binaries or wait for client SDKs. Successful PR validation alone gives no evidence about native compilation or runtime behavior. The **Build and test on macOS** aggregate requires the native tests on nightly and weekly runs. Weekly and release runs also require generated-client execution.
+The required **PR validation** aggregate checks the planner and expected web results. Fast runs compile the Swift scanner on Linux. The app and CLI build and run separately on macOS. The **Build and test on macOS** aggregate requires the native tests on nightly and weekly runs. Weekly and release runs also require generated-client execution.
 
-Only PRs limited to the explicit root-documentation allowlist, `docs/` Markdown/CSV/PNG, direct Discussion/Issue YAML forms, or the CI planner/docs validator and their dedicated regression tests skip browser and Swift syntax checks. These changes still receive repository checks, workflow linting and Python CodeQL. The planner checks both sides of renamed/deleted paths. Empty lists, unrecognized paths and mixed changes require the full fast checks. The aggregate rejects unexpected skips.
+Only PRs limited to the explicit root-documentation allowlist, `docs/` Markdown/CSV/PNG, direct Discussion/Issue YAML forms, or the CI planner/docs validator and their dedicated regression tests skip browser checks and the planner’s Swift syntax check. These changes still receive repository checks, workflow linting, the dependency audit and both security scans. The planner checks both sides of renamed/deleted paths. Empty lists, unrecognized paths and mixed changes require the full fast checks. The aggregate rejects unexpected skips.
 
-Only successful scheduled nightly jobs save Debug builds and source repositories. Compiled caches require matching runner image, CPU, Xcode/Swift/SDK fingerprint and package manifests. Cold builds can reuse just the pinned SwiftPM repositories. Release preflight always compiles from source. CodeQL prepares upstream targets for arm64 and rejects pre-existing first-party modules before tracing a Debug build. Cache eviction, queue load and toolchain changes affect timings.
+Only successful scheduled nightly jobs save Debug builds and source repositories. Compiled caches require matching runner image, CPU, Xcode/Swift/SDK fingerprint and package manifests. Cold builds can reuse just the pinned SwiftPM repositories. Release preflight always compiles from source. Cache eviction, queue load and toolchain changes affect timings.
 
 Generated-client validation uses the stable Ubuntu 24.04 image and selects an installed stable .NET 10 SDK, recording the version and pinning it per temporary C# fixture. Missing SDKs fail clearly; no rolling installer or blob-origin download is used. Python automation formatting runs in the fast planner job even when native work is unnecessary.
 
@@ -281,7 +322,7 @@ Run the debug app on a Mac with an active display. These states use a synthetic 
 swift build --product Rill
 app="$(swift build --show-bin-path)/Rill"
 out="$(mktemp -d)"
-for state in agent-navigation agent-chat agent-expanded agent-choice agent-select agent-collection agent-named agent-home agent-explain agent-review agent-edit agent-results agent-history agent-history-expanded agent-history-check settings-agents settings-bob; do
+for state in agent-navigation agent-chat agent-expanded agent-choice agent-select agent-collection agent-named agent-home agent-explain agent-review agent-edit agent-results agent-application agent-app-actions agent-history agent-history-expanded agent-history-check settings-agents settings-bob; do
     "$app" --ui-state "$state" --ui-snapshot "$out/$state.png" --ui-window-preview yes || exit 1
 done
 ```
@@ -294,18 +335,26 @@ Check for `RILL_NAMED_REQUEST_OK` after choosing between two similarly named req
 
 Look for `RILL_CHAT_HISTORY_OK` after cancelling a question, opening a saved conversation, deleting it, returning to an unsent draft, pausing recording and clearing the archive. The preview uses memory only. `ChatHistoryArchiveTests` exercises encrypted files in temporary directories with a test credential store.
 
-For optional live integration checks, use the same debug executable on a Mac with Apple Intelligence enabled. The first three checks send synthetic questions to the on-device model and stop before approval. The receipt check approves one GET to an isolated loopback server.
+For `agent-application`, look for `RILL_AGENT_CONTEXT_OK live=false`. It checks scope, named edits with closed tabs, stale references, TLS profiles, preferences, local inventory and collection creation. For `agent-app-actions`, look for `RILL_AGENT_APP_ACTIONS_OK` after environment and request changes, attachment conflicts, settings, cancellation, and stale or repeated approvals. Both use synthetic provider replies, disposable workspace data and isolated preferences.
+
+For optional live integration checks, use the same debug executable on a Mac with Apple Intelligence enabled. The on-device model interprets synthetic messages. The checks can apply changes inside the disposable workspace. Only the receipt checks approve traffic, and all traffic goes to isolated loopback servers.
 
 ```sh
 "$app" --ui-state agent-device --ui-snapshot "$out/agent-device.png" --ui-window-preview yes
 "$app" --ui-state agent-typing --ui-snapshot "$out/agent-typing.png" --ui-window-preview yes
 "$app" --ui-state agent-language --ui-snapshot "$out/agent-language.png" --ui-window-preview yes
+"$app" --ui-state agent-context --ui-snapshot "$out/agent-context.png" --ui-window-preview yes
 "$app" --ui-state agent-receipt --ui-snapshot "$out/agent-receipt.png" --ui-window-preview yes
+"$app" --ui-state agent-all-receipt --ui-snapshot "$out/agent-all-receipt.png" --ui-window-preview yes
 ```
+
+For `agent-context`, look for `RILL_AGENT_CONTEXT_OK live=true`. Check that “lets run the collection” reviews the three Store API requests. From Home, a named collection must resolve with no tabs open, an ambiguous collection must offer only collections and the combined review must include four requests. The check also covers changing a closed request, selecting a TLS profile, opening the review for Local Mocks and creating a collection by name.
 
 For `agent-language`, look for `RILL_WORKSPACE_CHAT_OK` with `live=true`. Check that “Send” offers a choice, both “Hit Ahaa request” and “can we execute Ahaa API” resolve the right request and “What happened with Ahaa?” reports no completed run. Inspect the step destinations for “Execute Boobo” and “Execute Boobo collection”.
 
 For `agent-receipt`, look for `RILL_DEVICE_RECEIPT_OK`. After one approved request, both a named question and a pronoun follow-up must retrieve the same HTTP 200 receipt without further traffic.
+
+For `agent-all-receipt`, look for `RILL_ALL_RECEIPT_OK`. From Home, the model must prepare all four GETs across two collections. The server must receive no calls before approval and exactly four afterward. An unfiled request stays out of the plan.
 
 Look for `RILL_DEVICE_CHAT_OK` and `RILL_CHAT_TYPING_OK`. The typing check tries two messages with an unavailable provider, retries on Apple, starts a new chat and sends three on-device turns via Return and the arrow button. On macOS 27 with its SDK it also checks streamed and final token counts. Add `--ui-chat usage` to capture the usage panel in Settings. The exact words and example JSON may vary by model version. Provider availability, on-topic reasoning and the quality of generated payloads still need review.
 
@@ -328,6 +377,8 @@ done
 The deletion checks verify that long titles wrap at the standard width and that the buttons sit 20 points below the message. The `dialog-actions` state tests Cancel and confirmation with a long message, choosing a backup option and reviewing a synthetic ZIP selection. These actions run in an isolated test window without changing files.
 
 The import states check the destination selector and both review columns with 36 synthetic Postman requests. They exercise Cancel and Apply without writing the import. For visual inspection, use a signed debug bundle with `--ui-window-preview yes`. Capture `request-rename` to inspect the inline sidebar editor. The `collection-actions` state checks that typing replaces the name immediately after a context menu action, double-click or Return. It also checks Escape, rejecting a blank name and saving to the original row when you click another request. Look for `RILL_REQUEST_RENAME_OK`.
+
+The `library-actions` state checks that the sidebar selection moves from the opened collection to its request. In both appearances, select a collection and hover over a request, then reverse the roles. Check that the selected row stays distinct when the pointer crosses it. Hover should leave the active tab, selected items and inline rename field alone.
 
 Capture `bulk-requests` to inspect selected rows and check for `RILL_BULK_SELECTION_OK` with the active tab and open tabs unchanged. In `collection-actions`, look for `RILL_BULK_ACTIONS_OK`. It exercises Command-click across collections, the selection’s context menu, copying to a new collection and handling single and multiple drop providers. It checks that stale drags and incomplete transfers are rejected. For a manual check, drag from the second selected row onto **Unfiled**, then onto a collection. Verify both requests move together. Check that **Delete requests…** shows the correct count and Cancel keeps both rows.
 

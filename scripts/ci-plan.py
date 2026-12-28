@@ -36,7 +36,7 @@ def docs_only(paths):
 
 
 def repository_only(paths):
-    # These Python files have dedicated tests, workflow lint and Python CodeQL.
+    # These Python files have dedicated tests, workflow lint and mandatory security scans.
     # Unknown files, workflows and product changes still get the full fast checks.
     planning = {
         "scripts/ci-plan.py",
@@ -97,7 +97,6 @@ def main():
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
         output.write("tier=" + tier + "\n")
         output.write("web=" + str(web).lower() + "\n")
-        output.write("native=" + str(native).lower() + "\n")
         output.write("matrix=" + json.dumps(matrix) + "\n")
     print("Tier:", tier, "native checks required:", native, "matrix:", json.dumps(matrix))
 

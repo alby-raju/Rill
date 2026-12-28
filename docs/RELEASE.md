@@ -12,6 +12,14 @@ Verify the downloaded file against its matching checksum from the same release. 
 
 The [stable workflow](#stable-distribution-for-the-updater) uses Developer ID signing. Development packages use ad hoc signatures. The app uses `RillReleaseTag` for [update comparisons](WORKBENCH-TOOLS.md#updates-and-recovery). Untagged builds fall back to the source version, so a local preview can display the same version as the stable app. Verify the actual distribution file before sharing it.
 
+## Before publishing the license change
+
+Confirm ownership of the new code, documentation and artwork and have counsel review the [license and branding terms](../LICENSE). Record the first revision that includes them. Preserve existing MIT grants, notices and published downloads.
+
+Check that the [Security workflow](../.github/workflows/security.yml), [default branch requirements](../SECURITY.md#automated-checks-and-maintenance) and [release validator](../scripts/validate-release.py) agree on the Swift and Python scan names. Review the [scanner coverage and limits](TESTING.md#security-scans) and tool licenses when changing a scanner or its rules.
+
+Compare the signed app’s `Contents/Resources/LICENSE` and `THIRD_PARTY_NOTICES.txt` with the source revision. Verify both files at the root and in the resources of the extracted standalone CLI as well. Check the license and notices from **Rill → About Rill** offline.
+
 ## Set up Developer ID on a Mac
 
 1. The Account Holder for an active Apple Developer Program team can create a [Developer ID Application certificate](https://developer.apple.com/help/account/certificates/create-developer-id-certificates/). In [Xcode settings](https://developer.apple.com/documentation/xcode/sharing-your-teams-signing-certificates), open Accounts, sign in and select the enrolled team. Choose **Manage Certificates → + → Developer ID Application**. The Installer certificate is for installer packages. Rill ships a disk image. If another Mac already has the signing identity, use Xcode's secure export and import process to transfer the private key with its certificate.
@@ -53,7 +61,7 @@ python3 scripts/collect-dependency-notices.py --check
 bash scripts/release-artifacts.sh
 ```
 
-The packaging pipeline stages a clean `dist/Rill.app` with the app/CLI, official protobuf compiler/includes, first-party icon/offline help, MIT license, third-party notices/resources and required Swift runtime compatibility libraries. Nested code and the app receive verified ad-hoc signatures. Packaging also launches a relocated optimized app with an isolated workspace, temporarily hides build-tree resource bundles, verifies its window/icon/offline help, and rejects a deliberately missing-help test copy. It creates a compressed arm64 DMG, SHA-256 checksum and provenance record containing source revision/dirty state and dependency/notice hashes. Development source additionally packages a CLI-only ZIP with its required resources/frameworks, completion files, license notices, SHA-256 sidecar and provenance. The CLI tree is checked after relocation using doctor, signature verification, a well-known protobuf import and a loopback HTTP request.
+The packaging pipeline stages a clean `dist/Rill.app` with the app/CLI, official protobuf compiler/includes, first-party icon/offline help, Rill license with the historical MIT notice, third-party notices/resources and required Swift runtime compatibility libraries. Nested code and the app receive verified ad-hoc signatures. Packaging also launches a relocated optimized app with an isolated workspace, temporarily hides build-tree resource bundles, verifies its window/icon/offline help, and rejects a deliberately missing-help test copy. It creates a compressed arm64 DMG, SHA-256 checksum and provenance record containing source revision/dirty state and dependency/notice hashes. Development source additionally packages a CLI-only ZIP with its required resources/frameworks, completion files, license notices, SHA-256 sidecar and provenance. The CLI tree is checked after relocation using doctor, signature verification, a well-known protobuf import and a loopback HTTP request.
 
 Build from a clean checkout of the reviewed revision on Apple silicon. Verify the arm64 binaries, version, signatures, checksums, resources and bundled CLI. Keep generated output out of Git.
 
@@ -69,7 +77,7 @@ python3 -m unittest discover -s scripts/tests -v
 ### Prepare the revision
 
 1. Use the approved 40-character `COMMIT` at the tip of `main`. Leave `v1.0.0` available. An existing tag or draft blocks preparation.
-2. Dispatch **Swift CI** with the **release** tier and **Security** on that revision. The [release tests](TESTING.md#ci-and-distribution) run on Apple silicon with macOS 15 and Xcode 26.2 and 26.3. Wait for **PR validation**, **Release compatibility**, **Dependency vulnerability scan**, **CodeQL / swift** and **CodeQL / python** to pass.
+2. Dispatch **Swift CI** with the **release** tier and **Security** on that revision. The [release tests](TESTING.md#ci-and-distribution) run on Apple silicon with macOS 15 and Xcode 26.2 and 26.3. Both development and stable releases require **PR validation**, **Release compatibility**, **Dependency vulnerability scan**, **Security scan / python** and **Security scan / swift**. For each check, the latest GitHub Actions run on the exact commit must finish with `success`. Missing, skipped, cancelled, pending and failed checks block release.
 3. On the signing Mac, authenticate GitHub CLI to `github.com` with access to checks and the [immutable releases setting](https://docs.github.com/en/rest/repos/repos#check-if-immutable-releases-are-enabled-for-a-repository). Immutability must be enabled. Draft creation requires release write access.
 4. Use a fresh, clean `main` checkout on the Apple silicon signing Mac. Set `TEAM` to the reviewed 10-character Apple team ID. Export `RILL_SIGN_IDENTITY` and `RILL_NOTARY_PROFILE` for the [configured signing identity and Keychain profile](#set-up-developer-id-on-a-mac).
 

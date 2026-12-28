@@ -51,13 +51,22 @@ class RepositoryChecks(unittest.TestCase):
                         preview.capture(app, "selector-layout", [], expected)
             self.assertEqual(len(set(captures)), 3)
 
+    def test_license_check_requires_new_terms_and_complete_historical_grant(self):
+        checker = load("check-docs")
+        license_text = (checker.ROOT / "LICENSE").read_bytes()
+        checker.check_license(license_text)
+        original = license_text.index(b"MIT License\n")
+        for broken in (license_text[original:], license_text[:original], license_text[:-12]):
+            with self.assertRaises(ValueError):
+                checker.check_license(broken)
+
     def test_docs_check_excludes_installed_dependencies_but_still_checks_first_party_links(self):
         checker = load("check-docs")
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / "docs").mkdir()
             shutil.copy2(checker.ROOT / "docs/CAPABILITIES.csv", root / "docs/CAPABILITIES.csv")
-            (root / "LICENSE").write_text("MIT License\n")
+            shutil.copy2(checker.ROOT / "LICENSE", root / "LICENSE")
             (root / "README.md").write_text("First-party documentation.\n")
             dependency = root / "scripts/conformance/node_modules/example"
             dependency.mkdir(parents=True)
@@ -106,7 +115,7 @@ class RepositoryChecks(unittest.TestCase):
         for paths in [
             [],
             [".github/workflows/security.yml"],
-            ["scripts/prepare-codeql.sh"],
+            ["scripts/security-scan.py"],
             ["Package.swift"],
             [".github/DISCUSSION_TEMPLATE/run.sh"],
             ["Sources/Rill/App/RillApp.swift", ".github/DISCUSSION_TEMPLATE/q-a.yml"],
@@ -220,39 +229,72 @@ class RepositoryChecks(unittest.TestCase):
             "PR validation",
             "Release compatibility",
             "Dependency vulnerability scan",
-            "CodeQL / swift",
-            "CodeQL / python",
+            "Security scan / swift",
+            "Security scan / python",
         ]
+        sha = "a" * 40
         checks = {
             "check_runs": [
-                {"name": name, "conclusion": "success", "app": {"slug": "github-actions"}}
-                for name in names
+                {
+                    "id": index,
+                    "name": name,
+                    "head_sha": sha,
+                    "status": "completed",
+                    "conclusion": "success",
+                    "app": {"id": 15368, "slug": "github-actions"},
+                }
+                for index, name in enumerate(names, start=1)
             ]
         }
         env = {
             "GITHUB_REF": "refs/heads/main",
             "GITHUB_REPOSITORY": "owner/repo",
-            "GITHUB_SHA": "abc",
+            "GITHUB_SHA": sha,
         }
         with patch.dict(os.environ, env), patch("sys.argv", ["validate-release", tag]):
             with (
-                patch.object(release, "api", side_effect=[[], [], checks]),
+                patch.object(release, "api", side_effect=[[], [], checks]) as api,
                 patch("sys.stdout", new=io.StringIO()),
             ):
                 release.main()
-            # A passing routine build and both security analyses are insufficient.
-            for result in [None, "failure", "cancelled", "skipped"]:
-                incomplete = [
-                    run if run["name"] != "Release compatibility" else {**run, "conclusion": result}
-                    for run in checks["check_runs"]
-                    if result or run["name"] != "Release compatibility"
-                ]
+            api.assert_called_with(f"repos/owner/repo/commits/{sha}/check-runs?per_page=100")
+            for expected in checks["check_runs"]:
+                name = expected["name"]
+                other = [run for run in checks["check_runs"] if run != expected]
+                for change in (
+                    None,
+                    {"conclusion": "failure"},
+                    {"conclusion": "cancelled"},
+                    {"conclusion": "skipped"},
+                    {"conclusion": "neutral"},
+                    {"status": "in_progress", "conclusion": None},
+                    {"head_sha": "b" * 40},
+                    {"app": {"id": 123, "slug": "github-actions"}},
+                    {"app": {"id": 15368, "slug": "another-app"}},
+                    {"app": None},
+                ):
+                    runs = other if change is None else [*other, {**expected, **change}]
+                    with (
+                        self.subTest(check=name, change=change),
+                        patch.object(release, "api", side_effect=[[], [], {"check_runs": runs}]),
+                        self.assertRaisesRegex(ValueError, name),
+                    ):
+                        release.main()
+                rerun = {**expected, "id": 100, "conclusion": "failure"}
+                runs = [*checks["check_runs"], rerun]
                 with (
-                    self.subTest(result=result),
-                    patch.object(release, "api", side_effect=[[], [], {"check_runs": incomplete}]),
-                    self.assertRaisesRegex(ValueError, "Release compatibility"),
+                    self.subTest(rerun=name),
+                    patch.object(release, "api", side_effect=[[], [], {"check_runs": runs}]),
+                    self.assertRaisesRegex(ValueError, name),
                 ):
                     release.main()
+            with (
+                patch.dict(os.environ, {"GITHUB_SHA": "main"}),
+                patch.object(release, "api") as api,
+                self.assertRaisesRegex(ValueError, "full commit SHA"),
+            ):
+                release.main()
+            api.assert_not_called()
             for replies in [
                 [[{"ref": "refs/tags/" + tag}]],
                 [[], [{"tag_name": tag}]],

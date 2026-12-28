@@ -19,9 +19,12 @@ public actor WorkspaceSession {
         namedCredentialStore = namedCredentials
     }
 
-    public func open() throws -> Workspace {
+    public func open(emptyIfMissing: Bool = false) throws -> Workspace {
         try repository.withSnapshot { snapshot in
-            var workspace = snapshot.workspace
+            // The desktop starts on Home. Do not invent a request or look up a
+            // Keychain entry when the user hasn't created a workspace yet.
+            var workspace =
+                emptyIfMissing && snapshot.revision == .absent ? Workspace() : snapshot.workspace
             var loaded: [UUID: String] = [:]
             for index in workspace.requests.indices {
                 let id = workspace.requests[index].id

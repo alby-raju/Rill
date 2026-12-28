@@ -11,7 +11,7 @@ public struct AgentMessageInput: Sendable {
             case .attachment:
                 "Attach the collection JSON file, then send your message again."
             case .conflict:
-                "Remove the collection attachment to test a single request."
+                "Remove the attachments before working with saved items or app settings."
             case .current:
                 "Name a saved request, open one in Workbench or send a URL for a GET."
             case .changed:

@@ -20,6 +20,26 @@ public actor MockSessions {
     private var entries: [UUID: Entry] = [:]
     public init() {}
     public func start(_ project: MockProject) async throws {
+        _ = try await start(project, token: UUID())
+    }
+
+    /// A cancelled sample launch must not replace or stop a listener the user started.
+    package func startIfNeeded(_ project: MockProject, token: UUID) async throws -> URL {
+        if let entry = entries[project.id] {
+            guard entry.project == project, let url = entry.baseURL
+            else { throw WorkflowError.invalidConfiguration }
+            return url
+        }
+        return try await start(project, token: token)
+    }
+
+    package func stop(_ id: UUID, ifStartedBy token: UUID) async {
+        guard entries[id]?.token == token else { return }
+        await stop(id)
+    }
+
+    private func start(_ project: MockProject, token: UUID) async throws -> URL {
+        try Task.checkCancellation()
         try MockProject.validateStorage([project])
         try MockServer.validate(project.routes)
         guard
@@ -27,7 +47,6 @@ public actor MockSessions {
                 || entries[project.id].map({ $0.starting || $0.baseURL != nil }) == true
         else { throw WorkflowError.limit }
         let previous = entries[project.id]
-        let token = UUID()
         let server = MockServer()
         entries[project.id] = Entry(token: token, server: server, project: project)
         await previous?.server.stop()
@@ -40,6 +59,7 @@ public actor MockSessions {
             }
             entries[project.id]?.baseURL = url
             entries[project.id]?.starting = false
+            return url
         } catch {
             if entries[project.id]?.token == token { entries.removeValue(forKey: project.id) }
             await server.stop()

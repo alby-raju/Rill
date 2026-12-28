@@ -19,8 +19,6 @@ struct WorkbenchView: View {
         #endif
         return systemReduceMotion
     }
-    @ViewState private var launchIntroductionFinished = false
-    private var showingLaunch: Bool { store.loading || !launchIntroductionFinished }
     @ViewState private var selector: WorkbenchSelector?
     @FocusState private var layoutFocused: Bool
     @ViewState private var restoringPointerFocus = false
@@ -59,20 +57,7 @@ struct WorkbenchView: View {
         .rillControls()
         .disabled(store.loading || store.importing || store.closing)
         .overlay {
-            if showingLaunch {
-                LaunchView(
-                    status: store.loading ? store.startupStatus : "Ready to explore.",
-                    loading: store.loading
-                ).transition(.opacity)
-            }
-        }
-        .animation(reduceMotion ? nil : .easeOut(duration: 0.18), value: showingLaunch)
-        .task {
-            guard !launchIntroductionFinished else { return }
-            do {
-                try await Task.sleep(for: .milliseconds(350))
-                launchIntroductionFinished = true
-            } catch { /* A closed window does not need to finish its introduction. */  }
+            if store.loading { LaunchView(status: store.startupStatus) }
         }
         .sheet(item: $store.newRequestDestination) {
             NewRequestSheet(collectionID: $0.collectionID).environmentObject(store)
@@ -203,6 +188,7 @@ struct WorkbenchView: View {
             HStack(spacing: RillSpacing.controls) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
                 TextField("Find a request", text: $store.search).textFieldStyle(.plain)
+                    .disabled(store.workspace.requests.isEmpty && store.search.isEmpty)
                     .focused($searching)
                 if !store.search.isEmpty {
                     Button {
@@ -300,14 +286,16 @@ struct WorkbenchView: View {
                     if store.workspace.requests.isEmpty && store.workspace.collections.isEmpty {
                         VStack(spacing: 9) {
                             Image(systemName: "folder").font(.title2)
-                            Text("Your collections live here").font(
-                                .system(size: 12, weight: .medium))
-                            Text("Create a collection to organize requests.").font(
-                                .system(size: 11)
-                            ).multilineTextAlignment(.center)
+                            Text("Group related requests in a collection.")
+                                .font(.callout).multilineTextAlignment(.center)
+                            Button("New collection", systemImage: "plus") {
+                                store.newCollection()
+                            }
+                            .buttonStyle(RillButtonStyle(size: .compact))
+                            .disabled(!store.canEdit)
                         }.foregroundStyle(.secondary).padding(24).frame(
                             maxHeight: .infinity, alignment: .top
-                        ).padding(.top, 22).allowsHitTesting(false)
+                        ).padding(.top, 22)
                     }
                 }
             if selectedIDs.count > 1 {
@@ -491,7 +479,8 @@ struct WorkbenchView: View {
                     .foregroundStyle(.secondary).accessibilityHidden(true)
                     .allowsHitTesting(false)
             } else {
-                Text(request.name).font(.system(size: 12)).lineLimit(1)
+                Text(request.name)
+                    .font(.system(size: 12, weight: selected ? .medium : .regular)).lineLimit(1)
                     .foregroundStyle(Color(nsColor: .labelColor))
                 if selected && selectedRows.count > 1 {
                     Spacer(minLength: 0)
@@ -512,7 +501,7 @@ struct WorkbenchView: View {
             }
         }
         .tag(SidebarItem.request(request.id))
-        .background { SidebarSelection(selected: selected) }
+        .modifier(SidebarSelection(selected: selected, editing: editing))
         .dropDestination(for: String.self) { values, point in
             store.handleRequestDrop(
                 values, to: request.collectionID, relativeTo: request.id, after: point.y > 19)
@@ -882,6 +871,11 @@ private struct SidebarCollectionRow: View {
     @Binding var expanded: Bool
     @ViewState private var targeted = false
 
+    private var selected: Bool {
+        store.selected == nil
+            && store.editor.collectionTab(store.selection, in: store.workspace)?.id == collection.id
+    }
+
     var body: some View {
         HStack(spacing: 4) {
             Button {
@@ -891,12 +885,13 @@ private struct SidebarCollectionRow: View {
                     .font(.system(size: 10, weight: .semibold))
                     .frame(width: 20, height: 28).contentShape(Rectangle())
             }
-            .buttonStyle(RillInlineButtonStyle())
+            .buttonStyle(RillInlineButtonStyle(radius: 7, showsGlass: false))
             .accessibilityLabel((expanded ? "Collapse " : "Expand ") + collection.name)
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             HStack(spacing: 8) {
                 WorkspaceIconView(icon: collection.icon)
                 Text(collection.name).lineLimit(1).truncationMode(.middle)
+                    .foregroundStyle(selected ? Color(nsColor: .labelColor) : .primary)
                 Spacer(minLength: 0)
             }
             .font(.headline)
@@ -922,14 +917,7 @@ private struct SidebarCollectionRow: View {
             #endif
         }
         .contentShape(Rectangle())
-        .background {
-            SidebarSelection(
-                selected: targeted
-                    || (store.selected == nil
-                        && store.editor.collectionTab(store.selection, in: store.workspace)?.id
-                            == collection.id)
-            )
-        }
+        .modifier(SidebarSelection(selected: selected, targeted: targeted))
         .dropDestination(for: String.self) { values, _ in
             guard store.handleCollectionDrop(values, on: collection.id) else { return false }
             if !expanded, values.first?.hasPrefix("rill.collection.") != true { expanded = true }
@@ -940,7 +928,7 @@ private struct SidebarCollectionRow: View {
         #if DEBUG
             .background {
                 if RillPreview.checkingControls {
-                    ControlProbe(name: "collection." + collection.name)
+                    ControlProbe(name: "collection." + collection.name, selected: selected)
                 }
             }
         #endif
@@ -1088,6 +1076,17 @@ struct RequestEditor: View {
                         .disabled(
                             prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                                 || !store.canEdit)
+                } else if store.welcomeDemoNeedsRestart && !store.running {
+                    Button("Restart sample", systemImage: "arrow.clockwise") {
+                        store.runWelcomeDemo()
+                    }
+                    .buttonStyle(RillButtonStyle(emphasis: .primary, size: .send))
+                    .keyboardShortcut(
+                        store.agentChatVisible
+                            ? nil : KeyboardShortcut(.return, modifiers: .command)
+                    )
+                    .disabled(!store.canRunWelcomeDemo)
+                    .help("Restart the sample API on this Mac and send this request.")
                 } else if store.running {
                     Button {
                         store.cancel()
@@ -1100,6 +1099,7 @@ struct RequestEditor: View {
                     } label: {
                         Label("Send", systemImage: "arrow.up.right")
                     }.buttonStyle(RillButtonStyle(emphasis: .primary, size: .send))
+                        .rillControlProbe("request.send")
                         .keyboardShortcut(
                             store.agentChatVisible
                                 ? nil : KeyboardShortcut(.return, modifiers: .command)
@@ -1129,7 +1129,7 @@ struct RequestEditor: View {
                             boundedPane { composition }.background(RillPalette.request)),
                         trailing: paneStyle(
                             boundedPane {
-                                // A new exchange starts on Body without rebuilding the split view.
+                                // Reset response navigation for each exchange without rebuilding the split view.
                                 ResponseView(
                                     exchange: store.response, running: store.running,
                                     workbench: true
@@ -1144,6 +1144,8 @@ struct RequestEditor: View {
             if store.reviewTestID == request.id {
                 section = "Checks"
                 store.reviewTestID = nil
+            } else if store.isWelcomeDemo {
+                section = "Checks"
             }
         }
         #if DEBUG
