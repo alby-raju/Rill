@@ -12,7 +12,9 @@
 
 | What happened? | Try this first |
 | --- | --- |
-| I can’t find **Send sample request** | In 1.0.0, [create the same health check by hand](docs/WORKBENCH-TOOLS.md#set-up-a-mock-by-hand). |
+| I can’t find **Send sample request** | Select the wave icon to go Home. If you see **Open Library**, [look beside Quick actions](docs/images/home-returning.png). In 1.0.0, [create a mock by hand](docs/WORKBENCH-TOOLS.md#set-up-a-mock-by-hand). |
+| I see HTTP 200 and a failed check | Compare **Expected status** with the actual status in **Checks**. In the [sample](docs/WORKBENCH-TOOLS.md#send-a-first-request), choose **Use 200**, then **Send**. |
+| My local API stopped responding | Open **Local Mocks**. Restart the project and copy the current address. Port `0` can select a new port on each start. |
 | Terminal says `command not found` or rejects an option | Check [PATH and the active version](docs/CLI.md#troubleshooting). |
 | A collection sends the wrong request | [Check selection](docs/CLI-SELECTION.md), then preview the file with `rill run FILE --dry-run --show-origins`. |
 | The API returns 401 or 403 | Review [Mac authentication](docs/DESKTOP-EXCHANGE.md#add-authentication), [CLI secret bindings](docs/CLI.md#bearer-tokens-and-api-keys) or [OAuth](docs/CLI-OAUTH.md). |

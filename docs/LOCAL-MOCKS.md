@@ -1,5 +1,7 @@
 # Local mock servers
 
+[← Handbook](README.md) · [Build a mock](#make-a-working-example) · [Simulate a failure](#test-a-failure) · [Import](#use-an-existing-example) · [Terminal](#run-the-same-project-in-terminal) · [Limits](#limits-and-privacy)
+
 A mock server returns replies you choose. You can test a successful request, a failure or a slow connection without using a real service. Rill listens on this Mac only.
 
 ```mermaid
@@ -13,6 +15,15 @@ sequenceDiagram
 ```
 
 ## Make a working example
+
+<details>
+<summary>Find the route editor in Local Mocks</summary>
+
+[![The Routes tab shows a GET route with a path field, Add route and a Start button.](images/mock-routes.png)](images/mock-routes.png)
+
+Select a project, then **Routes**. The example below uses `/health` in place of the default `/`. Scroll down to set the response.
+
+</details>
 
 You can [set up a mock by hand](WORKBENCH-TOOLS.md#set-up-a-mock-by-hand) in the Mac app. To use a file instead, save this as `health.json` in a plain-text editor.
 
@@ -53,7 +64,7 @@ Routes match in order. Put specific cases before a fallback. `/orders/{id}` matc
 | --- | --- | --- |
 | Current response | **Import → From response…** | Creates `/recorded-response` without the original URL or headers. JSON keys remain, scalar values change. |
 | Browser recording | **Import → From HAR…** | Converts supported HAR 1.2 entries to paths such as `/recordings/1`. JSON keys and values change. Methods, status codes and structure can still reveal details. |
-| OpenAPI or Swagger | **API Definitions and Tools → Definitions → Generate editable mock routes** | Examples may contain real values. Inspect them before export. |
+| OpenAPI or Swagger | **Workspace tools → Sessions and testing → API Definitions and Tools → Definitions → Generate editable mock routes** | Examples may contain real values. Inspect them before export. |
 
 Keep the original recordings private. Non-JSON recordings use placeholder content. Exported projects are plain text.
 

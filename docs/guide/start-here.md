@@ -1,32 +1,29 @@
 <!-- Generated from Sources/Rill/Resources/Help.json by scripts/handbook.py -->
 
-[← Rill handbook](../README.md)
-
 # Start here
 
-<details>
-<summary>Browse all 4 topics in this chapter</summary>
+[← Handbook](../README.md) · [Mac walkthrough](../WORKBENCH-TOOLS.md#send-a-first-request) · [Release notes](../../CHANGELOG.md)
 
-- [Send your first request](start-here.md#send-your-first-request)
-- [Install Rill on a Mac](start-here.md#install-rill-on-a-mac)
-- [What is Rill?](start-here.md#what-is-rill)
-- [What changed in 1.1](start-here.md#what-changed-in-11)
-
-</details>
+[First request](start-here.md#send-your-first-request) · [Installation](start-here.md#install-rill-on-a-mac) · [API basics](start-here.md#what-is-rill) · [What changed](start-here.md#what-changed-in-11)
 
 ## Send your first request
 
-Try a real API on your Mac. The sample returns 200 OK. A check compares that response with the status you expected.
+Run a local API on your Mac. A check compares the HTTP status you expect with the one the server returns.
 
-![Home with the sample request and shortcuts](../images/welcome-light.png)
-
-1. Choose the wave icon to go Home, then **Send sample request**. Rill starts a local API and sends `GET /health`.
-2. In **Checks**, compare expected 200 with actual 200. Choose **View reply** to see the JSON.
-3. Choose **Try 201**, then **Send**. The server still returns 200, so the check fails.
-4. Choose **Use 200** → **Send** to see it pass again.
+1. Go Home with the wave icon. Choose **Send sample request**. If you have saved requests, look beside **Quick actions**.
+2. Rill sends `GET /health`. In **Checks**, expected 200 matches actual 200. Choose **View reply** for the JSON, then return to **Checks**.
+3. Choose **Try 201**, then **Send**. The server still returns 200. Only the check fails.
+4. Choose **Use 200**, then **Send**. The check passes again.
 
 > [!NOTE]
-> The sample stops when you quit or switch workspaces. Restart sample starts it again. For the published 1.0.0 app, create the health route in Local Mocks.
+> Stop the server in Local Mocks. Quitting or switching workspaces also stops it. To try again, open Local health check and choose Restart sample.
+
+<details>
+<summary>Screenshot · Find the sample in an existing workspace</summary>
+
+[![Home shows Open Library at the top and Send sample request beside Quick actions.](../images/home-returning.png)](../images/home-returning.png)
+
+</details>
 
 **Try in Ask Rill**　“How do I make my own local mock?”
 
@@ -36,12 +33,12 @@ Try a real API on your Mac. The sample returns 200 OK. A check compares that res
 
 You need an Apple silicon Mac running macOS 15 or later. The app includes the command-line tools. No Rill account is required.
 
-[Official releases and checksums](https://github.com/alby-raju/Rill/releases)
+[Official releases and checksums](https://github.com/alby-raju/Rill/releases) · [Verify a download](../RELEASE.md#verify-a-download)
 
 1. Open Apple menu → About This Mac. Check the chip and macOS version.
 2. From the Rill GitHub Releases page, download the signed arm64 DMG and its matching checksum.
 3. Open the disk image. Drag Rill to Applications, then open it from Applications.
-4. Choose **Send sample request** on Home if available. For Terminal, follow the CLI setup guide.
+4. Choose **Send sample request** on Home. To use Terminal, open the related CLI installation guide.
 
 > [!NOTE]
 > If macOS reports a security problem, stop and check the download and signature. Keep Gatekeeper enabled.
@@ -54,7 +51,7 @@ You need an Apple silicon Mac running macOS 15 or later. The app includes the co
 
 Rill is an API workbench. An API is a way for two programs to exchange data. Use Rill to try a request, inspect what the server returns and check whether it behaves as expected.
 
-1. Open Home to start a sample API on this Mac. A mock is a server whose replies you control.
+1. On Home, choose **Send sample request** to start a local API. This server is a mock, which means you control its replies.
 2. Look at `GET /health`. GET asks for data and `/health` is the path on this server.
 3. Check the response. The status 200 means OK. The body contains the data that came back.
 4. Add a check for the status you expect. Group requests in a collection to run those checks together.
@@ -76,7 +73,7 @@ Look for the sample on Home, a searchable offline guide, expanded Ask Rill actio
 4. Open Rill → **About Rill** for the version, license and third-party notices.
 
 > [!NOTE]
-> Looking for Save? Mac request edits already save automatically in 1.0.0. The Mac chat offers Apple Intelligence and IBM Bob. Ollama is a separate web option.
+> Rill saves request edits automatically on this Mac. The Mac chat offers Apple Intelligence and IBM Bob. Ollama is a separate web option.
 
 **Try in Ask Rill**　“What can you do?”
 
@@ -84,4 +81,4 @@ Look for the sample on Home, a searchable offline guide, expanded Ask Rill actio
 
 ---
 
-[All topics](../README.md) · [Mac walkthrough](../WORKBENCH-TOOLS.md#send-a-first-request) · [Release notes](../../CHANGELOG.md)
+[Back to chapter links](#start-here) · [All topics](../README.md)

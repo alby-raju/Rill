@@ -1,5 +1,7 @@
 # Share a workspace with account sync
 
+[← Handbook](README.md) · [Connect two Macs](#connect-two-macs) · [What sync includes](#what-gets-shared) · [Resolve conflicts](#update-and-recover-safely) · [Server setup](#for-server-operators)
+
 Rill saves your work on this device. Account sync is optional. Use it to share selected saved requests between Macs or with [Rill Web](WEB.md) through a private server. If you already have a shared folder and want manual transfers, use [folder sync](DESKTOP-EXCHANGE.md#manual-folder-sync).
 
 ## Before you connect

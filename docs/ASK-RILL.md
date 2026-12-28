@@ -1,12 +1,16 @@
 # Ask Rill
 
+[← Handbook](README.md) · [Work offline](#find-instructions-offline) · [Providers](#use-apple-intelligence) · [Privacy and limits](#privacy-and-limits) · [Troubleshooting](#troubleshooting)
+
 Open **Ask Rill** on Home or the request toolbar, or press **⇧⌘J**. Type a question and press **Return** or **⌘Return**. Keep credentials and private data out of chat.
 
 | What do you want to do? | Where to start |
 | --- | --- |
-| Try the **1.0.0 download** | [Run one local request](#try-one-request), [edit the open request](#understand-and-edit-a-request) or [attach a collection](#use-your-own-api). |
-| Work **without a model** in **1.1.0** | [Find instructions on this Mac](#find-instructions-offline), [create a workspace or collection](#create-a-workspace-and-a-collection) or [review the open collection](#run-a-saved-collection). |
-| Get an AI explanation or plan a test | Set up [Apple Intelligence](#use-apple-intelligence) or [IBM Bob](#connect-ibm-bob). In 1.1.0, you can also [ask for saved items by name](#run-a-saved-request-by-name). |
+| Learn a task without a model | [Look up instructions](#find-instructions-offline). Try *How do I create a workspace?* |
+| Make a change without a model | [Create a workspace or collection](#create-a-workspace-and-a-collection). Review the name before applying it. |
+| Test the open collection without a model | [Review the requests](#run-a-saved-collection). Approving the run sends traffic to the listed destinations. |
+| Use a model to explain or change a request | Set up [Apple Intelligence](#use-apple-intelligence) or [IBM Bob](#connect-ibm-bob), then [review an edit](#understand-and-edit-a-request). |
+| Ask for a test in your own words | [Try one request](#try-one-request), [ask for a saved request by name](#run-a-saved-request-by-name) or [attach a collection](#use-your-own-api). |
 | Revisit a result or remove an old conversation | [Read the results](#repeat-a-test-and-read-the-results) or [manage chat history](#find-a-previous-answer). |
 
 ## Find instructions offline
@@ -23,7 +27,7 @@ For more detail after a guide answer, try “Explain step 2”. With a configure
 
 To keep a search on your Mac, use **Help → Rill Offline Help**. If a question has no guide match or includes a URL or attachment, Rill can ask your selected provider to interpret the message. **Contact & feedback** opens GitHub forms in your browser.
 
-On the **1.0.0 download**, open **Help → Rill Offline Help** directly. For a question about an API or your own data, check [which information your provider receives](#privacy-and-limits) before sending it.
+In **Rill 1.0.0**, open **Help → Rill Offline Help** directly. For a question about an API or your own data, check [which information your provider receives](#privacy-and-limits) before sending it.
 
 ## Create a workspace and a collection
 
@@ -63,6 +67,15 @@ In the Library, **What can you do?** and **Plan a load test** suggest a message.
 | “Take me to Local Mocks” | Choose **Open** to continue in the native tool. |
 
 **Apply change** saves the displayed edit. **Open** takes you to a tool where you complete the task. Check the card before continuing. **Edit message** returns to your wording without applying the proposal. For a task with several steps, review each change and ask for the next step separately.
+
+<details>
+<summary>Review an environment change before applying it</summary>
+
+[![Switch to Staging prepares a change from no environment to Staging and offers Edit message or Apply change.](images/agent-environment-light.png)](images/agent-environment-light.png)
+
+Check the active environment again before your next send. A change can affect both the server and the credentials.
+
+</details>
 
 ### What you can change in chat
 
@@ -126,11 +139,15 @@ Follow up with “Load test this” for a GET or HEAD request. Say “Run my cur
 
 ## Run a saved collection
 
-In **1.0.0**, use the [collection runner](WORKBENCH-TOOLS.md#run-a-saved-collection) or [attach a JSON file](#use-your-own-api). The following shortcuts are in **1.1.0**.
+Use the collection shortcut in **1.1.0** to prepare a run locally. In **1.0.0**, use the [collection runner](WORKBENCH-TOOLS.md#run-a-saved-collection) or [attach a JSON file](#use-your-own-api).
 
 1. Open a saved collection. Choose **Test collection with Ask Rill** or choose **Test collection** in a new chat with the collection open. Both shortcuts prepare a review on your Mac without contacting a provider.
 2. Check the collection name, environment and request count. The plan includes every request once, even rows hidden by a filter. Each step can use a different server. Check every method and destination.
 3. Choose **Cancel** to send nothing, or **Approve & Run** to send the reviewed requests. After a change to the collection, start a fresh review.
+
+[![The Store API review shows two GET requests on one server, the active environment and the Cancel and Approve & Run controls.](images/collection-review.png)](images/collection-review.png)
+
+*This review includes List customers and List orders. The unfiled Service health request stays out of the run.*
 
 If you see **Resume Ask Rill**, your draft, attachments or review are waiting for you in chat. Resolve any missing URLs or variables in Workbench before trying again.
 
@@ -141,6 +158,15 @@ You can also ask by name from any tab. Try “Execute Checkout” or “Run the 
 “Run the collection” uses the open collection, the parent of the current request or the only saved collection. If several collections could fit, choose a collection in chat. A collection lookup never falls back to a similarly named request.
 
 “Run all collections” prepares one review across the current workspace, in collection order. It includes the requests filed in those collections and skips **Unfiled**. The 500-request limit applies to the combined run. Review every destination before approving.
+
+<details>
+<summary>Compare a single collection with a run across collections</summary>
+
+[![Review collections lists six requests across two servers and excludes unfiled requests.](images/agent-collections-dark.png)](images/agent-collections-dark.png)
+
+This example spans two servers. Check each origin before approval, even if the requests share an environment.
+
+</details>
 
 To direct every step to one server, try “Run Checkout against https://staging.example.com”. Supply only the scheme, host and optional port. Verify that **every** request’s data and credentials may go to that server before choosing **Approve & Run**.
 

@@ -1,32 +1,29 @@
 <!-- Generated from Sources/Rill/Resources/Help.json by scripts/handbook.py -->
 
-[← Rill handbook](../README.md)
-
 # Ask Rill
 
-<details>
-<summary>Browse all 4 topics in this chapter</summary>
+[← Handbook](../README.md) · [Conversation examples and privacy](../ASK-RILL.md)
 
-- [Get help or ask for an action](ask-rill.md#get-help-or-ask-for-an-action)
-- [Set up Apple Intelligence](ask-rill.md#set-up-apple-intelligence)
-- [Connect IBM Bob](ask-rill.md#connect-ibm-bob)
-- [Find or delete a saved chat](ask-rill.md#find-or-delete-a-saved-chat)
-
-</details>
+[Help and actions](ask-rill.md#get-help-or-ask-for-an-action) · [Apple Intelligence](ask-rill.md#set-up-apple-intelligence) · [IBM Bob](ask-rill.md#connect-ibm-bob) · [Chat history](ask-rill.md#find-or-delete-a-saved-chat)
 
 ## Get help or ask for an action
 
 Ask Rill can explain features, propose changes and prepare tests. The guide and simple workspace or collection creation requests work without a model.
 
-![Ask Rill floating over a sample request](../images/agent-chat.png)
-
 1. Press ⇧⌘J. Ask “How do I create a workspace?” Choose **Read in Rill Help** to open the instructions.
 2. To do it in chat, type “Create a workspace called Sandbox” or “Create a collection called Practice”. Leave out the name to be prompted.
-3. Review the name. Choose **Create and switch** for a workspace or **Apply change** for a collection. Edit message lets you revise the proposal.
+3. Review the name. Choose **Create and switch** for a workspace or **Apply change** for a collection. **Edit message** lets you revise the proposal.
 4. With a configured model, try “List my collections” or “Run the Practice collection”. Check each destination and request count before **Approve & Run**.
 
 > [!NOTE]
 > Work one action at a time. Enter credentials, choose files and configure identities in their native editors. Keep secrets out of chat.
+
+<details>
+<summary>Screenshot · Find the chat controls</summary>
+
+[![Ask Rill opens over the current request with a message field and an Attach JSON button.](../images/agent-chat.png)](../images/agent-chat.png)
+
+</details>
 
 **Try in Ask Rill**　“Create a collection called Practice”
 
@@ -37,7 +34,7 @@ Ask Rill can explain features, propose changes and prepare tests. The guide and 
 Apple Intelligence runs on a compatible Mac with macOS 26 or later. Guide answers remain available while the model is unavailable.
 
 1. Turn on System Settings → Apple Intelligence & Siri. Allow the model to finish downloading.
-2. Open Rill → Settings → AI agents, or choose AI settings in chat.
+2. Open Rill → Settings → **AI agents**, or choose **AI settings** in chat.
 3. Select Apple Intelligence and check readiness. Choose Done, then retry your message.
 4. Where supported, the footer shows the current model call’s token count. A new call can reset it within a reply.
 
@@ -52,15 +49,20 @@ Apple Intelligence runs on a compatible Mac with macOS 26 or later. Guide answer
 
 IBM Bob is an optional external provider. IBM receives messages and limited context when you use it. Check your team’s policy first.
 
-![IBM Bob setup and activation controls](../images/ai-bob.png)
-
 1. Install the approved Bob Shell with Node.js 24 or later. Complete setup and verify that bob runs in Terminal.
-2. Open Rill → Settings → AI agents → IBM Bob. Use `command -v bob` in Terminal to find the executable. Select it with Choose…
+2. Open Rill → Settings → **AI agents** → IBM Bob. Use `command -v bob` in Terminal to find the executable. Select it with Choose…
 3. In Settings, enter your inference API key. A general key also needs your Team ID.
-4. Choose Use IBM Bob → Done. Switch back by selecting Apple Intelligence.
+4. Choose **Use IBM Bob** → Done. Switch back by selecting Apple Intelligence.
 
 > [!NOTE]
 > Clear removes the shell path. The × beside the key clears the typed key. Typed keys expire on quit. Blank fields can use BOB_API_KEY and BOB_TEAM_ID from the app’s environment.
+
+<details>
+<summary>Screenshot · Find the Bob Shell and key fields</summary>
+
+[![AI agents settings with IBM Bob setup, executable picker and activation button.](../images/ai-bob.png)](../images/ai-bob.png)
+
+</details>
 
 **Try in Ask Rill**　“How do I use Apple Intelligence?”
 
@@ -83,4 +85,4 @@ Chat history starts enabled in each workspace. Rill encrypts up to 50 conversati
 
 ---
 
-[All topics](../README.md) · [Conversation examples and privacy](../ASK-RILL.md)
+[Back to chapter links](#ask-rill) · [All topics](../README.md)

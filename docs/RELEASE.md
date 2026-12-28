@@ -1,20 +1,37 @@
 # Distribution and release preparation
 
-Rill 1.1.0 (build 15) requires a Mac with Apple silicon (`arm64`) running macOS 15 or later. Check the version on the [latest published release](https://github.com/alby-raju/Rill/releases/latest). The complete 1.1.0 package includes one disk image, one standalone CLI archive, the [verification kit](../verification/README.md) and checksums.
+[← Handbook](README.md) · [Download and install](../README.md#install-rill-on-mac) · [Verify a download](#verify-a-download) · [Prepare a release](#stable-distribution-for-the-updater)
 
-| Package | Filename | Installation |
-|---|---|---|
-| App and bundled CLI | `Rill-1.1.0-arm64.dmg` | Drag Rill to Applications. |
-| Standalone CLI | `RillCLI-1.1.0-arm64.zip` | Keep the extracted directory intact and follow the [CLI setup guide](CLI.md#installation-and-discovery). |
-| Verification kit | `Rill-Verification-Kit.zip` | Extract the kit and follow its README to run the local examples. |
+## Verify a download
 
-Verify the downloaded file against its matching checksum from the same release. For example, from the download folder run `shasum -a 256 -c Rill-1.1.0-arm64.dmg.sha256`. A first-open confirmation is [normal macOS behavior](https://support.apple.com/en-us/102445). Keep Gatekeeper enabled.
+1. Open the [official releases](https://github.com/alby-raju/Rill/releases) and find the version you downloaded. Save the matching `.sha256` file beside the disk image or CLI ZIP. Keep both filenames unchanged.
+2. In Terminal, open that folder and run the command for your file. These examples use the [1.1.0 release](https://github.com/alby-raju/Rill/releases/tag/v1.1.0).
+
+   **Mac app and bundled CLI**
+
+   ```sh
+   shasum -a 256 -c Rill-1.1.0-arm64.dmg.sha256
+   ```
+
+   **Standalone CLI**
+
+   ```sh
+   shasum -a 256 -c RillCLI-1.1.0-arm64.zip.sha256
+   ```
+
+3. Look for the filename followed by `OK`. If the check fails, stop and download the file and checksum again from the same release. Keep Gatekeeper enabled. A [first-open confirmation](https://support.apple.com/en-us/102445) can appear on macOS. If you see a security warning, stop and [get help](../SUPPORT.md).
+
+You can also download the [verification kit](../verification/README.md) to exercise the app with local test data.
+
+## For release maintainers
 
 The [stable workflow](#stable-distribution-for-the-updater) uses Developer ID signing. Development packages use ad hoc signatures. The app uses `RillReleaseTag` for [update comparisons](WORKBENCH-TOOLS.md#updates-and-recovery). Untagged builds fall back to the source version, so a local preview can display the same version as the stable app. Verify the actual distribution file before sharing it.
 
-## Before publishing the license change
+<a id="before-publishing-the-license-change"></a>
 
-Confirm ownership of the new code, documentation and artwork and have counsel review the [license and branding terms](../LICENSE). Record the first revision that includes them. Preserve existing MIT grants, notices and published downloads.
+## Review licensing and release checks
+
+For a licensing change, confirm ownership of the new code, documentation and artwork and have counsel review the [license and branding terms](../LICENSE). Record the first revision that includes them. Preserve existing MIT grants, notices and published downloads.
 
 Check that the [Security workflow](../.github/workflows/security.yml), [default branch requirements](../SECURITY.md#automated-checks-and-maintenance) and [release validator](../scripts/validate-release.py) agree on the Swift and Python scan names. Review the [scanner coverage and limits](TESTING.md#security-scans) and tool licenses when changing a scanner or its rules.
 
@@ -67,16 +84,18 @@ Build from a clean checkout of the reviewed revision on Apple silicon. Verify th
 
 ## Stable distribution for the updater
 
-The candidate is **1.1.0, build 15**. Keep the published 1.0.0 assets and tag intact. Start with an offline plan and the [release tests](../scripts/tests/test_stable_release.py). These commands use no signing credentials.
+Rill 1.1.0 (build 15) is published. Preserve all existing tags and downloads. For the next release, update the [source version and build](../Sources/RillCore/Support/RillVersion.swift) and set `TAG` to the matching unused tag in the form `vX.Y.Z`. Use the same Terminal session for the commands below.
+
+Start with an offline plan and the [release tests](../scripts/tests/test_stable_release.py). These commands use no signing credentials.
 
 ```sh
-python3 scripts/stable-release.py plan v1.1.0
+python3 scripts/stable-release.py plan "${TAG:?Set TAG to the new release tag}"
 python3 -m unittest discover -s scripts/tests -v
 ```
 
 ### Prepare the revision
 
-1. Use the approved 40-character `COMMIT` at the tip of `main`. Leave `v1.1.0` available. An existing tag or draft blocks preparation.
+1. Use the approved 40-character `COMMIT` at the tip of `main`. Check that `$TAG` is available. An existing tag or draft blocks preparation.
 2. Dispatch **Swift CI** with the **release** tier and **Security** on that revision. The [release tests](TESTING.md#ci-and-distribution) run on Apple silicon with macOS 15 and Xcode 26.2 and 26.3. Both development and stable releases require **PR validation**, **Release compatibility**, **Dependency vulnerability scan**, **Security scan / python** and **Security scan / swift**. For each check, the latest GitHub Actions run on the exact commit must finish with `success`. Missing, skipped, cancelled, pending and failed checks block release.
 3. On the signing Mac, authenticate GitHub CLI to `github.com` with access to checks and the [immutable releases setting](https://docs.github.com/en/rest/repos/repos#check-if-immutable-releases-are-enabled-for-a-repository). Immutability must be enabled. Draft creation requires release write access.
 4. Use a fresh, clean `main` checkout on the Apple silicon signing Mac. Set `TEAM` to the reviewed 10-character Apple team ID. Export `RILL_SIGN_IDENTITY` and `RILL_NOTARY_PROFILE` for the [configured signing identity and Keychain profile](#set-up-developer-id-on-a-mac).
@@ -87,23 +106,23 @@ With owner approval, run this on the signing Mac. It **submits the app and disk 
 
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-python3 scripts/stable-release.py build v1.1.0 --commit "$COMMIT" --team "$TEAM" \
+python3 scripts/stable-release.py build "$TAG" --commit "$COMMIT" --team "$TEAM" \
   --sign-and-notarize
 ```
 
-The build runs local tests and audits, embeds the tag and commit, and checks the signed app and disk image, stapled tickets, Gatekeeper assessments and mounted contents. Keep the `.dmg`, `.dmg.sha256` and `.dmg.provenance.json` together in `dist/stable/v1.1.0/`. Preserve the signing and notarization logs.
+The build runs local tests and audits, embeds the tag and commit, and checks the signed app and disk image, stapled tickets, Gatekeeper assessments and mounted contents. Keep the `.dmg`, `.dmg.sha256` and `.dmg.provenance.json` together in `dist/stable/$TAG/`. Preserve the signing and notarization logs.
 
 ### Prepare the draft
 
 Put the reviewed notes in `dist/stable-notes.md`. The following command **submits the standalone CLI ZIP to Apple** using `RILL_NOTARY_PROFILE` and creates an **unpublished GitHub draft**.
 
 ```sh
-python3 scripts/stable-release.py draft v1.1.0 --commit "$COMMIT" --team "$TEAM" \
-  --assets dist/stable/v1.1.0 --notes-file dist/stable-notes.md \
+python3 scripts/stable-release.py draft "$TAG" --commit "$COMMIT" --team "$TEAM" \
+  --assets "dist/stable/$TAG" --notes-file dist/stable-notes.md \
   --include-cli-and-kit --create-draft
 ```
 
-The script rechecks the disk image and its sidecars. It assembles the standalone CLI from the signed app and includes its checksum and provenance, the verification kit, license, notices, dependency pins and `SHA256SUMS`. Keep `--include-cli-and-kit` for the full 1.1.0 release. The script compares each uploaded digest with the local file. If interrupted, inspect the draft and preserve any partial outputs before retrying.
+The script rechecks the disk image and its sidecars. It assembles the standalone CLI from the signed app and includes its checksum and provenance, the verification kit, license, notices, dependency pins and `SHA256SUMS`. Keep `--include-cli-and-kit` for the full release. The script compares each uploaded digest with the local file. If interrupted, inspect the draft and preserve any partial outputs before retrying.
 
 Review the exact revision, notes and downloads before publishing. Match the DMG and CLI filenames with the links in the [README](../README.md). Run [Verify signed Mac app and CLI](../.github/workflows/verify-stable.yml) on the same `main` revision with the team ID, asset IDs and reviewed digests. Follow the [draft verification procedure](TESTING.md#verify-the-standalone-release) and require the check to pass.
 
