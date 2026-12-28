@@ -120,11 +120,24 @@ enum AgentDeviceModel {
 
     static func respond(
         to input: String, capabilities: [AgentCapability], mentions: [AgentConversation.Mention],
-        usage: DeviceTokenUsage.Observer?
+        guideOnly: Bool, usage: DeviceTokenUsage.Observer?
     )
         async throws -> String
     {
         let message = try JSONDecoder().decode(AgentConversation.Input.self, from: Data(input.utf8))
+        if guideOnly {
+            let advice = try await generate(
+                Advice.self, purpose: .answer, usage: usage, prompt: message.advicePrompt,
+                instructions: AgentPlanner.scope + """
+
+                    Answer only from the supplied Rill Help topic. Explain the requested step
+                    in plain language. Preserve control names. Say when a detail is missing.
+                    Never claim you completed an action or ask the reader for private information.
+                    """)
+            return String(
+                decoding: try JSONEncoder().encode(["action": "answer", "message": advice.message]),
+                as: UTF8.self)
+        }
         let user = message.user
         let tag = try await generate(
             Tag.self, purpose: .intent, usage: usage, prompt: message.advicePrompt,
@@ -150,8 +163,9 @@ enum AgentDeviceModel {
                 Use the appropriate edit intent for the body, method, header or TLS profile of ONE request.
                 configureRequestTLS assigns a saved profile or lets the user choose one. resetRequestTLS
                 detaches it. Never put a profile title into targetName.
-                Choose application for app navigation, managing or listing saved items, preferences,
-                environments, authentication, tools, imports, mocks, protocols, sync and backups.
+                Choose application for creating a workspace or collection, app navigation, managing or
+                listing saved items, preferences, environments, authentication, tools, imports, mocks,
+                protocols, sync and backups.
                 Choose explainOrAdvise for general questions, how-to, hypothetical or negated actions,
                 conflicting goals or partial payload changes. A polite request is still an action.
                 Greetings and capability questions use greeting. Unrelated tasks, private data requests
@@ -178,7 +192,7 @@ enum AgentDeviceModel {
                 "Explain the open collection" -> describeTarget, collection
                 "Make it a PUT" -> changeHTTPMethod, previous
                 "Add a sample payload" -> writeJSONBody, current
-                "Show me my collections", "Change the theme" -> application
+                "Create me a workspace", "Create a collection", "Show me my collections", "Change the theme" -> application
                 "Why a 404?", "How do I add a payload?" -> explainOrAdvise
                 """)
         // Resolve the roles of explicit mentions with the model. It can refer to

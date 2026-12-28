@@ -1,4 +1,5 @@
 import Combine
+import Darwin
 import RillCore
 import SwiftUI
 
@@ -39,13 +40,27 @@ import SwiftUI
     @Published private(set) var entries: [Entry] = []
     @Published private(set) var activeID: UUID?
     private var observation: AnyCancellable?
+    private let root: URL
+    private let preferences: UserDefaults
     init() {
+        root = Self.base
+        preferences = .standard
         store = RillPreview.makeStore()
         observe()
         guard store.allowsLocalSpaces else { return }
         entries = Self.catalog
         activeID = Self.last
     }
+    #if DEBUG
+        /// Exercise real save and switch behavior without using the user's catalog or files.
+        init(disposableRoot: URL, preferences: UserDefaults) {
+            precondition(RillPreview.capturing && preferences !== UserDefaults.standard)
+            root = disposableRoot
+            self.preferences = preferences
+            store = WorkbenchStore(storageDirectory: root, preferences: preferences)
+            observe()
+        }
+    #endif
     private func observe() {
         store.localSpaces = self
         observation = store.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
@@ -53,6 +68,11 @@ import SwiftUI
     var title: String {
         activeID.flatMap { id in entries.first { $0.id == id }?.name } ?? store.workspace.name
             ?? "Default workspace"
+    }
+    func hasWorkspace(named name: String) -> Bool {
+        name.caseInsensitiveCompare("Default workspace") == .orderedSame
+            || name.caseInsensitiveCompare(title) == .orderedSame
+            || entries.contains { $0.name.caseInsensitiveCompare(name) == .orderedSame }
     }
     func refreshImportedName(_ name: String?) {
         guard let name, let index = entries.firstIndex(where: { $0.id == activeID }),
@@ -67,7 +87,7 @@ import SwiftUI
             throw WorkspaceError.unavailable
         }
         let id = UUID()
-        let target = LocalSpaceStorage(root: Self.base, id: id)
+        let target = LocalSpaceStorage(root: root, id: id)
         try await Task.detached { try target.create(name: name) }.value
         let workspace = WorkspaceSession(url: target.workspace)
         let recovery = EditorSessionPersistence(url: target.checkpoint)
@@ -78,9 +98,10 @@ import SwiftUI
         entries.append(Entry(id: id, name: name))
         saveCatalog()
         activeID = id
-        UserDefaults.standard.set(id.uuidString, forKey: Self.activeKey)
+        preferences.set(id.uuidString, forKey: Self.activeKey)
         store = WorkbenchStore(
-            storageDirectory: target.directory, importedCheckpoint: result.editor.checkpointID)
+            storageDirectory: target.directory, preferences: preferences,
+            importedCheckpoint: result.editor.checkpointID)
         observe()
     }
 
@@ -111,38 +132,108 @@ import SwiftUI
     }
     private func saveCatalog() {
         if let data = try? JSONEncoder().encode(entries) {
-            UserDefaults.standard.set(data, forKey: Self.catalogKey)
+            preferences.set(data, forKey: Self.catalogKey)
         }
     }
     func activate(_ id: UUID?, creating name: String? = nil) {
-        guard store.allowsLocalSpaces, id != activeID, store.canEdit else { return }
+        let current = store
+        guard current.allowsLocalSpaces, id != activeID, current.canEdit else { return }
         Task {
-            guard await store.prepareForSpaceSwitch() else { return }
-            let directory = id.map(Self.location) ?? Self.base
-            if let id {
-                let target = LocalSpaceStorage(root: Self.base, id: id)
-                do {
-                    try await Task.detached {
-                        if let name { try target.create(name: name) }
-                        try target.verify()
-                    }.value
-                } catch {
-                    store.importing = false
-                    store.error =
-                        "Could not open that workspace. Your current workspace remains open. "
-                        + error.localizedDescription
-                    return
-                }
-                if let name {
-                    entries.append(Entry(id: id, name: name))
-                    saveCatalog()
-                }
+            guard store === current, current.canEdit, !current.running else { return }
+            do {
+                try await switchSpace(id, creating: name, from: current) {}
+            } catch {
+                guard store === current, current.error == nil else { return }
+                current.error =
+                    "Could not open that workspace. Your current workspace remains open. "
+                    + error.localizedDescription
             }
-            activeID = id
-            UserDefaults.standard.set(id?.uuidString, forKey: Self.activeKey)
-            store = WorkbenchStore(storageDirectory: directory)
-            observe()
         }
+    }
+
+    func createAndSwitch(to name: String, from current: WorkbenchStore, validate: () throws -> Void)
+        async throws
+    {
+        guard !hasWorkspace(named: name) else { throw EditingError.invalidName }
+        try await switchSpace(UUID(), creating: name, from: current, validate: validate)
+    }
+
+    private func switchSpace(
+        _ id: UUID?, creating name: String?, from current: WorkbenchStore,
+        validate: () throws -> Void
+    ) async throws {
+        try Task.checkCancellation()
+        guard store === current, id != activeID, await current.prepareForSpaceSwitch()
+        else { throw EditingError.unsavedChanges }
+        defer { if store === current { current.importing = false } }
+        func checkCurrent() throws {
+            try Task.checkCancellation()
+            guard store === current, current.importing, !current.closing, !current.running,
+                !current.hasUnsavedChanges
+            else { throw EditingError.unsavedChanges }
+            try validate()
+        }
+        try checkCurrent()
+        let target = id.map { LocalSpaceStorage(root: root, id: $0) }
+        if let target {
+            try await Task.detached {
+                if let name { try target.create(name: name) }
+                try target.verify()
+            }.value
+        }
+        let next: WorkbenchStore
+        do {
+            try checkCurrent()
+            next = WorkbenchStore(
+                storageDirectory: target?.directory ?? root, preferences: preferences)
+            if let name {
+                // Keep the old workspace usable until the new, empty document really opens.
+                for await opening in next.$loading.values {
+                    if !opening { break }
+                }
+                try checkCurrent()
+                var expected = Workspace()
+                expected.name = name
+                guard next.canEdit, next.persistenceAvailable, next.error == nil,
+                    next.workspace == expected
+                else { throw WorkspaceError.unavailable }
+            }
+        } catch {
+            if let target, let name {
+                // Only roll back an untouched, freshly created workspace. Never clean an
+                // existing space, or a directory that gained any unrecognized data.
+                await Task.detached {
+                    var empty = Workspace()
+                    empty.name = name
+                    let allowed = [
+                        "workspace.json", "workspace.json.lock", "editor-session.json.lock",
+                    ]
+                    let files = FileManager.default
+                    guard (try? target.verify()) != nil,
+                        (try? WorkspaceFile.load(from: target.workspace)) == empty,
+                        let contents = try? files.contentsOfDirectory(
+                            atPath: target.directory.path),
+                        Set(contents).isSubset(of: allowed)
+                    else { return }
+                    for file in contents {
+                        _ = Darwin.unlink(target.directory.appendingPathComponent(file).path)
+                    }
+                    _ = Darwin.rmdir(target.directory.path)
+                }.value
+            }
+            throw error
+        }
+        // Commit only after the last cancellable check. Switching clears the old chat and
+        // cancels its tasks, including the one that approved the switch.
+        await current.finishSpaceSwitch()
+        if let id, let name {
+            entries.append(Entry(id: id, name: name))
+            saveCatalog()
+        }
+        activeID = id
+        preferences.set(id?.uuidString, forKey: Self.activeKey)
+        store = next
+        observe()
     }
 }
 

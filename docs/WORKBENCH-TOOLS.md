@@ -2,26 +2,35 @@
 
 A **request** is a message you send to a server. Its **method** describes the action, its **URL** gives the destination and its **body** holds any data you send. A **response** includes a status code, headers and usually a body.
 
-Choose the wave logo at the top left to go Home and keep your tabs open. The grid below it opens **Workspace tools**. The clock opens **Response history**, the play button opens the collection runner and the tray opens **Cookie Manager**. These shortcuts stay visible when you hide Collections. Help and Settings are at the bottom left.
+[First request](#send-a-first-request) · [Run a collection](#run-a-saved-collection) · [Find a tool](#find-your-tools) · [Browse help](#use-the-offline-guide) · [Handbook](README.md)
 
-Once you’ve saved a request, choose **Open Library** on Home to see your requests and collections. Under **Quick actions**, choose **New request**, **Import request** or **Ask Rill**. You can also send a sample, open **Response history** or **Environments**, or choose **Explore the guide** for offline help.
-
-![Home screen with request actions, Ask Rill and workspace shortcuts](images/welcome-light.png)
+Choose the wave logo at the top left to go Home without closing your tabs. The grid opens **Workspace tools**, the clock opens **Response history**, the play button opens the collection runner and the tray opens **Cookie Manager**. Help and Settings are at the bottom left.
 
 ## Send a first request
 
-In a build with **Send sample request**, choose it on Home. Rill saves **Local health check** under **Unfiled** and starts **Rill sample API** on this Mac. It sends `GET /health` and opens **Checks** on both sides of the editor. The status is `200` and the check passes. **View reply** shows the JSON body.
+**Using the 1.0.0 download?** [Set up a mock by hand](#set-up-a-mock-by-hand). If you already have an API, choose **New request → Blank request**, enter its full URL and set the expected status in **Checks**.
 
-Choose **Try 201** to change what you expect, then **Send**. The API still returns `200`. The failed check displays both numbers. Choose **Use 200 → Send** to restore the passing check. **Local Mocks** opens the project so you can inspect calls or choose **Stop**. Rill shuts the server down on quit or a workspace switch. **Restart sample** starts it on an available port and sends again.
+**In the 1.1.0 preview**, try a local health check straight from Home. No account or credentials are needed.
+
+![The 1.1.0 preview Home screen with Send sample request, New request, Import request and Ask Rill](images/welcome-light.png)
+
+1. Choose **Send sample request**. Rill saves **Local health check** under **Unfiled**, starts **Rill sample API** on this Mac and sends `GET /health`.
+2. Look at **Checks** on both sides. The expected and actual statuses are `200`. Select **View reply** for the JSON body.
+3. Choose **Try 201**, then **Send**. The API still returns `200`. The failed check displays both numbers.
+4. Choose **Use 200**, then **Send**. The check passes again.
+
+Choose **Local Mocks** to inspect calls or stop the server. Quitting or switching workspaces stops it too. **Restart sample** starts it on an available port and sends again. When requests exist, **Open Library** on Home takes you back to them.
 
 ## Set up a mock by hand
 
 For the published 1.0.0 app or your own routes, create the server yourself.
 
 1. Start a [local health check](wiki/Workbench-Quick-Start.md#create-a-local-api) and copy its address. Everything runs on your Mac.
-2. Choose **New request → Blank request**. If prompted for a collection, choose **Unfiled**. Select **GET**, paste the address and add `/health`.
+2. Choose **New request**. If prompted for a collection, choose **Unfiled**. Choose **Blank request**, keep **GET**, paste the mock address and add `/health`.
 3. Check the live preview against the address, including the port. Choose **Send** or press ⌘Return. Expect status **200** and body `{"ok":true}`.
 4. In **Checks**, enter an expected status of `200`. Send again and look for a passing check. Rill saves the request automatically.
+
+![A saved request with its expected status, passing check and sample JSON response](images/workbench-dark.png)
 
 If the server returns **404**, compare the method and path with the mock route. If the connection fails, check that the project is **Listening** and use its latest URL. Keep the mock running for the next exercise.
 
@@ -33,6 +42,14 @@ Use the layout control to stack the panes or show them side by side. The same sh
 
 In **Workflow**, review the proposed assertion or capture before adding it. For example, a small JSON response containing `{"ok":true}` can suggest checking `$.ok` or capturing it as `isHealthy`. Adding a rule edits the saved request. Send again to run the check.
 
+### Compare two JSON responses
+
+1. Send two requests that return JSON. Open the clock in the left sidebar or choose **Workspace tools → Sessions and testing → Response History**.
+2. Select the first response. Choose **Compare JSON with…**, then select the second by request name and time.
+3. Review the changed paths and values in **Semantic JSON comparison**. A minus sign marks the first response and a plus sign marks the second.
+
+Both responses need their complete JSON bodies. Object key order and number formatting do not affect the result. Keep comparisons private if they contain real API data.
+
 ## Automatic saving
 
 Workbench saves new requests, including blank ones, and subsequent edits in the local workspace. Closing a tab or quitting finishes pending saves without a confirmation dialog. Reopen the request to continue editing. Saving never sends the request to its API.
@@ -43,17 +60,13 @@ URLs, headers, payloads and ordinary variables can contain plain text. Use [auth
 
 ## Plan a test in chat
 
-[Ask Rill](ASK-RILL.md) defaults to on-device Apple Intelligence on compatible Macs. You can [connect IBM Bob](ASK-RILL.md#connect-ibm-bob) in **Settings → AI agents**. Ask “What should I check on a health endpoint?” Name a saved request to review changes from any tab. You can also [change settings and open tools](ASK-RILL.md#work-across-rill).
+1. Open the `/health` request and choose **Test with AI**. Check the suggested message before pressing **Return**.
+2. Verify that the plan shows one request to your local server. Choose **Approve & Run**.
+3. Ask “What should I check on a health endpoint?” To measure latency on your practice server, ask “Can you run that ten times, one at a time?” Check the new plan before approving.
 
-On the open `/health` request, choose **Test with AI**. The chat floats over Workbench. Press **Return** to send the suggested message. Check the server and path, then choose **Approve & Run**.
+For model-assisted chat, set up [Apple Intelligence](ASK-RILL.md#use-apple-intelligence) or [IBM Bob](ASK-RILL.md#connect-ibm-bob). Keep credentials out of messages.
 
-To test a collection once, open it in the Library and choose **Test collection with Ask Rill**. Review the count and each destination, including requests hidden by the filter. Choose **Approve & Run** when you’re ready.
-
-From Home, you can ask for a collection by name. “Run all collections” prepares a single review of all filed requests in this workspace.
-
-From Home you can [ask for a saved request](ASK-RILL.md#run-a-saved-request-by-name) or [run a saved collection](ASK-RILL.md#run-a-saved-collection) with all tabs closed. Try “Run the Practice collection”. If prompted, pick the collection by name and request count. Check every destination before approving. Ask “What happened with Practice?” to see the last run in this chat without sending it again.
-
-Ask “How would I measure latency?” To try a load test, ask “Can you run that ten times, one at a time?” Review the new plan before approving it.
+The **1.1.0 preview** adds [saved requests by name](ASK-RILL.md#run-a-saved-request-by-name). You can also open a collection and choose **Test collection with Ask Rill** without a model. The [review](ASK-RILL.md#run-a-saved-collection) includes even the requests hidden by a filter. Check each destination before approving.
 
 ## Run a saved collection
 
@@ -61,9 +74,10 @@ A collection groups requests you want to repeat together. The runner uses the sa
 
 1. Choose **File → New Collection** and name it `Practice`.
 2. Choose **New request**, select **Practice** and create a **Blank request**. Set up the same GET address and expected status as above.
-3. Open **Workspace tools → Sessions and testing → Collection Runner**. On **Collection**, set **Saved collection** to **Practice**. Check this carefully because **All saved requests** can include unrelated servers.
-4. Choose **Run selected targets**. Inspect the result for the health request. **Export results** saves a report. **Cancel** stops the remaining work.
-5. Return to **Local Mocks** and choose **Stop**. After restarting a project on port `0`, update saved addresses or [set a base URL variable](DESKTOP-EXCHANGE.md#variables-and-paths).
+3. Open **Workspace tools → Sessions and testing → Collection Runner**. The **Run and compare** window opens on the **Collection** tab.
+4. Choose **Practice** in the **Collection** menu. It starts with the active collection or **All requests**. Check the name before running. **All requests** includes unfiled requests and can contact unrelated servers.
+5. Choose **Run selected targets**. Inspect the result for the health request. **Export results** saves a report. **Cancel** stops the remaining work.
+6. Return to **Local Mocks** and choose **Stop**. After restarting a project on port `0`, update saved addresses or [set a base URL variable](DESKTOP-EXCHANGE.md#variables-and-paths).
 
 **Use run-local cookies** lets a login carry over during that run. **Environment matrix** repeats a collection across selected environments. **Load test** sends repeated requests. A sample without checks needs an HTTP 2xx response to pass. To test an expected error, add a status check for that error. Use only authorized test targets. For scripts and automation, see [CLI collection runs](CLI-COLLECTIONS.md).
 
@@ -72,15 +86,30 @@ A collection groups requests you want to repeat together. The runner uses the sa
 | Goal | Open |
 | --- | --- |
 | Use a different server, token or client certificate | **Workspace tools → Request setup** and the [connection guide](DESKTOP-EXCHANGE.md) |
-| Compare responses or check cookies | **Workspace tools → Sessions and testing → Response History** or **Cookie Manager** |
+| [Compare two JSON responses](#compare-two-json-responses) or check cookies | **Workspace tools → Sessions and testing → Response History** or **Cookie Manager** |
 | Import a collection or pasted command | **File → Import Requests and Collections** and the [import guide](DESKTOP-EXCHANGE.md#commands-and-archive-imports) |
 | Test WebSocket, server-sent events, gRPC or a broker | **Workspace tools → Protocols** and [protocol limits](FEATURES.md#live-and-broker-protocols) |
 | Back up a workspace | **Workspace tools → Files and integrations → Create Backup** |
 | Work offline | **Help → Rill Offline Help** |
 
+## Use the offline guide
+
+In **1.0.0**, choose **Help → Rill Offline Help** and search for the tool. The [handbook](README.md) has the expanded steps for the **1.1.0 preview**.
+
+1. In the preview, choose **Help → Rill Offline Help** or **Home → Explore the guide**.
+2. Press **⌘F** and enter a topic such as `workspace`, `import` or `TLS`. Browse results with the arrow keys and press **Return** to open one.
+3. Follow the numbered steps. Choose **Related topics** for more detail or **Back** (⌘[) to return.
+4. Where available, **Ask Rill** opens a suggested message for review. You can edit it before sending. You can also [ask for guide instructions in chat](ASK-RILL.md#find-instructions-offline) without setting up a model.
+
+Choose **Done** to close help. **Contact & feedback** opens [support options](../SUPPORT.md). The links go to GitHub in your browser.
+
 ## Workspace, collection and request tabs
 
 Choose **Request → Tabs → Open Workspace Tab** for collections, autosave status and variables. Click a collection name to open it. The disclosure arrow hides or shows its requests. Right-click the collection to rename, move or edit its authentication.
+
+In **1.0.0**, Command-click or Shift-click requests to select them, then use the selection menu to copy, move, duplicate or delete.
+
+### Rename and organize requests in the 1.1.0 preview
 
 Double-click a request in the sidebar or right-click it and choose **Rename request**. With one row selected, you can also press **Return** to start renaming. Type to replace the name, or click within it to edit part of it. Press **Return** or click another row to save. **Escape** cancels. An empty name keeps the previous one.
 
@@ -93,6 +122,8 @@ Right-click a selected row or open the selection menu at the bottom of the sideb
 - **Move to collection…** keeps each request’s open edits and history. **Copy to collection…** leaves the originals in place. Choose an existing collection, **Unfiled** or **New collection**. For a new collection, enter a name and choose **Create and move** or **Create and copy**.
 - **Duplicate requests** (⌘D) makes a copy of each request in its original collection. Check authentication before sending a moved or copied request.
 - **Move earlier** and **Move later** change the order. **Delete requests…** or the Delete key opens a confirmation with the number of selected requests.
+
+### Tab shortcuts
 
 Control-click a tab to pin or close it. ⇧⌘T reopens a closed tab. ⌘N starts a blank request, ⌘L focuses its URL and ⇧⌘[ or ⇧⌘] switches tabs. **Duplicate Request** creates a copy in the same collection and can carry over authentication. Check the destination before sending.
 
@@ -115,7 +146,8 @@ The snapshot shows a prepared HTTP/1.1 message. A later send can change cookies,
 
 - **Headers** shows response metadata. **Copy all** includes repeated names and can expose cookies. The response menu exports retained bytes. See [retention and headers](FEATURES.md#response-retention-and-headers).
 - **Render** displays complete HTML up to 2 MiB offline. It removes scripts, forms, frames and remote resources. **Reader** shows text without document styles.
-- **Open live page** uses a new temporary browser session. Review the HTTPS or numeric loopback destination and optional query. The page can execute scripts and load third-party resources. Rill makes a fresh GET without your API credentials, cookies, files, TLS overrides or POST data. End the session to clear browser storage.
+- For an HTML reply, select the globe (**Open live web session**) in **Body**. Review the HTTPS or numeric loopback address. Check **Include the original query string** only if you intend to send those values.
+- Choose **Open live page** to make a fresh GET in a temporary browser. The page can run scripts and load third-party resources. Rill leaves out your API credentials, cookies, files, TLS overrides and POST data. Choose **End session** to clear browser storage.
 - Command-click or right-click links for available actions. A new request starts without credentials. Duplicates can keep authentication. Check the resolved destination first.
 - **Search and filter** supports regular expressions, JSONPath such as `$.items[?(@.price < 10)].name` and XPath such as `//item/@id` or `//a/@href`. Use `default:` for a root XML default namespace. Filters require a complete document. JSONPath accepts up to 8 MiB, XML or HTML up to 2 MiB. External entities and extension functions are disabled.
 - In **Search, replace and filter**, use `$0` for a whole match, `$1` through `$99` for captures and `$$` for a dollar sign. Choose **Work on filtered result** to edit that copy. **Reset** restores the original. Received bytes stay unchanged. Search allows 16 MiB and 50,000 matches.

@@ -1,37 +1,49 @@
 # Getting help
 
-**[Report a bug](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml)** · **[Request an enhancement](https://github.com/alby-raju/Rill/issues/new?template=feature_request.yml)** · [Ask a question](https://github.com/alby-raju/Rill/discussions/categories/q-a)
+[Step-by-step handbook](docs/README.md) · [Ask a question](https://github.com/alby-raju/Rill/discussions/categories/q-a) · [Report a bug](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml) · [Request a feature](https://github.com/alby-raju/Rill/issues/new?template=feature_request.yml)
 
-Issues are public. [Report vulnerabilities privately](https://github.com/alby-raju/Rill/security/advisories/new) or follow the [security policy](SECURITY.md).
+**Issues and discussions are public.** If you suspect a vulnerability, [report it privately](https://github.com/alby-raju/Rill/security/advisories/new). Follow the [security policy](SECURITY.md) and leave sensitive details out of public posts.
 
 ## Find the right guide
 
-Rill 1.0.0 targets macOS 15 and later on Apple silicon. Check [Releases](https://github.com/alby-raju/Rill/releases) for available files. Use [installation and discovery](docs/CLI.md#installation-and-discovery) for both the app and the standalone CLI.
+1. Choose **Rill → Copy Rill version** or run `rill --version`. The [1.0.0 download](https://github.com/alby-raju/Rill/releases/tag/v1.0.0) requires Apple silicon and macOS 15 or later.
+2. Open **Help → Rill Offline Help** and search for your task, or use the [handbook](docs/README.md). For a Terminal command, try `rill help run` or `rill --help`.
+3. In the **1.1.0 preview**, use **Contact & feedback** in offline help to open a GitHub form. You can read the steps offline. Opening GitHub requires a connection. You review and submit the form yourself.
 
 | What happened? | Try this first |
 | --- | --- |
+| I can’t find **Send sample request** | In 1.0.0, [create the same health check by hand](docs/wiki/Workbench-Quick-Start.md#create-a-local-api). |
 | Terminal says `command not found` or rejects an option | Check [PATH and the active version](docs/CLI.md#troubleshooting). |
-| A collection sends the wrong request | [Check selection](docs/CLI-SELECTION.md), then run `rill run FILE --dry-run --show-origins` locally. |
-| The API returns 401 or 403 | Review [secret bindings](docs/CLI.md#bearer-tokens-and-api-keys) or [OAuth settings](docs/CLI-OAUTH.md). |
+| A collection sends the wrong request | [Check selection](docs/CLI-SELECTION.md), then preview the file with `rill run FILE --dry-run --show-origins`. |
+| The API returns 401 or 403 | Review [Mac authentication](docs/DESKTOP-EXCHANGE.md#add-authentication), [CLI secret bindings](docs/CLI.md#bearer-tokens-and-api-keys) or [OAuth](docs/CLI-OAUTH.md). |
 | A certificate or hostname check fails | Follow [TLS diagnostics](docs/CLI-TLS-DIAGNOSTICS.md) with verification enabled. |
 | An edit failed to save | Keep the workspace open, resolve the reported problem and [retry the save](docs/WORKBENCH-TOOLS.md#automatic-saving). |
-| Ask Rill cannot answer or prepare a test | Check Apple Intelligence availability in **Settings → AI agents**. If you chose IBM Bob, check its setup. See [Ask Rill troubleshooting](docs/ASK-RILL.md#troubleshooting). Keep private data out of chat. |
+| Ask Rill cannot answer or prepare a test | [Check your provider](docs/ASK-RILL.md#troubleshooting). In the 1.1.0 preview, [look up instructions locally](docs/ASK-RILL.md#find-instructions-offline) even without a model. |
 | A test fails or differs from a previous run | [Investigate the report](docs/RUN-INVESTIGATION.md) or reproduce it with the [local kit](verification/README.md). |
 
 ## Ask the community
 
-Use [Q&A](https://github.com/alby-raju/Rill/discussions/categories/q-a) for help, [Ideas](https://github.com/alby-raju/Rill/discussions/categories/ideas) for early proposals and [Show and tell](https://github.com/alby-raju/Rill/discussions/categories/show-and-tell) for examples with sample data. Mark a helpful answer when your question is resolved.
+Use [Q&A](https://github.com/alby-raju/Rill/discussions/categories/q-a) for help. Describe the task, where you got stuck and what you already tried. If a guide led you to the wrong step, include the link and step number. Mark a helpful answer when your question is resolved.
+
+Use [Ideas](https://github.com/alby-raju/Rill/discussions/categories/ideas) for early proposals and [Show and tell](https://github.com/alby-raju/Rill/discussions/categories/show-and-tell) for examples with sample data.
+
+### Request a private conversation
+
+For sensitive community matters, [request a private conversation](https://github.com/alby-raju/Rill/issues/new?template=contact.yml). **The initial request is public.** Use a neutral title such as “Contact request” and select a topic. Wait for a private channel before sharing any names, personal details or screenshots. For a software vulnerability, use the [private security report](https://github.com/alby-raju/Rill/security/advisories/new) instead.
 
 ## Report a bug
 
-[Search existing reports](https://github.com/alby-raju/Rill/issues?q=is%3Aissue%20label%3Abug) first. If the problem is new, include enough detail to reproduce it.
+1. [Search existing reports](https://github.com/alby-raju/Rill/issues?q=is%3Aissue%20label%3Abug). If the problem is new, open the [bug form](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml).
+2. Pick the affected area. Include your Rill version, macOS version, chip and installation method, or the browser for Rill Web.
+3. List the fewest steps that reproduce the problem. Use a [local mock](docs/wiki/Local-Mocks.md) or a named [verification kit](verification/README.md) case when possible.
+4. Describe what you expected and what happened. For a delay, include the number of tabs, requests or bytes involved.
+5. Review screenshots and text before submitting. Remove credentials, private addresses, local paths, personal information and real request data.
 
-- Rill version/commit, macOS version, CPU architecture and installation method.
-- Exact steps, expected result and actual result, including whether it survives restart.
-- A synthetic request or the named [verification-kit](verification/README.md) case that reproduces it.
-- A screenshot or redacted report when useful. Remove credentials, private endpoints and personal data.
+For example, “I set the expected status to 201 in the local health check and pressed Send. I expected the check to fail because the server returned 200. The result still said ‘1 check passed’.”
 
-For CLI failures, run `echo $?` immediately after the failing command. Record that exit code, a sanitized command and whether output used `--json` or plain text. These commands identify the copy of Rill and the options it supports.
+### If a Terminal command failed
+
+Run `echo $?` immediately after the failing command to capture its exit code. Include that code, a command with made-up values and whether you used `--json`. Use these commands to identify the active installation.
 
 ```sh
 command -v rill
@@ -41,10 +53,12 @@ rill doctor --json
 rill help run
 ```
 
-Summarize the relevant results. Remove usernames, local paths, hostnames and private URLs. Do not post environment dumps, terminal transcripts, raw HTTP bodies, comparison snapshots or private HTML diffs. For a slow interaction, describe when the delay occurs and how many tabs, requests or bytes are involved. Collect process samples only with explicit consent and keep raw samples private.
+Summarize only the relevant results. Keep environment dumps, terminal transcripts, process samples, raw HTTP bodies, comparison snapshots and private HTML reports off public pages.
 
 ## Request an enhancement
 
-Check [features and limits](docs/FEATURES.md) and [existing requests](https://github.com/alby-raju/Rill/issues?q=is%3Aissue%20label%3Aenhancement). Describe what takes extra work today and how the change would help. See the [feedback examples](CONTRIBUTING.md#what-makes-a-useful-report).
+Check [features and limits](docs/FEATURES.md) and [existing requests](https://github.com/alby-raju/Rill/issues?q=is%3Aissue%20label%3Aenhancement). In the [feature form](https://github.com/alby-raju/Rill/issues/new?template=feature_request.yml), explain what takes extra work today and how you would know the change helped.
 
-Please follow the [community conduct policy](docs/CODE_OF_CONDUCT.md). Response times vary, and a request does not guarantee a release date.
+For example, “I compare results across two test environments. I’d like to find the fields that changed without copying both responses into another tool.”
+
+See [more feedback examples](CONTRIBUTING.md#what-makes-a-useful-report) and the [community conduct policy](docs/CODE_OF_CONDUCT.md). Response times vary, and a request does not guarantee a release date.

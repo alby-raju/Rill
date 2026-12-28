@@ -213,6 +213,12 @@ import UniformTypeIdentifiers
     @Published var showWorkspaceTools = false
     @Published var showToolBrowser = false
     @Published var showHelp = false
+    var helpTopic: String?
+
+    func openGuide(_ id: String) {
+        helpTopic = id
+        showHelp = true
+    }
     @Published var showTLS = false
     @Published var showAuthentication = false
     @Published var showEnvironments = false
@@ -541,9 +547,12 @@ import UniformTypeIdentifiers
             return false
         }
         await agentChat.library.flush()
+        return true
+    }
+
+    func finishSpaceSwitch() async {
         welcomeDemoListening = false
         await mockSessions.stopAll()
-        return true
     }
     var saveStatus: String {
         #if DEBUG

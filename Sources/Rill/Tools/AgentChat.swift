@@ -76,6 +76,7 @@ final class AgentChat: ObservableObject {
         var error = false
         var receipt: AgentReceipt?
         var files: [String] = []
+        var guide: HelpSection?
     }
 
     @Published private(set) var attaching = false
@@ -103,6 +104,8 @@ final class AgentChat: ObservableObject {
     @Published private(set) var choice: RequestChoice?
     @Published private(set) var application: AgentApplication?
     private var applicationTurn: AgentConversation?
+    private var localCreation = false
+    private(set) var awaitingName: AgentApplication.Creation?
     @Published private var pendingRun: PendingRun?
     private(set) var pending: PendingRun? {
         get { session == AgentSettings.shared.session ? pendingRun : nil }
@@ -212,6 +215,11 @@ final class AgentChat: ObservableObject {
         library.discardPending()
         plan = nil
         choice = nil
+        if localCreation, let application, let applicationTurn,
+            GuideCreation(applicationTurn) == nil
+        {
+            awaitingName = application.createsWorkspace ? .workspace : .collection
+        }
         application = nil
         applicationTurn = nil
         configuration = nil
@@ -238,6 +246,8 @@ final class AgentChat: ObservableObject {
     }
 
     private func clearContext() {
+        awaitingName = nil
+        localCreation = false
         choice = nil
         application = nil
         applicationTurn = nil
@@ -365,6 +375,79 @@ final class AgentChat: ObservableObject {
         #endif
     }
 
+    /// These turns are answered entirely on this Mac. Keep both local names and
+    /// examples from the guide out of subsequent provider-bound chat history.
+    private func handleGuide(_ turn: AgentConversation, in store: WorkbenchStore) -> Bool {
+        let waiting = awaitingName
+        awaitingName = nil
+        localCreation = false
+        guard !turn.includesAddress, attachedNames.isEmpty else { return false }
+        let guide = HelpGuide.bundled
+        let text = turn.instruction
+        let previousTopic = messages.dropLast().last?.guide?.id
+        let creation = GuideCreation(turn)
+        let followUp = text.lowercased().trimmingCharacters(in: .punctuationCharacters)
+        let perform =
+            [
+                "do it for me", "can you do it for me", "can you do that for me", "do that for me",
+                "create it for me",
+            ].contains(followUp)
+            ? previousTopic.flatMap(AgentApplication.Creation.init(rawValue:)) : nil
+        func answer(_ message: String, topic: HelpSection? = nil) {
+            library.begin(turn, provider: nil)
+            append(.init(text: message, guide: topic))
+        }
+        if let waiting,
+            ["cancel", "never mind", "nevermind", "stop", "no"].contains(text.lowercased())
+        {
+            answer("Cancelled. No \(waiting.rawValue) was created.")
+            return true
+        }
+        if creation == nil, perform == nil, waiting == nil || text.contains("?"),
+            let topic = guide.guidance(for: text, following: previousTopic)
+        {
+            answer(topic.answer, topic: topic)
+            return true
+        }
+        if creation == nil && waiting == nil && store.selected == nil
+            && [
+                "what does this mean?", "how do i do this?", "what does this mean",
+                "how do i do this",
+            ].contains(text.lowercased())
+        {
+            answer(
+                "Which part of Rill are you looking at? Name the control or feature, for example “How do I set up an environment?” Leave out credentials and private URLs.",
+                topic: guide.section("welcome"))
+            return true
+        }
+        guard
+            let kind = creation.flatMap({ AgentApplication.Creation(rawValue: $0.kind) }) ?? perform
+                ?? waiting
+        else { return false }
+        let name =
+            creation == nil && perform == nil ? GuideCreation.followUpName(text) : creation?.name
+        guard let name else {
+            awaitingName = kind
+            answer(
+                "What should I call the \(kind.rawValue)? Reply with a name, or type Cancel. You’ll review it before anything changes.",
+                topic: guide.section(kind.rawValue))
+            return true
+        }
+        do {
+            application = try AgentApplication(creating: kind, named: name, in: store)
+            applicationTurn = turn
+            localCreation = true
+            library.begin(turn, provider: nil)
+            scrollID = UUID()
+        } catch {
+            append(
+                .init(
+                    text: error.localizedDescription, error: true,
+                    guide: guide.section(kind.rawValue)))
+        }
+        return true
+    }
+
     func submit(_ store: WorkbenchStore) {
         guard !locked, !empty else { return }
         let settings = AgentSettings.shared
@@ -380,16 +463,23 @@ final class AgentChat: ObservableObject {
             store.selected == nil
             ? store.editor.collectionTab(store.selection, in: store.workspace) : nil
         do {
-            turn = try AgentConversation(
-                message: message, history: history, current: store.selected,
-                response: store.response, hasCollection: attachments.collection != nil,
-                followingURL: lastTarget?.standalone == true,
-                workspace: store.workspace, previousRequest: lastTarget?.original,
-                previousTarget: lastTarget?.item?.kind, awaitingServer: pending != nil,
-                openCollectionID: activeCollection?.id,
-                previousAllCollections: lastTarget?.allCollections == true,
-                capabilities: AgentApplication.capabilities,
-                applicationSummary: AgentApplication.summary(in: store))
+            if let topic = messages.last?.guide, awaitingName == nil, attachedNames.isEmpty,
+                settings.isConfigured, !message.contains("://"),
+                HelpGuide.isFollowUp(message)
+            {
+                turn = try AgentConversation(question: message, about: topic)
+            } else {
+                turn = try AgentConversation(
+                    message: message, history: history, current: store.selected,
+                    response: store.response, hasCollection: attachments.collection != nil,
+                    followingURL: lastTarget?.standalone == true,
+                    workspace: store.workspace, previousRequest: lastTarget?.original,
+                    previousTarget: lastTarget?.item?.kind, awaitingServer: pending != nil,
+                    openCollectionID: activeCollection?.id,
+                    previousAllCollections: lastTarget?.allCollections == true,
+                    capabilities: AgentApplication.capabilities,
+                    applicationSummary: AgentApplication.summary(in: store))
+            }
         } catch {
             append(.init(text: error.localizedDescription, error: true))
             return
@@ -406,6 +496,10 @@ final class AgentChat: ObservableObject {
         append(
             .init(text: turn.display, fromUser: true, files: resumed != nil ? [] : attachedNames))
         unsent = nil
+        if resumed == nil {
+            usage = nil
+            if turn.guide == nil && handleGuide(turn, in: store) { return }
+        }
         guard settings.isConfigured || simulated || resumed != nil else {
             unsent = message
             let issue =
@@ -416,7 +510,6 @@ final class AgentChat: ObservableObject {
             return
         }
         library.begin(resumed?.operation.turn ?? turn, provider: model)
-        if resumed == nil { usage = nil }
         status = resumed == nil ? "Thinking with \(model.displayName)…" : "Checking the server…"
         task = Task { [program = settings.program, key = settings.key, team = settings.team] in
             defer { if id == generation { finish() } }
@@ -463,8 +556,8 @@ final class AgentChat: ObservableObject {
                         target.address = address
                         lastTarget = target
                     }
-                    history.record(turn, reply: reply)
-                    append(.init(text: text))
+                    if turn.guide == nil { history.record(turn, reply: reply) }
+                    append(.init(text: text, guide: turn.guide))
                 case .application(let call):
                     guard revision == store.syncGeneration, selection == store.selection,
                         drafts == store.editor.drafts
@@ -803,11 +896,30 @@ final class AgentChat: ObservableObject {
             guard session == AgentSettings.shared.session else {
                 throw AgentChatError.settingsChanged
             }
+            if application.createsWorkspace {
+                let id = generation
+                status = "Creating workspace…"
+                task = Task {
+                    defer { if id == generation { finish() } }
+                    do {
+                        try Task.checkCancellation()
+                        try await application.createWorkspace(in: store)
+                        // Switching stores resets this chat, including pending history.
+                    } catch {
+                        guard id == generation else { return }
+                        append(
+                            .init(
+                                text: Task.isCancelled ? "Stopped." : error.localizedDescription,
+                                error: true))
+                    }
+                }
+                return
+            }
             let receipt = try application.apply(in: store)
             if application.createsRequest, let selected = store.selected {
                 lastTarget = try? AgentChatTarget(store, item: .request(selected.id))
             }
-            history.record(turn, reply: .answer(receipt))
+            if !localCreation { history.record(turn, reply: .answer(receipt)) }
             append(.init(text: receipt))
         } catch {
             prompt = previous

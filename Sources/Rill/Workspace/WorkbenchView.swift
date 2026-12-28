@@ -99,7 +99,9 @@ struct WorkbenchView: View {
         .sheet(isPresented: $store.showCommandImport) {
             CommandImportView().environmentObject(store)
         }
-        .sheet(isPresented: $store.showHelp) { OfflineHelpView() }
+        .sheet(isPresented: $store.showHelp, onDismiss: { store.helpTopic = nil }) {
+            OfflineHelpView(initialTopic: store.helpTopic) { store.openAgentChat(prompt: $0) }
+        }
         .sheet(isPresented: $store.showWorkspaceTools) {
             WorkspaceToolsView().environmentObject(store)
         }

@@ -95,7 +95,8 @@ public enum AgentPlanner {
                     case .available = SystemLanguageModel.default.availability
                 else { throw Failure.device }
                 reply = try await AgentDeviceModel.respond(
-                    to: text, capabilities: turn.capabilities, mentions: turn.mentions, usage: usage
+                    to: text, capabilities: turn.capabilities, mentions: turn.mentions,
+                    guideOnly: turn.guide != nil, usage: usage
                 )
             }
             try Task.checkCancellation()

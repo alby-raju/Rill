@@ -2,20 +2,32 @@
 
 The command-line interface (CLI) lets you send requests and run API tests from Terminal. You can follow the local example without opening Rill, creating an account or contacting an external service.
 
+[Handbook](README.md) · [All commands](CLI-REFERENCE.md) · [Request options](CLI-REQUESTS.md) · [Collection options](CLI-COLLECTIONS.md)
+
 | What do you have? | Start here |
 |---|---|
 | A Mac with Apple silicon running macOS 15 or later | [Install the command](#installation-and-discovery) |
+| Rill in Applications | [Preview a request without setting up PATH](#preview-a-request-with-the-bundled-cli) |
 | A URL | [Send one request](#send-one-http-request) |
 | A Postman collection in JSON | [Run one request, a folder or the whole file](#run-your-first-collection) |
 | A real API with authentication or a private certificate | [Target your server](#use-your-own-server) |
 | A Rill workspace | [Run saved tests](#run-saved-tests) |
 | A failing test | [Read the result](#terminal-run-experience) or [troubleshoot](#troubleshooting) |
 
-[All commands](CLI-REFERENCE.md) · [Request options](CLI-REQUESTS.md) · [Collection options](CLI-COLLECTIONS.md)
+## Preview a request with the bundled CLI
+
+If Rill is already in Applications, you can try the bundled command immediately. Open **Terminal** and paste the two commands.
+
+```sh
+/Applications/Rill.app/Contents/Helpers/rill --version
+/Applications/Rill.app/Contents/Helpers/rill request GET https://example.test/health --offline
+```
+
+Look for the installed version, **GET** and `"sendsRequests" : false`. The example address is a placeholder. This checks request preparation without contacting a server.
 
 ## Installation and discovery
 
-Rill 1.0 requires Apple silicon (`arm64`) and macOS 15 or later. Check the chip and macOS version in **Apple menu → About This Mac**. Choose the [app disk image or standalone CLI ZIP](https://github.com/alby-raju/Rill/releases/tag/v1.0.0). Older previews lack some commands.
+The published 1.0.0 app and CLI require Apple silicon (`arm64`) and macOS 15 or later. Check the chip and macOS version in **Apple menu → About This Mac**. Choose the [app disk image or standalone CLI ZIP](https://github.com/alby-raju/Rill/releases/tag/v1.0.0). If a command is missing, [check which version Terminal found](#troubleshooting).
 
 Open **Terminal** with Command-Space, type `Terminal` and press Return. Choose **one** setup below. Paste each block and press Return. The first command previews the install. The second creates a link named `rill` in your personal `~/.local/bin` folder.
 
@@ -57,6 +69,16 @@ Look for your `rill` path and the `--request` and `--server` options. A missing 
 **Want a one-command demo?** In the extracted ZIP folder run `bash demo-cli.sh`. From a packaged source checkout use `bash scripts/demo-cli.sh`. Four requests pass, then an intentionally wrong token produces HTTP 401 and one retry. The demo stops its temporary server automatically.
 
 ## Start a local practice server
+
+```mermaid
+sequenceDiagram
+    participant C as Tab 2 · rill request
+    participant M as Tab 1 · rill mock-serve
+    C->>M: GET /health
+    M-->>C: 200 OK
+    C->>M: POST /orders
+    M-->>C: 201 Created
+```
 
 In your **first Terminal tab**, paste this entire block. It creates a temporary folder and starts a mock API that only accepts connections from your Mac. The sample token `demo-only` has no value outside this example.
 
@@ -209,16 +231,21 @@ The middle command assumes your secret store supplies `API_TOKEN`. The CA file r
 
 ## Run saved tests
 
-Use these commands for requests already in Rill. Select a saved environment by name or ID. With no `--workspace` the saved commands use your desktop workspace. The final two commands send traffic.
+Use these commands for requests already in Rill. Saved commands use the **default** Mac workspace unless you pass `--workspace FILE`. Switching workspaces in the Mac app leaves the CLI default unchanged. List your requests and search by name first.
 
 ```sh
 rill list
 rill search Health
+```
+
+Check the request and collection names, destination and saved environment. Replace the examples with your names or IDs. The next two commands send traffic.
+
+```sh
 rill run-request Health --environment Staging
 rill run-collection Smoke --environment Staging --detail
 ```
 
-Substitute your own names or IDs. Add `--workspace ./workspace.json` for a specific workspace, `--auth-profile NAME` or `--tls NAME` for saved profiles, or `--server ORIGIN` to change the destination. macOS may prompt for Keychain access. For a [native file run](CLI-COLLECTIONS.md#run-a-native-rill-file) without Keychain, try `rill run ./workspace.json --format native --collection Smoke --dry-run`.
+Add `--workspace ./workspace.json` for a specific workspace, `--auth-profile NAME` or `--tls NAME` for saved profiles, or `--server ORIGIN` to change the destination. macOS may prompt for Keychain access. For a [native file run](CLI-COLLECTIONS.md#run-a-native-rill-file) without Keychain, try `rill run ./workspace.json --format native --collection Smoke --dry-run`.
 
 ## Terminal run experience
 
@@ -244,6 +271,8 @@ Run `echo $?` immediately after a command to see its exit code.
 | Script blocked | Run `rill preflight ./collection.json --script-inventory --detail`. [Supported translation](CLI-COLLECTIONS.md#offline-collection-preflight) covers a limited subset. |
 | HTTP 401 or 403 | The server responded. Check the token, permissions, scope and target environment. |
 | TLS failure | Check the [certificate diagnostic](CLI-TLS-DIAGNOSTICS.md) before changing trust settings. |
+
+Still stuck? [Ask a question or report a CLI bug](../SUPPORT.md#if-a-terminal-command-failed). Keep credentials, workspace files and private hostnames out of public posts.
 
 ## HTTPie-style terminal commands
 

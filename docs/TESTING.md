@@ -112,6 +112,15 @@ Run `collection-actions-ai` with the DEBUG app. It opens a collection with a dup
 
 The `about` state opens the real menu command and compares both read-only documents with the bundled text. Look for `RILL_ABOUT_OK`. The [preview script](../scripts/render-ui-previews.sh) includes both appearances. Production builds ignore these preview arguments.
 
+### Help and chat walkthroughs
+
+Use the synthetic DEBUG build with `--ui-state help-actions` to exercise search, related topics, Back, contact destinations and an unsent Ask Rill draft. Look for `RILL_HELP_OK`. This check opens no GitHub links. The `agent-guide` state shows the matching workspace guide in chat. On a compatible Mac, `agent-device` also tests an Apple Intelligence explanation of one numbered step and prints `RILL_DEVICE_GUIDE_OK`.
+
+The `agent-app-actions` state also checks two paths without a configured provider.
+
+- `RILL_AGENT_GUIDE_OK` verifies local answers, topic links, a follow-up question and a name edit before approval.
+- `RILL_AGENT_SPACE_OK` verifies creation, cancellation, stale approval, storage failure and workspace switching using disposable preferences and files.
+
 ## Repository checks
 
 ```sh
@@ -119,7 +128,7 @@ bash scripts/format.sh --check
 python3 scripts/check-docs.py
 python3 scripts/collect-dependency-notices.py --check
 python3 -m unittest discover -s scripts/tests -v
-python3 scripts/stable-release.py plan v1.0.0
+python3 scripts/stable-release.py plan v1.1.0
 ```
 
 Formatting tools and setup are in [CONTRIBUTING.md](../CONTRIBUTING.md). The docs check validates local links/screenshots, the Rill license and preserved MIT notice and the preserved capability checklist. Dependency notices are generated from exact pinned clean checkouts; do not hand-edit the collected license text.
@@ -172,7 +181,7 @@ Build the development artifacts from a clean checkout, then quit Rill and pass t
 ```sh
 bash scripts/release-artifacts.sh
 python3 scripts/verify-installed-cli-tls.py --source-commit "$(git rev-parse HEAD)" \
-  "dist/RillCLI-1.0.0-arm64-development.zip"
+  "dist/RillCLI-1.1.0-arm64-development.zip"
 ```
 
 The verifier extracts the signed CLI into a temporary path with spaces. It generates a 600-request Postman collection, environment file and disposable certificates. Two loopback HTTPS servers require different client identities and check request order, four variable overrides and the client certificate on every request. The verifier checks terminal and JSON reports for success and credential redaction, compares input hashes, and checks the default workspace metadata before and after. It prints a JSON evidence record with the source commit, archive hash, OS, architecture and TLS provider.
@@ -197,18 +206,18 @@ Run [Verify signed Mac app and CLI](../.github/workflows/verify-stable.yml) on t
 
 The workflow checks both digests before use. On a fresh Apple silicon runner it verifies the DMG and app signatures, notarization, Gatekeeper assessments and source commit. It launches a relocated copy and exercises the signed CLI with mutual TLS. Only the download step receives the token. Compare the reported revision and archive digest with the signing records. A failed download or skipped job leaves the release unverified.
 
-To test the draft locally on Apple silicon, quit Rill and place the trusted ZIP, `.zip.sha256` and `.provenance.json` files in `dist/stable/v1.0.0/`. From the release checkout, use the reviewed commit and Apple team ID to repeat the 600-request mTLS check on the final archive.
+To test the draft locally on Apple silicon, quit Rill and place the trusted ZIP, `.zip.sha256` and `.provenance.json` files in `dist/stable/v1.1.0/`. From the release checkout, use the reviewed commit and Apple team ID to repeat the 600-request mTLS check on the final archive.
 
 ```sh
-archive="RillCLI-1.0.0-arm64"
+archive="RillCLI-1.1.0-arm64"
 python3 scripts/verify-installed-cli-tls.py --source-commit "$COMMIT" --team "$TEAM" \
-  "dist/stable/v1.0.0/$archive.zip"
+  "dist/stable/v1.1.0/$archive.zip"
 ```
 
 The verifier checks the version tag, archive digest and provenance, and requires the CLI, compiler and libraries to carry Developer ID signatures from the expected team. With `--team` it rejects development archives. To check the bundled demo after a successful run, use the same Terminal tab.
 
 ```sh
-cd dist/stable/v1.0.0 &&
+cd dist/stable/v1.1.0 &&
   shasum -a 256 -c "$archive.zip.sha256" &&
   folder="$(mktemp -d)" &&
   ditto -x -k "$archive.zip" "$folder" &&
@@ -218,7 +227,7 @@ cd dist/stable/v1.0.0 &&
   RILL_BIN="$PWD/bin/rill" bash demo-cli.sh
 ```
 
-Expect version `1.0.0`, successful diagnostics, four passing requests and an intentional HTTP 401 with one retry. Record the exact ZIP digest, revision, architecture and OS with the results. Keep the development mTLS evidence separate from the signed download results.
+Expect version `1.1.0`, successful diagnostics, four passing requests and an intentional HTTP 401 with one retry. Record the exact ZIP digest, revision, architecture and OS with the results. Keep the development mTLS evidence separate from the signed download results.
 
 ## Installed application checks
 
@@ -322,7 +331,7 @@ Run the debug app on a Mac with an active display. These states use a synthetic 
 swift build --product Rill
 app="$(swift build --show-bin-path)/Rill"
 out="$(mktemp -d)"
-for state in agent-navigation agent-chat agent-expanded agent-choice agent-select agent-collection agent-named agent-home agent-explain agent-review agent-edit agent-results agent-application agent-app-actions agent-history agent-history-expanded agent-history-check settings-agents settings-bob; do
+for state in agent-navigation agent-chat agent-expanded agent-choice agent-select agent-collection agent-named agent-home agent-explain agent-review agent-edit agent-results agent-application agent-app-actions agent-guide agent-history agent-history-expanded agent-history-check settings-agents settings-bob; do
     "$app" --ui-state "$state" --ui-snapshot "$out/$state.png" --ui-window-preview yes || exit 1
 done
 ```

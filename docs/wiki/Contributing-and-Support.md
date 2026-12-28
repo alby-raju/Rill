@@ -1,24 +1,28 @@
 # Get help or contribute
 
-Everyone can ask a question, report a bug or suggest an improvement. Only invited collaborators can open pull requests.
-
-| I want to… | Where to go |
-| --- | --- |
-| Get help using Rill | [Ask a question](https://github.com/alby-raju/Rill/discussions/categories/q-a) |
-| Report something that went wrong | [Report a bug](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml) |
-| Suggest a specific improvement | [Request an enhancement](https://github.com/alby-raju/Rill/issues/new?template=feature_request.yml) |
-| Explore a new idea | [Discuss an idea](https://github.com/alby-raju/Rill/discussions/categories/ideas) |
-
-**Issues and discussions are public.** Use sample data. Remove credentials, private URLs and personal information from screenshots and diagnostics. [Report security vulnerabilities privately](https://github.com/alby-raju/Rill/security/advisories/new) or follow the [security policy](https://github.com/alby-raju/Rill/blob/main/SECURITY.md).
+Everyone can ask questions, report bugs and suggest improvements. Pull requests are open to invited collaborators.
 
 ## Find an answer
 
-In the Mac app, choose **Help → Rill Offline Help**. In Terminal, run `rill --help`. For common problems, try the [support guide](https://github.com/alby-raju/Rill/blob/main/SUPPORT.md) or [search existing issues](https://github.com/alby-raju/Rill/issues?q=is%3Aissue).
+1. Open **Help → Rill Offline Help** or browse the [step-by-step handbook](https://github.com/alby-raju/Rill/blob/main/docs/README.md). For Terminal commands, run `rill --help`.
+2. Check the [troubleshooting guide](https://github.com/alby-raju/Rill/blob/main/SUPPORT.md) or [search existing issues](https://github.com/alby-raju/Rill/issues?q=is%3Aissue).
+3. Pick a link below. In the **1.1.0 preview**, the **Contact & feedback** button in offline help also opens the GitHub forms. Review your message in the browser before submitting it.
+
+| I want to… | Where to go |
+| --- | --- |
+| Ask how something works | [Q&A](https://github.com/alby-raju/Rill/discussions/categories/q-a) |
+| Report a problem in the app, CLI, web or documentation | [Report a bug](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml) |
+| Suggest a specific improvement | [Request a feature](https://github.com/alby-raju/Rill/issues/new?template=feature_request.yml) |
+| Explore an early idea | [Discuss an idea](https://github.com/alby-raju/Rill/discussions/categories/ideas) |
+| Arrange a conversation about a community matter | [Request a private conversation](https://github.com/alby-raju/Rill/issues/new?template=contact.yml). The initial request is public. Use a neutral title and leave out sensitive details. |
+| Report a security concern | [Report a vulnerability privately](https://github.com/alby-raju/Rill/security/advisories/new) or read the [security policy](https://github.com/alby-raju/Rill/blob/main/SECURITY.md). |
 
 ## Share a useful example
 
-For a bug, include the version from **Rill → Copy Rill version** or `rill --version`, the steps you took and what you expected. A [local mock](https://github.com/alby-raju/Rill/wiki/Local-Mocks) can help others reproduce the problem.
+**Issues and discussions are public.** Use sample data. Remove credentials, private URLs, personal information and local file paths from text and screenshots.
 
-For an enhancement, describe a task that takes extra work today and how you would like it to work. For a documentation correction, include the page link and the step that was confusing.
+For a bug, include the version from **Rill → Copy Rill version** or `rill --version`, your steps, what you expected and what happened. Try to reproduce the issue with a [local mock](https://github.com/alby-raju/Rill/wiki/Local-Mocks).
 
-The [contribution guide](https://github.com/alby-raju/Rill/blob/main/CONTRIBUTING.md) includes examples and setup instructions for invited collaborators. Please follow the [code of conduct](https://github.com/alby-raju/Rill/blob/main/docs/CODE_OF_CONDUCT.md).
+For a feature, describe the task that takes extra work and what would make it easier. For a documentation correction, choose **Documentation** on the bug form and include the page link and step number.
+
+See the [contribution guide](https://github.com/alby-raju/Rill/blob/main/CONTRIBUTING.md) for examples and setup instructions for invited collaborators. Please follow the [code of conduct](https://github.com/alby-raju/Rill/blob/main/docs/CODE_OF_CONDUCT.md).

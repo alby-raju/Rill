@@ -67,16 +67,16 @@ Build from a clean checkout of the reviewed revision on Apple silicon. Verify th
 
 ## Stable distribution for the updater
 
-Start with an offline plan and the [release tests](../scripts/tests/test_stable_release.py). These commands use no signing credentials.
+The candidate is **1.1.0, build 15**. Keep the published 1.0.0 assets and tag intact. Start with an offline plan and the [release tests](../scripts/tests/test_stable_release.py). These commands use no signing credentials.
 
 ```sh
-python3 scripts/stable-release.py plan v1.0.0
+python3 scripts/stable-release.py plan v1.1.0
 python3 -m unittest discover -s scripts/tests -v
 ```
 
 ### Prepare the revision
 
-1. Use the approved 40-character `COMMIT` at the tip of `main`. Leave `v1.0.0` available. An existing tag or draft blocks preparation.
+1. Use the approved 40-character `COMMIT` at the tip of `main`. Leave `v1.1.0` available. An existing tag or draft blocks preparation.
 2. Dispatch **Swift CI** with the **release** tier and **Security** on that revision. The [release tests](TESTING.md#ci-and-distribution) run on Apple silicon with macOS 15 and Xcode 26.2 and 26.3. Both development and stable releases require **PR validation**, **Release compatibility**, **Dependency vulnerability scan**, **Security scan / python** and **Security scan / swift**. For each check, the latest GitHub Actions run on the exact commit must finish with `success`. Missing, skipped, cancelled, pending and failed checks block release.
 3. On the signing Mac, authenticate GitHub CLI to `github.com` with access to checks and the [immutable releases setting](https://docs.github.com/en/rest/repos/repos#check-if-immutable-releases-are-enabled-for-a-repository). Immutability must be enabled. Draft creation requires release write access.
 4. Use a fresh, clean `main` checkout on the Apple silicon signing Mac. Set `TEAM` to the reviewed 10-character Apple team ID. Export `RILL_SIGN_IDENTITY` and `RILL_NOTARY_PROFILE` for the [configured signing identity and Keychain profile](#set-up-developer-id-on-a-mac).
@@ -87,23 +87,23 @@ With owner approval, run this on the signing Mac. It **submits the app and disk 
 
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
-python3 scripts/stable-release.py build v1.0.0 --commit "$COMMIT" --team "$TEAM" \
+python3 scripts/stable-release.py build v1.1.0 --commit "$COMMIT" --team "$TEAM" \
   --sign-and-notarize
 ```
 
-The build runs local tests and audits, embeds the tag and commit, and checks the signed app and disk image, stapled tickets, Gatekeeper assessments and mounted contents. Keep the `.dmg`, `.dmg.sha256` and `.dmg.provenance.json` together in `dist/stable/v1.0.0/`. Preserve the signing and notarization logs.
+The build runs local tests and audits, embeds the tag and commit, and checks the signed app and disk image, stapled tickets, Gatekeeper assessments and mounted contents. Keep the `.dmg`, `.dmg.sha256` and `.dmg.provenance.json` together in `dist/stable/v1.1.0/`. Preserve the signing and notarization logs.
 
 ### Prepare the draft
 
 Put the reviewed notes in `dist/stable-notes.md`. The following command **submits the standalone CLI ZIP to Apple** using `RILL_NOTARY_PROFILE` and creates an **unpublished GitHub draft**.
 
 ```sh
-python3 scripts/stable-release.py draft v1.0.0 --commit "$COMMIT" --team "$TEAM" \
-  --assets dist/stable/v1.0.0 --notes-file dist/stable-notes.md \
+python3 scripts/stable-release.py draft v1.1.0 --commit "$COMMIT" --team "$TEAM" \
+  --assets dist/stable/v1.1.0 --notes-file dist/stable-notes.md \
   --include-cli-and-kit --create-draft
 ```
 
-The script rechecks the disk image and its sidecars. It assembles the standalone CLI from the signed app and includes its checksum and provenance, the verification kit, license, notices, dependency pins and `SHA256SUMS`. Keep `--include-cli-and-kit` for the full 1.0.0 release. The script compares each uploaded digest with the local file. If interrupted, inspect the draft and preserve any partial outputs before retrying.
+The script rechecks the disk image and its sidecars. It assembles the standalone CLI from the signed app and includes its checksum and provenance, the verification kit, license, notices, dependency pins and `SHA256SUMS`. Keep `--include-cli-and-kit` for the full 1.1.0 release. The script compares each uploaded digest with the local file. If interrupted, inspect the draft and preserve any partial outputs before retrying.
 
 Review the exact revision, notes and downloads before publishing. Match the DMG and CLI filenames with the links in the [README](../README.md). Run [Verify signed Mac app and CLI](../.github/workflows/verify-stable.yml) on the same `main` revision with the team ID, asset IDs and reviewed digests. Follow the [draft verification procedure](TESTING.md#verify-the-standalone-release) and require the check to pass.
 
@@ -126,12 +126,12 @@ Use the [manual kit](../verification/README.md) and [testing guide](TESTING.md).
 
 For an ad hoc preview, run **Development release** on `main` after the [revision checks](#prepare-the-revision). Supply a new tag matching the source version in the form `vX.Y.Z-dev.N`, with a positive sequence number. The Apple silicon runner verifies the exact development CLI ZIP with the [installed mTLS check](TESTING.md#installed-cli-tls-acceptance) and generates GitHub attestations for the ZIP and DMG.
 
-Review the draft prerelease, replace the placeholder notes and verify the arm64 DMG, CLI ZIP and verification kit before publication. To check the manifest and attestations for the 1.0.0 development build, put all assets in one folder and run these commands there.
+Review the draft prerelease, replace the placeholder notes and verify the arm64 DMG, CLI ZIP and verification kit before publication. To check the manifest and attestations for the 1.1.0 development build, put all assets in one folder and run these commands there.
 
 ```sh
 shasum -a 256 -c SHA256SUMS
-gh attestation verify Rill-1.0.0-arm64-development.dmg --repo alby-raju/Rill
-gh attestation verify RillCLI-1.0.0-arm64-development.zip --repo alby-raju/Rill
+gh attestation verify Rill-1.1.0-arm64-development.dmg --repo alby-raju/Rill
+gh attestation verify RillCLI-1.1.0-arm64-development.zip --repo alby-raju/Rill
 ```
 
 Attestations identify the GitHub build and artifact digest. Apple signing and notarization apply separately to the stable distribution. Preserve the workflow run, revision and acceptance evidence with the notes.

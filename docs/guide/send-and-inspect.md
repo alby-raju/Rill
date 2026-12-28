@@ -1,0 +1,204 @@
+<!-- Generated from Sources/Rill/Resources/Help.json by scripts/handbook.py -->
+
+[← Rill handbook](../README.md)
+
+# Send and inspect
+
+<details>
+<summary>Browse all 11 topics in this chapter</summary>
+
+- [Build and send a request](send-and-inspect.md#build-and-send-a-request)
+- [Add a header](send-and-inspect.md#add-a-header)
+- [Send a JSON body](send-and-inspect.md#send-a-json-body)
+- [Add a check or capture a value](send-and-inspect.md#add-a-check-or-capture-a-value)
+- [Set up environment variables](send-and-inspect.md#set-up-environment-variables)
+- [Use a token or authentication profile](send-and-inspect.md#use-a-token-or-authentication-profile)
+- [Set up OAuth](send-and-inspect.md#set-up-oauth)
+- [Fix certificate and mutual TLS errors](send-and-inspect.md#fix-certificate-and-mutual-tls-errors)
+- [Read and search a response](send-and-inspect.md#read-and-search-a-response)
+- [Compare earlier responses](send-and-inspect.md#compare-earlier-responses)
+- [Inspect cookies](send-and-inspect.md#inspect-cookies)
+
+</details>
+
+## Build and send a request
+
+A request tells a server what to do. Its method selects the operation, its URL points to a resource and its body can carry data.
+
+1. Choose **New request**. If asked, select a collection or Unfiled, then choose **Blank request**.
+2. Pick the method and press ⌘L to enter an authorized URL. For the sample, use the listening mock address followed by `/health`.
+3. Review parameters, **Headers**, Auth and **Body**. Use **Preview** to check the resolved destination.
+4. Choose **Send** or press ⌘Return. Press ⌘. to cancel. Read the status and **Body** on the response side.
+
+> [!NOTE]
+> Preview masks sensitive fields and defers file reads. GET and HEAD with a body can fail on some servers. Reselect an upload if its file changes.
+
+**Try in Ask Rill**　“How do I add a status check?”
+
+**Related**　[Add a header](send-and-inspect.md#add-a-header) · [Send a JSON body](send-and-inspect.md#send-a-json-body) · [Read and search a response](send-and-inspect.md#read-and-search-a-response) · [Add a check or capture a value](send-and-inspect.md#add-a-check-or-capture-a-value)
+
+## Add a header
+
+A header gives the server extra information about a request. For example, Accept tells it which response formats you prefer.
+
+1. Open a request. Choose **Headers** on the request side, then **Add header**.
+2. Enter Accept under Key and `application/json` under Value. Leave the row enabled.
+3. Open **Preview** to check the request. Clear the row’s checkbox to leave out the header without deleting it.
+4. **Send** to a server you control. Check **Headers** on the response side for the `Content-Type` the server returned.
+
+> [!NOTE]
+> For an access token, set up a secret and an authentication profile. Avoid storing credentials in plain text headers.
+
+**Try in Ask Rill**　“Where do I add a bearer token?”
+
+**Related**　[Send a JSON body](send-and-inspect.md#send-a-json-body) · [Use a token or authentication profile](send-and-inspect.md#use-a-token-or-authentication-profile) · [Read and search a response](send-and-inspect.md#read-and-search-a-response)
+
+## Send a JSON body
+
+A request body carries data to an API. Use a test endpoint that accepts POST and JSON. The sample GET route on Home only reads data.
+
+1. Choose **New request**, then JSON. Check the method and enter the URL of your test endpoint.
+2. In **Body**, choose Raw text and JSON. Replace the example with `{"name":"Sandbox"}`.
+3. Choose **Format JSON**. If it fails, check for missing quotes or braces.
+4. Open **Preview**. Verify the destination, content type and body before choosing **Send**. Read the status and response body.
+
+> [!NOTE]
+> A 415 response means the server rejected the media type. Check which format the endpoint accepts. Formatting verifies JSON syntax. Check the required fields against your API documentation.
+
+**Try in Ask Rill**　“How do I add a request header?”
+
+**Related**　[Add a header](send-and-inspect.md#add-a-header) · [Build and send a request](send-and-inspect.md#build-and-send-a-request) · [Add a check or capture a value](send-and-inspect.md#add-a-check-or-capture-a-value)
+
+## Add a check or capture a value
+
+A check compares the reply with a rule. A capture saves a response value for a later step in a workflow.
+
+1. Open a request and set an expected status in **Checks**. For the sample use 200.
+2. **Send** again. Compare the actual and expected values on the response side.
+3. In **Workflow**, review suggested assertions or captures. For a reply with an ok field, use `$.ok` and a variable such as isHealthy.
+4. Add the rule and run the workflow again to verify it.
+
+> [!NOTE]
+> Rill’s finite native hooks start disabled on import. They cannot execute arbitrary JavaScript. Values extracted during a run stay in that workflow.
+
+**Try in Ask Rill**　“How do I run a collection?”
+
+**Related**　[Run a collection](test-and-automate.md#run-a-collection) · [Read and search a response](send-and-inspect.md#read-and-search-a-response) · [Set up environment variables](send-and-inspect.md#set-up-environment-variables)
+
+## Set up environment variables
+
+An environment gives names to values that can change between servers. Change a base address once and reuse it across requests.
+
+![Environment editor with variable names and values](../images/environment-editor.png)
+
+1. Open **Workspace tools** → Request setup → Environments. Choose **New environment** and name it Local.
+2. Add a variable named base. Paste the mock server address without a trailing slash and choose Done.
+3. Select Local and set the request URL to `{{base}}/health`. Verify the destination in **Preview**.
+4. Use All variables… to inspect overrides or rename a variable. No environment leaves out environment variables.
+
+> [!NOTE]
+> A missing value or circular reference can block sending. Masking hides text on screen but ordinary values can still be stored in plain text.
+
+**Try in Ask Rill**　“Create an environment called Local”
+
+**Related**　[Use a token or authentication profile](send-and-inspect.md#use-a-token-or-authentication-profile) · [Build a local mock API](test-and-automate.md#build-a-local-mock-api) · [Create or switch a workspace](organize-work.md#create-or-switch-a-workspace)
+
+## Use a token or authentication profile
+
+A reusable profile links a request to a credential in Keychain. A 401 usually calls for checking credentials. For 403 also check permissions.
+
+1. Open **Workspace tools** → Request setup → **Authentication and Secrets** → Secrets.
+2. Choose New secret. Enter a name such as testToken and its value, then Create secret.
+3. In Profiles, choose New profile → Bearer token. Enter testToken as the Secret name and choose Done.
+4. In Auth, turn off Use collection authentication if needed, choose the profile and check the HTTPS destination.
+
+> [!NOTE]
+> Enter credentials in the dedicated editor. Keep secrets out of chat, URLs and ordinary fields. A moved request may inherit a different collection profile.
+
+**Try in Ask Rill**　“Open Authentication and Secrets”
+
+**Related**　[Set up OAuth](send-and-inspect.md#set-up-oauth) · [Fix certificate and mutual TLS errors](send-and-inspect.md#fix-certificate-and-mutual-tls-errors) · [Set up environment variables](send-and-inspect.md#set-up-environment-variables)
+
+## Set up OAuth
+
+OAuth lets a provider issue a token for an API. Choose the flow your provider supports.
+
+1. In **Authentication and Secrets**, create a profile and enable Acquire tokens for this profile.
+2. Select Client credentials for a service or Browser + PKCE for interactive sign-in.
+3. Use the provider’s approved endpoints, client details and scopes. Enter secret values only in the protected controls.
+4. Choose the profile in Auth. Check the intended origin and complete sign-in if requested.
+
+> [!NOTE]
+> The CLI supports client credentials for unattended use. Never paste a token, authorization code or client secret into chat.
+
+**Try in Ask Rill**　“Open Authentication and Secrets”
+
+**Related**　[Use a token or authentication profile](send-and-inspect.md#use-a-token-or-authentication-profile) · [Fix certificate and mutual TLS errors](send-and-inspect.md#fix-certificate-and-mutual-tls-errors) · [Preview a CLI run](share-and-connect.md#preview-a-cli-run)
+
+## Fix certificate and mutual TLS errors
+
+TLS verifies the server’s identity. Mutual TLS also asks your Mac to present a client identity.
+
+1. Check the hostname first. Ask the service owner for the approved CA certificate if the server uses private trust.
+2. Open **Workspace tools** → Request setup → TLS Profiles → New profile. Choose Custom trust → Add DER/PEM certificate…
+3. For mutual TLS, choose Load from Keychain and select your client identity. Import PKCS#12… adds an identity to Keychain.
+4. Choose Done. In the request’s Auth tab, select the TLS profile and retry.
+
+> [!NOTE]
+> Keep verification enabled. A one-time insecure retry skips certificate and hostname checks for that server. Never attach a private key to chat.
+
+**Try in Ask Rill**　“Open TLS Profiles”
+
+**Related**　[Use a token or authentication profile](send-and-inspect.md#use-a-token-or-authentication-profile) · [Build and send a request](send-and-inspect.md#build-and-send-a-request) · [Preview a CLI run](share-and-connect.md#preview-a-cli-run)
+
+## Read and search a response
+
+A response has a status code, headers and usually a body. A 2xx code signals success. For 4xx check the request. For 5xx investigate the server.
+
+1. Start on **Body**. For a 404 check the path and method. For a 415 compare `Content-Type` with the body format.
+2. Use ⌥⌘F to search. Search and filter offers regex, JSONPath and XPath for XML or HTML.
+3. Choose Render for a complete HTML body up to 2 MiB. The offline view blocks scripts and external resources.
+4. To compare two replies, open Response History. A new edit can clear the response shown beside a request.
+
+> [!NOTE]
+> Open live page makes a separate request. Copies and exported bytes may contain private data.
+
+**Try in Ask Rill**　“How do I compare responses?”
+
+**Related**　[Compare earlier responses](send-and-inspect.md#compare-earlier-responses) · [Add a check or capture a value](send-and-inspect.md#add-a-check-or-capture-a-value) · [Build and send a request](send-and-inspect.md#build-and-send-a-request)
+
+## Compare earlier responses
+
+Response history records API results separately from chat history. The default keeps responses for the session.
+
+1. Choose the clock in the left rail to open Response History.
+2. Find the two exchanges you want to compare. Check their method and destination.
+3. Select one reply, choose Compare JSON with… and select the second. Complete JSON bodies let you compare individual values.
+4. Use Settings to configure bounded snapshots and decide whether to retain bodies.
+
+> [!NOTE]
+> Stored bodies may contain private information. To find an earlier conversation, use the clock inside Ask Rill instead.
+
+**Try in Ask Rill**　“Open Response History”
+
+**Related**　[Read and search a response](send-and-inspect.md#read-and-search-a-response) · [Find or delete a saved chat](ask-rill.md#find-or-delete-a-saved-chat) · [Export results and reproduce failures](test-and-automate.md#export-results-and-reproduce-failures)
+
+## Inspect cookies
+
+Workbench automatically reuses matching cookies during the current session.
+
+1. Open Cookie Manager from the tray in the left rail.
+2. Check the domain, path, HTTPS requirement and expiry against the destination URL.
+3. Remove unwanted cookies. Look for an explicit Cookie header if the result still differs.
+4. For a collection login, turn on Use run-local cookies in **Collection Runner**.
+
+> [!NOTE]
+> An explicit Cookie header takes precedence. Do not paste session values into chat or support reports.
+
+**Try in Ask Rill**　“How do I use cookies?”
+
+**Related**　[Use a token or authentication profile](send-and-inspect.md#use-a-token-or-authentication-profile) · [Run a collection](test-and-automate.md#run-a-collection) · [Compare earlier responses](send-and-inspect.md#compare-earlier-responses)
+
+---
+
+[All topics](../README.md) · [Request editor](../WORKBENCH-TOOLS.md) · [Authentication and certificates](../DESKTOP-EXCHANGE.md)

@@ -340,7 +340,7 @@ struct AgentChatView: View {
                 .accessibilityAddTraits(.isHeader)
             Text(
                 currentCollection == nil
-                    ? "Run a collection, edit a request, or change a setting."
+                    ? "Ask how Rill works, create a workspace or run a test."
                     : "Review this collection or ask about a request by name."
             )
             .font(.system(size: expanded ? 15 : 13)).foregroundStyle(.secondary)
@@ -365,7 +365,7 @@ struct AgentChatView: View {
             } else {
                 suggestion("link", "Test a URL", prompt: "GET ")
             }
-            suggestion("sparkles", "What can you do?")
+            suggestion("book", "How to start", prompt: "How do I get started?")
         }
     }
 
@@ -425,7 +425,9 @@ struct AgentChatView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 VStack(spacing: 17) {
-                    ForEach(chat.messages) { message in AgentMessageView(message: message) }
+                    ForEach(chat.messages) { message in
+                        AgentMessageView(message: message).id(message.id)
+                    }
                     if let unsent = chat.unsent, chat.empty {
                         HStack {
                             Button("Edit message") {
@@ -483,11 +485,17 @@ struct AgentChatView: View {
                     Color.clear.frame(height: 1).id("bottom")
                 }.padding(.horizontal, inset).padding(.vertical, 16)
             }
-            .defaultScrollAnchor(.bottom, for: .initialOffset)
+            .defaultScrollAnchor(
+                chat.messages.last?.guide == nil ? .bottom : .top, for: .initialOffset
+            )
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
-            .onChange(of: chat.scrollID) { _, _ in
+            .onChange(of: chat.scrollID, initial: true) { _, _ in
                 withAnimation(reduceMotion ? nil : .easeOut(duration: 0.16)) {
-                    proxy.scrollTo("bottom", anchor: .bottom)
+                    if let last = chat.messages.last, last.guide != nil && !chat.locked {
+                        proxy.scrollTo(last.id, anchor: .top)
+                    } else {
+                        proxy.scrollTo("bottom", anchor: .bottom)
+                    }
                 }
             }
         }

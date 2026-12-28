@@ -188,6 +188,8 @@
             async throws
         {
             switch state {
+            case "help-actions":
+                try await verifyHelp(in: window, store: store)
             case "dialog-actions":
                 try verifyModalActions()
             case "import-destination", "import-review":

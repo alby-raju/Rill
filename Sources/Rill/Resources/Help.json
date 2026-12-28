@@ -1,82 +1,992 @@
 [
   {
-    "id": "first-request",
+    "id": "welcome",
+    "category": "Start here",
+    "icon": "paperplane",
     "title": "Send your first request",
-    "body": "Choose the wave icon to go Home, then Send sample request. Rill saves a sample API and a request called Local health check. It starts the API on this Mac and sends GET /health. The 200 reply means OK. Checks shows whether that matches the status you expected.\n\nChoose Try 201, then Send. The API still replies with 200, so the check fails. Choose Use 200 and Send to make it pass again. View reply opens the JSON response.\n\nChoose Local Mocks to inspect the sample API or stop it. The server also stops when you quit or switch workspaces. Choose Restart sample to start it again. To try your own API, choose New request."
+    "keywords": "sample demo local health check beginner first request getting started tutorial quick start 200 201",
+    "body": "Try a real API on your Mac. The sample returns 200 OK. A check compares that response with the status you expected.",
+    "steps": [
+      "Choose the wave icon to go Home, then Send sample request. Rill starts a local API and sends GET /health.",
+      "In Checks, compare expected 200 with actual 200. Choose View reply to see the JSON.",
+      "Choose Try 201, then Send. The server still returns 200, so the check fails.",
+      "Choose Use 200 → Send to see it pass again."
+    ],
+    "note": "The sample stops when you quit or switch workspaces. Restart sample starts it again. For the published 1.0.0 app, create the health route in Local Mocks.",
+    "related": [
+      "checks",
+      "mocks",
+      "request"
+    ],
+    "prompt": "How do I make my own local mock?",
+    "aliases": [
+      "test an API",
+      "test my first API",
+      "send a sample request"
+    ]
   },
   {
-    "id": "start",
-    "title": "Workspace and saving",
-    "body": "Choose Library on Home for saved requests. The grid below the wave icon opens all workspace tools, including Response history and Environments. Rill saves new requests and edits automatically in your local workspace. Closing a tab or quitting finishes pending saves without a prompt. If a save fails, Rill keeps the edits in memory. Check Save failed, fix the reported issue and choose Retry saving. A workspace conflict pauses saving to protect newer changes. Cmd+N creates a request. Cmd+T opens a new tab. Cmd+Shift+T reopens a closed tab. Double-click a request in the sidebar or right-click and choose Rename request. Return saves the new name and Escape cancels. Collections group saved requests. Option+Up/Down changes their order. Command-click requests or Shift-click a range. Drag any selected row onto a collection or Unfiled to move them together. Right-click a selected row to duplicate, reorder or delete the selection. Choose Move to collection… or Copy to collection… to pick a destination or create a new collection. Cmd+K finds requests. Cmd+L focuses the URL. Cmd+Shift+[ and Cmd+Shift+] cycle tabs. No account or hosted workspace is required. Review URLs, bodies and ordinary variables for sensitive text before sharing."
+    "id": "install",
+    "category": "Start here",
+    "icon": "arrow.down.app",
+    "title": "Install Rill on a Mac",
+    "keywords": "download setup install macos apple silicon mac requirements dmg gatekeeper",
+    "body": "You need an Apple silicon Mac running macOS 15 or later. The app includes the command-line tools. No Rill account is required.",
+    "steps": [
+      "Open Apple menu → About This Mac. Check the chip and macOS version.",
+      "From the Rill GitHub Releases page, download the signed arm64 DMG and its matching checksum.",
+      "Open the disk image. Drag Rill to Applications, then open it from Applications.",
+      "Choose Send sample request on Home if available. For Terminal, follow the CLI setup guide."
+    ],
+    "note": "If macOS reports a security problem, stop and check the download and signature. Keep Gatekeeper enabled.",
+    "related": [
+      "welcome",
+      "cli",
+      "release"
+    ],
+    "prompt": "How do I install the CLI?"
   },
   {
-    "id": "http",
-    "title": "HTTP, credentials and TLS",
-    "body": "Press Cmd+L to edit the URL. Colors distinguish the scheme, host, port, path, query fields and variables without changing the address. Long addresses and Increase Contrast can use plain text. Use the Headers, Auth and Body tabs to finish the request. File → Draft from Description supports a custom local provider or a compatible on-device model. Review and edit the suggestion before adding it to the workspace. GET and HEAD distinguish an omitted body from empty text. Some endpoints reject these payloads. Type a header name for suggestions. Common headers also offer value suggestions. Cmd+Return sends and Cmd+period cancels. During this session, Workbench reuses matching cookies automatically. Cookie Manager explains domain, path and HTTPS requirements for the selected request. An explicit Cookie header takes precedence. Bodies support raw text, forms, binary files and multipart. File uploads use bounded private snapshots and reject changed files. Credentials entered in Auth use Keychain; named secrets use {{secret:name}}. Headers, bodies, URLs and environment values stay plain text as entered. Environments can inherit and expand {{name}}. Missing/cyclic values fail before traffic. Choose custom trust or a client identity in TLS Profiles. Insecure profiles require confirmation each time. If certificate verification fails on an eligible HTTPS request, you can choose a one-time retry for that server. It skips certificate and hostname checks, redirects and automatic cookie reuse. Preview shows the prepared request with sensitive fields masked. It uses placeholders for secrets and defers file reads. Option+Cmd+V opens variables. Jump to a definition to edit its source environment."
+    "id": "basics",
+    "category": "Start here",
+    "icon": "book",
+    "title": "What is Rill?",
+    "keywords": "intro basics explain learn beginner client overview api http meaning definition",
+    "body": "Rill is an API workbench. An API is a way for two programs to exchange data. Use Rill to try a request, inspect what the server returns and check whether it behaves as expected.",
+    "steps": [
+      "Open Home to start a sample API on this Mac. A mock is a server whose replies you control.",
+      "Look at GET /health. GET asks for data and /health is the path on this server.",
+      "Check the response. The status 200 means OK. The body contains the data that came back.",
+      "Add a check for the status you expect. Group requests in a collection to run those checks together."
+    ],
+    "note": "A workspace keeps one project separate from another. A collection organizes requests inside a workspace.",
+    "related": [
+      "welcome",
+      "workspace",
+      "collection"
+    ],
+    "prompt": "How do I get started?"
+  },
+  {
+    "id": "changes",
+    "category": "Start here",
+    "icon": "sparkles",
+    "title": "What changed in 1.1",
+    "keywords": "new features changes removed missing save button ollama latest what's release notes changed",
+    "body": "Look for the sample on Home, a searchable offline guide, expanded Ask Rill actions and a compact About window.",
+    "steps": [
+      "On Home, use Send sample request. Once you have saved work, Open Library takes the main spot.",
+      "Select several requests in the sidebar to move or copy them together. Double-click a name to rename it.",
+      "Ask Rill how to use a feature or request a new workspace. Review changes before applying them.",
+      "Open Rill → About Rill for the version, license and third-party notices."
+    ],
+    "note": "Looking for Save? Mac request edits already save automatically in 1.0.0. The Mac chat offers Apple Intelligence and IBM Bob. Ollama is a separate web option.",
+    "related": [
+      "saving",
+      "ask-rill",
+      "license"
+    ],
+    "prompt": "What can you do?"
+  },
+  {
+    "id": "workspace",
+    "category": "Organize work",
+    "icon": "rectangle.3.group",
+    "title": "Create or switch a workspace",
+    "keywords": "workspace workspaces space spaces new project separate switch create organize",
+    "body": "A workspace separates a project’s requests, collections, tabs, cookies and history on this Mac. App preferences can apply across workspaces.",
+    "steps": [
+      "Finish active sends and resolve any save errors.",
+      "Open the workspace name in the sidebar and choose New workspace…",
+      "Name it, for example Sandbox, then choose Create. You’ll switch to the empty workspace.",
+      "Use the same menu to switch back. Default workspace opens your original space."
+    ],
+    "note": "Switching closes the active chat and stops local mock servers. Create a collection instead to group requests in the current project.",
+    "related": [
+      "collection",
+      "saving",
+      "backup"
+    ],
+    "prompt": "Create a workspace called Sandbox",
+    "aliases": [
+      "create a workspace",
+      "create a new workspace",
+      "create a project"
+    ]
+  },
+  {
+    "id": "collection",
+    "category": "Organize work",
+    "icon": "folder.badge.plus",
+    "title": "Create a collection",
+    "keywords": "collections collection create group requests folder organize new library",
+    "body": "A collection groups requests inside one workspace. You can run them together or share an authentication profile.",
+    "steps": [
+      "Choose File → New Collection. Give it a name such as Practice.",
+      "Choose New request, select Practice as the destination and choose Blank request.",
+      "For an existing request, drag its sidebar row onto Practice.",
+      "Open the collection to review its members. Choose Test collection with Ask Rill to prepare a run."
+    ],
+    "note": "Moving a request can change inherited authentication. Check Auth and the destination before sending.",
+    "related": [
+      "sidebar",
+      "runner",
+      "workspace"
+    ],
+    "prompt": "Create a collection called Practice",
+    "aliases": [
+      "create a collection",
+      "create a new collection",
+      "create a folder"
+    ]
+  },
+  {
+    "id": "sidebar",
+    "category": "Organize work",
+    "icon": "sidebar.left",
+    "title": "Rename, move or copy requests",
+    "keywords": "bulk multi select selection drag reorder duplicate move copy rename sidebar unfiled",
+    "body": "Use the sidebar to organize several requests at once, even across collections.",
+    "steps": [
+      "Double-click a request name or select one row and press Return. Type the new name. Return saves it and Escape cancels.",
+      "Command-click individual requests or Shift-click a range.",
+      "Drag a selected row onto a collection or Unfiled to move the group.",
+      "Right-click the selection for Move to collection… or Copy to collection… You can create a destination there."
+    ],
+    "note": "Select all visible requests only includes rows that match the current filter. Press Escape to clear a multi-selection.",
+    "related": [
+      "collection",
+      "auth"
+    ],
+    "prompt": "How do I create a collection?",
+    "aliases": [
+      "move a request",
+      "copy a request",
+      "rename a request",
+      "duplicate a request",
+      "move a request to a collection"
+    ]
+  },
+  {
+    "id": "saving",
+    "category": "Organize work",
+    "icon": "externaldrive",
+    "title": "Save changes and recover drafts",
+    "keywords": "autosave save saved saving failed pending conflict unavailable retry drafts recovery restore missing button autosaving",
+    "body": "Rill saves request edits automatically on this Mac. Closing a tab or quitting finishes pending writes. Saving alone sends no API requests.",
+    "steps": [
+      "To reopen a request, choose Open Library on Home or press ⌘K and search by name.",
+      "If Save failed appears, keep the workspace open. Fix the reported problem and choose Retry Saving.",
+      "For a conflict, preserve your edits privately before comparing versions. Rill pauses saving to protect newer work.",
+      "Review recovered drafts when prompted. Conflicting edits are kept as separate copies."
+    ],
+    "note": "Automatic account sync can transfer selected items after local edits. Credentials belong in Authentication and Secrets.",
+    "related": [
+      "backup",
+      "sync",
+      "auth"
+    ],
+    "prompt": "How do I back up a workspace?",
+    "aliases": [
+      "save a request",
+      "save my changes"
+    ]
+  },
+  {
+    "id": "import",
+    "category": "Organize work",
+    "icon": "square.and.arrow.down",
+    "title": "Import a Postman collection",
+    "keywords": "import migrate migration postman collection json scripts tests insomnia bruno har httpie curl archive paste zip",
+    "body": "Preview an export before adding it to a workspace. The Mac Postman importer omits scripts and tests. Keep your original file.",
+    "steps": [
+      "Choose File → Import Requests and Collections and select the format. For Postman use a v2 JSON export.",
+      "Choose the current workspace or a new one if offered. Check the destination, request list and import notes.",
+      "Choose Apply Import when ready. For Postman, recreate checks and hooks in Rill. Review omitted proxy, certificate and protocol settings.",
+      "Open one request. Reselect files, verify the environment, Auth and Preview, then decide whether to send."
+    ],
+    "note": "For a pasted cURL or HTTPie command use Import request on Home. Any foreign script source retained by other importers stays disabled.",
+    "related": [
+      "checks",
+      "environment",
+      "backup",
+      "export"
+    ],
+    "prompt": "How do I add a status check?",
+    "aliases": [
+      "import requests",
+      "import a collection",
+      "import a Postman collection"
+    ]
+  },
+  {
+    "id": "export",
+    "category": "Organize work",
+    "icon": "square.and.arrow.up",
+    "title": "Export a collection",
+    "keywords": "export collection collections postman insomnia bruno httpie har share",
+    "body": "Choose the format your teammate can open. A Postman collection export includes the workspace’s requests, even when you have just one collection open.",
+    "steps": [
+      "Check the active workspace and wait for pending saves. Review URLs, bodies, file paths and variables for private data.",
+      "Choose File → Export Requests and Collections. For Postman, choose Postman Collection…",
+      "Choose Export Masked, then save the JSON file in a private location.",
+      "Inspect the file before sharing. For a subset of requests, HTTPie Desktop JSON… offers a selection screen."
+    ],
+    "note": "Masking cannot identify every secret in plain text. Foreign scripts are omitted. Configure credentials and reselect local files in the destination app.",
+    "related": [
+      "import",
+      "backup",
+      "sharing"
+    ],
+    "prompt": "How do I back up a workspace?"
+  },
+  {
+    "id": "backup",
+    "category": "Organize work",
+    "icon": "archivebox",
+    "title": "Back up and restore a workspace",
+    "keywords": "backup backups back up restore export workspace recovery",
+    "body": "Use a private backup before a large import or other changes you may need to undo.",
+    "steps": [
+      "Open the grid below the wave icon for Workspace tools → Files and integrations → Create Backup.",
+      "Save the file in a private location. Keep your original export too.",
+      "To recover, choose Restore Backup and review the selection. Rill keeps a copy of the previous workspace.",
+      "Verify your collections and reconfigure credentials locally before sending."
+    ],
+    "note": "A backup omits credentials and response history. URLs, headers, bodies and masked environment values may still contain private text.",
+    "related": [
+      "saving",
+      "sharing",
+      "sync"
+    ],
+    "prompt": "How do I import a Postman collection?"
+  },
+  {
+    "id": "request",
+    "category": "Send and inspect",
+    "icon": "arrow.up.right.circle",
+    "title": "Build and send a request",
+    "keywords": "send http url method headers body parameters payload new request post get multipart upload file cancel preview",
+    "body": "A request tells a server what to do. Its method selects the operation, its URL points to a resource and its body can carry data.",
+    "steps": [
+      "Choose New request. If asked, select a collection or Unfiled, then choose Blank request.",
+      "Pick the method and press ⌘L to enter an authorized URL. For the sample, use the listening mock address followed by /health.",
+      "Review parameters, Headers, Auth and Body. Use Preview to check the resolved destination.",
+      "Choose Send or press ⌘Return. Press ⌘. to cancel. Read the status and Body on the response side."
+    ],
+    "note": "Preview masks sensitive fields and defers file reads. GET and HEAD with a body can fail on some servers. Reselect an upload if its file changes.",
+    "related": [
+      "headers",
+      "payload",
+      "response",
+      "checks"
+    ],
+    "prompt": "How do I add a status check?",
+    "aliases": [
+      "request",
+      "new request",
+      "create a request",
+      "create a new request",
+      "make a request",
+      "make a new request",
+      "send a request",
+      "HTTP request",
+      "send an HTTP request",
+      "add a request"
+    ]
+  },
+  {
+    "id": "headers",
+    "category": "Send and inspect",
+    "icon": "list.bullet.rectangle",
+    "title": "Add a header",
+    "keywords": "header headers accept type value enabled disable metadata format",
+    "body": "A header gives the server extra information about a request. For example, Accept tells it which response formats you prefer.",
+    "steps": [
+      "Open a request. Choose Headers on the request side, then Add header.",
+      "Enter Accept under Key and application/json under Value. Leave the row enabled.",
+      "Open Preview to check the request. Clear the row’s checkbox to leave out the header without deleting it.",
+      "Send to a server you control. Check Headers on the response side for the Content-Type the server returned."
+    ],
+    "note": "For an access token, set up a secret and an authentication profile. Avoid storing credentials in plain text headers.",
+    "related": [
+      "payload",
+      "auth",
+      "response"
+    ],
+    "prompt": "Where do I add a bearer token?"
+  },
+  {
+    "id": "payload",
+    "category": "Send and inspect",
+    "icon": "curlybraces",
+    "title": "Send a JSON body",
+    "keywords": "body json post payload raw text format content type data 415",
+    "body": "A request body carries data to an API. Use a test endpoint that accepts POST and JSON. The sample GET route on Home only reads data.",
+    "steps": [
+      "Choose New request, then JSON. Check the method and enter the URL of your test endpoint.",
+      "In Body, choose Raw text and JSON. Replace the example with {\"name\":\"Sandbox\"}.",
+      "Choose Format JSON. If it fails, check for missing quotes or braces.",
+      "Open Preview. Verify the destination, content type and body before choosing Send. Read the status and response body."
+    ],
+    "note": "A 415 response means the server rejected the media type. Check which format the endpoint accepts. Formatting verifies JSON syntax. Check the required fields against your API documentation.",
+    "related": [
+      "headers",
+      "request",
+      "checks"
+    ],
+    "prompt": "How do I add a request header?"
+  },
+  {
+    "id": "checks",
+    "category": "Send and inspect",
+    "icon": "checkmark.circle",
+    "title": "Add a check or capture a value",
+    "keywords": "check checks assertions failure failed expected actual capture extraction workflow jsonpath reuse response value status failing fail",
+    "body": "A check compares the reply with a rule. A capture saves a response value for a later step in a workflow.",
+    "steps": [
+      "Open a request and set an expected status in Checks. For the sample use 200.",
+      "Send again. Compare the actual and expected values on the response side.",
+      "In Workflow, review suggested assertions or captures. For a reply with an ok field, use $.ok and a variable such as isHealthy.",
+      "Add the rule and run the workflow again to verify it."
+    ],
+    "note": "Rill’s finite native hooks start disabled on import. They cannot execute arbitrary JavaScript. Values extracted during a run stay in that workflow.",
+    "related": [
+      "runner",
+      "response",
+      "environment"
+    ],
+    "prompt": "How do I run a collection?",
+    "aliases": [
+      "why did my test fail",
+      "why did my check fail",
+      "test failed",
+      "check failed"
+    ]
+  },
+  {
+    "id": "environment",
+    "category": "Send and inspect",
+    "icon": "square.stack.3d.up",
+    "title": "Set up environment variables",
+    "keywords": "environments environment env variable variables base url path inherited masking defaults template substitution",
+    "body": "An environment gives names to values that can change between servers. Change a base address once and reuse it across requests.",
+    "steps": [
+      "Open Workspace tools → Request setup → Environments. Choose New environment and name it Local.",
+      "Add a variable named base. Paste the mock server address without a trailing slash and choose Done.",
+      "Select Local and set the request URL to {{base}}/health. Verify the destination in Preview.",
+      "Use All variables… to inspect overrides or rename a variable. No environment leaves out environment variables."
+    ],
+    "note": "A missing value or circular reference can block sending. Masking hides text on screen but ordinary values can still be stored in plain text.",
+    "related": [
+      "auth",
+      "mocks",
+      "workspace"
+    ],
+    "prompt": "Create an environment called Local",
+    "aliases": [
+      "create an environment",
+      "create a new environment",
+      "add a variable",
+      "create a variable"
+    ]
+  },
+  {
+    "id": "auth",
+    "category": "Send and inspect",
+    "icon": "key",
+    "title": "Use a token or authentication profile",
+    "keywords": "auth authentication authorization bearer token api key secret credentials keychain basic password secrets login 401 403",
+    "body": "A reusable profile links a request to a credential in Keychain. A 401 usually calls for checking credentials. For 403 also check permissions.",
+    "steps": [
+      "Open Workspace tools → Request setup → Authentication and Secrets → Secrets.",
+      "Choose New secret. Enter a name such as testToken and its value, then Create secret.",
+      "In Profiles, choose New profile → Bearer token. Enter testToken as the Secret name and choose Done.",
+      "In Auth, turn off Use collection authentication if needed, choose the profile and check the HTTPS destination."
+    ],
+    "note": "Enter credentials in the dedicated editor. Keep secrets out of chat, URLs and ordinary fields. A moved request may inherit a different collection profile.",
+    "related": [
+      "oauth",
+      "tls",
+      "environment"
+    ],
+    "prompt": "Open Authentication and Secrets",
+    "aliases": [
+      "authorization header",
+      "add an authorization header"
+    ]
+  },
+  {
+    "id": "oauth",
+    "category": "Send and inspect",
+    "icon": "person.badge.key",
+    "title": "Set up OAuth",
+    "keywords": "oauth oauth2 client credentials browser pkce refresh access token",
+    "body": "OAuth lets a provider issue a token for an API. Choose the flow your provider supports.",
+    "steps": [
+      "In Authentication and Secrets, create a profile and enable Acquire tokens for this profile.",
+      "Select Client credentials for a service or Browser + PKCE for interactive sign-in.",
+      "Use the provider’s approved endpoints, client details and scopes. Enter secret values only in the protected controls.",
+      "Choose the profile in Auth. Check the intended origin and complete sign-in if requested."
+    ],
+    "note": "The CLI supports client credentials for unattended use. Never paste a token, authorization code or client secret into chat.",
+    "related": [
+      "auth",
+      "tls",
+      "cli-run"
+    ],
+    "prompt": "Open Authentication and Secrets"
+  },
+  {
+    "id": "tls",
+    "category": "Send and inspect",
+    "icon": "lock.shield",
+    "title": "Fix certificate and mutual TLS errors",
+    "keywords": "tls mtls https ssl certificate trust private ca identity handshake pem pkcs12 insecure hostname",
+    "body": "TLS verifies the server’s identity. Mutual TLS also asks your Mac to present a client identity.",
+    "steps": [
+      "Check the hostname first. Ask the service owner for the approved CA certificate if the server uses private trust.",
+      "Open Workspace tools → Request setup → TLS Profiles → New profile. Choose Custom trust → Add DER/PEM certificate…",
+      "For mutual TLS, choose Load from Keychain and select your client identity. Import PKCS#12… adds an identity to Keychain.",
+      "Choose Done. In the request’s Auth tab, select the TLS profile and retry."
+    ],
+    "note": "Keep verification enabled. A one-time insecure retry skips certificate and hostname checks for that server. Never attach a private key to chat.",
+    "related": [
+      "auth",
+      "request",
+      "cli-run"
+    ],
+    "prompt": "Open TLS Profiles"
   },
   {
     "id": "response",
-    "title": "Responses and history",
-    "body": "New and revisited responses open on Body in either layout. The guided sample opens on Checks. Switch tabs to revisit a response while it remains in session history. Editing the request or switching environments clears that association. Option+Cmd+F searches the displayed response. Use Search and filter for regex, JSONPath or XML and HTML XPath. In editable fields, replace one match or all matches and review the result before Apply changes. Turn on Render for a complete HTML body up to 2 MiB. Rill formats text and links offline without scripts, forms or external resources. Cmd-click or right-click a link to copy it, open it in your browser or start a request from a response URL. Duplicates retain credentials and headers. Check the destination before sending. Pretty JSON can format a partial preview. Export writes retained bytes. The response menu copies masked request details or response data, which can contain secrets. Create test adds a request with a status check. Review it before running it. History is temporary by default. Settings allow bounded snapshots with optional bodies. Semantic JSON comparison requires complete bodies and preserves exact numbers and UTF-8 keys."
+    "category": "Send and inspect",
+    "icon": "text.magnifyingglass",
+    "title": "Read and search a response",
+    "keywords": "inspect response body headers search regex filter json xpath html render status codes 404 415 500",
+    "body": "A response has a status code, headers and usually a body. A 2xx code signals success. For 4xx check the request. For 5xx investigate the server.",
+    "steps": [
+      "Start on Body. For a 404 check the path and method. For a 415 compare Content-Type with the body format.",
+      "Use ⌥⌘F to search. Search and filter offers regex, JSONPath and XPath for XML or HTML.",
+      "Choose Render for a complete HTML body up to 2 MiB. The offline view blocks scripts and external resources.",
+      "To compare two replies, open Response History. A new edit can clear the response shown beside a request."
+    ],
+    "note": "Open live page makes a separate request. Copies and exported bytes may contain private data.",
+    "related": [
+      "history",
+      "checks",
+      "request"
+    ],
+    "prompt": "How do I compare responses?"
   },
   {
-    "id": "recovery",
-    "title": "Recovery, imports and backups",
-    "body": "Review recovered drafts from previous versions when prompted. Rill keeps conflicting recovered edits as separate copies. Create Backup omits credentials. Restore Backup keeps a copy of the previous workspace. Credentials must be configured locally. Preview Rill, Postman, HTTPie Desktop, HAR, Insomnia and Bruno imports before choosing Apply. For Postman JSON, choose the current workspace or create a new one. Review the request list and import notes before choosing Apply Import. Rill generates new IDs and leaves scripts disabled for review. Imported drafts opened as requests save automatically. Reselect uploads before sending. Use the HTTPie Desktop import and export menus to choose individual requests and environments. Show private items includes local environments, unfiled requests and drafts. Review exports for private text, path values and alternate bodies. Use the workspace menu to keep separate sets of tabs and requests."
+    "id": "history",
+    "category": "Send and inspect",
+    "icon": "clock.arrow.circlepath",
+    "title": "Compare earlier responses",
+    "keywords": "history response compare diff retention snapshot snapshots previous past saved replies",
+    "body": "Response history records API results separately from chat history. The default keeps responses for the session.",
+    "steps": [
+      "Choose the clock in the left rail to open Response History.",
+      "Find the two exchanges you want to compare. Check their method and destination.",
+      "Select one reply, choose Compare JSON with… and select the second. Complete JSON bodies let you compare individual values.",
+      "Use Settings to configure bounded snapshots and decide whether to retain bodies."
+    ],
+    "note": "Stored bodies may contain private information. To find an earlier conversation, use the clock inside Ask Rill instead.",
+    "related": [
+      "response",
+      "chat-history",
+      "reports"
+    ],
+    "prompt": "Open Response History"
+  },
+  {
+    "id": "cookies",
+    "category": "Send and inspect",
+    "icon": "tray.full",
+    "title": "Inspect cookies",
+    "keywords": "cookie cookies jar login session reuse expiry",
+    "body": "Workbench automatically reuses matching cookies during the current session.",
+    "steps": [
+      "Open Cookie Manager from the tray in the left rail.",
+      "Check the domain, path, HTTPS requirement and expiry against the destination URL.",
+      "Remove unwanted cookies. Look for an explicit Cookie header if the result still differs.",
+      "For a collection login, turn on Use run-local cookies in Collection Runner."
+    ],
+    "note": "An explicit Cookie header takes precedence. Do not paste session values into chat or support reports.",
+    "related": [
+      "auth",
+      "runner",
+      "history"
+    ],
+    "prompt": "How do I use cookies?"
   },
   {
     "id": "ask-rill",
-    "title": "Ask Rill",
-    "body": "Open Ask Rill (Shift+Cmd+J) or choose Test with AI on a request. Expand the floating chat for more room. Collapse returns it to the corner. Close hides it. New chat clears the live conversation and attachments. The clock opens Chat history to find and read saved replies without sending them again. Save chats starts on for each workspace. Rill encrypts up to 50 conversations and 200 replies in total on this Mac using a key in Keychain. Turn off Save chats to pause, use the trash button to delete one saved chat or choose Clear history to remove them all. Try “What can you do?” or “Why would this request return 415?” Return or Cmd+Return sends your message. Ask for a JSON body, a header change or a different HTTP method. Review the proposal before choosing Apply change. Rill saves the edit locally without sending the request.\n\nFrom Home, ask “Execute Login API”, “Explain Admin Summary” or “Run the Checkout collection”. The model interprets your message. Rill finds saved requests and collections on this Mac, even with all tabs closed. Pick a match by method, collection and destination or filter longer lists by name. “Run all collections” reviews all filed requests together and excludes Unfiled. You can also paste a GET URL or use Attach JSON for a collection file.\n\nTry “List my collections”, “Create a collection called Receipts”, “Switch to dark mode” or “Take me to Local Mocks”. Ask for one action at a time. Apply change saves the proposed change. Open takes you to the native tool to finish the task. Name a saved request to change its method or assign an existing TLS profile. Use Workbench for certificate files, credentials and client-certificate sends.\n\nCheck the environment, settings and total request count before choosing Approve & Run. A saved collection can use several servers. An explicit server override applies to every step. Check that each server may receive the request and any credentials already loaded in Workbench. After a GET or HEAD, try “performance test this” for 10 repetitions per step, one at a time. Stop cancels outstanding work. Ask “What happened with Checkout?” to recall a recent result from this chat without running it again.\n\nApple Intelligence is the default on compatible Macs running macOS 26 or later. Its model runs on this Mac. Approved requests still send data to the API. AI settings in chat opens Settings → AI agents. Where supported, the footer and Settings show tokens used in the current or last call. Understanding your message and writing a reply can use separate calls.\n\nOpen IBM Bob to inspect setup. Choose Use IBM Bob to activate it. Clear removes the Bob Shell path. The × in the key field removes the entered key. Rill clears that key on quit and starts with Apple Intelligence if no environment key is available. IBM receives your messages, including names you type, recent chat, tool descriptions, selected app settings and limited API summaries when you use Bob. The workspace list and picker stay on this Mac. Your IBM account terms apply. Bob Shell can keep its own history. Keep secrets out of chat."
+    "category": "Ask Rill",
+    "icon": "sparkles",
+    "title": "Get help or ask for an action",
+    "keywords": "assistant ai chatbot ask rill capabilities prompt setup guidance chat actions",
+    "body": "Ask Rill can explain features, propose changes and prepare tests. The guide and simple workspace or collection creation requests work without a model.",
+    "steps": [
+      "Press ⇧⌘J. Ask “How do I create a workspace?” Choose Read in Rill Help to open the instructions.",
+      "To do it in chat, type “Create a workspace called Sandbox” or “Create a collection called Practice”. Leave out the name to be prompted.",
+      "Review the name. Choose Create and switch for a workspace or Apply change for a collection. Edit message lets you revise the proposal.",
+      "With a configured model, try “List my collections” or “Run the Practice collection”. Check each destination and request count before Approve & Run."
+    ],
+    "note": "Work one action at a time. Enter credentials, choose files and configure identities in their native editors. Keep secrets out of chat.",
+    "related": [
+      "workspace",
+      "apple",
+      "bob"
+    ],
+    "prompt": "Create a collection called Practice",
+    "aliases": [
+      "AI",
+      "set up AI",
+      "AI setup",
+      "configure AI",
+      "start a new chat",
+      "start a chat"
+    ]
+  },
+  {
+    "id": "apple",
+    "category": "Ask Rill",
+    "icon": "desktopcomputer",
+    "title": "Set up Apple Intelligence",
+    "keywords": "apple intelligence provider setup model unavailable device settings offline download tokens context window ai agents",
+    "body": "Apple Intelligence runs on a compatible Mac with macOS 26 or later. Guide answers remain available while the model is unavailable.",
+    "steps": [
+      "Turn on System Settings → Apple Intelligence & Siri. Allow the model to finish downloading.",
+      "Open Rill → Settings → AI agents, or choose AI settings in chat.",
+      "Select Apple Intelligence and check readiness. Choose Done, then retry your message.",
+      "Where supported, the footer shows the current model call’s token count. A new call can reset it within a reply."
+    ],
+    "note": "Rill does not silently switch to IBM Bob. Approved API requests still go to their destinations.",
+    "related": [
+      "ask-rill",
+      "bob",
+      "chat-history"
+    ],
+    "prompt": "How do I set up IBM Bob?"
+  },
+  {
+    "id": "bob",
+    "category": "Ask Rill",
+    "icon": "terminal",
+    "title": "Connect IBM Bob",
+    "keywords": "ibm bob shell setup path cli provider ai key team id installation",
+    "body": "IBM Bob is an optional external provider. IBM receives messages and limited context when you use it. Check your team’s policy first.",
+    "steps": [
+      "Install the approved Bob Shell with Node.js 24 or later. Complete setup and verify that bob runs in Terminal.",
+      "Open Rill → Settings → AI agents → IBM Bob. Use command -v bob in Terminal to find the executable. Select it with Choose…",
+      "In Settings, enter your inference API key. A general key also needs your Team ID.",
+      "Choose Use IBM Bob → Done. Switch back by selecting Apple Intelligence."
+    ],
+    "note": "Clear removes the shell path. The × beside the key clears the typed key. Typed keys expire on quit. Blank fields can use BOB_API_KEY and BOB_TEAM_ID from the app’s environment.",
+    "related": [
+      "apple",
+      "ask-rill",
+      "chat-history"
+    ],
+    "prompt": "How do I use Apple Intelligence?"
+  },
+  {
+    "id": "chat-history",
+    "category": "Ask Rill",
+    "icon": "bubble.left.and.bubble.right",
+    "title": "Find or delete a saved chat",
+    "keywords": "chat history conversations replies saved encryption privacy pause saving delete clear private chats",
+    "body": "Chat history starts enabled in each workspace. Rill encrypts up to 50 conversations and 200 replies in total on this Mac with a key in Keychain.",
+    "steps": [
+      "Choose the clock inside Ask Rill. Search saved conversations and open one to read it without sending it again.",
+      "Turn off Save chats to pause recording. Use the trash button to remove one chat or Clear history to remove them all.",
+      "Choose New chat for a fresh conversation without attachments. Closing the panel only hides the current chat."
+    ],
+    "note": "Pausing preserves earlier chats. An external provider can keep its own history. API responses have a separate history.",
+    "related": [
+      "ask-rill",
+      "history",
+      "bob"
+    ],
+    "prompt": "How do I compare responses?"
   },
   {
     "id": "runner",
-    "title": "Assertions, hooks, runners and reports",
-    "body": "Request Workflow configures status/header/body/JSON assertions and extraction. Native hooks are finite versioned JSON operations, disabled until explicitly enabled; they are not JavaScript and cannot call host/file/network/process APIs. Pre-hooks run before variable substitution; successful extraction/post-hook changes remain local to the workflow. Collection Runner supports iterations, bounded retries/delays, branches and stop/continue. Matrix runs isolate environments. Load runs bound concurrency and record end-to-end latency percentiles. Portable JSON/NDJSON/Markdown/JUnit/Allure/HTML reports omit payloads and runtime values. Copy command in Offline HTML keeps the run selection and settings. Supply the original files and overrides locally. Check file selection with --dry-run if the source has changed. CLI file runs accept reviewed config defaults, scoped deterministic template seeds and an execution deadline. Explicit raw comparison snapshots can retain response bodies/headers; report-diff compares normalized changes without echoing those values. Missing data remains unknown. Empty, cancelled and exhausted runs cannot pass."
+    "category": "Test and automate",
+    "icon": "play.rectangle",
+    "title": "Run a collection",
+    "keywords": "run collection runner matrix iterations load test performance concurrency tests multiple requests cookies all",
+    "body": "The runner sends saved requests in sequence and reports checks. A run can reach more than one server.",
+    "steps": [
+      "Resolve save errors. Open Workspace tools → Sessions and testing → Collection Runner.",
+      "In the Collection tab, use the Collection menu to select a group by name. Check your environment, targets and request count.",
+      "Choose Run selected targets. Review failures by step or choose Export results.",
+      "Use Environment matrix to compare environments or Load test to repeat requests against an authorized server."
+    ],
+    "note": "All requests can include unrelated targets. In chat, Run all collections excludes Unfiled. An unchecked load sample needs HTTP 2xx to pass.",
+    "related": [
+      "collection",
+      "checks",
+      "reports"
+    ],
+    "prompt": "List my collections",
+    "aliases": [
+      "run a test",
+      "run a performance test",
+      "load test",
+      "performance test"
+    ]
+  },
+  {
+    "id": "reports",
+    "category": "Test and automate",
+    "icon": "doc.text",
+    "title": "Export results and reproduce failures",
+    "keywords": "export results reports failures html offline markdown json allure junit reproduce report diff investigation",
+    "body": "Use the report to locate the failed step, then confirm its inputs and destination before repeating the run.",
+    "steps": [
+      "Choose Export results in the runner. Use HTML for local review or a machine-readable format such as JSON or JUnit for CI.",
+      "In the offline HTML report, use Copy command where available. Supply missing files and secrets locally.",
+      "Preview the selection with --dry-run. Check the server, then rerun when authorized.",
+      "For comparisons, use report-diff. Treat missing data as unknown."
+    ],
+    "note": "Ordinary reports omit payloads and runtime values. Explicit raw comparisons may retain bodies and headers. Check files before sharing.",
+    "related": [
+      "runner",
+      "cli-run",
+      "checks"
+    ],
+    "prompt": "How do I preview a CLI run?"
+  },
+  {
+    "id": "mocks",
+    "category": "Test and automate",
+    "icon": "server.rack",
+    "title": "Build a local mock API",
+    "keywords": "mock mocks server local route simulate api health listening restart port get har sample start project",
+    "body": "A mock is a server on your Mac that returns a reply you choose. Use it to try requests without contacting a real service.",
+    "steps": [
+      "Open Workspace tools → Sessions and testing → Local Mocks → New project. Leave Port at 0.",
+      "Choose Add route. Set GET /health, status 200 and response body {\"ok\":true}.",
+      "Choose Start → Copy URL → Done. In a GET request, paste the address, append /health and send.",
+      "Return to Local Mocks → Calls to inspect the request. Choose Stop when finished."
+    ],
+    "note": "Closing the editor keeps the listener running. Choose Restart after edits and copy the current address again. From HAR creates synthetic routes. Review them before use.",
+    "related": [
+      "welcome",
+      "request",
+      "environment"
+    ],
+    "prompt": "Open Local Mocks",
+    "aliases": [
+      "create a mock",
+      "create a mock server",
+      "create a local mock",
+      "create a local mock server"
+    ]
   },
   {
     "id": "api",
-    "title": "Definitions, contracts, mocks and inspection",
-    "body": "API Definitions / Contracts / Mocks loads bounded OpenAPI 3.x or Swagger 2 JSON/YAML/local refs. Refresh previews drift and preserves local edits and IDs. Unknown schema assertions do not silently pass. The Schema tab supports an explicit JSON Schema subset. Linked contracts validate the same prepared request and response used by sends/runners. Local Mocks saves projects and unapplied JSON drafts, with query/header/body predicates, scenarios, bounded calls and delays/disconnect faults. Listeners bind loopback only and survive editor closure; Stop, project deletion or Quit tears them down. Edited routes require Restart. Exported projects run with mock-serve --project; response templates replace scalar values and omit captured URLs/headers. Passive inspection sends no traffic; active probes require an explicit target and are limited to GET/HEAD and small sequential samples. These checks are indicators, not a security certification. From HAR generates editable mock routes with synthetic paths and sanitized bodies. Review before starting the local server."
+    "category": "Test and automate",
+    "icon": "doc.text.magnifyingglass",
+    "title": "Check an API definition",
+    "keywords": "openapi swagger contract schema drift inspection generate examples mocks api definitions specification",
+    "body": "An API definition describes operations and response shapes. A linked contract checks a prepared request and its reply against that description.",
+    "steps": [
+      "Open Workspace tools → API Definitions and Tools. Load an OpenAPI 3.x or Swagger 2 JSON or YAML file with local references.",
+      "Review operations and warnings. Generate editable examples or mock routes, then inspect the generated values.",
+      "Link the intended operation and check the response against its schema. Review unsupported assertions separately.",
+      "When the definition changes, preview the differences before applying a refresh."
+    ],
+    "note": "Passive inspection sends no traffic. Active checks require a target and use limited GET or HEAD requests. Confirm authorization first.",
+    "related": [
+      "mocks",
+      "checks",
+      "reports"
+    ],
+    "prompt": "Open API Definitions and Tools"
   },
   {
     "id": "graphql",
-    "title": "GraphQL and live streams",
-    "body": "The GraphQL tab owns a JSON POST body, query, exact JSON-object variables and optional operation name. Introspection is explicit, or opted into endpoint changes while the editor is visible; imports disable automatic introspection. Saved schema JSON reloads offline and supplies name-prefix completion (Ctrl+Space/Escape), not type-aware language analysis. Live Protocols opens explicit WebSocket, SSE or graphql-transport-ws sessions with the selected request auth/TLS. Binary WebSocket sends use base64. SSE retry is metadata; no automatic reconnect/replay occurs. Closing/disconnecting stops owned work. Timelines cap at 1,000 events/8 MiB and stay transient."
+    "category": "Protocols",
+    "icon": "curlybraces",
+    "title": "Write a GraphQL query",
+    "keywords": "graphql query introspection schema completion variables json operation",
+    "body": "Use the GraphQL tab to build a JSON POST request. A schema can help check names, fields and types.",
+    "steps": [
+      "Enter the endpoint and select GraphQL. Write the query and an operation name if needed.",
+      "Enter variables as a JSON object. Load a saved schema offline or explicitly request introspection from an authorized endpoint.",
+      "Use Control-Space for completion and Escape to dismiss it. Review validation messages.",
+      "Check the destination and Auth, then send. Inspect the response for both data and errors."
+    ],
+    "note": "Automatic schema loading on endpoint changes is optional. Imports turn that setting off. Use Live Protocols for subscriptions.",
+    "related": [
+      "streams",
+      "api",
+      "request"
+    ],
+    "prompt": "How do I use live streams?",
+    "aliases": [
+      "send a GraphQL request",
+      "create a GraphQL request",
+      "make a GraphQL request"
+    ]
+  },
+  {
+    "id": "streams",
+    "category": "Protocols",
+    "icon": "waveform.path",
+    "title": "Watch a live stream",
+    "keywords": "live streams websocket sse server sent events graphql subscription protocols connect disconnect",
+    "body": "Live Protocols shows messages as they arrive for WebSocket, server-sent events and GraphQL subscriptions.",
+    "steps": [
+      "Select a request and verify its URL, authentication and TLS profile.",
+      "Open Workspace tools → Protocols → Live Protocols. Choose the protocol and connect.",
+      "Inspect the timeline. For binary WebSocket sends, provide base64. GraphQL subscriptions use graphql-transport-ws.",
+      "Disconnect to stop the session. Closing the tool also stops it."
+    ],
+    "note": "The timeline is temporary and capped at 1,000 events or 8 MiB. SSE retry metadata does not trigger automatic replay.",
+    "related": [
+      "graphql",
+      "grpc",
+      "brokers"
+    ],
+    "prompt": "Open Live Protocols"
   },
   {
     "id": "grpc",
-    "title": "gRPC",
-    "body": "Load .proto files/import folders using the bundled compiler, or load descriptor sets offline. Reflection tries v1 then v1alpha when unimplemented. Select a service/method/call mode, edit Protobuf JSON and metadata, then Start. Client/bidirectional streams offer Send and Finish sending; Cancel and method changes close the call. grpc/http means explicit plaintext; grpcs/https verifies system TLS. This workbench does not yet use custom TLS profiles. Metadata -bin values use base64. Messages cap at 1 MiB with editable deadlines and bounded queues/timelines. Extensions, legacy groups and Editions require separate support."
+    "category": "Protocols",
+    "icon": "point.3.connected.trianglepath.dotted",
+    "title": "Call a gRPC service",
+    "keywords": "grpc protobuf proto reflection descriptor metadata streaming deadline",
+    "body": "Use a local service definition or reflection to choose a method and prepare a Protobuf JSON message.",
+    "steps": [
+      "Open Workspace tools → Protocols → gRPC. Load .proto files and import folders, or a descriptor set.",
+      "For a trusted server, use grpcs or https for verified TLS. Use reflection if the service supports it.",
+      "Select the service, method and mode. Enter Protobuf JSON, metadata and a deadline. Choose Start.",
+      "For client streams use Send, then Finish sending. Cancel closes the call."
+    ],
+    "note": "Metadata keys ending in -bin require base64. The message limit is 1 MiB. This tool uses system trust and does not use custom HTTP TLS profiles.",
+    "related": [
+      "streams",
+      "tls",
+      "brokers"
+    ],
+    "prompt": "Open gRPC"
   },
   {
     "id": "brokers",
-    "title": "MQTT, AMQP, Kafka and CloudEvents",
-    "body": "MQTT supports 3.1.1/5 over TCP/TLS or ws/wss with mqtt subprotocol. Subscribe filters and concrete publish topics are separate. QoS 0 confirms a write; 1/2 wait for acknowledgements. Clean sessions do not reconnect/replay automatically. AMQP 0-9-1 consumes existing queues with acknowledgement and publishes via default exchange with mandatory routing/confirms; consuming can remove messages. Rill never creates topology. Kafka uses the native client, system-root verified TLS and optional SASL/PLAIN. It manually inspects latest offsets without committing or balancing a group; native reconnection may continue within the five-minute session. Publish waits for acknowledgement. CloudEvents parses JSON data and attaches structured content-type on MQTT5/AMQP/Kafka. Messages/settings remain transient."
+    "category": "Protocols",
+    "icon": "antenna.radiowaves.left.and.right",
+    "title": "Connect to a message broker",
+    "keywords": "mqtt amqp kafka broker message brokers cloudevents consume publish queue topic offset",
+    "body": "Use Message Brokers to inspect or publish messages with a broker you are authorized to access.",
+    "steps": [
+      "Open Workspace tools → Protocols → Message Brokers. Select MQTT, AMQP or Kafka and review the connection and TLS settings.",
+      "For MQTT, use a filter to subscribe and a concrete topic to publish. QoS 0 confirms a write only.",
+      "For AMQP 0-9-1, use an existing queue. Consuming can acknowledge and remove messages.",
+      "For Kafka, inspect recent offsets without committing or joining a consumer group. Review the target before publishing."
+    ],
+    "note": "Message settings and timelines are temporary. Use CloudEvents for structured JSON where supported. Work with a disposable test topic or queue first.",
+    "related": [
+      "streams",
+      "grpc",
+      "tls"
+    ],
+    "prompt": "Open Message Brokers"
   },
   {
-    "id": "integrations",
-    "title": "Git, sharing and local extensions",
-    "body": "File → Account Sync connects this workspace to a server you choose. Sign in with an account key or create one with an invitation. Inspect the first transfer. Automatic transfers require a separate opt-in. Once enabled, they can publish automatically saved edits to selected items. Conflicts keep both copies. Folder sync lets you review and exchange saved items through a dedicated folder. Keep credentials local. Review the selection and resolve conflicting edits before publishing. Workspace Integrations explicitly exports a portable workspace to a separate Git directory. Runtime history/Keychain values are omitted, but entered bodies/headers/environment values remain; review workspace.json before Commit. No remote operations run. Sharing requires a strong token, defaults to loopback, removes values/bodies/profiles/schemas/hooks/history, and retains labels and URL hosts/paths. LAN mode warns that HTTP and token traffic are plaintext. Pull creates a new validated file with fresh IDs and never overwrites. Extension API v1 loads data-only template/mock-route manifests; explicit hash-based trust is required and edits invalidate it. No JARs, dylibs or scripts are loaded."
+    "id": "sync",
+    "category": "Share and connect",
+    "icon": "arrow.triangle.2.circlepath",
+    "title": "Sync two workspaces",
+    "keywords": "account sync synchronization server invite invitation key transfer conflict team automatic local only",
+    "body": "Account Sync is optional. It connects the workspace to a server you choose. You can use Rill locally without an account.",
+    "steps": [
+      "Back up your workspace. Choose File → Account Sync and enter the approved server address.",
+      "Sign in with your account key or use an invitation to create an account.",
+      "Review the first transfer and selection. Keep both copies when changes conflict.",
+      "Only enable automatic transfers if locally saved edits to selected items should also be published."
+    ],
+    "note": "Dedicated credentials and local-only environments stay local. Ordinary fields can contain sensitive data. Review them before publishing.",
+    "related": [
+      "backup",
+      "sharing",
+      "web"
+    ],
+    "prompt": "How do I make a backup?"
+  },
+  {
+    "id": "sharing",
+    "category": "Share and connect",
+    "icon": "square.and.arrow.up",
+    "title": "Share files, Git changes or extensions",
+    "keywords": "git folder sharing share exports extensions trust portable manifests files lan",
+    "body": "Workspace Integrations offers a reviewed folder exchange, a separate local Git export and read-only sharing.",
+    "steps": [
+      "Open Workspace tools → Files and integrations → Workspace Integrations.",
+      "For folder sync, choose a dedicated folder, inspect the selection and resolve conflicts before publishing.",
+      "For Git, inspect workspace.json before Commit. The export omits Keychain values and history. Rill performs no remote Git operations.",
+      "For extensions, inspect the data-only template or route manifest and trust its exact hash. Review every edit again."
+    ],
+    "note": "Keep sharing on loopback unless you understand the risks. LAN HTTP and token traffic are plain text. Share labels and URL paths can still identify a project.",
+    "related": [
+      "sync",
+      "backup",
+      "import"
+    ],
+    "prompt": "Open Workspace Integrations"
   },
   {
     "id": "cli",
-    "title": "Native CLI",
-    "body": "In Terminal, run /Applications/Rill.app/Contents/Helpers/rill install to create a personal rill command. Follow the PATH instructions, then use rill doctor and rill help run. Source builds use swift run RillCLI. The app and CLI share workspace, workflow, protocol and report engines. The http and https commands print raw HTTP data that can include credentials. See http --manual for flags and HTTP class exit codes. The httpie --runtime-dir option executes an explicitly trusted third-party runtime with its plugins. Collection runs show live results in a terminal. Use --progress never to disable updates, --color never for plain text or --json for CI. Unchecked saved requests require HTTP 2xx. Use run FILE --dry-run --show-origins to check destinations, --server to set an origin, and --request /Folder/Name for one Postman request. Bind a Postman variable with --secret-env token=API_TOKEN. Inline OAuth renews client credentials for one HTTPS origin. --output explicitly writes raw data and --show-messages explicitly prints stream content. --quiet suppresses normal output. Exit codes are 0 success, 2 configuration, 3 runtime, 4 failed checks and 130 cancellation. Ctrl+C closes owned work. Import/restore mutations require --apply; existing output files require --overwrite. Insecure saved TLS needs --allow-insecure per invocation. Use project-inspect and project-diff to locate changes in Rill, Postman, HTTPie, Insomnia v4 and HAR JSON without displaying values. Postman run and preflight accept --folder-pointer /item/1 for the second top-level folder item. Use request --save-test with self-contained inline inputs to save a plaintext status test."
+    "category": "Share and connect",
+    "icon": "terminal",
+    "title": "Install the CLI in Terminal",
+    "keywords": "cli command line terminal install setup path doctor standalone zip shell not found",
+    "body": "The CLI is the rill command. The Mac app includes it, or you can use the standalone Apple silicon ZIP.",
+    "steps": [
+      "With Rill in Applications, run /Applications/Rill.app/Contents/Helpers/rill install in Terminal.",
+      "For the standalone ZIP instead, keep its extracted folder together and run ./bin/rill install from that folder.",
+      "Follow the printed PATH instructions. Open a new Terminal window and run rill doctor.",
+      "Run rill --version to check the command on your path, then rill help run for collection options."
+    ],
+    "note": "If the shell cannot find rill, check the PATH step and confirm that you have not moved the extracted folder. Raw http and https output can include credentials.",
+    "related": [
+      "cli-run",
+      "install",
+      "reports"
+    ],
+    "prompt": "How do I preview a CLI run?"
+  },
+  {
+    "id": "cli-run",
+    "category": "Share and connect",
+    "icon": "play.square",
+    "title": "Preview a CLI run",
+    "keywords": "cli preflight dry run command line file server ci progress report exit codes folder selection terminal automated",
+    "body": "Check a file and its destinations without sending traffic. In Terminal, change to the folder containing your collection.json first.",
+    "steps": [
+      "Run rill preflight ./collection.json to check compatibility.",
+      "Run rill run ./collection.json --dry-run --show-origins and review the selected destinations.",
+      "For one Postman request add --request '/Folder/Name' with its actual path. Use --secret-env token=API_TOKEN to refer to a local environment variable by name.",
+      "Remove --dry-run and --show-origins only when ready to send. Watch the final summary."
+    ],
+    "note": "Exit codes are 0 for success, 2 for configuration, 3 for runtime errors, 4 for failed checks and 130 for cancellation. Scripts are blocked by default in Postman file runs. Saved CLI commands use the default Mac workspace unless you specify a file.",
+    "related": [
+      "cli",
+      "reports",
+      "import"
+    ],
+    "prompt": "How do I export a report?"
+  },
+  {
+    "id": "web",
+    "category": "Share and connect",
+    "icon": "globe",
+    "title": "Use Rill Web",
+    "keywords": "web browser mobile phone private server cors offline ollama",
+    "body": "Open the private HTTPS address your team provides. There is no public Rill Web account service. Browser data lives separately from the Mac app.",
+    "steps": [
+      "Choose New request. On a phone, open ☰ to see the library.",
+      "Choose GET and enter a test URL. Preview it locally. Check authentication and destination before Send.",
+      "Choose Save and name your request. Use Export → Local backup before clearing site data.",
+      "If a direct request fails, check the browser’s cross-origin rules. Server sending requires an account and an approved destination."
+    ],
+    "note": "A server sender receives request data including credentials. Optional web model settings such as Ollama are separate from Mac chat settings.",
+    "related": [
+      "sync",
+      "backup",
+      "request"
+    ],
+    "prompt": "How do I sync my workspace?"
   },
   {
     "id": "accessibility",
-    "title": "Keyboard, appearance and accessibility",
-    "body": "Use system/light/dark appearance in Settings. Native controls support Tab/Shift+Tab and standard menu navigation. Cmd+K opens request search; Escape closes sheets and cancels pickers. Code editors have labels, native find/undo, wrapping and scalable text. Ctrl+Space opens prefix completion. Native controls and no custom motion are used for reduced-motion compatibility. VoiceOver reading order, focus restoration and contrast still require installed-app acceptance for the exact release artifact."
+    "category": "Help and support",
+    "icon": "keyboard",
+    "title": "Use the keyboard and appearance settings",
+    "keywords": "keyboard shortcut shortcuts navigation tabs accessibility voiceover appearance dark light mode settings contrast font",
+    "body": "Use Tab and Shift-Tab to move between controls. Rill follows the system appearance unless you choose a different one in Settings.",
+    "steps": [
+      "Press ⌘, to open Settings. In General, choose system, light or dark appearance.",
+      "Use ⌘N for a new request, ⌘K to find a saved one and ⌘L to focus the URL.",
+      "Use ⌘⇧[ or ⌘⇧] to cycle tabs and ⌘⇧T to reopen a closed tab.",
+      "Press ⇧⌘J for Ask Rill. Open Help → Rill Offline Help to browse this guide."
+    ],
+    "note": "Use Escape to dismiss a picker or cancel a rename. Press ⌘Return to send from the request editor and ⌘. to cancel a send.",
+    "related": [
+      "sidebar",
+      "ask-rill",
+      "contact"
+    ],
+    "prompt": "Switch to dark mode"
   },
   {
     "id": "release",
-    "title": "Version and release status",
-    "body": "Choose Rill → About Rill for the version and build number, or Rill → Copy Rill version to copy them. Run rill --version to check which CLI is on your path. The app includes a matching CLI in Contents/Helpers/rill. For downloads, check the release notes for your Mac’s processor, the signing and notarization status, and instructions for verifying the checksum. A local ad-hoc signature does not establish the publisher’s identity."
+    "category": "Help and support",
+    "icon": "arrow.down.circle",
+    "title": "Check your version and updates",
+    "keywords": "version build updates upgrade rollback download signature release checksum notarization about rill",
+    "body": "Use the version and build together when reporting a problem. Local development builds and official signed downloads may display the same version.",
+    "steps": [
+      "Choose Rill → About Rill or Rill → Copy Rill version.",
+      "In Terminal, run rill --version to check the CLI on your path.",
+      "Check the GitHub release notes for processor support, signatures and checksums. Back up your workspace before upgrading.",
+      "Use the signed distribution for automatic installation. If verification fails, stop and inspect the error."
+    ],
+    "note": "An ad hoc signature does not identify the publisher. Keep Gatekeeper on and obtain updates through the project’s official releases.",
+    "related": [
+      "changes",
+      "install",
+      "backup"
+    ],
+    "prompt": "What changed in Rill?"
   },
   {
     "id": "license",
-    "title": "License and third-party notices",
-    "body": "Rill is free to use at home and at work. The Rill Source-Available License allows private changes. Distributing a modified or rebranded version containing new Rill material requires written permission. Earlier MIT material, including the published 1.0.0 release, keeps its MIT terms. Dependencies keep their own licenses. Choose Rill → About Rill to read the license and third-party notices offline."
+    "category": "Help and support",
+    "icon": "doc.plaintext",
+    "title": "Read the license and notices",
+    "keywords": "license licensing commercial free private source available mit legal branding third party notices",
+    "body": "Rill is free to use at home and at work. Read the full terms before distributing a modified or rebranded version.",
+    "steps": [
+      "Choose Rill → About Rill.",
+      "Open the Rill license to read the terms for new material and the earlier MIT notice.",
+      "Open the third-party notices to search the dependency licenses offline."
+    ],
+    "note": "The Rill Source-Available License allows private changes. External distribution of modified or rebranded versions containing new material requires permission. Earlier MIT grants, including 1.0.0, remain in place.",
+    "related": [
+      "release",
+      "contact"
+    ],
+    "prompt": "How do I contact the maintainer?"
+  },
+  {
+    "id": "contact",
+    "category": "Help and support",
+    "icon": "envelope",
+    "title": "Contact & feedback",
+    "keywords": "contact form feedback support help bug report feature request idea maintainer question issue security vulnerability",
+    "body": "Choose a GitHub form for bugs, suggestions or a request to talk privately. You control what you submit.",
+    "steps": [
+      "For help with setup, ask a question. For incorrect behavior, report a bug with a small example and the version from Rill → Copy Rill version.",
+      "For a product idea, describe the task and the result you want in the feature request form.",
+      "For a sensitive community matter, use the public contact form only to request a private conversation. Leave all details out.",
+      "For a vulnerability, use the private security report instead of a public issue."
+    ],
+    "note": "GitHub issues and discussions are public. Remove personal details, credentials, private URLs and real workspace data. Opening a link sends no report.",
+    "related": [
+      "release",
+      "license"
+    ],
+    "prompt": null,
+    "aliases": [
+      "send feedback",
+      "give feedback",
+      "send a bug report",
+      "report an issue"
+    ]
   }
 ]

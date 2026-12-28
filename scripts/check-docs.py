@@ -93,4 +93,7 @@ def check():
 
 
 if __name__ == "__main__":
+    from handbook import check_handbook
+
+    check_handbook()
     check()
