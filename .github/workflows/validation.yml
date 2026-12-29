@@ -1,0 +1,84 @@
+name: Validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: validation-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Plan validation
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      web: ${{ steps.plan.outputs.web }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - id: plan
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: python3 scripts/ci-plan.py
+      - name: Parse Swift sources without resolving or compiling packages
+        if: steps.plan.outputs.web == 'true'
+        run: |
+          swiftc --version
+          git ls-files -z -- 'Sources/*.swift' 'Tests/*.swift' | xargs -0 swiftc -frontend -parse
+          swiftc -frontend -parse Package.swift
+          swiftc -frontend -parse scripts/make-icon.swift
+          swiftc -frontend -parse scripts/swift-security.swift
+      - run: python3 scripts/check-docs.py
+      - run: python3 -m unittest discover -s scripts/tests -v
+      - name: Check Python automation formatting
+        run: |
+          python3 -m venv "$RUNNER_TEMP/python-quality"
+          "$RUNNER_TEMP/python-quality/bin/pip" install -r requirements-dev.txt
+          "$RUNNER_TEMP/python-quality/bin/ruff" format --check scripts verification
+          "$RUNNER_TEMP/python-quality/bin/ruff" check scripts verification
+  browser:
+    name: Firefox web workbench
+    needs: plan
+    if: needs.plan.outputs.web == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - run: |
+          npm ci --prefix web --ignore-scripts --no-audit --no-fund
+          web/node_modules/.bin/prettier --check web/*.js web/*.html web/*.css web/manifest.webmanifest web/package.json scripts/verify-web.mjs scripts/web*.mjs
+          node --test scripts/web-*.test.mjs
+          web/node_modules/.bin/playwright install --with-deps firefox
+          RILL_BROWSER=firefox node scripts/verify-web.mjs
+
+  validation:
+    name: PR validation
+    if: always()
+    needs: [plan, browser]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require the expected checks for this event
+        env:
+          PLAN_RESULT: ${{ needs.plan.result }}
+          WEB_REQUIRED: ${{ needs.plan.outputs.web }}
+          BROWSER_RESULT: ${{ needs.browser.result }}
+        run: |
+          test "$PLAN_RESULT" = success
+          case "$GITHUB_EVENT_NAME/$WEB_REQUIRED" in
+            pull_request/false) test "$BROWSER_RESULT" = skipped ;;
+            pull_request/true|push/true) test "$BROWSER_RESULT" = success ;;
+            *) exit 1 ;;
+          esac

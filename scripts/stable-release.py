@@ -221,6 +221,7 @@ def build(args, images):
         require(not os.path.lexists(path), f"Use a fresh build directory without {path.name}")
     gate(args)
     run(sys.executable, "scripts/check-docs.py")
+    run(sys.executable, "scripts/refresh_docs.py", "--check-release")
     run(sys.executable, "scripts/security-audit.py")
     run("/bin/bash", "scripts/test.sh")
     run(sys.executable, "scripts/collect-dependency-notices.py", "--check")

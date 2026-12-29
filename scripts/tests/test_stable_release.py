@@ -6,6 +6,7 @@ import json
 import os
 import plistlib
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -123,7 +124,6 @@ class StableReleaseTests(unittest.TestCase):
                 for index, name in enumerate(
                     (
                         "PR validation",
-                        "Release compatibility",
                         "Dependency vulnerability scan",
                         "Security scan / swift",
                         "Security scan / python",
@@ -146,25 +146,33 @@ class StableReleaseTests(unittest.TestCase):
                 [{"sha": SHA}, {"enabled": False}],
                 [*valid, [{"ref": "refs/tags/" + TAG}]],
                 [*valid, [], [{"tag_name": "other"}] * 100, [{"tag_name": TAG}]],
-                [*valid, [], [], {"check_runs": checks["check_runs"][:-1]}],
-                [
-                    *valid,
-                    [],
-                    [],
-                    {
-                        "check_runs": [
-                            run
-                            for run in checks["check_runs"]
-                            if run["name"] != "Release compatibility"
-                        ]
-                    },
-                ],
             ):
                 with (
                     patch.object(validator, "api", side_effect=replies),
                     self.assertRaises(ValueError),
                 ):
                     validator.main()
+            for check in checks["check_runs"]:
+                others = [run for run in checks["check_runs"] if run != check]
+                for invalid in (
+                    [],
+                    [dict(check, head_sha="b" * 40)],
+                    [dict(check, app={"id": 123, "slug": "github-actions"})],
+                    [dict(check, app={"id": 15368, "slug": "other"})],
+                    [dict(check, id=99, status="in_progress", conclusion=None), check],
+                    [dict(check, id=99, conclusion="failure"), check],
+                    [dict(check, id=99, conclusion="skipped"), check],
+                ):
+                    with (
+                        self.subTest(name=check["name"], invalid=invalid),
+                        patch.object(
+                            validator,
+                            "api",
+                            side_effect=[*valid, [], [], {"check_runs": others + invalid}],
+                        ),
+                        self.assertRaisesRegex(ValueError, check["name"]),
+                    ):
+                        validator.main()
 
     def test_mounted_bundle_requires_correct_signed_commit_tag_architecture_and_notarization(self):
         app = self.args.assets / "Rill.app"
@@ -238,6 +246,21 @@ class StableReleaseTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 release.assets(self.args, self.plan["images"])
 
+    def test_outdated_release_documentation_stops_the_build_before_packaging(self):
+        check = (sys.executable, "scripts/refresh_docs.py", "--check-release")
+        with (
+            patch.object(release, "ROOT", self.args.assets),
+            patch.dict(os.environ, RILL_SIGN_IDENTITY="test", RILL_NOTARY_PROFILE="test"),
+            patch.object(release, "gate"),
+            patch.object(
+                release, "run", side_effect=[None, subprocess.CalledProcessError(1, check)]
+            ) as run,
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            release.build(self.args, self.plan["images"])
+        self.assertEqual(run.call_args.args, check)
+        self.assertEqual(run.call_count, 2)
+
     def test_build_binds_revision_before_signing_and_stages_after_verification(self):
         root = self.args.assets
         (root / "dist").mkdir()
@@ -247,6 +270,8 @@ class StableReleaseTests(unittest.TestCase):
         calls = []
 
         def simulate(*cmd, **kwargs):
+            if cmd[0] == sys.executable or cmd[1] == "scripts/test.sh":
+                calls.append(cmd[1:])
             if cmd[1] == "scripts/package.sh":
                 self.assertEqual(kwargs["env"]["RILL_RELEASE_TAG"], TAG)
                 calls.append("package")
@@ -268,7 +293,22 @@ class StableReleaseTests(unittest.TestCase):
             patch("sys.stdout", new=io.StringIO()),
         ):
             release.build(self.args, images)
-            self.assertEqual(calls, ["gate", "package", "stamp", "gate", "sign", "inspect"])
+            self.assertEqual(
+                calls,
+                [
+                    "gate",
+                    ("scripts/check-docs.py",),
+                    ("scripts/refresh_docs.py", "--check-release"),
+                    ("scripts/security-audit.py",),
+                    ("scripts/test.sh",),
+                    ("scripts/collect-dependency-notices.py", "--check"),
+                    "package",
+                    "stamp",
+                    "gate",
+                    "sign",
+                    "inspect",
+                ],
+            )
             for path, data in release.records(target, self.args).items():
                 self.assertEqual(path.read_text(), data)
             with self.assertRaises(ValueError):
