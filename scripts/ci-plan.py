@@ -1,22 +1,10 @@
 #!/usr/bin/env python3
-"""Route quick PR checks, nightly native tests and extended compatibility runs."""
+"""Choose browser coverage for pull requests and main pushes."""
 
-import json
 import os
 import subprocess
 from pathlib import Path
 
-
-def compatibility_matrix(runner):
-    return [
-        {"runner": runner, "xcode": "26.3", "primary": True},
-        {"runner": runner, "xcode": "26.2", "primary": False},
-    ]
-
-
-# Keep release validation on the same image as the development release workflow.
-WEEKLY = compatibility_matrix("macos-26")
-RELEASE = compatibility_matrix("macos-15")
 ROOT_DOCS = {
     "README.md",
     "CONTRIBUTING.md",
@@ -55,18 +43,12 @@ def repository_only(paths):
     )
 
 
-def validation_plan(event, changed, schedule="", dispatch=""):
-    if event in ("pull_request", "push"):
-        tier = "fast"
-    elif event == "schedule":
-        tier = "weekly" if schedule == "41 3 * * 0" else "nightly"
-    elif event == "workflow_dispatch" and dispatch in ("", "nightly", "weekly", "release"):
-        tier = dispatch or "release"
-    else:
-        raise ValueError("Unsupported CI event or tier")
-    web = event != "pull_request" or not repository_only(changed)
-    matrix = {"fast": [], "nightly": WEEKLY[:1], "weekly": WEEKLY, "release": RELEASE}[tier]
-    return tier, web, {"include": matrix}
+def browser_required(event, changed):
+    if event == "push":
+        return True
+    if event == "pull_request":
+        return not repository_only(changed)
+    raise ValueError("Unsupported validation event")
 
 
 def main():
@@ -90,15 +72,9 @@ def main():
             .rstrip("\0")
             .split("\0")
         )
-    tier, web, matrix = validation_plan(
-        event, changed, os.environ.get("SCHEDULE", ""), os.environ.get("DISPATCH_TIER", "")
-    )
-    native = bool(matrix["include"])
+    web = browser_required(event, changed)
     with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-        output.write("tier=" + tier + "\n")
         output.write("web=" + str(web).lower() + "\n")
-        output.write("matrix=" + json.dumps(matrix) + "\n")
-    print("Tier:", tier, "native checks required:", native, "matrix:", json.dumps(matrix))
 
 
 if __name__ == "__main__":

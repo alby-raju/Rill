@@ -54,7 +54,6 @@ def main():
     runs = api(f"repos/{repository}/commits/{sha}/check-runs?per_page=100")["check_runs"]
     required = (
         "PR validation",
-        "Release compatibility",
         "Dependency vulnerability scan",
         "Security scan / swift",
         "Security scan / python",

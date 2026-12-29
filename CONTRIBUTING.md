@@ -92,7 +92,9 @@ Format only first-party code. Leave dependency checkouts and third-party license
 | Dependencies | `python3 scripts/collect-dependency-notices.py --check` |
 | Resources, native dependencies or packaging | `bash scripts/release-artifacts.sh` and [relocated app and CLI checks](docs/TESTING.md#verify-the-standalone-release) |
 
-The test script starts local services that a bare `swift test` can skip. Cover success, failure, cancellation and resource limits where relevant. Protocol changes also need independent evidence from a real service. Record any manual checks still outstanding. See [testing and validation](docs/TESTING.md).
+Pull requests to `main` and pushes to `main` run [Validation](.github/workflows/validation.yml) and [Security](.github/workflows/security.yml). The [four required checks](SECURITY.md#automated-checks-and-maintenance) cover the repository, browser and security checks described in [Testing](docs/TESTING.md#ci-and-distribution). Swift syntax parsing and source scans alone cannot confirm a successful native build.
+
+For app or CLI changes, run [native checks on an Apple silicon Mac](docs/TESTING.md#local-native-and-compatibility-checks). Include the tested revision, macOS and Xcode versions, results and any gaps in the PR. The test script starts local services that a bare `swift test` can skip. Cover success, failure, cancellation and resource limits where relevant. Protocol changes also need independent evidence from a real service. Record any manual checks still outstanding. See [testing and validation](docs/TESTING.md).
 
 Keep each walkthrough in one place. Link to it from the [handbook](docs/README.md) and related guides. Use [synthetic screenshots](docs/TESTING.md#documentation-screenshots) to show where to act or how to recognize the result.
 
@@ -110,7 +112,7 @@ Update user guidance when behavior changes. Preserve the 122 original IDs and hi
 - Preserve TLS verification, redaction, resource limits and trust boundaries. Keep imported foreign scripts disabled. Document unsupported behavior explicitly.
 - Before changing a dependency, record its source, revision, license, platform support, advisory review, failure behavior, resource limits, packaging and removal implications in [the dependency review](docs/DEPENDENCIES.md). Update exact production pins, `Package.resolved` and generated notices together.
 
-For a release, follow the [release guide](docs/RELEASE.md#stable-distribution-for-the-updater). Run checks on the exact main revision. Keep signing credentials on the signing Mac. Verify notarization, the app image, standalone CLI, verification kit and digests before publishing. Published assets are immutable.
+For a release, follow the [release guide](docs/RELEASE.md#stable-distribution-for-the-updater). Run checks on the exact `main` revision. Release packaging checks generated documentation and screenshot inputs with `python3 scripts/refresh_docs.py --check-release`. Keep signing credentials on the signing Mac. Verify notarization, the app image, standalone CLI, verification kit and digests before publishing. Published assets are immutable.
 
 </details>
 

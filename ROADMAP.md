@@ -24,14 +24,14 @@ The [conversation cases](docs/CONVERSATION-CASES-1.2.0.csv) define what to verif
 
 ## Next infrastructure priority · Local Jenkins builds
 
-Schedule the migration after the 1.2.0 priority work. Keep the current hosted validation in place until parity is proven.
+A move to Jenkins is planned for a future release. GitHub no longer runs scheduled native builds or a Swift release matrix. For now, run the [native checks locally](docs/TESTING.md#local-native-and-compatibility-checks) and record any gaps. GitHub continues to run [Validation](.github/workflows/validation.yml), [Security](.github/workflows/security.yml), [development prereleases](.github/workflows/release.yml) and [signed draft verification](.github/workflows/verify-stable.yml).
 
-Move the slow Mac release checks off GitHub-hosted runners. Keep fast pull request checks and release downloads on GitHub.
+Before relying on Jenkins for release evidence, we plan to complete the following steps.
 
 1. Start a Jenkins controller in Podman with no build executors. Connect a dedicated Apple silicon Mac with Xcode and a GUI session for the app tests. Use disposable Linux agents for portable checks. Keep signing identities and release credentials away from pull request jobs.
-2. Run the [release test matrix](docs/TESTING.md#ci-and-distribution) at one reviewed commit. Archive the toolchain versions, layout results, benchmarks, package digests and standalone CLI evidence.
+2. Exercise native fixtures, packaging, supported toolchains and generated clients on the same reviewed commit as a local run. Archive the toolchain versions, layout results, benchmarks, package digests and standalone CLI evidence.
 3. Have a GitHub App report each result for the exact commit. Test failed builds, stale commits and offline agents. Verify that none can satisfy a required check.
-4. Compare the results with hosted runs. Test rollback before updating branch requirements and the [release validator](scripts/validate-release.py) to trust the new reporter. Retire the corresponding hosted jobs after parity is verified.
+4. Compare the results with the local checks and test rollback. Review any proposed changes to branch requirements and the [release validator](scripts/validate-release.py) before trusting a new reporter.
 
 ## Next Mac release
 
@@ -123,7 +123,7 @@ Keep the [Rill Source-Available License](LICENSE) and all four required PR check
 ### SEC-02 — Trace data across functions and files
 
 - [ ] Evaluate Joern for both languages, Swift IndexStoreDB for resolving overloaded calls and Pysa for Python. Compare missed findings, false positives and runtime against the current scans on the same multi-file examples.
-- [ ] Run the checks that demonstrate additional coverage nightly and on the exact release candidate. Document remaining limits on call depth and type resolution.
+- [ ] Run the checks that demonstrate additional coverage on relevant changes and on the exact release candidate. Document remaining limits on call depth and type resolution.
 
 ### SEC-03 — Protect credentials and user approvals in Rill
 
@@ -134,4 +134,4 @@ Keep the [Rill Source-Available License](LICENSE) and all four required PR check
 
 Use focused PRs with fixtures, relevant performance evidence, and help and documentation updates. Preserve the [122 original capability criteria](docs/CAPABILITIES.csv) and their independent acceptance states. Require PR validation, the dependency audit and both [Python and Swift security scans](docs/TESTING.md#security-scans) on every PR to `main`. Review coverage gaps when changing scanners or rules.
 
-Follow the [release checks](docs/RELEASE.md#prepare-the-revision) for the exact main revision, including the full compatibility matrix. Verify the Apple silicon package, relocated app launch, standalone CLI resources, signatures, notarization and provenance before publication. Keep the owner's workspace and credentials out of published fixtures.
+Follow the [release checks](docs/RELEASE.md#prepare-the-revision) for the exact `main` revision. Record local test coverage by Mac and toolchain, including any untested configurations. Verify the Apple silicon package, relocated app launch, standalone CLI resources, signatures, notarization and provenance before publication. Keep the owner's workspace and credentials out of published fixtures.

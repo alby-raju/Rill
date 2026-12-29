@@ -126,7 +126,7 @@ class RepositoryChecks(unittest.TestCase):
             ["Sources/Rill/App/RillApp.swift"],
             ["README.md", "Package.resolved"],
             ["docs/helper.py"],
-            [".github/workflows/swift.yml"],
+            [".github/workflows/validation.yml"],
             ["LICENSE"],
             ["Sources/old.swift", "docs/new.md"],
         ]:
@@ -154,35 +154,21 @@ class RepositoryChecks(unittest.TestCase):
         ]:
             self.assertFalse(plan.repository_only(paths))
 
-    def test_validation_tiers_and_matrix(self):
+    def test_browser_validation_for_pull_requests_and_pushes(self):
         plan = load("ci-plan")
-        primary = {"runner": "macos-26", "xcode": "26.3", "primary": True}
-        weekly = [primary, {"runner": "macos-26", "xcode": "26.2", "primary": False}]
-        release = [
-            {"runner": "macos-15", "xcode": "26.3", "primary": True},
-            {"runner": "macos-15", "xcode": "26.2", "primary": False},
-        ]
-        for event, paths, schedule, dispatch, tier, web, jobs in (
-            ("pull_request", ["docs/TESTING.md"], "", "", "fast", False, []),
-            ("pull_request", ["Sources/Rill/main.swift"], "", "", "fast", True, []),
-            ("pull_request", [], "", "", "fast", True, []),
-            ("push", ["README.md"], "", "", "fast", True, []),
-            ("schedule", [], "41 3 * * 1-6", "", "nightly", True, [primary]),
-            ("schedule", [], "41 3 * * 0", "", "weekly", True, weekly),
-            ("workflow_dispatch", [], "", "nightly", "nightly", True, [primary]),
-            ("workflow_dispatch", [], "", "weekly", "weekly", True, weekly),
-            ("workflow_dispatch", [], "", "release", "release", True, release),
-            ("workflow_dispatch", [], "", "", "release", True, release),
+        for event, paths, web in (
+            ("pull_request", ["docs/TESTING.md"], False),
+            ("pull_request", ["Sources/Rill/main.swift"], True),
+            ("pull_request", ["Sources/old.swift", "docs/new.md"], True),
+            ("pull_request", [".github/workflows/validation.yml"], True),
+            ("pull_request", [], True),
+            ("push", ["README.md"], True),
         ):
-            with self.subTest(event=event, tier=tier, paths=paths):
-                self.assertEqual(
-                    plan.validation_plan(event, paths, schedule, dispatch),
-                    (tier, web, {"include": jobs}),
-                )
-        with self.assertRaises(ValueError):
-            plan.validation_plan("unrecognized", ["README.md"])
-        with self.assertRaises(ValueError):
-            plan.validation_plan("workflow_dispatch", [], dispatch="fast")
+            with self.subTest(event=event, paths=paths):
+                self.assertEqual(plan.browser_required(event, paths), web)
+        for event in ("schedule", "workflow_dispatch", "unrecognized"):
+            with self.subTest(event=event), self.assertRaises(ValueError):
+                plan.browser_required(event, [])
 
     def test_tls_fixture_is_valid_under_strict_chain_verification(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -259,7 +245,6 @@ class RepositoryChecks(unittest.TestCase):
         tag = "v" + version + "-dev.1"
         names = [
             "PR validation",
-            "Release compatibility",
             "Dependency vulnerability scan",
             "Security scan / swift",
             "Security scan / python",
