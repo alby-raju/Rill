@@ -76,7 +76,7 @@ struct EnvironmentTable: View {
                     subtitle: "Manage shared values and environment overrides.",
                     icon: "tablecells")
                 Spacer()
-                WorkspaceFilterField(title: "Filter variables", text: $query)
+                RillSearchField("Filter variables", text: $query)
                     .frame(width: RillControlWidth.search)
                 if !embedded {
                     Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)

@@ -43,11 +43,16 @@ states = [
     ("tls-profiles", "light", 1050),
     ("control-sizes", "light", 1050),
     ("control-clicks", "dark", 1440),
+    ("payload-zoom", "dark", 1440),
+    ("graphql-zoom", "dark", 1512),
+    ("agent-thinking", "dark", 1050),
     ("rail-actions", "dark", 1440),
     ("rail-actions", "light", 1050),
     ("checks-preview", "dark", 1440),
     ("checks-preview", "light", 1050),
     ("response-copy", "dark", 1440),
+    ("response-find", "dark", 1440),
+    ("response-find", "light", 1050),
     ("method-colors", "dark", 1440),
     ("method-colors", "light", 1050),
     ("tls-dropdown", "dark", 1440),
@@ -177,13 +182,13 @@ for state, theme, width in states:
             str(width),
             "--ui-height",
             "700" if compact else "750" if mode == "--services" else "920",
-            *(["--ui-layout", "horizontal"] if state == "form" else []),
+            *(["--ui-layout", "horizontal"] if state in ("form", "payload-zoom", "graphql-zoom", "response-find") else []),
             *(["--ui-layout", "vertical"] if state in ("control-clicks","auth-collection") else []),
             *(["--ui-layout", "horizontal" if width == 1050 else "vertical"] if state in ("checks-preview", "rail-actions") else []),
             *(
                 ["--ui-window-preview", "yes"]
                 if mode in ("--screenshots", "--services")
-                or state in ("collection-chat", "collection-review", "collection-actions-ai")
+                or state in ("collection-chat", "collection-review", "collection-actions-ai", "graphql-zoom")
                 or state.startswith(("agent-", "settings-", "close-drafts", "delete-", "save-"))
                 else []
             ),

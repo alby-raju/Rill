@@ -283,6 +283,8 @@ Use `--auth-profile NAME` or `--tls NAME` for saved profiles, or `--server ORIGI
 
 Runs normally stop at the first failure. Use `--continue-on-failure` to continue, `--detail` for individual checks, `--progress never` to hide live progress or `--json` for automation. See [progress, retries and reports](CLI-REFERENCE.md#terminal-run-experience).
 
+To find out which check failed and whether a later request used an older binding, add [`--evidence`](RUN-INVESTIGATION.md#inspect-run-evidence) to the run. It replaces progress on stderr with a redacted diagnostic. The run still sends the selected requests.
+
 Run `echo $?` immediately after a command to see its exit code.
 
 | Code | Meaning for `request` and test runs |

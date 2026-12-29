@@ -48,7 +48,7 @@ export async function verifyWorkbench(page, origin) {
     await address.fill(initial);
     await click("Save");
     await dialog.getByRole("button", { name: "Save", exact: true }).click();
-    await address.fill("Describe a private test");
+    await address.fill("? Describe a private test");
     await address.press("Enter");
     assert.equal(
         await input("Describe an API request").inputValue(),

@@ -131,6 +131,7 @@ import XCTest
             XCTAssertFalse(
                 received.contains { $0.kind == .error }, "\(mode): \(received.map(\.text))")
             XCTAssertTrue(received.contains { $0.kind == .close }, "\(mode)")
+            XCTAssertEqual(received.last?.observation, .grpcStatus(code: 0, trailers: true))
             let messages = received.filter { $0.direction == .inbound }.map(\.data)
             switch mode {
             case .unary: XCTAssertEqual(messages, [Data([1])])

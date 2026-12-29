@@ -5,12 +5,7 @@ struct LibraryIllustration: View {
     @SwiftUI.Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        Canvas { context, size in
-            let scale = min(size.width / 380, size.height / 250)
-            context.translateBy(
-                x: (size.width - 380 * scale) / 2, y: (size.height - 250 * scale) / 2)
-            context.scaleBy(x: scale, y: scale)
-
+        PaperScene(period: 6) { context, phase in
             let dark = scheme == .dark
             let cream = Color(red: 1, green: 0.97, blue: 0.88)
             let gold = Color(red: 1, green: 0.72, blue: 0.39)
@@ -30,14 +25,14 @@ struct LibraryIllustration: View {
                 context.fill(shape, with: .color(color))
             }
 
-            let sun = point(219, 68)
+            let sun = point(219 + 28 * sin(phase), 78 + 14 * cos(phase))
             context.fill(
-                Path(ellipseIn: CGRect(x: 136, y: 0, width: 166, height: 146)),
+                Path(CGRect(x: 0, y: 0, width: 380, height: 175)),
                 with: .radialGradient(
                     Gradient(colors: [gold.opacity(dark ? 0.28 : 0.45), gold.opacity(0)]),
-                    center: sun, startRadius: 34, endRadius: 68))
+                    center: sun, startRadius: 42, endRadius: min(sun.y, 76)))
             context.fill(
-                Path(ellipseIn: CGRect(x: 165, y: 14, width: 108, height: 108)),
+                Path(ellipseIn: CGRect(x: sun.x - 54, y: sun.y - 54, width: 108, height: 108)),
                 with: .linearGradient(
                     Gradient(colors: [gold, coral]), startPoint: point(219, 16),
                     endPoint: point(219, 104)))
@@ -45,27 +40,23 @@ struct LibraryIllustration: View {
                 (78.0, 49.0, 17.0, violet), (103, 29, 8, sky), (45, 76, 6, sky),
                 (301, 41, 12, sky), (328, 62, 7, violet),
             ] {
-                var star = Path()
-                star.move(to: point(x, y - radius))
-                for tip in [
-                    point(x + radius * 0.82, y), point(x, y + radius),
-                    point(x - radius * 0.82, y), point(x, y - radius),
-                ] {
-                    star.addQuadCurve(to: tip, control: point(x, y))
-                }
-                context.fill(star, with: .color(tint))
+                let center = point(x, y + 9 * cos(phase * 2 + x))
+                context.paperStar(
+                    at: center, radius: radius * (1 + 0.52 * sin(phase * 3 + x)), tint: tint)
             }
 
             // Each layer fans farther out at the fore-edge than at the spine.
             func leaf(_ side: CGFloat, depth: CGFloat, fan: CGFloat) -> Path {
+                let wind = 10 + 9 * sin(phase * 2 + side)
+                let curl = max(0, 1 - depth / 18) * wind
                 func page(_ x: CGFloat, _ y: CGFloat) -> CGPoint {
                     point(190 + x * side, y + depth)
                 }
                 var path = Path()
                 path.move(to: page(0, 126))
                 path.addCurve(
-                    to: page(132 + fan, 103), control1: page(41, 95), control2: page(91, 93))
-                path.addLine(to: page(159 + fan, 175))
+                    to: page(132 + fan, 103 - curl), control1: page(41, 95), control2: page(91, 93))
+                path.addLine(to: page(159 + fan, 175 - curl * 0.22))
                 path.addCurve(
                     to: page(0, 207), control1: page(107, 168), control2: page(47, 175))
                 path.closeSubpath()
@@ -98,12 +89,17 @@ struct LibraryIllustration: View {
                         startPoint: point(190, 160), endPoint: point(190 + side * 120, 160)))
                 context.stroke(paper, with: .color(edge.opacity(0.55)), lineWidth: 1.2)
             }
+            let flutter = 11 * sin(phase * 2)
             fold(
-                coral, point(269, 177), point(286, 175), point(299, 223),
-                point(288, 217), point(281, 227))
-            fold(gold, point(269, 177), point(286, 175), point(288, 183))
+                coral, point(269, 173), point(286, 171), point(299 + flutter, 223),
+                point(288 + flutter, 217), point(281 + flutter, 227))
+            fold(gold, point(269, 173), point(286, 171), point(288, 179))
 
-            // Folded ridges and a snowcap frame the narrow end of the valley.
+            // The mountain folds open from the valley floor as the pages lift.
+            let page = context.transform
+            context.translateBy(x: 0, y: 150)
+            context.scaleBy(x: 1, y: 1 + 0.09 * sin(phase * 2))
+            context.translateBy(x: 0, y: -150)
             fold(violet.opacity(0.80), point(124, 124), point(196, 72), point(251, 127))
             fold(cream.opacity(0.75), point(196, 72), point(211, 87), point(187, 102))
             fold(mint, point(174, 137), point(254, 60), point(316, 134))
@@ -126,6 +122,7 @@ struct LibraryIllustration: View {
             fold(
                 mint.opacity(0.86), point(92, 148), point(197, 130), point(306, 152),
                 point(227, 164), point(156, 162))
+            context.transform = page
 
             // A paper stream widens into a curling ribbon across the left page.
             var river = Path()
@@ -148,9 +145,21 @@ struct LibraryIllustration: View {
                     Gradient(colors: [teal, mint, cream]), startPoint: point(82, 160),
                     endPoint: point(206, 136)))
 
+            // Move a band of sunlight downstream, clipped to the winding river.
+            var light = context
+            light.clip(to: river)
+            let glint = 250 - 220 * (phase / .pi).truncatingRemainder(dividingBy: 1)
+            light.fill(
+                river,
+                with: .linearGradient(
+                    Gradient(colors: [.clear, cream.opacity(0.75), .clear]),
+                    startPoint: point(glint - 32, 145), endPoint: point(glint + 32, 145)))
+
             func fir(_ x: CGFloat, _ base: CGFloat, _ height: CGFloat) {
                 func tree(_ u: CGFloat, _ v: CGFloat) -> CGPoint {
-                    point(x + u * height, base - v * height)
+                    let gust = sin(phase * 2 + x * 0.022) * 0.11
+                    let sway = gust * v * v
+                    return point(x + (u + sway) * height, base - v * height)
                 }
                 fold(ink, tree(-0.035, 0), tree(0.035, 0), tree(0.035, 0.25), tree(-0.035, 0.25))
                 for tier in 0..<3 {
@@ -168,6 +177,5 @@ struct LibraryIllustration: View {
             fir(295, 157, 85)
             fir(322, 158, 43)
         }
-        .accessibilityHidden(true).allowsHitTesting(false)
     }
 }

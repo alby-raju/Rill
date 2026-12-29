@@ -22,7 +22,7 @@ public enum SchemaError: LocalizedError {
         }
     }
 }
-extension JSONValue {
+package extension JSONValue {
     var object: [String: JSONValue]? {
         guard case .object(let object) = self else { return nil }
         var result: [String: JSONValue] = [:]

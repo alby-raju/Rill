@@ -6,6 +6,7 @@ import {
     variableAt,
     variableEdit,
     addressAction,
+    transferFinding,
     changeBody,
     copiedRequest,
     editorBase,
@@ -260,9 +261,7 @@ test("address review routes commands before prompts and ordinary URLs stay edita
     assert.deepEqual(addressAction("http GET url"), {
         command: "http GET url",
     });
-    assert.deepEqual(addressAction("Show recent issues"), {
-        prompt: "Show recent issues",
-    });
+    assert.equal(addressAction("Show recent issues"), null);
     assert.deepEqual(addressAction("? Find a user"), { prompt: "Find a user" });
     for (const input of [
         "https://example.invalid/path with spaces",
@@ -326,4 +325,42 @@ test("live page review drops query by default and never sends a fragment", () =>
     ])
         assert.throws(() => freshPage(address));
     assert.equal(freshPage("http://127.0.0.1:8080"), "http://127.0.0.1:8080/");
+});
+
+test("X09 distinguishes missing browser evidence, a relay refusal and a target error", () => {
+    const direct = { sender: "browser", started: true };
+    const offline = transferFinding({
+        ...direct,
+        body: "PRIVATE",
+        url: "https://private.invalid",
+        message: "CORS",
+    });
+    assert.equal(offline.code, "outcomeUnknown");
+    assert.equal(offline.status, null);
+    assert.doesNotMatch(
+        JSON.stringify(offline),
+        /CORS|PRIVATE|private.invalid/,
+    );
+    assert.equal(transferFinding({ ...direct, started: false }).code, "notRun");
+    assert.equal(transferFinding({ ...direct, status: 0 }).status, null);
+    const relay = { sender: "relay", started: true };
+    const denied = transferFinding({ ...relay, relayStatus: 403 });
+    assert.equal(denied.code, "noResponse");
+    assert.equal(denied.status, null);
+    assert.match(denied.summary, /relay declined/i);
+    for (const sender of [direct, relay]) {
+        const refused = transferFinding({
+            ...sender,
+            status: 403,
+            complete: true,
+        });
+        assert.equal(refused.code, "unchecked");
+        assert.equal(refused.status, 403);
+        assert.equal(refused.sender, sender.sender);
+        assert.match(refused.summary, /No checks/);
+        assert.match(
+            transferFinding({ ...sender, status: 200 }).summary,
+            /body is unavailable/,
+        );
+    }
 });

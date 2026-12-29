@@ -12,9 +12,10 @@ import XCTest
     }
 
     private func turn(_ answer: String) throws -> SavedChat.Turn {
-        try SavedChat.Turn(
-            question: AgentConversation(message: "Try https://hidden.example/private-route"),
-            answer: answer, provider: .device)
+        SavedChat.Turn(
+            displayQuestion: AgentMessageInput.displayText(
+                "Try https://hidden.example/private-route"),
+            answer: answer, provider: "Apple Intelligence")
     }
 
     func testPrivateArchiveReopensWithOnlyDisplayQuestionsAndSearchableReplies() async throws {
@@ -24,8 +25,8 @@ import XCTest
         let id = UUID()
         let first = try turn("Check the HTTP status.")
         let next = SavedChat.Turn(
-            question: try AgentConversation(message: "What about retries?"),
-            answer: "Consider exponential backoff.", provider: .bob)
+            displayQuestion: AgentMessageInput.displayText("What about retries?"),
+            answer: "Consider exponential backoff.", provider: "IBM Bob")
         try await archive.append(first, to: id)
         try await archive.append(next, to: id)
 

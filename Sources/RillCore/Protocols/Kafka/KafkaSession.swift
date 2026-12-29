@@ -260,7 +260,7 @@ public actor KafkaSession {
                                 direction: .system, kind: .error,
                                 data: Data(
                                     "Kafka session ended: connectivity, authentication, deadline or resource failure (broker details omitted)."
-                                        .utf8)), id: id)
+                                        .utf8), observation: .disconnected), id: id)
                     }
                 }
                 if self.generation == id {
@@ -297,7 +297,10 @@ public actor KafkaSession {
                     direction: .outbound, kind: .text,
                     data: Data(
                         "Publish acknowledged · partition \(message.partition.rawValue) · offset \(message.offset.rawValue)"
-                            .utf8)), id: id)
+                            .utf8),
+                    observation: .kafkaMessage(
+                        partition: message.partition.rawValue, offset: message.offset.rawValue,
+                        acknowledged: true)), id: id)
         case .failure: throw BrokerError.rejected(0)
         }
     }
@@ -320,7 +323,10 @@ public actor KafkaSession {
             "Topic: \(message.topic.rawValue) · partition \(message.partition.rawValue) · offset \(message.offset.rawValue)\nContent-Type: \(contentType ?? "(absent)")\n"
         try await emit(
             StreamRecord(
-                direction: .inbound, kind: .text, data: Data(metadata.utf8) + Data(message.value)),
+                direction: .inbound, kind: .text, data: Data(metadata.utf8) + Data(message.value),
+                observation: .kafkaMessage(
+                    partition: message.partition.rawValue, offset: message.offset.rawValue,
+                    acknowledged: false)),
             id: id)
     }
     private func emit(_ record: StreamRecord, id: UUID) async throws {

@@ -26,7 +26,7 @@ extension RillCLI {
             Set(args.values.keys).isSubset(
                 of: FileRunOptions.values.union(["config", "secret-env", "server"]).union(
                     OAuthOptions.values)),
-            args.flags.isSubset(of: FileRunOptions.flags.union(["show-origins"])),
+            args.flags.isSubset(of: FileRunOptions.flags.union(["show-origins", "evidence"])),
             args.value("report-format") == nil || args.value("report") != nil
         else {
             throw CLIError.usage(

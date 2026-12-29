@@ -99,8 +99,8 @@ public enum RillUpdates {
 
 /// Separate from workspace traffic. Never reuse cookies, URL credentials, redirects, a
 /// selected proxy profile, user headers or an insecure trust policy.
-final class IsolatedService: NSObject, URLSessionTaskDelegate, Sendable {
-    func urlSession(
+package final class IsolatedService: NSObject, URLSessionTaskDelegate, Sendable {
+    package func urlSession(
         _ session: URLSession, task: URLSessionTask,
         willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
         completionHandler: @escaping @Sendable (URLRequest?) -> Void
@@ -108,7 +108,8 @@ final class IsolatedService: NSObject, URLSessionTaskDelegate, Sendable {
         completionHandler(nil)
     }
 
-    static func read(_ request: URLRequest, limit: Int, loopbackOnly: Bool = false) async throws
+    package static func read(_ request: URLRequest, limit: Int, loopbackOnly: Bool = false)
+        async throws
         -> Data
     {
         let (response, data) = try await exchange(request, limit: limit, loopbackOnly: loopbackOnly)

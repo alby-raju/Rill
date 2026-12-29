@@ -1,5 +1,63 @@
 import Foundation
 
+/// Derived from the parsed request and import policy only. Never stat an upload path
+/// or resolve a credential to produce these findings.
+public enum RequestImportFinding: String, Sendable, CaseIterable {
+    case remapped = "New ID"
+    case missingUpload = "Select an upload"
+    case uploadReference = "Upload metadata only"
+    case scriptsDisabled = "Foreign scripts disabled"
+    case hooksDisabled = "Native hooks disabled"
+    case scriptsOmitted = "Scripts and tests omitted"
+    case transportOmitted = "Transport settings omitted"
+    case examplesOmitted = "Response examples omitted"
+    case credentialOmitted = "Credential discarded"
+    case credentialStaged = "Credential staged on Apply"
+    case sourceRemapped = "Definition link remapped"
+    case introspectionOff = "Automatic introspection disabled"
+    case clientIdentity = "Choose a local client identity"
+
+    static func groups(
+        in workspace: Workspace, foreign: Bool = false,
+        extra: [UUID: Set<Self>] = [:]
+    ) -> [[Self]] {
+        let identity = Set(
+            (workspace.tlsProfiles ?? []).filter {
+                $0.requiresClientIdentity || $0.identityReference != nil
+            }.map(\.id))
+        return workspace.requests.prefix(30).map { request in
+            var found = extra[request.id] ?? []
+            found.insert(.remapped)
+            func upload(_ file: UploadFileReference?) {
+                if let file, file.fileID != 0, file.modificationDate != .distantPast {
+                    found.insert(.uploadReference)
+                } else {
+                    found.insert(.missingUpload)
+                }
+            }
+            if request.bodyMode == .binary || request.binaryFile != nil {
+                upload(request.binaryFile)
+            }
+            for part in request.multipartParts ?? [] where part.kind == .file { upload(part.file) }
+            if request.foreignScripts?.isEmpty == false { found.insert(.scriptsDisabled) }
+            if request.preHook != nil || request.postHook != nil { found.insert(.hooksDisabled) }
+            if !request.credential.isEmpty {
+                found.insert(foreign ? .credentialStaged : .credentialOmitted)
+            }
+            if request.apiLink != nil { found.insert(.sourceRemapped) }
+            if request.graphql?.introspectOnEndpointChange == true
+                || request.inactiveGraphQL?.introspectOnEndpointChange == true
+            {
+                found.insert(.introspectionOff)
+            }
+            if let id = request.tlsProfileID, identity.contains(id) {
+                found.insert(.clientIdentity)
+            }
+            return Self.allCases.filter(found.contains)
+        }
+    }
+}
+
 public struct WorkspaceImportPreview: Sendable {
     public let collections: Int
     public let requests: Int
@@ -7,6 +65,7 @@ public struct WorkspaceImportPreview: Sendable {
     public let profiles: Int
     public let tlsProfiles: Int
     public let secretDescriptors: Int
+    public let requestFindings: [[RequestImportFinding]]
     public let requestNames: [String]
     public let warnings: [String]
 }
@@ -92,6 +151,7 @@ public struct WorkspaceImportPlan: Sendable {
             environments: incoming.environments.count, profiles: incoming.authProfiles?.count ?? 0,
             tlsProfiles: incoming.tlsProfiles?.count ?? 0,
             secretDescriptors: incoming.namedSecrets?.count ?? 0,
+            requestFindings: RequestImportFinding.groups(in: incoming),
             requestNames: incoming.requests.prefix(30).map {
                 $0.name.utf8.count > 512
                     ? String(decoding: $0.name.utf8.prefix(512), as: UTF8.self) + "…" : $0.name

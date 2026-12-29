@@ -194,6 +194,15 @@ export function portable(s) {
         throw Error("Remove private references before syncing");
     return check(doc);
 }
+// Distinguish a refusal from the relay itself from a target response
+// inside a successful relay envelope. Never retain a failed response body.
+export class RelayError extends Error {
+    constructor(status) {
+        super("Relay returned HTTP " + status + ".");
+        this.status = status;
+    }
+}
+
 export async function call(
     path,
     key,
@@ -215,6 +224,7 @@ export async function call(
         cache: "no-store",
         signal,
     });
+    if (path === "send" && !response.ok) throw new RelayError(response.status);
     if (response.status === 426)
         throw Error(
             "An update is required to sync. Reload the app when online.",

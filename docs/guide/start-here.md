@@ -4,7 +4,7 @@
 
 [← Handbook](../README.md) · [Mac walkthrough](../WORKBENCH-TOOLS.md#send-a-first-request) · [Release notes](../../CHANGELOG.md)
 
-[First request](start-here.md#send-your-first-request) · [Installation](start-here.md#install-rill-on-a-mac) · [API basics](start-here.md#what-is-rill) · [What changed](start-here.md#what-changed-in-11)
+[First request](start-here.md#send-your-first-request) · [Installation](start-here.md#install-rill-on-a-mac) · [API basics](start-here.md#what-is-rill) · [What changed](start-here.md#what-changed-in-12)
 
 ## Send your first request
 
@@ -25,7 +25,7 @@ Run a local API on your Mac. A check compares the HTTP status you expect with th
 
 </details>
 
-**Try in Ask Rill**　“How do I make my own local mock?”
+**Example for the chat preview**　“How do I make my own local mock?”
 
 **Related**　[Add a check or capture a value](send-and-inspect.md#add-a-check-or-capture-a-value) · [Build a local mock API](test-and-automate.md#build-a-local-mock-api) · [Build and send a request](send-and-inspect.md#build-and-send-a-request)
 
@@ -43,7 +43,7 @@ You need an Apple silicon Mac running macOS 15 or later. The app includes the co
 > [!NOTE]
 > If macOS reports a security problem, stop and check the download and signature. Keep Gatekeeper enabled.
 
-**Try in Ask Rill**　“How do I install the CLI?”
+**Example for the chat preview**　“How do I install the CLI?”
 
 **Related**　[Send your first request](start-here.md#send-your-first-request) · [Install the CLI in Terminal](share-and-connect.md#install-the-cli-in-terminal) · [Check your version and updates](help-and-support.md#check-your-version-and-updates)
 
@@ -59,23 +59,23 @@ Rill is an API workbench. An API is a way for two programs to exchange data. Use
 > [!NOTE]
 > A workspace keeps one project separate from another. A collection organizes requests inside a workspace.
 
-**Try in Ask Rill**　“How do I get started?”
+**Example for the chat preview**　“How do I get started?”
 
 **Related**　[Send your first request](start-here.md#send-your-first-request) · [Create or switch a workspace](organize-work.md#create-or-switch-a-workspace) · [Create a collection](organize-work.md#create-a-collection)
 
-## What changed in 1.1
+## What changed in 1.2
 
-Look for the sample on Home, a searchable offline guide, expanded Ask Rill actions and a compact About window.
+Inspect a failed check, see how a change affects requests and compare two examples before applying a new check. These tools work on your Mac without a model.
 
-1. On Home, use **Send sample request**. Once you have saved work, **Open Library** takes the main spot.
-2. Select several requests in the sidebar to move or copy them together. Double-click a name to rename it.
-3. Ask Rill how to use a feature or request a new workspace. Review changes before applying them.
-4. Open Rill → **About Rill** for the version, license and third-party notices.
+1. Open a response and read Run evidence. Expand the attempt if available to see the recorded checks and input sources.
+2. When moving a request or changing environments, check Local impact for changed destinations, authentication and unresolved inputs.
+3. In **Checks** or **Workflow**, choose Verify a check… and compare a passing and a failing example.
+4. In Ask Rill, choose Local tools beside the message field. For a new workspace use the sidebar menu. For a new collection use File → **New Collection**.
 
 > [!NOTE]
-> Rill saves request edits automatically on this Mac. The Mac chat offers Apple Intelligence and IBM Bob. Ollama is a separate web option.
+> The Ask Rill chat preview is off by default. Enable it in AI agents. Offline Help, request reviews and Draft from Description work independently.
 
-**Try in Ask Rill**　“What can you do?”
+**Example for the chat preview**　“What can you do?”
 
 **Related**　[Save changes and recover drafts](organize-work.md#save-changes-and-recover-drafts) · [Get help or ask for an action](ask-rill.md#get-help-or-ask-for-an-action) · [Read the license and notices](help-and-support.md#read-the-license-and-notices)
 

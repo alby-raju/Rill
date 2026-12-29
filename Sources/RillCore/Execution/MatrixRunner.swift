@@ -10,6 +10,7 @@ public struct MatrixComparison: Sendable {
     public let checksDiffer: Bool
     public let bodiesDiffer: Bool
     public let includesNotRun: Bool
+    public let comparable: Bool
 }
 public struct MatrixReport: Sendable {
     public let runs: [MatrixRun]
@@ -57,10 +58,25 @@ public enum MatrixRunner {
             }
             return results.sorted { $0.0 < $1.0 }.map(\.1)
         }
-        let comparisons = requests.map { request in
-            let outcomes = runs.map {
-                $0.report.outcomes.last { $0.requestID == request.id && $0.state != .notRun }
+        // One pass per environment instead of a reverse scan for every request.
+        let terminal = runs.map { run in
+            var positions: [UUID: (index: Int, visits: Int)] = [:]
+            for (index, attempt) in run.report.outcomes.enumerated() where attempt.state != .notRun
+            {
+                let previous = positions[attempt.requestID]?.visits ?? 0
+                positions[attempt.requestID] = (index, previous + (attempt.attempt == 1 ? 1 : 0))
             }
+            return positions
+        }
+        let comparisons = requests.map { request in
+            let outcomes = runs.indices.map { index in
+                terminal[index][request.id].map { runs[index].report.outcomes[$0.index] }
+            }
+            let comparable =
+                runs.count >= 2
+                && outcomes.allSatisfy { $0?.status != nil && $0?.state != .cancelled }
+                && Set(outcomes.map { $0?.iteration }).count == 1
+                && Set(terminal.map { $0[request.id]?.visits }).count == 1
             let states = outcomes.map { "\($0?.state.rawValue ?? "notRun")/\($0?.status ?? 0)" }
             let checks = outcomes.map { $0?.checkSignature }
             let fingerprints = outcomes.map { $0?.fingerprint }
@@ -68,7 +84,7 @@ public enum MatrixRunner {
                 requestID: request.id, statesDiffer: Set(states).count > 1,
                 checksDiffer: checks.dropFirst().contains { $0 != checks[0] },
                 bodiesDiffer: fingerprints.dropFirst().contains { $0 != fingerprints[0] },
-                includesNotRun: outcomes.contains { $0 == nil })
+                includesNotRun: outcomes.contains { $0 == nil }, comparable: comparable)
         }
         return MatrixReport(runs: runs, comparisons: comparisons)
     }

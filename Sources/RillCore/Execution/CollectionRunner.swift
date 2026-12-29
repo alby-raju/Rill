@@ -54,6 +54,19 @@ public struct RunAttempt: Codable, Identifiable, Sendable {
     public var headersOmitted: Bool? = nil
     public var bodyBytes: Int
     public var bodyOmitted: Bool
+    /// Session metadata is projected only by explicit evidence diagnostics.
+    var evidenceBox: EvidenceBox? = nil
+    public internal(set) var evidence: AttemptEvidence? {
+        get { evidenceBox?.value }
+        set { evidenceBox = newValue.map(EvidenceBox.init) }
+    }
+    private enum CodingKeys: String, CodingKey {
+        case id, requestID, started, iteration, attempt, state, status, expectedStatus, duration
+        case checks, checkCount, failedCheckCount, checksOmitted, checkSignature, failure,
+            failureKind
+        case tlsFailure, fingerprint, retainedBody, responseHeaders, headersOmitted, bodyBytes,
+            bodyOmitted
+    }
 }
 public struct RunReport: Codable, Identifiable, Sendable {
     public var id = UUID()
@@ -182,6 +195,7 @@ public enum CollectionRunner {
             ContinuousClock.now.advanced(by: .seconds($0))
         }
         var report = RunReport(requestedSteps: requests.count * configuration.iterations)
+        var ledger = RunEvidence.enabled ? EvidenceLedger(runID: report.id) : nil
         report.cancelled = Task.isCancelled
         var variables = WorkflowEngine.variables(in: environment)
         let baseVariables = variables
@@ -237,6 +251,7 @@ public enum CollectionRunner {
             if let iterationData {
                 variables = try iterationData.variables(
                     at: iteration - 1, base: baseVariables, overrides: iterationOverrides)
+                ledger?.reset(row: iterationData.rows[iteration - 1], overrides: iterationOverrides)
             }
             var index = 0
             while index < requests.count {
@@ -249,6 +264,7 @@ public enum CollectionRunner {
                         report.exhausted = true
                         break loop
                     }
+                    let trace = ledger?.available == true ? AttemptTrace() : nil
                     do {
                         try await pause(
                             report.outcomes.isEmpty
@@ -262,12 +278,22 @@ public enum CollectionRunner {
                         do {
                             let stepVariables = variables
                             let context = RunStepContext(iteration: iteration, attempt: attempt)
-                            let result = try await RunDeadline.perform(until: deadline) {
+                            let operation: @Sendable () async throws -> WorkflowStepResult = {
                                 if let contextualExecutor {
                                     return try await contextualExecutor(
                                         request, stepVariables, context)
                                 }
                                 return try await execute(request, stepVariables)
+                            }
+                            let result: WorkflowStepResult
+                            if let trace {
+                                result = try await AttemptTrace.$current.withValue(trace) {
+                                    try await RunDeadline.perform(
+                                        until: deadline, operation: operation)
+                                }
+                            } else {
+                                result = try await RunDeadline.perform(
+                                    until: deadline, operation: operation)
                             }
                             try Task.checkCancellation()
                             var outcome = RunAttempt(
@@ -343,12 +369,14 @@ public enum CollectionRunner {
                                 outcome.checksOmitted = true
                             }
                             finalPassed = outcome.state == .passed || outcome.state == .skipped
+                            var committed = false
                             if finalPassed
                                 || (result.commitVariablesOnFailure && outcome.failure == nil)
                             {
                                 do {
                                     try WorkflowEngine.validateVariables(result.variables)
                                     variables = result.variables
+                                    committed = true
                                     stop = result.stop
                                 } catch {
                                     finalPassed = false
@@ -358,6 +386,8 @@ public enum CollectionRunner {
                                     next = nil
                                 }
                             }
+                            ledger?.attach(
+                                to: &outcome, request: request, trace: trace, committed: committed)
                             report.outcomes.append(outcome)
                             await activity?(
                                 RunActivity(request.id, iteration, attempt, result: outcome))
@@ -385,6 +415,7 @@ public enum CollectionRunner {
                                 bodyBytes: 0, bodyOmitted: true)
                             outcome.failureKind = RunFailureKind.classify(error)
                             outcome.tlsFailure = TLSFailure.classify(error)
+                            ledger?.attach(to: &outcome, request: request, trace: trace)
                             report.outcomes.append(outcome)
                             await activity?(
                                 RunActivity(request.id, iteration, attempt, result: outcome))
@@ -403,6 +434,9 @@ public enum CollectionRunner {
                                 requestID: request.id, iteration: iteration,
                                 attempt: attempt, state: .failed, duration: 0, checks: [],
                                 failure: "totalDeadline", bodyBytes: 0, bodyOmitted: true))
+                        ledger?.attach(
+                            to: &report.outcomes[report.outcomes.count - 1], request: request,
+                            trace: trace)
                         await activity?(
                             RunActivity(
                                 request.id, iteration, attempt, result: report.outcomes.last))
@@ -414,6 +448,9 @@ public enum CollectionRunner {
                                 requestID: request.id, iteration: iteration, attempt: attempt,
                                 state: .cancelled, duration: 0, checks: [], failure: "cancelled",
                                 bodyBytes: 0, bodyOmitted: true))
+                        ledger?.attach(
+                            to: &report.outcomes[report.outcomes.count - 1], request: request,
+                            trace: trace)
                         await activity?(
                             RunActivity(
                                 request.id, iteration, attempt, result: report.outcomes.last))
@@ -449,6 +486,8 @@ public enum CollectionRunner {
                                 ? "totalDeadline"
                                 : report.exhausted ? "executionLimit" : "branchOrStop",
                         bodyBytes: 0, bodyOmitted: true))
+                ledger?.attach(
+                    to: &report.outcomes[report.outcomes.count - 1], request: request, trace: nil)
             }
         }
         for index in report.outcomes.indices where report.outcomes[index].failureKind == nil {

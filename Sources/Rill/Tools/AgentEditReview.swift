@@ -1,4 +1,5 @@
 import RillCore
+import RillIntelligence
 import SwiftUI
 
 /// Local, revision-bound request snapshot. Never send this snapshot to the provider.
@@ -6,12 +7,14 @@ import SwiftUI
 struct AgentEditTarget {
     private let owner: ObjectIdentifier
     private let generation: UUID
+    private let secrets: UUID
     private let selection: UUID?
     let original: RequestDraft?
 
     init(_ store: WorkbenchStore, request: RequestDraft? = nil) {
         owner = ObjectIdentifier(store)
         generation = store.syncGeneration
+        secrets = store.secretRevision
         selection = store.selection
         original = request ?? store.selected
     }
@@ -19,6 +22,7 @@ struct AgentEditTarget {
     func checkUnchanged(in store: WorkbenchStore) throws {
         guard let original else { throw AgentMessageInput.Failure.current }
         guard owner == ObjectIdentifier(store), generation == store.syncGeneration,
+            secrets == store.secretRevision,
             store.localSpaces == nil || store.localSpaces?.store === store,
             store.canEdit, store.selection == selection,
             !store.editor.drafts.contains(where: { $0.id == original.id }),
@@ -77,6 +81,7 @@ extension WorkbenchStore {
 @MainActor final class AgentEditReview: ObservableObject {
     fileprivate let target: AgentEditTarget
     fileprivate let edit: AgentDraftEdit
+    var field: TaskContext.EditField { TaskContext.EditField(edit) }
     fileprivate let profiles: [TLSProfile]
     fileprivate let choices: [TLSProfile]?
     private let duplicateTitles: Set<String>
@@ -173,6 +178,7 @@ extension WorkbenchStore {
 }
 
 struct AgentEditReviewView: View {
+    @PayloadTextSize private var payloadSize
     @EnvironmentObject private var store: WorkbenchStore
     @ObservedObject var review: AgentEditReview
     let cancel: () -> Void
@@ -180,8 +186,14 @@ struct AgentEditReviewView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(review.title, systemImage: "pencil.and.list.clipboard")
-                .font(.headline).foregroundStyle(RillPalette.accent)
+            HStack {
+                Label(review.title, systemImage: "pencil.and.list.clipboard")
+                    .font(.headline).foregroundStyle(RillPalette.accent)
+                if review.preview != nil {
+                    Spacer()
+                    PayloadZoom()
+                }
+            }
             Text(verbatim: review.requestTitle).fixedSize(horizontal: false, vertical: true)
             if review.changesTLS {
                 tlsReview
@@ -192,7 +204,7 @@ struct AgentEditReviewView: View {
             if let value = review.preview {
                 ScrollView {
                     Text(verbatim: value)
-                        .font(.callout.monospaced())
+                        .font(.system(size: payloadSize, design: .monospaced))
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)

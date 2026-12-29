@@ -1,0 +1,40 @@
+{"id":"L001","family":"admin","style":"casual","messages":["hey, can you fire off the Admin profile request for me?"]}
+{"id":"L002","family":"admin","style":"formal","messages":["Please issue the GET request saved under the name “Admin profile”."]}
+{"id":"L003","family":"admin","style":"limited","messages":["I have Admin profile saved. Please you run this request."]}
+{"id":"L004","family":"admin","style":"fragmentary","messages":["Admin profile — send saved GET"]}
+{"id":"L005","family":"admin","style":"formal","messages":["I would like you to execute the existing Admin profile request as configured."]}
+{"id":"L006","family":"admin","style":"casual","messages":["Let's see if the fix worked. Give Admin profile a run."]}
+{"id":"L007","family":"admin","style":"fragmentary","messages":["run just Admin profile pls"]}
+{"id":"L008","family":"admin","style":"limited","messages":["Need get admin data now. Send request called Admin profile."]}
+{"id":"L009","family":"admin","style":"casual","messages":["Could you hit the server with the one I saved as Admin profile?"]}
+{"id":"L010","family":"admin","style":"formal","messages":["To check access, please send the request titled Admin profile once."]}
+{"id":"L011","family":"login","style":"limited","messages":["I need login. Run my saved Sign in request please."]}
+{"id":"L012","family":"login","style":"casual","messages":["Can we kick things off by sending Sign in?"]}
+{"id":"L013","family":"login","style":"fragmentary","messages":["Sign in POST — run now"]}
+{"id":"L014","family":"login","style":"formal","messages":["Please start a session by submitting the saved request named “Sign in”."]}
+{"id":"L015","family":"login","style":"casual","messages":["I haven't picked anything yet. Could you run Sign in for me?"]}
+{"id":"L016","family":"login","style":"limited","messages":["Sign in is request name. You send it now please."]}
+{"id":"L017","family":"login","style":"formal","messages":["For this authentication test, execute only the Sign in request."]}
+{"id":"L018","family":"login","style":"fragmentary","messages":["send saved login call (Sign in)"]}
+{"id":"L019","family":"login","style":"limited","messages":["Please make login call with Sign in from collection."]}
+{"id":"L020","family":"login","style":"casual","messages":["go ahead and fire off that POST called Sign in"]}
+{"id":"L021","family":"method","style":"fragmentary","messages":["current tab, switch verb to PUT"]}
+{"id":"L022","family":"method","style":"formal","messages":["Please revise the selected request so that it uses PUT as its HTTP method."]}
+{"id":"L023","family":"method","style":"casual","messages":["Oops, this one's supposed to use PUT. Can you fix the method?"]}
+{"id":"L024","family":"method","style":"limited","messages":["I select request already. Change it to PUT please."]}
+{"id":"L025","family":"method","style":"fragmentary","messages":["method edit here → PUT"]}
+{"id":"L026","family":"method","style":"formal","messages":["Replace the current HTTP verb with PUT and leave the other request settings intact."]}
+{"id":"L027","family":"method","style":"limited","messages":["This request need PUT. Please set this method for me."]}
+{"id":"L028","family":"method","style":"casual","messages":["let's make the request I've got open a PUT"]}
+{"id":"L029","family":"method","style":"formal","messages":["Would you select PUT in the method field of the active request?"]}
+{"id":"L030","family":"method","style":"fragmentary","messages":["selected request — make it PUT"]}
+{"id":"L031","family":"thread","style":"casual","messages":["Let's get logged in. Run the Sign in call for me.","Cool, hit Admin profile now that we're in.","What came back from that last call?","I'm curious about Stock levels. Can you walk me through what that request does?","Okay, let's give that one a run.","Hang on, I picked the wrong one. Cancel that send."]}
+{"id":"L032","family":"thread","style":"formal","messages":["Begin the next check by executing the request titled Sign in.","Please send Admin profile using the current session.","Could you summarize the response we just received?","Explain how the saved Stock levels request is configured.","Now that I understand the configuration, please execute it.","I have reconsidered. Withdraw the pending request for approval."]}
+{"id":"L033","family":"thread","style":"fragmentary","messages":["run Sign in again pls","next up — send Admin profile","last response, any errors?","Stock levels request — what's it for?","send that one next","cancel pending send pls"]}
+{"id":"L034","family":"thread","style":"limited","messages":["Please send Sign in for login again.","Now need Admin profile. Run it please.","What result server give just now?","Please explain Stock levels request in simple words.","I understand now. Please run this one.","No, I change mind. Cancel this send."]}
+{"id":"L035","family":"thread","style":"casual","messages":["Can you try the Sign in request again for me?","Let's see if I have access. Fire off Admin profile.","How'd that last request turn out?","Before I try Stock levels, can you tell me what it's set up to do?","Sounds good, go ahead and send it over.","Wait, never mind. Drop that approval prompt."]}
+{"id":"L036","family":"thread","style":"formal","messages":["For another pass, submit the POST named Sign in.","Follow that by running the saved Admin profile request.","Report the HTTP status of the most recent response, please.","What is the purpose of the request saved as Stock levels?","I would now like you to run that request.","Please dismiss the review and leave the request unsent."]}
+{"id":"L037","family":"thread","style":"limited","messages":["Need to log in again. Can you run Sign in now?","Next send request with name Admin profile.","This last call was success or error?","Stock levels is saved here. Tell me what this request do.","Now you send this one please.","Sorry, no send. Cancel it now."]}
+{"id":"L038","family":"thread","style":"fragmentary","messages":["another login — send Sign in","run Admin profile GET next","result of that GET?","explain saved call 'Stock levels'","run it this time","stop — discard that review"]}
+{"id":"L039","family":"thread","style":"formal","messages":["Please repeat the Sign in call to authenticate once more.","With that session in place, issue the Admin profile request.","What did the server return for the request you just sent?","Describe the configured behavior of Stock levels without running it.","You may now send the one you explained.","Cancel the proposed run before it reaches the server."]}
+{"id":"L040","family":"thread","style":"casual","messages":["One more round. Mind running Sign in to get us started?","All right, let's call Admin profile.","Did we get a good response on that one?","So what's the Stock levels request doing under the hood?","Can you fire that off for me?","On second thought, call it off. I don't want to send it."]}

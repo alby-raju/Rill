@@ -1,93 +1,139 @@
 import RillCore
 import SwiftUI
 
-/// One palette for the selector, the open list, drafts, mock routes and previews.
-/// Deeper light-mode hues keep small method labels readable on a white canvas.
-func methodColor(_ method: HTTPMethod) -> Color {
-    switch method {
-    case .GET: RillPalette.accent
-    case .POST: MethodPalette.orange
-    case .PUT, .PATCH: MethodPalette.blue
-    case .DELETE: MethodPalette.red
-    default: .secondary
-    }
-}
-
-private enum MethodPalette {
-    static let orange = adaptive(0xAC4C00, 0xFFAA54)
-    static let blue = adaptive(0x155DB7, 0x6FB7FF)
-    static let red = adaptive(0xBE2635, 0xFF7779)
-
-    static func adaptive(_ light: Int, _ dark: Int) -> Color {
-        Color(
-            nsColor: NSColor(name: nil) { appearance in
-                let rgb =
-                    appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light
-                return NSColor(
-                    srgbRed: CGFloat(rgb >> 16) / 255,
-                    green: CGFloat((rgb >> 8) & 255) / 255,
-                    blue: CGFloat(rgb & 255) / 255, alpha: 1)
-            })
-    }
-}
-
 struct HTTPMethodPicker: View {
     @Binding var method: HTTPMethod
     @State private var editing = false
-    @State private var token = ""
-    @FocusState private var tokenFocused: Bool
 
     var body: some View {
         let methods = HTTPMethod.allCases
-        let choices = methods.contains(method) ? methods : methods + [method]
+        let isCustom = !methods.contains(method)
+        let choices = isCustom ? methods + [method] : methods
+        let color = methodColor(method)
         RillChoiceButton(
             title: "HTTP method", selection: $method, options: choices.map { ($0, $0.rawValue) },
             optionColor: methodColor,
-            extra: (
-                "Custom method…",
-                {
-                    token = methods.contains(method) ? "" : method.rawValue
-                    editing = true
-                }
-            )
+            extra: (isCustom ? "Edit custom method…" : "Custom method…", { editing = true })
         ) {
             HStack(spacing: 4) {
                 Text(method.rawValue).font(.system(.body, design: .monospaced).bold())
-                    .lineLimit(1).truncationMode(.middle)
+                    .lineLimit(1).minimumScaleFactor(0.85).truncationMode(.middle)
                 Spacer(minLength: 0)
                 RillChevron().font(.caption2.bold())
             }
-            .foregroundStyle(methodColor(method))
+            .foregroundStyle(color)
         }
         .buttonStyle(RillButtonStyle())
-        .background(methodColor(method).opacity(0.12), in: Capsule())
+        .background(color.opacity(0.12), in: Capsule())
         .accessibilityLabel("HTTP method")
         .accessibilityValue(method.rawValue)
         .help(method.rawValue)
         .sheet(isPresented: $editing) {
-            VStack(alignment: .leading, spacing: RillSpacing.section) {
-                RillToolHeading(
-                    title: "Custom HTTP method",
-                    subtitle:
-                        "Enter an HTTP token of up to 64 ASCII characters. Case is preserved.",
-                    icon: "textformat")
-                TextField("PROPFIND", text: $token).accessibilityLabel("HTTP method")
-                    .focused($tokenFocused)
-                    .onAppear { tokenFocused = true }
-                RillToolFooter {
-                    Spacer()
-                    Button("Cancel", role: .cancel) { editing = false }
-                        .keyboardShortcut(.cancelAction)
-                    Button("Apply", systemImage: "checkmark") {
-                        guard let value = HTTPMethod(rawValue: token) else { return }
-                        method = value
-                        editing = false
-                    }
-                    .disabled(HTTPMethod(rawValue: token) == nil)
-                    .buttonStyle(RillButtonStyle(emphasis: .primary))
-                    .keyboardShortcut(.defaultAction)
-                }
-            }.rillDialogFrame()
+            CustomMethodEditor(method: $method)
         }
+    }
+}
+
+private struct CustomMethodEditor: View {
+    @Binding var method: HTTPMethod
+    @SwiftUI.Environment(\.dismiss) private var dismiss
+    @SwiftUI.Environment(\.colorScheme) private var scheme
+    @FocusState private var tokenFocused: Bool
+    @State private var token: String
+    @State private var choice: MethodSwatch?
+
+    init(method: Binding<HTTPMethod>) {
+        _method = method
+        let current = method.wrappedValue
+        _token = State(initialValue: HTTPMethod.allCases.contains(current) ? "" : current.rawValue)
+    }
+
+    var body: some View {
+        let value = HTTPMethod(rawValue: token)
+        let standard = value.map(HTTPMethod.allCases.contains) == true
+        let saved = value.map(MethodColors.shared.swatch) ?? .gray
+        let selected = standard ? saved : choice ?? saved
+        VStack(alignment: .leading, spacing: RillSpacing.section) {
+            RillToolHeading(
+                title: "Custom HTTP method",
+                subtitle: "Enter an HTTP token of up to 64 ASCII characters. Case is preserved.",
+                icon: "textformat")
+            TextField("PROPFIND", text: $token).accessibilityLabel("HTTP method")
+                .environment(\.rillRequestAccent, selected.color)
+                .tint(selected.color)
+                .focused($tokenFocused)
+                .onAppear { tokenFocused = true }
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Method color").font(.headline)
+                    Spacer()
+                    Text(selected.name).font(.callout.weight(.medium)).foregroundStyle(
+                        selected.color)
+                }
+                HStack(spacing: 0) {
+                    ForEach(MethodSwatch.choices, id: \.name) { swatch in
+                        colorButton(swatch, selected: swatch == selected)
+                    }
+                }
+                .disabled(standard)
+                Text(
+                    standard
+                        ? "Built-in methods have fixed colors."
+                        : "Applies to this exact method name across Rill on this Mac."
+                )
+                .font(.callout).foregroundStyle(.secondary)
+            }
+            RillToolFooter {
+                if !HTTPMethod.allCases.contains(method) {
+                    Button("Remove and use GET", systemImage: "arrow.uturn.backward") {
+                        method = .GET
+                        dismiss()
+                    }
+                    .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
+                    .help("Replace the custom method on this request only")
+                    .rillControlProbe("method.remove")
+                }
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                Button("Apply", systemImage: "checkmark") {
+                    guard let value else { return }
+                    if let choice { MethodColors.shared.set(choice, for: value) }
+                    if method != value { method = value }
+                    dismiss()
+                }
+                .disabled(value == nil)
+                .buttonStyle(RillButtonStyle(emphasis: .primary, primaryFill: selected.color))
+                .keyboardShortcut(.defaultAction)
+                .rillControlProbe("method.apply")
+            }
+        }.rillDialogFrame()
+    }
+
+    private func colorButton(_ swatch: MethodSwatch, selected: Bool) -> some View {
+        Button {
+            choice = swatch
+        } label: {
+            Circle().fill(swatch.color).frame(width: 23, height: 23)
+                .overlay {
+                    if selected {
+                        Circle().strokeBorder(swatch.color, lineWidth: 1.5).padding(-4)
+                        Image(systemName: "checkmark").font(.caption.bold())
+                            .foregroundStyle(scheme == .dark ? Color.black : .white)
+                    }
+                }
+                .frame(maxWidth: .infinity, minHeight: 34)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(RillInlineButtonStyle(radius: 10))
+        .help(swatch.name).accessibilityLabel(swatch.name)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+        #if DEBUG
+            .background {
+                if RillPreview.checkingControls {
+                    ControlProbe(name: "method.color." + swatch.name, selected: selected)
+                }
+            }
+        #endif
     }
 }

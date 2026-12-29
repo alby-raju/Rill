@@ -67,6 +67,7 @@ public struct ForeignDump: Sendable {
                 result.workspace.namedSecrets?.append(contentsOf: secrets)
             }
             result.secretValues.merge(part.secretValues) { _, new in new }
+            result.requestFindings.merge(part.requestFindings) { $0.union($1) }
             warnings.formUnion(part.warnings)
             guard result.workspace.requests.count <= 10000,
                 result.workspace.collections.count <= 1000,

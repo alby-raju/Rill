@@ -14,6 +14,7 @@
             store.workspace.requests[0].collectionID = group.id
             let original = store.workspace.requests[0]
             try await Task.sleep(for: .milliseconds(350))
+            try await verifyCollectionClicks(group, request: original, in: window, store: store)
 
             // Secondary-click the empty trailing space while a request is selected.
             guard let row = find("collection.Customers", in: window.contentView) else {
@@ -77,9 +78,66 @@
             return reopened
         }
 
-        private static func sidebarClick(
+        private static func verifyCollectionClicks(
+            _ group: RequestCollection, request: RequestDraft, in window: NSWindow,
+            store: WorkbenchStore
+        ) async throws {
+            func row(_ name: String) throws -> NSView {
+                guard let view = find("collection." + name, in: window.contentView)
+                else { throw fail("missing sidebar collection") }
+                return view
+            }
+            func requestRow() throws -> NSView {
+                guard let view = find("sidebar." + request.id.uuidString, in: window.contentView)
+                else { throw fail("missing sidebar request") }
+                return view
+            }
+            func replace(_ old: String, with name: String) throws {
+                guard find("collection.renaming", in: window.contentView) != nil,
+                    let field = window.firstResponder as? NSTextView, field.isFieldEditor,
+                    field.string == old, field.selectedRange().length == old.utf16.count
+                else { throw fail("collection name was not ready to replace") }
+                field.insertText(name, replacementRange: field.selectedRange())
+            }
+
+            // The disclosure and action buttons are independent of row selection.
+            try await sidebarClick(row(group.name), x: 10, in: window)
+            guard store.selected == request,
+                find("sidebar." + request.id.uuidString, in: window.contentView) == nil
+            else { throw fail("collapse without opening collection") }
+            try await sidebarClick(row(group.name), x: 72, in: window)
+            guard let tab = store.selection,
+                store.editor.collectionTab(tab, in: store.workspace)?.id == group.id,
+                find("collection.filter", in: window.contentView) != nil,
+                find("sidebar." + request.id.uuidString, in: window.contentView) == nil
+            else { throw fail("single click on collapsed collection") }
+            try await sidebarClick(row(group.name), x: 10, in: window)
+            try await sidebarClick(requestRow(), in: window)
+            guard store.selected == request else { throw fail("open collection member") }
+            try await sidebarClick(row(group.name), count: 2, in: window)
+            try replace(group.name, with: "Discard")
+            try await key("\u{1b}", 53, in: window)
+            guard store.selection == tab, store.workspace.collections.first == group
+            else { throw fail("cancel collection rename or reuse collection tab") }
+            try await sidebarClick(row(group.name), in: window)
+            try await key("\r", 36, in: window)
+            try replace(group.name, with: "  Shop  ")
+            try await key("\r", 36, in: window)
+            guard store.editor.collectionTab(tab, in: store.workspace)?.name == "Shop",
+                store.workspace.requests == [request]
+            else { throw fail("keyboard collection rename") }
+            try await sidebarClick(row("Shop"), count: 2, x: 56, in: window)
+            try replace("Shop", with: group.name)
+            try await sidebarClick(requestRow(), in: window)
+            guard store.selected == request, store.workspace.collections.first == group,
+                store.workspace.requests == [request]
+            else { throw fail("save collection rename on focus loss") }
+            print("RILL_COLLECTION_ROW_OK disclosure single double keyboard escape blur")
+        }
+
+        static func sidebarClick(
             _ row: NSView, secondary: Bool = false, count: Int = 1,
-            modifiers: NSEvent.ModifierFlags = [], in window: NSWindow
+            x: CGFloat? = nil, modifiers: NSEvent.ModifierFlags = [], in window: NSWindow
         ) async throws {
             // Closing a sheet or contextual menu can leave the synthetic window inactive.
             // Its first click would then activate the window instead of selecting the row.
@@ -93,7 +151,8 @@
                 guard window.isKeyWindow else { throw fail("sidebar window did not regain focus") }
                 try await Task.sleep(for: .milliseconds(150))
             }
-            let point = row.convert(NSPoint(x: row.bounds.maxX - 36, y: row.bounds.midY), to: nil)
+            let point = row.convert(
+                NSPoint(x: x ?? (row.bounds.maxX - 36), y: row.bounds.midY), to: nil)
             let events: [NSEvent.EventType] =
                 secondary ? [.rightMouseDown, .rightMouseUp] : [.leftMouseDown, .leftMouseUp]
             for click in 1...count {

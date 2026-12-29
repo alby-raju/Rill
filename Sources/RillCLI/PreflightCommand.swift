@@ -3,6 +3,9 @@ import RillCore
 
 extension RillCLI {
     static func preflight(_ args: Arguments) async throws {
+        if let after = args.value("compare-workspace") {
+            return try await compareWorkspaces(args, after: after)
+        }
         guard args.operands.count == 1,
             Set(args.values.keys).isSubset(of: [
                 "environment-file", "env-var", "secret-env", "ssl-client-cert", "ssl-client-key",
@@ -160,5 +163,86 @@ extension RillCLI {
                     : "Input blocked; resolve the diagnostics before migration.")
         }
         if !report.passed { throw CLIError.usage("Preflight blocked (exit 2); no requests sent.") }
+    }
+}
+
+extension RillCLI {
+    /// Read only the two explicitly named files. WorkspaceSession.open would hydrate Keychain.
+    private static func compareWorkspaces(_ args: Arguments, after path: String) async throws {
+        guard args.operands.count == 1,
+            Set(args.values.keys).isSubset(of: ["color", "compare-workspace"]),
+            args.flags.isSubset(of: ["json", "detail", "quiet"])
+        else {
+            throw CLIError.usage(
+                "Use preflight BEFORE --compare-workspace AFTER [--json|--detail|--quiet].")
+        }
+        struct Item: Encodable {
+            let before: Int?
+            let after: Int?
+            let findings: [WorkspaceImpact.Finding]
+        }
+        struct Output: Encodable {
+            let schemaVersion = 1
+            let kind = "rill.workspace-impact"
+            let sendsRequests = false
+            let inspected: Int
+            let partial: Bool
+            let omitted: Int
+            let items: [Item]
+        }
+        let output: Output
+        do {
+            func snapshot(_ path: String) throws -> Workspace {
+                let data = try BoundedFileInput.read(
+                    URL(fileURLWithPath: path), limit: ResourceLimits.workspaceBytes)
+                var workspace = try WorkspaceFile.decode(data)
+                workspace.history = []
+                return workspace
+            }
+            let before = try snapshot(args.operand())
+            let after = try snapshot(path)
+            let comparison = try await WorkspaceImpact.compare(from: before, to: after)
+            let old = Dictionary(
+                uniqueKeysWithValues: before.requests.enumerated().map { ($1.id, $0) })
+            let new = Dictionary(
+                uniqueKeysWithValues: after.requests.enumerated().map { ($1.id, $0) })
+            output = Output(
+                inspected: comparison.inspected, partial: comparison.partial,
+                omitted: comparison.omitted,
+                items: comparison.rows.map {
+                    Item(before: old[$0.id], after: new[$0.id], findings: $0.findings)
+                })
+        } catch is CancellationError { throw CancellationError() } catch {
+            throw CLIError.usage(
+                "Cannot compare these native workspaces. Check both files. No requests sent.")
+        }
+        if args.flags.contains("json") {
+            try args.json(output)
+        } else {
+            try args.text(
+                "Native workspace impact · \(output.inspected) requests compared · zero-based positions"
+            )
+            let displayed = output.items.prefix(args.flags.contains("detail") ? 10_000 : 20)
+            for item in displayed {
+                let before = item.before.map(String.init) ?? "—"
+                let after = item.after.map(String.init) ?? "—"
+                try args.text(
+                    "  \(before) → \(after)  "
+                        + item.findings.map(\.rawValue).joined(separator: ", "))
+            }
+            if displayed.count < output.items.count {
+                try args.text("Use --detail for remaining findings.")
+            }
+            if output.omitted > 0 {
+                try args.text("\(output.omitted) requests omitted at the analysis limit.")
+            }
+            try args.text(
+                "Static origin, profile and variable references only. No values, credential reads or traffic."
+            )
+        }
+        if output.partial {
+            throw CLIError.usage(
+                "Partial coverage. Review unresolved inputs and unmatched requests before sending.")
+        }
     }
 }

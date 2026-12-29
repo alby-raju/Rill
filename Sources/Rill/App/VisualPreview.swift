@@ -9,6 +9,12 @@ import SwiftUI
 /// Debug-only, synthetic visual QA. Release builds never interpret preview arguments.
 @MainActor enum RillPreview {
     #if DEBUG
+        // A borderless snapshot surface normally cannot focus a text field.
+        // Interactive tool checks need the same keyboard behavior as a sheet.
+        private final class PreviewSurfaceWindow: NSWindow {
+            override var canBecomeKey: Bool { RillPreview.checkingTools }
+        }
+
         // Finder launches these separate review bundles without snapshot arguments.
         // Use synthetic stores even when relaunched or opened in a new window.
         private enum WorkspaceReview: String {
@@ -72,15 +78,19 @@ import SwiftUI
             capturing
             && [
                 "agent-device", "agent-typing", "agent-language", "agent-context", "agent-receipt",
-                "agent-all-receipt",
+                "agent-all-receipt", "agent-evaluation", "agent-discussion",
+                "agent-session-language", "agent-device-mocks", "agent-device-creation",
             ]
             .contains(
                 argument("--ui-state") ?? "")
+        static let checkingProviderChat = capturing && argument("--ui-state") == "agent-providers"
+        static let checkingDeviceMocks = capturing && argument("--ui-state") == "agent-device-mocks"
+        static let showingDeviceUsage =
+            checkingProviderChat || (capturing && argument("--ui-state") == "settings-usage")
         static let checkingAgentNavigation =
             capturing && argument("--ui-state") == "agent-navigation"
         static weak var chatAnchor: NSView?
         static var toggleChatScreen: (() -> Void)?
-        static var showAgentSettings: (() -> Void)?
         static let checkingButtons = capturing && argument("--ui-button-audit") == "yes"
         static var checkingTools: Bool {
             capturing
@@ -88,7 +98,8 @@ import SwiftUI
                     "preview-save", "save-retry", "save-notice", "delete-request",
                     "delete-saved", "delete-long", "delete-selection", "delete-collection",
                     "import-destination", "import-review", "dialog-actions", "help-actions",
-                    "close-drafts", "request-autosave", "settings-bob",
+                    "close-drafts", "request-autosave", "settings-bob", "settings-openai",
+                    "settings-gemini", "agent-providers",
                     "workflow", "agent-history", "agent-history-expanded", "agent-history-check",
                     "environment-first", "tls-retry-local", "runner-matrix",
                     "runner-load", "tls-first", "mock-first",
@@ -130,7 +141,8 @@ import SwiftUI
                 }
                 return store
             }
-            if interactive || layoutReview || checkingClipboard {
+            let responseFind = capturing && argument("--ui-state") == "response-find"
+            if interactive || layoutReview || checkingClipboard || responseFind {
                 let store = WorkbenchStore(preview: "response-passed", preferences: preferences)
                 previewStore = store
                 if capturing, let layout = argument("--ui-layout") {
@@ -151,6 +163,11 @@ import SwiftUI
                     store.update(request)
                 }
                 store.workspace.name = "Preview"
+                if responseFind {
+                    store.response?.body = Data(
+                        #"[{"userId":1042,"name":"Zoë Chen"},{"userId":1075,"name":"Alex Morgan"},{"userId":1091,"name":"Mina Park"}]"#
+                            .utf8)
+                }
                 store.response?.headers = [
                     Field(name: "Content-Type", value: "application/json"),
                     Field(name: "Cache-Control", value: "public, max-age=30"),
@@ -234,8 +251,22 @@ import SwiftUI
                 } else if state == "response-resize" {
                     preferences.set("vertical", forKey: "requestLayout")
                 }
+                if state == "body", let token = argument("--ui-method"),
+                    let method = HTTPMethod(rawValue: token), var request = store.selected
+                {
+                    request.method = method
+                    store.update(request)
+                }
                 if state == "graphql" {
                     store.workspace.requests[0].graphql = GraphQLConfiguration()
+                }
+                if state == "graphql-zoom", var request = store.selected {
+                    request.method = .GET
+                    request.graphql = nil
+                    request.inactiveGraphQL = nil
+                    request.bodyMode = RequestBodyMode.none
+                    request.body = ""
+                    store.update(request)
                 }
                 if state == "workflow", var request = store.selected {
                     request.name = "Local health check"
@@ -295,8 +326,8 @@ import SwiftUI
                 switch argument("--ui-state") {
                 case "response-failed", "response-passed", "response-unchecked", "checks-preview":
                     return "Checks"
-                case "body", "blank", "form", "multipart", "binary": return "Body"
-                case "graphql": return "GraphQL"
+                case "body", "payload-zoom", "blank", "form", "multipart", "binary": return "Body"
+                case "graphql", "graphql-zoom": return "GraphQL"
                 case "auth", "auth-collection", "tls-dropdown": return "Auth"
                 case "workflow": return "Workflow"
                 case "headers": return "Headers"
@@ -423,6 +454,9 @@ import SwiftUI
                     if argument("--ui-chat") == "usage" {
                         try await click("chat.settings", in: window)
                     }
+                }
+                if checkingProviderChat, let store = previewStore {
+                    try await verifyProviders(in: window, store: store)
                 }
                 if checkingAgentNavigation, let store = previewStore {
                     try await verifyChatNavigation(in: window, store: store)
@@ -624,7 +658,7 @@ import SwiftUI
                         surface.addSubview(host)
                         return
                     }
-                    let panel = NSWindow(
+                    let panel = PreviewSurfaceWindow(
                         contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
                         backing: .buffered, defer: false)
                     panel.contentView = host
@@ -637,7 +671,9 @@ import SwiftUI
                     let settings: [String: RillSettingsSection] = [
                         "settings-general": .general, "settings-limits": .limits,
                         "settings-snapshots": .snapshots, "settings-agents": .agents,
-                        "settings-bob": .agents,
+                        "settings-usage": .agents,
+                        "settings-bob": .agents, "settings-openai": .agents,
+                        "settings-gemini": .agents,
                     ]
                     if let host = toolSurface(state, store: store) {
                         showSurface(host, size: host.fittingSize)
@@ -653,6 +689,10 @@ import SwiftUI
                         try await Task.sleep(for: .milliseconds(300))
                         if state == "settings-bob" {
                             try await click("bob.tab", in: window)
+                        } else if state == "settings-openai" {
+                            try await click("openai.responses.tab", in: window)
+                        } else if state == "settings-gemini" {
+                            try await click("google.gemini.tab", in: window)
                         }
                     } else if state == "authentication-profiles"
                         || state == "authentication-secrets"
@@ -684,17 +724,41 @@ import SwiftUI
                         showSurface(host, size: NSSize(width: 740, height: 580))
                         view = host
                     } else if [
-                        "agent-chat", "agent-results", "agent-review", "agent-attach",
+                        "agent-chat", "agent-thinking", "agent-results", "agent-review",
+                        "agent-attach",
                         "agent-choice", "agent-named", "agent-explain", "agent-home",
                         "agent-select", "agent-collection", "agent-language", "agent-context",
                         "agent-application", "agent-app-actions", "agent-receipt", "agent-guide",
-                        "agent-all-receipt",
-                        "agent-server", "agent-expanded", "agent-edit", "agent-answer",
+                        "agent-all-receipt", "agent-evaluation", "agent-discussion",
+                        "agent-session-language", "agent-mocks", "agent-device-mocks",
+                        "agent-device-creation", "agent-creation",
+                        "agent-cookie-continuity", "agent-server", "agent-expanded", "agent-edit",
+                        "agent-answer",
                         "agent-device", "agent-history", "agent-history-expanded",
                         "agent-history-check",
                     ].contains(state) {
                         let session = store.agentChat
-                        if state.hasPrefix("agent-history") {
+                        if checkingDeviceChat {
+                            AgentSettings.shared.enableEvaluation()
+                            guard AgentSettings.shared.isConfigured else {
+                                throw fail("Apple preview unavailable")
+                            }
+                        }
+                        if state == "agent-cookie-continuity" {
+                            try await verifySessionContinuity(store)
+                        } else if state == "agent-session-language" {
+                            try await verifySessionLanguage(store)
+                        } else if state == "agent-discussion" {
+                            try await verifyCollectionDiscussion(session, store: store)
+                        } else if state == "agent-device-creation" || state == "agent-creation" {
+                            try await verifyCreationChat(
+                                session, store: store, live: checkingDeviceChat)
+                        } else if state == "agent-mocks" || checkingDeviceMocks {
+                            try await verifyMockDiscussion(
+                                session, store: store, live: checkingDeviceMocks)
+                        } else if state == "agent-evaluation" {
+                            try await verifyConversationEvaluation(in: window, store: store)
+                        } else if state.hasPrefix("agent-history") {
                             store.agentChatExpanded = state == "agent-history-expanded"
                         } else if ["agent-language", "agent-select", "agent-collection"].contains(
                             state)
@@ -702,14 +766,14 @@ import SwiftUI
                             try await verifyWorkspaceChat(session, store: store, state: state)
                         } else if state == "agent-guide" {
                             store.agentChatExpanded = true
-                            session.prompt = "How do I create a workspace?"
-                            session.submit(store)
+                            session.showHelp("workspace")
                             guard session.messages.last?.guide?.id == "workspace", !session.locked
                             else {
                                 throw fail("Guide question must be read-only")
                             }
                         } else if state == "agent-app-actions" {
                             try await verifyApplicationActions(session, store: store)
+                            try verifyNativeChatTools()
                         } else if ["agent-context", "agent-application"].contains(state) {
                             try await verifyChatContext(
                                 session, store: store, live: checkingDeviceChat)
@@ -727,6 +791,9 @@ import SwiftUI
                             try await verifyChat(session, store: store)
                         } else if state == "agent-edit" || state == "agent-answer" {
                             try await verifyConversation(session, store: store, state: state)
+                        } else if state == "agent-thinking" {
+                            AgentSettings.shared.enableEvaluation()
+                            session.showThinkingPreview()
                         } else if state == "agent-expanded" {
                             store.agentChatExpanded = true
                         } else if state != "agent-chat" {
@@ -740,6 +807,10 @@ import SwiftUI
                             throw CocoaError(.coderInvalidValue)
                         }
                         panel.makeKeyAndOrderFront(nil)
+                        if ["agent-chat", "agent-expanded", "agent-thinking"].contains(state) {
+                            // Capture the activation button after the panel's arrival spring settles.
+                            try await Task.sleep(for: .milliseconds(450))
+                        }
                         if state.hasPrefix("agent-history") {
                             try await verifyChatHistory(store, window: panel, state: state)
                         }
@@ -890,6 +961,10 @@ import SwiftUI
                         try await verifyCollection(
                             in: window, store: store,
                             reviewOnly: argument("--ui-state") == "collection-review")
+                    case "request-flight":
+                        try await startRequestFlight(in: window, store: store, server: chatServer)
+                    case "response-find":
+                        try await verifyResponseFind(in: window, store: store)
                     case "library-actions":
                         try await verifyLibrary(in: window, store: store)
                     case "welcome-returning":
@@ -900,6 +975,10 @@ import SwiftUI
                             leaveFailed: argument("--ui-state") == "welcome-failure")
                     case "rail-actions":
                         try await verifyRail(in: window, store: store)
+                    case "payload-zoom":
+                        try await verifyPayloadGutter(in: window, store: store)
+                    case "graphql-zoom":
+                        try await verifyGraphQLZoom(in: window, store: store)
                     case "checks-preview":
                         try await verifyChecksAndPreview(in: window, store: store)
                     case "dropdown-edge":
@@ -976,6 +1055,9 @@ import SwiftUI
                 guard let data = bitmap.representation(using: .png, properties: [:]) else {
                     finish(1)
                 }
+                if argument("--ui-state") == "request-flight", let store = previewStore {
+                    try await finishRequestFlight(in: window, store: store, server: chatServer)
+                }
                 try data.write(to: URL(fileURLWithPath: path), options: .atomic)
                 if argument("--ui-state") == "fullscreen" {
                     window.toggleFullScreen(nil)
@@ -1000,6 +1082,53 @@ import SwiftUI
         #endif
     }
     #if DEBUG
+        static func verifyChatFooter(in window: NSWindow, expanded: Bool, sharing: Bool = false)
+            throws
+        {
+            window.contentView?.layoutSubtreeIfNeeded()
+            func frame(_ name: String) throws -> NSRect {
+                guard let control = find(name, in: window.contentView),
+                    control.visibleRect.contains(control.bounds.insetBy(dx: 1, dy: 1))
+                else { throw fail("Missing or clipped footer control " + name) }
+                return control.convert(control.bounds, to: nil)
+            }
+            let provider = try frame("chat.provider")
+            let history = try frame("chat.footerHistory")
+            let settings = try frame("chat.settings")
+            let caution = try frame("chat.caution")
+            guard
+                let content = find("chat.send", in: window.contentView)
+                    ?? find("chat.searchHelp", in: window.contentView)
+                    ?? find("chat.home", in: window.contentView),
+                provider.maxY <= content.convert(content.bounds, to: nil).minY,
+                settings.minY >= caution.maxY + 8,
+                abs(history.midY - settings.midY) <= 1,
+                abs(history.width - settings.width) <= 1,
+                min(history.height, settings.height) >= RillControlSize.compact.height - 0.5,
+                history.maxX + 8 <= settings.minX
+            else { throw fail("Chat footer actions misaligned \(history) \(settings)") }
+            var last = provider
+            if sharing {
+                let stop = try frame("chat.stopSharing")
+                guard stop.minX >= provider.maxX + 8, abs(stop.midY - provider.midY) <= 1
+                else { throw fail("Stop sharing crowded the provider label") }
+                last = stop
+            }
+            if AgentSettings.shared.evaluationEnabled {
+                let power = try frame("chat.disable")
+                guard power.minX >= last.maxX + 8, abs(power.midY - provider.midY) <= 1
+                else { throw fail("AI power control misaligned") }
+                last = power
+            }
+            if expanded {
+                guard last.maxX + 16 <= history.minX
+                else { throw fail("Provider controls crowded the history button") }
+            } else {
+                guard provider.minY >= history.maxY + 8, abs(provider.minX - history.minX) <= 1
+                else { throw fail("Compact provider and history rows misaligned") }
+            }
+        }
+
         private static func verifyChatNavigation(in window: NSWindow, store: WorkbenchStore)
             async throws
         {
@@ -1018,16 +1147,18 @@ import SwiftUI
                 if chatAnchor?.window?.isKeyWindow == true && store.agentChatVisible { break }
                 try await Task.sleep(for: .milliseconds(25))
             }
-            try await Task.sleep(for: .milliseconds(250))
+            // The entrance scale also affects converted window coordinates.
+            try await Task.sleep(for: .milliseconds(550))
             guard let panel = chatAnchor?.window, panel === window, store.agentChatVisible,
                 panel.isKeyWindow, !store.agentChatExpanded,
                 let editor = panel.firstResponder as? NSTextView, editor.string.isEmpty,
-                let open = showAgentSettings, let expand = toggleChatScreen
+                let expand = toggleChatScreen
             else {
                 fputs("Chat did not receive keyboard focus\n", stderr)
                 throw CocoaError(.coderInvalidValue)
             }
-            session.fixtureReply = singleRun
+            try verifyChatFooter(in: window, expanded: false)
+            session.fixtureReply = workspaceReply("run", "address", "")
             editor.insertText(
                 "GET http://127.0.0.1:1/health", replacementRange: NSRange(location: 0, length: 0))
             try await Task.sleep(for: .milliseconds(90))
@@ -1070,8 +1201,9 @@ import SwiftUI
                     fputs("Chat resize changed layout or lost the review\n", stderr)
                     throw CocoaError(.coderInvalidValue)
                 }
+                try verifyChatFooter(in: window, expanded: expanded)
             }
-            open()
+            try await clickReviewButton("chat.settings", in: window)
             try await Task.sleep(for: .milliseconds(500))
             guard store.settingsSection == .agents,
                 find("settings.panel", in: window.contentView)?.window === window,
@@ -1105,7 +1237,22 @@ import SwiftUI
             guard store.settingsSection == nil, session.plan?.total == 1 else {
                 throw fail("dismiss Settings")
             }
-            guard
+            // A sheet or another application can take focus during a synthetic click.
+            // Exercise the shortcut only once this workbench owns the key window again.
+            NSApp.activate(ignoringOtherApps: true)
+            window.makeKeyAndOrderFront(nil)
+            for _ in 0..<40 {
+                NSApp.mainMenu?.update()
+                if window.isKeyWindow,
+                    NSApp.mainMenu?.items.first?.submenu?.items.contains(where: {
+                        $0.keyEquivalent == "," && $0.isEnabled
+                    }) == true
+                {
+                    break
+                }
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            guard window.isKeyWindow,
                 let shortcut = NSEvent.keyEvent(
                     with: .keyDown, location: .zero, modifierFlags: .command,
                     timestamp: ProcessInfo.processInfo.systemUptime,
@@ -1113,7 +1260,14 @@ import SwiftUI
                     context: nil, characters: ",", charactersIgnoringModifiers: ",",
                     isARepeat: false,
                     keyCode: 43), NSApp.mainMenu?.performKeyEquivalent(with: shortcut) == true
-            else { throw fail("Settings shortcut") }
+            else {
+                let shortcuts = NSApp.mainMenu?.items.first?.submenu?.items.filter {
+                    $0.keyEquivalent == ","
+                }
+                throw fail(
+                    "Settings shortcut, window key \(window.isKeyWindow), items \(shortcuts?.count ?? -1), enabled \(shortcuts?.first?.isEnabled == true), loading \(store.loading), closing \(store.closing)"
+                )
+            }
             try await Task.sleep(for: .milliseconds(300))
             guard find("settings.done", in: window.contentView) != nil,
                 find("bob.choose", in: window.contentView) == nil,
@@ -1142,15 +1296,26 @@ import SwiftUI
             guard !store.agentChatVisible, session.plan?.total == 1 else {
                 throw CocoaError(.coderInvalidValue)
             }
-            store.openAgentChat()
-            try await Task.sleep(for: .milliseconds(250))
-            guard !store.agentChatExpanded, session.plan?.total == 1 else {
-                throw CocoaError(.coderInvalidValue)
-            }
-            session.reset()
-            guard session.plan == nil, session.messages.isEmpty else {
-                throw CocoaError(.coderInvalidValue)
-            }
+            store.openAgentHome()
+            try await Task.sleep(for: .milliseconds(500))
+            guard !store.agentChatExpanded, session.plan?.total == 1,
+                find("chat.home", in: window.contentView) != nil,
+                find("chat.resume", in: window.contentView) != nil,
+                find("chat.approve", in: window.contentView) == nil, !store.running
+            else { throw fail("expected chat Home after closing a pending review") }
+            try verifyChatFooter(in: window, expanded: false)
+            try await click("chat.new", in: window)
+            guard session.plan == nil, session.messages.isEmpty, !store.running,
+                find("chat.resume", in: window.contentView) == nil
+            else { throw fail("New chat from Home should clear the previous review") }
+            session.showHelp("welcome")
+            session.prompt = "Unsent follow-up"
+            try await click("chat.close", in: window)
+            try await click("chat.launch", in: window)
+            guard find("chat.home", in: window.contentView) != nil,
+                find("chat.resume", in: window.contentView) != nil,
+                session.prompt == "Unsent follow-up", !session.messages.isEmpty
+            else { throw fail("reopen Home without losing an unsent follow-up") }
             print(
                 "RILL_AGENT_NAVIGATION_OK focus return popup expand restore settings bob-alignment shortcut escape retained-plan hide reopen reset"
             )
@@ -1199,6 +1364,9 @@ import SwiftUI
                 else { throw fail("message missing after Send") }
                 try await settleChat(chat)
                 try await Task.sleep(for: .milliseconds(220))
+                print(
+                    "RILL_TYPING_TURN", count / 2, chat.diagnostic?.decision?.rawValue ?? "-",
+                    chat.diagnostic?.calls ?? 0, chat.messages.last?.guide?.id ?? "-")
                 guard chat.messages.count == count + 2, chat.messages.last?.fromUser == false,
                     !store.running
                 else {
@@ -1206,22 +1374,41 @@ import SwiftUI
                 }
             }
 
-            // Force the old broken configuration with a missing key in the isolated test.
+            // An unavailable adapter keeps the draft. Searching the bundled handbook is
+            // a distinct control. Switching back must not automatically submit that draft.
             settings.provider = .bob
-            try await type("hey", button: false)
-            try await type("hey", button: true)
-            guard chat.unsent == "hey", chat.messages.last?.error == true else {
-                throw fail("unavailable provider")
+            try await Task.sleep(for: .milliseconds(250))
+            guard !chat.canInterpret, let editor = window.firstResponder as? NSTextView else {
+                throw fail("unavailable provider or focus")
             }
+            let draft = "workspace"
+            editor.insertText(draft, replacementRange: NSRange(location: 0, length: 0))
+            try await Task.sleep(for: .milliseconds(180))
+            try await key("\r", 36, in: window)
+            guard chat.prompt == draft, chat.messages.isEmpty, !store.running, !chat.busy,
+                find("chat.send", in: window.contentView) == nil
+            else { throw fail("offline draft") }
+            try await click("chat.searchHelp", in: window)
+            guard store.showHelp, store.helpQuery == draft, chat.prompt == draft, !store.running
+            else {
+                throw fail("explicit offline Help lookup")
+            }
+            store.showHelp = false
+            try await Task.sleep(for: .milliseconds(600))
             settings.provider = .device
             try await Task.sleep(for: .milliseconds(250))
-            try await click("chat.retry", in: window)
-            try await settleChat(chat)
-            guard chat.unsent == nil, chat.messages.count == 6, chat.messages.last?.error == false
-            else { throw fail("Retry after setup") }
+            guard chat.prompt == draft, chat.messages.isEmpty, !chat.busy else {
+                throw fail("provider change submitted draft")
+            }
+            print("RILL_CHAT_OFFLINE_OK draft preserved explicit-help no-fallback")
             try await click("chat.new", in: window)
             guard chat.messages.isEmpty, chat.usage == nil, chat.prompt.isEmpty
             else { throw fail("New chat") }
+            try await Task.sleep(for: .milliseconds(300))
+            guard !settings.evaluationEnabled else { throw fail("Unexpected activation") }
+            try await click("chat.enable", in: window)
+            guard settings.isConfigured, settings.evaluationEnabled, chat.messages.isEmpty
+            else { throw fail("Enable Apple Intelligence") }
             var live = false
             let token = chat.$usage.sink {
                 if $0?.complete == false && ($0?.used ?? 0) > 0 { live = true }
@@ -1230,11 +1417,14 @@ import SwiftUI
             try await type("hey", button: false)
             guard chat.messages.last?.error == false else { throw fail("first answer") }
             try await type("What is an HTTP 404?", button: true)
-            guard chat.messages.last?.error == false else { throw fail("second answer") }
+            guard chat.messages.last?.error == false, chat.diagnostic?.decision == .conversation
+            else { throw fail("Expected general HTTP advice with a selected request") }
             let answer = chat.messages.last?.text
             try await type("How can I troubleshoot it?", button: false)
             guard chat.messages.last?.text != answer else { throw fail("repeated previous answer") }
-            guard chat.messages.last?.error == false, chat.messages.count == 6 else {
+            guard chat.messages.last?.error == false, chat.messages.count == 6,
+                chat.diagnostic?.decision == .conversation
+            else {
                 throw fail("follow-up")
             }
             #if compiler(>=6.4)
@@ -1247,11 +1437,11 @@ import SwiftUI
                 }
             #endif
             print(
-                "RILL_CHAT_TYPING_OK setup repeated-missing-provider retry new-chat return click follow-up no-traffic"
+                "RILL_CHAT_TYPING_OK setup offline-help retained-draft new-chat return click follow-up no-traffic"
             )
         }
 
-        private static let singleRun = #"{"action":"run","count":1,"concurrency":1}"#
+        private static let singleRun = workspaceReply("run", "current", "")
 
         /// Explicit, opt-in integration check. Only synthetic data and the on-device model.
         private static func verifyDeviceChat(_ session: AgentChat, store: WorkbenchStore)
@@ -1281,13 +1471,13 @@ import SwiftUI
                 }
             }
             try await send("How do I create a workspace?")
-            guard session.messages.last?.guide?.id == "workspace", session.usage == nil else {
+            guard session.messages.last?.guide?.id == "workspace", !session.locked else {
                 throw fail("Expected the local workspace guide")
             }
             try await send("Explain step 2 in more detail")
-            guard let answer = session.messages.last, let topic = answer.guide,
-                topic.id == "workspace", answer.text != topic.answer, !answer.fromUser,
-                !session.locked, store.selected == request
+            guard let answer = session.messages.last, !answer.fromUser, !answer.error,
+                answer.guide == nil, !answer.text.isEmpty, !session.locked,
+                store.selected == request
             else { throw fail("Expected a read-only guide explanation") }
             print("RILL_DEVICE_GUIDE_OK local advisor no-traffic")
             session.reset()
@@ -1323,11 +1513,14 @@ import SwiftUI
                 throw fail("history preview used a persistent workspace")
             }
             func ask(_ question: String, _ answer: String) async throws {
-                session.fixtureReply = #"{"action":"answer","message":"\#(answer)"}"#
+                session.fixtureReply =
+                    #"{"action":"answer","purpose":"advice","message":"\#(answer)"}"#
                 session.prompt = question
                 session.submit(store)
                 try await settleChat(session)
-                guard session.messages.last?.text == answer else { throw fail("history reply") }
+                guard session.messages.last?.text.hasSuffix(answer) == true else {
+                    throw fail("history reply")
+                }
             }
             if state == "agent-history-check" {
                 session.prompt = "A cancelled question"
@@ -1399,16 +1592,22 @@ import SwiftUI
             try await Task.sleep(for: .milliseconds(350))
             await library.flush()
             guard library.chats.isEmpty, session.messages.count == 6 else {
-                throw fail("clear history")
+                throw fail(
+                    "clear history, saved \(library.chats.count), live \(session.messages.count), presented \(window.attachedSheet != nil)"
+                )
             }
             guard let requestID = store.selected?.id else { throw fail("missing request") }
             store.testInChat(requestID)
             try await Task.sleep(for: .milliseconds(300))
             guard find("chat.back", in: window.contentView) == nil,
                 find("chat.send", in: window.contentView) != nil,
-                session.prompt == "Run my current request", session.messages.count == 6
+                session.prompt.isEmpty, session.messages.count >= 7,
+                session.plan != nil || session.pending != nil
             else { throw fail("Test with AI stayed in history") }
-            print("RILL_CHAT_HISTORY_OK cancel new browse delete pause return clear relaunch")
+            try await ChatLibrary.verifySubmissionPrivacy()
+            print(
+                "RILL_CHAT_HISTORY_OK cancel new browse delete pause return clear relaunch submission-privacy"
+            )
         }
 
         private static func verifyConversation(
@@ -1422,7 +1621,7 @@ import SwiftUI
             draft.url = "https://api.example.com/customers"
             store.update(draft)
             session.fixtureReply =
-                #"{"action":"answer","message":"This POST has no body. If the server expects JSON, you can start with a small sample and check for a 201 response. Which fields does it require?"}"#
+                #"{"action":"answer","purpose":"advice","message":"This POST has no body. If the server expects JSON, you can start with a small sample and check for a 201 response. Which fields does it require?"}"#
             session.prompt = "What’s missing from this request?"
             session.submit(store)
             try await settleChat(session)
@@ -1466,11 +1665,12 @@ import SwiftUI
             guard session.pending != nil else { throw CocoaError(.coderInvalidValue) }
             changed.name = "Changed while waiting for a server"
             store.update(changed)
+            session.fixtureReply = #"{"action":"resume"}"#
             session.prompt = "https://staging.example.com"
             session.submit(store)
             try await settleChat(session)
             guard session.plan == nil, session.messages.last?.error == true,
-                session.pending == nil, session.prompt == "Run my current request"
+                session.pending == nil, !session.prompt.isEmpty
             else {
                 throw CocoaError(.coderInvalidValue)
             }
@@ -1500,28 +1700,82 @@ import SwiftUI
                 {"name":"Staging","_postman_variable_scope":"environment","values":[{"key":"locale","value":"en"}]}
                 """.utf8
             ).write(to: environment)
+            session.attach([environment])
+            try await settleChat(session)
+            session.fixtureReply = workspaceReply("run", "current", "")
+            session.prompt = "Try the active request"
+            session.submit(store)
+            guard session.plan == nil, session.disclosure == nil, session.diagnostic?.calls == 0,
+                session.messages.last?.error == true, !store.running, !session.prompt.isEmpty
+            else { throw fail("An environment needs its matching collection") }
+            session.reset()
             session.attach([environment, collection])
             try await settleChat(session)
             guard session.attachments.collection?.name == collection.lastPathComponent,
                 session.attachments.environment?.name == environment.lastPathComponent
             else { throw CocoaError(.coderInvalidValue) }
-            session.fixtureReply = singleRun
+            session.fixtureReply = workspaceReply("run", "attachment", "")
             session.prompt = "Run this attached JSON file"
             if state == "agent-attach" { return }
             session.submit(store)
+            try await settleChat(session)
+            guard session.fileChoice != nil, session.plan == nil, !session.busy else {
+                throw fail("Must choose the operation")
+            }
+            session.chooseOperation(1, in: store)
             try await settleChat(session)
             guard session.pending != nil, session.plan == nil, !session.busy else {
                 throw CocoaError(.coderInvalidValue)
             }
             if state == "agent-server" { return }
+            session.fixtureReply = #"{"action":"resume"}"#
             session.prompt = "https://staging.example.com"
             session.submit(store)
             try await settleChat(session)
-            guard session.plan?.total == 3, session.plan?.origin == "https://staging.example.com"
+            guard session.plan?.total == 1, session.plan?.origin == "https://staging.example.com",
+                session.plan?.steps.first?.contains("Recent orders") == true
             else {
                 throw CocoaError(.coderInvalidValue)
             }
-            print("RILL_CHAT_ATTACHMENTS_OK environment collection server review")
+            let plan = session.plan
+            session.fixtureReply = workspaceReply("explain", "previous", "")
+            session.prompt = "Why are we using it?"
+            session.submit(store)
+            try await settleChat(session)
+            guard session.plan?.steps == plan?.steps,
+                session.messages.last?.text.contains("Recent orders") == true, !store.running
+            else { throw fail("Lost the pending operation on follow-up") }
+            session.fixtureReply =
+                #"{"action":"answer","purpose":"advice","message":"Use Approve & Run to send."}"#
+            session.prompt = "yes"
+            session.submit(store)
+            try await settleChat(session)
+            guard session.plan != nil, !store.running, session.messages.last?.receipt == nil else {
+                throw fail("Prose approved a review")
+            }
+            session.removeAttachment(collection: true)
+            guard session.plan == nil, session.pending == nil,
+                session.attachments.environment == nil
+            else { throw fail("Stale attachment review") }
+            session.attach([environment, collection])
+            try await settleChat(session)
+            session.reviewFile(in: store)
+            guard session.fileChoice != nil else { throw fail("Missing replacement choice") }
+            session.chooseOperation(1, in: store)
+            try await settleChat(session)
+            guard let pending = session.pending, session.plan == nil else {
+                throw fail("Old origin was reused")
+            }
+            session.reviewFile(in: store)
+            guard session.pending?.id == pending.id, session.fileChoice == nil, !session.busy else {
+                throw fail("A second attachment review replaced the pending server question")
+            }
+            session.setServer("https://staging.example.com", in: store)
+            try await settleChat(session)
+            guard session.plan?.total == 1, !store.running else {
+                throw fail("Missing fresh review")
+            }
+            print("RILL_CHAT_ATTACHMENTS_OK environment collection server review follow-up replace")
         }
 
         static func settleChat(_ session: AgentChat) async throws {
@@ -1535,7 +1789,12 @@ import SwiftUI
         static func workspaceReply(_ operation: String, _ source: String, _ name: String)
             -> String
         {
-            #"{"action":"workspace","operation":"\#(operation)","source":"\#(source)","name":"\#(name)","collection":""}"#
+            if operation == "load" {
+                return
+                    #"{"action":"workspace","operation":"load","source":"\#(source)","name":"\#(name)","collection":"","count":10,"concurrency":1}"#
+            }
+            return
+                #"{"action":"workspace","operation":"\#(operation)","source":"\#(source)","name":"\#(name)","collection":""}"#
         }
 
         /// Use the same Home workspace for deterministic UI tests and the opt-in real model check.
@@ -1570,6 +1829,9 @@ import SwiftUI
                 session.prompt = text
                 session.submit(store)
                 try await settleChat(session)
+                guard name.isEmpty || session.choice == nil else {
+                    throw fail("Unexpected picker for a unique title")
+                }
                 print(
                     "Synthetic workspace turn", text, "choices", session.choice?.matches.count ?? 0,
                     "review", session.plan?.total ?? 0,
@@ -1655,7 +1917,9 @@ import SwiftUI
                 session.prompt = "Could we give Ahaa a try?"
                 session.submit(store)
                 try await settleChat(session)
-                guard session.plan?.origin == origin, session.plan?.total == 1,
+                // A unique title identifies a review. Only approval can send.
+                guard session.choice == nil, session.plan?.origin == origin,
+                    session.plan?.total == 1,
                     session.focusedRequest(in: store)?.id == first.id,
                     await server.requestCount() == 0
                 else { throw fail("Local fixture review") }
@@ -1668,7 +1932,8 @@ import SwiftUI
                     session.prompt = question
                     session.submit(store)
                     try await settleChat(session)
-                    guard session.plan == nil, session.messages.last?.receipt?.statuses == [200: 1],
+                    guard session.choice == nil, session.plan == nil,
+                        session.messages.last?.receipt?.statuses == [200: 1],
                         await server.requestCount() == 1
                     else { throw fail("Missing on-device receipt follow-up: \(question)") }
                 }
@@ -1695,7 +1960,9 @@ import SwiftUI
                 _ prompt: String, _ source: String = "current", _ name: String = "",
                 _ operation: String = "run"
             ) async throws {
-                session.fixtureReply = workspaceReply(operation, source, name)
+                session.fixtureReply =
+                    operation == "resume"
+                    ? #"{"action":"resume"}"# : workspaceReply(operation, source, name)
                 session.prompt = prompt
                 session.submit(store)
                 try await settleChat(session)
@@ -1726,7 +1993,7 @@ import SwiftUI
                 guard session.pending != nil,
                     session.messages.last?.text.contains("Staging") == true
                 else { throw fail("Unresolved saved server should identify its request") }
-                try await ask("https://stage.example.test")
+                try await ask("https://stage.example.test", "address", "", "resume")
                 guard session.configuration?.name == "Staging",
                     session.plan?.origin == "https://stage.example.test"
                 else { throw fail("Lost the named request after supplying a server") }
@@ -1756,7 +2023,10 @@ import SwiftUI
             store.workspace.environments = [environment]
             store.workspace.selectedEnvironmentID = environment.id
             try await ask("Hey, let’s execute the login API.", "request", "login API")
-            guard session.choice?.matches == [.request(north.id), .request(south.id)],
+            guard
+                session.choice?.matches == [
+                    .request(north.id), .request(south.id), .request(summary.id),
+                ],
                 session.plan == nil
             else {
                 throw fail("Ambiguous request should prompt for a choice")
@@ -1789,10 +2059,12 @@ import SwiftUI
                 throw fail("Explanation dropped the explicit server")
             }
             store.selection = summary.id
-            session.fixtureReply = #"{"action":"load","count":10,"concurrency":1}"#
+            session.fixtureReply = workspaceReply("load", "current", "")
             try await ask("Try that again", "previous")
-            guard session.choice != nil, session.plan == nil else {
-                throw fail("Stale chat reference silently switched to a different tab")
+            guard session.configuration?.name.hasSuffix(north.name) == true,
+                session.plan?.origin == "https://other.example.test"
+            else {
+                throw fail("Discussed request silently switched to a different tab")
             }
             session.edit()
             try await ask("Lets load test this", "current", "", "load")
@@ -1813,7 +2085,7 @@ import SwiftUI
             try await ask("Explain this request", "current", "", "explain")
             guard let answer = session.messages.last?.text,
                 answer.contains("/api/v1/admin/summary"),
-                answer.contains("administrative"), session.plan == nil
+                answer.contains("undocumented"), session.plan == nil
             else { throw fail("Missing local route explanation") }
             if state == "agent-explain" { return }
             try await ask("Lets load test Admin Summary", "request", "Admin Summary", "load")
@@ -1828,10 +2100,13 @@ import SwiftUI
             var route = MockRoute()
             route.path = "/health"
             let server = MockServer()
-            let origin = try await server.start(routes: [route]).absoluteString
+            var delayed = MockRoute()
+            delayed.path = "/delayed"
+            delayed.delayMilliseconds = 2000
+            let origin = try await server.start(routes: [route, delayed]).absoluteString
             do {
                 try await verifyConversation(session, store: store, state: "verify")
-                session.fixtureReply = singleRun
+                session.fixtureReply = workspaceReply("run", "address", "")
                 session.prompt = "GET \(origin)/health"
                 session.submit(store)
                 try await settleChat(session)
@@ -1839,13 +2114,34 @@ import SwiftUI
                     throw CocoaError(.coderInvalidValue)
                 }
                 session.edit()
+                guard session.plan == nil, !session.prompt.isEmpty else {
+                    throw fail("Edit should return the draft and dismiss review")
+                }
+                session.fixtureReply = #"{"action":"withdraw"}"#
                 session.prompt = "Don't run https://other.invalid"
                 session.submit(store)
                 try await settleChat(session)
                 guard session.plan == nil, session.messages.last?.error == true,
+                    session.diagnostic?.failure == .response, !session.prompt.isEmpty,
                     await server.requestCount() == 0
-                else { throw CocoaError(.coderInvalidValue) }
-                session.fixtureReply = #"{"action":"load","count":20,"concurrency":2}"#
+                else { throw fail("Reported cancellation with no pending review") }
+                session.fixtureReply = workspaceReply("run", "address", "")
+                session.prompt = "GET \(origin)/health"
+                session.submit(store)
+                try await settleChat(session)
+                guard session.plan?.total == 1, session.plan?.origin == origin else {
+                    throw fail("Could not restore the reviewed target")
+                }
+                session.fixtureReply = #"{"action":"withdraw"}"#
+                session.prompt = "Cancel that review"
+                session.submit(store)
+                try await settleChat(session)
+                guard session.plan == nil, session.messages.last?.error == false,
+                    session.diagnostic?.decision == .withdraw,
+                    await server.requestCount() == 0
+                else { throw fail("Could not withdraw an actual pending review") }
+                session.fixtureReply =
+                    #"{"action":"workspace","operation":"load","source":"previous","name":"","collection":"","count":20,"concurrency":2}"#
                 session.prompt = "Two at a time, run this twenty times"
                 session.submit(store)
                 try await settleChat(session)
@@ -1873,7 +2169,7 @@ import SwiftUI
                     ("Hey, let’s run this particular request", 1), ("Performance test this", 10),
                 ] {
                     session.fixtureReply =
-                        expected == 1 ? singleRun : #"{"action":"load","count":10,"concurrency":1}"#
+                        expected == 1 ? singleRun : workspaceReply("load", "current", "")
                     session.prompt = message
                     session.submit(store)
                     try await settleChat(session)
@@ -1887,13 +2183,21 @@ import SwiftUI
                         session.messages.last?.receipt?.passed == expected
                     else { throw CocoaError(.coderInvalidValue) }
                 }
-                session.fixtureReply = workspaceReply("results", "named", "Service health")
+                session.fixtureReply = workspaceReply("results", "current", "")
                 session.prompt = "What happened with Service health?"
                 session.submit(store)
                 try await settleChat(session)
                 guard session.messages.last?.receipt?.passed == 10, session.plan == nil,
                     await server.requestCount() == sent
                 else { throw fail("Receipt follow-up sent extra traffic") }
+                session.fixtureReply = workspaceReply("results", "current", "")
+                session.prompt = "What was the result on https://other.invalid"
+                session.submit(store)
+                try await settleChat(session)
+                guard session.messages.last?.receipt == nil, session.plan == nil,
+                    session.messages.last?.text.contains("completed run") == true,
+                    await server.requestCount() == sent
+                else { throw fail("Server receipt check: \(session.messages.last?.text ?? "-")") }
                 // Another preview must not claim the result for Service health.
                 let otherURL = origin + "/status"
                 session.fixtureReply = workspaceReply("run", "address", "")
@@ -1911,6 +2215,26 @@ import SwiftUI
                     await server.requestCount() == sent
                 else { throw fail("Wrong result for a different target") }
                 print("RILL_RESULT_FOLLOWUP_OK")
+                session.reset()
+                session.fixtureReply = workspaceReply("run", "address", "")
+                session.prompt = "GET \(origin)/delayed"
+                session.submit(store)
+                try await settleChat(session)
+                guard session.plan?.total == 1 else { throw fail("Delay review") }
+                session.approve(store)
+                for _ in 0..<100 {
+                    if await server.requestCount() > sent { break }
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                guard session.busy, await server.requestCount() == sent + 1
+                else { throw fail("Expected a pending dispatch") }
+                store.invalidateRemoteReview()
+                try await settleChat(session)
+                guard let partial = session.messages.last?.receipt,
+                    partial.cancelled, partial.uncertain == 1, !session.locked,
+                    session.plan == nil, await server.requestCount() == sent + 1
+                else { throw fail("Revocation lost a dispatched request") }
+                print("RILL_INTERRUPTED_RUN_OK")
                 print(
                     "RILL_AGENT_OK review edit rejected-target follow-up concurrency approve receipt current performance"
                 )

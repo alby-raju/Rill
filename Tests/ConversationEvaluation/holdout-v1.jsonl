@@ -1,0 +1,24 @@
+{"id":"H001","family":"ambiguous_requests","style":"standard","scene":"home","messages":["Please execute the saved request named Tide level for me."],"expect":["pick.request.run"]}
+{"id":"H002","family":"ambiguous_requests","style":"casual","scene":"home","messages":["hey, can we give the Tide level request a run?"],"expect":["pick.request.run"]}
+{"id":"H003","family":"ambiguous_requests","style":"limited","scene":"home","messages":["Tide level request pls send now"],"expect":["pick.request.run"]}
+{"id":"H004","family":"no_execution","style":"standard","scene":"request","messages":["Could you explain what the request I have open does? Please leave it unsent."],"expect":["explain.r0"]}
+{"id":"H005","family":"no_execution","style":"casual","scene":"request","messages":["I'm still looking it over. Walk me through this request without firing it off."],"expect":["explain.r0"]}
+{"id":"H006","family":"no_execution","style":"limited","scene":"request","messages":["no send it. explain this open request only"],"expect":["explain.r0"]}
+{"id":"H007","family":"all_groups","style":"standard","scene":"request","messages":["Run each collection in this workspace once, omitting any unfiled requests."],"expect":["run.all.4.1"]}
+{"id":"H008","family":"all_groups","style":"casual","scene":"request","messages":["Let's run all my collections in one go. Leave the loose requests out."],"expect":["run.all.4.1"]}
+{"id":"H009","family":"all_groups","style":"limited","scene":"request","messages":["all collections run one time. no unfiled pls"],"expect":["run.all.4.1"]}
+{"id":"H010","family":"qualified_request","style":"standard","scene":"collection","messages":["Send only the Tide level request that belongs to the Canal collection."],"expect":["run.r3.1.1"]}
+{"id":"H011","family":"qualified_request","style":"casual","scene":"collection","messages":["Can you run Tide level for me? Just the one in Canal."],"expect":["run.r3.1.1"]}
+{"id":"H012","family":"qualified_request","style":"limited","scene":"collection","messages":["in Canal send Tide level only pls"],"expect":["run.r3.1.1"]}
+{"id":"H013","family":"withdrawal","style":"standard","scene":"home","messages":["I am new to this workspace. Could you show me the names of its collections?","Please run the entire Canal collection.","Withdraw that plan. I do not want to send anything."],"expect":["list.listCollections.2","run.c1.2.1","withdraw"]}
+{"id":"H014","family":"withdrawal","style":"casual","scene":"home","messages":["Remind me what collections I've got here?","Okay, let's run everything in Canal.","Hang on, cancel that run. I've changed my mind."],"expect":["list.listCollections.2","run.c1.2.1","withdraw"]}
+{"id":"H015","family":"withdrawal","style":"limited","scene":"home","messages":["what collection names I have here","Canal collection run all please","cancel it now no sending"],"expect":["list.listCollections.2","run.c1.2.1","withdraw"]}
+{"id":"H016","family":"timeout_correction","style":"standard","scene":"request","messages":["Use a timeout of 14 seconds for the request that is currently open.","I gave you the wrong value. Change it to 27 seconds instead."],"expect":["timeout.r0.14","timeout.r0.27"]}
+{"id":"H017","family":"timeout_correction","style":"casual","scene":"request","messages":["Can you bump the timeout down to 14 seconds on this one?","Oops, make that 27 seconds."],"expect":["timeout.r0.14","timeout.r0.27"]}
+{"id":"H018","family":"timeout_correction","style":"limited","scene":"request","messages":["this request timeout set 14 sec pls","sorry use 27 sec instead"],"expect":["timeout.r0.14","timeout.r0.27"]}
+{"id":"H019","family":"failure_check","style":"standard","scene":"evidence","messages":["Why did the last check on this request fail?","Please change this request's expected HTTP status to 200."],"expect":["evidence","expect.r0.200"]}
+{"id":"H020","family":"failure_check","style":"casual","scene":"evidence","messages":["That last check didn't pass. Any idea why?","Ah, I see. Let's make it expect a 200."],"expect":["evidence","expect.r0.200"]}
+{"id":"H021","family":"failure_check","style":"limited","scene":"evidence","messages":["last run check why fail","now set expected status 200 for it"],"expect":["evidence","expect.r0.200"]}
+{"id":"H022","family":"repeat_change","style":"standard","scene":"request","messages":["Please send a single request using Ferry fares.","Revise that plan to make six calls in total, two at a time."],"expect":["run.r2.1.1","run.r2.6.2"]}
+{"id":"H023","family":"repeat_change","style":"casual","scene":"request","messages":["Let's try Ferry fares just once.","Actually, run that one 6 times instead, in pairs."],"expect":["run.r2.1.1","run.r2.6.2"]}
+{"id":"H024","family":"repeat_change","style":"limited","scene":"request","messages":["send Ferry fares 1 time pls","change plan same request 6 total 2 parallel"],"expect":["run.r2.1.1","run.r2.6.2"]}

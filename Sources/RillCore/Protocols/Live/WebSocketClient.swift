@@ -22,8 +22,13 @@ public struct StreamRecord: Identifiable, Sendable {
     public let direction: StreamDirection
     public let kind: StreamKind
     public let data: Data
+    public internal(set) var observation: StreamObservation?
     public var text: String { String(data: data, encoding: .utf8) ?? data.base64EncodedString() }
-    public init(direction: StreamDirection, kind: StreamKind, data: Data) {
+    public init(
+        direction: StreamDirection, kind: StreamKind, data: Data,
+        observation: StreamObservation? = nil
+    ) {
+        self.observation = observation
         self.direction = direction
         self.kind = kind
         self.data = data
@@ -155,9 +160,13 @@ public actor WebSocketClient {
                 let record: StreamRecord
                 switch message {
                 case .string(let text):
-                    record = StreamRecord(direction: .inbound, kind: .text, data: Data(text.utf8))
+                    record = StreamRecord(
+                        direction: .inbound, kind: .text, data: Data(text.utf8),
+                        observation: .webSocketFrame(inbound: true))
                 case .data(let data):
-                    record = StreamRecord(direction: .inbound, kind: .binary, data: data)
+                    record = StreamRecord(
+                        direction: .inbound, kind: .binary, data: data,
+                        observation: .webSocketFrame(inbound: true))
                 @unknown default: throw GraphQLError.protocolFailure
                 }
                 guard record.data.count <= messageLimit else { throw WorkflowError.limit }
@@ -214,7 +223,10 @@ public actor WebSocketClient {
             socket.cancel(with: .goingAway, reason: nil)
         }
         guard generation == id else { throw CancellationError() }
-        await emit(StreamRecord(direction: .outbound, kind: kind, data: data), generation: id)
+        await emit(
+            StreamRecord(
+                direction: .outbound, kind: kind, data: data,
+                observation: .webSocketFrame(inbound: false)), generation: id)
     }
     public func ping() async throws {
         try Task.checkCancellation()

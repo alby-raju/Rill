@@ -1,0 +1,10 @@
+{
+  "pack": "broad-holdout-v1.jsonl",
+  "sha256": "6b6dcf5bf6056647150ff26cf3ba3b657c9f808c9a8a9808f9f6b97d5042f00b",
+  "corrections": [
+    {"id": "H017", "turn": 1, "original": "run.r0.12.3", "corrected": "run.r0.24.4"},
+    {"id": "H018", "turn": 1, "original": "run.r0.10.2", "corrected": "run.r0.18.3"},
+    {"id": "H019", "turn": 1, "original": "run.r0.7.1", "corrected": "run.r0.9.1"},
+    {"id": "H020", "turn": 1, "original": "run.r0.16.4", "corrected": "run.r0.21.3"}
+  ]
+}

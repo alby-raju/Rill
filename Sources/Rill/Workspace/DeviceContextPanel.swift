@@ -1,4 +1,5 @@
 import RillCore
+import RillProviders
 import SwiftUI
 
 extension DeviceTokenUsage {
@@ -35,8 +36,15 @@ struct DeviceTokenMeter: View {
 struct DeviceContextPanel: View {
     @ObservedObject var chat: AgentChat
     var body: some View {
-        let issue = AgentSettings.deviceIssue
-        let usage = chat.usage
+        #if DEBUG
+            // Exercise the full token panel without running inference or requiring a device model.
+            let issue = RillPreview.showingDeviceUsage ? nil : AgentSettings.deviceIssue
+            let usage =
+                RillPreview.showingDeviceUsage ? DeviceTokenUsage.settingsFixture : chat.usage
+        #else
+            let issue = AgentSettings.deviceIssue
+            let usage = chat.usage
+        #endif
         RillSection(
             title: issue == nil ? "Ready on this Mac" : "Apple Intelligence unavailable",
             subtitle: issue ?? "The on-device model works offline.",
@@ -44,7 +52,7 @@ struct DeviceContextPanel: View {
         ) {
             if issue == nil {
                 if let capacity = usage?.capacity ?? AgentSettings.deviceCapacity {
-                    VStack(alignment: .leading, spacing: 9) {
+                    VStack(alignment: .leading, spacing: 7) {
                         Divider()
                         HStack(spacing: 10) {
                             Image(systemName: "gauge.with.dots.needle.50percent")
@@ -69,12 +77,16 @@ struct DeviceContextPanel: View {
                             }
                         }.accessibilityElement(children: .combine)
                         if let usage {
-                            ProgressView(value: usage.fraction).accessibilityLabel("Context used")
+                            HStack(spacing: 12) {
+                                ProgressView(value: usage.fraction).accessibilityLabel(
+                                    "Context used"
+                                )
                                 .tint(RillPalette.accent)
-                            Text(usage.detail).font(.caption).foregroundStyle(.secondary)
+                                Text(usage.detail).font(.caption).foregroundStyle(.secondary)
+                            }
                         }
                         Text(
-                            "Each call starts fresh. Instructions, input and output share the limit. Rill may use separate calls to understand a message and write the reply."
+                            "Each call starts fresh. Instructions, input and output share the limit. Rill may use separate calls to understand a message and reply."
                         )
                         .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                     }.font(.callout)

@@ -3,6 +3,7 @@ import SwiftUI
 
 /// The draft, inherited variables and profile metadata all affect the prepared request.
 struct LiveRequestPreview: View {
+    @PayloadTextSize private var payloadSize
     @EnvironmentObject private var store: WorkbenchStore
     var showsOfflineStatus = false
     private struct Input: Equatable, Sendable {
@@ -51,6 +52,7 @@ struct LiveRequestPreview: View {
                         .keyboardShortcut(.cancelAction)
                         .rillControlProbe("preview.close")
                 }
+                DraftImpact()
                 preview(input, expanded: true)
             }
             .padding(RillSpacing.sheet)
@@ -216,18 +218,17 @@ struct LiveRequestPreview: View {
         }
         return ViewThatFits(in: .vertical) {
             VStack(alignment: .leading, spacing: RillSpacing.controls) {
-                HStack(spacing: RillSpacing.controls) {
-                    if !expanded { revealToggle }
+                HStack(spacing: 4) {
+                    if !expanded { revealToggle.font(.callout) }
                     Spacer(minLength: 0)
+                    PayloadZoom()
                     MessageToolsButton(
                         readOnly: content.text, kind: .text,
                         baseURL: content.snapshot.summary.url, linkMenu: links)
-                    Button("Export…", systemImage: "square.and.arrow.up") {
-                        MessageClipboard.export("preview.txt") { Data(content.text.utf8) }
+                    ViewThatFits(in: .horizontal) {
+                        previewActions(content, compact: false).fixedSize()
+                        previewActions(content, compact: true)
                     }
-                    CopyButton("Copy", systemImage: "doc.on.doc") {
-                        MessageClipboard.copy(content.text)
-                    }.disabled(content.text.isEmpty)
                 }.rillControls(size: .compact)
                 Text(disclosure(content))
                     .font(.caption).foregroundStyle(reveal ? Color.orange : Color.secondary)
@@ -236,7 +237,7 @@ struct LiveRequestPreview: View {
                     Text("No body").foregroundStyle(.secondary)
                 } else {
                     ResponseTextView(
-                        text: content.text, fontSize: 12, findTrigger: 0, highlight: false,
+                        text: content.text, fontSize: payloadSize, findTrigger: 0, highlight: false,
                         baseURL: content.snapshot.summary.url, linkMenu: links,
                         previewLabel: "Prepared request preview"
                     )
@@ -252,6 +253,19 @@ struct LiveRequestPreview: View {
                 .font(.callout).foregroundStyle(reveal ? Color.orange : Color.secondary)
             }
         }
+    }
+
+    private func previewActions(_ content: LiveRequestRepresentation, compact: Bool) -> some View {
+        HStack(spacing: 4) {
+            Button("Export…", systemImage: "square.and.arrow.up") {
+                MessageClipboard.export("preview.txt") { Data(content.text.utf8) }
+            }.help("Export preview")
+            CopyButton("Copy", systemImage: "doc.on.doc") {
+                MessageClipboard.copy(content.text)
+            }.disabled(content.text.isEmpty).help("Copy preview")
+        }
+        .labelStyle(PreviewLabelStyle(compact: compact))
+        .buttonStyle(RillButtonStyle(size: compact ? .compactIcon : .compact))
     }
 
     private func disclosure(_ content: LiveRequestRepresentation) -> String {
@@ -389,7 +403,7 @@ struct VariableNavigator: View {
         let names = WorkflowEngine.variables(in: store.environment).keys.filter {
             filter.isEmpty || $0.localizedCaseInsensitiveContains(filter)
         }.sorted()
-        TextField("Find a variable", text: $filter).focused($searching)
+        RillSearchField("Find a variable", text: $filter, focus: $searching)
             .onAppear { searching = true }
             .onSubmit {
                 if !filter.isEmpty, names.count == 1, let name = names.first { insert(name) }

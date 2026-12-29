@@ -1,0 +1,100 @@
+{"id":"Z001","family":"selected_run","style":"formal","scene":"request","messages":["Would you send the request that is currently selected, limiting it to a single call?"],"expect":["run.r0.1.1"]}
+{"id":"Z002","family":"selected_run","style":"casual","scene":"request","messages":["I've got the right tab up now. Can we try running this one once?"],"expect":["run.r0.1.1"]}
+{"id":"Z003","family":"selected_run","style":"limited","scene":"request","messages":["Can run request on my screen? I need one call only.","Wait please, cancel it. I do not want send now."],"expect":["run.r0.1.1","withdraw"]}
+{"id":"Z004","family":"selected_run","style":"fragmentary","scene":"request","messages":["One call only. Run active request.","Revised total 5 calls, in sequence."],"expect":["run.r0.1.1","run.r0.5.1"]}
+{"id":"Z005","family":"named_run","style":"formal","scene":"home","messages":["I would like you to run the saved “Unfiled map” request once."],"expect":["run.r4.1.1"]}
+{"id":"Z006","family":"named_run","style":"casual","scene":"request","messages":["Mind firing off “Ferry fares” for me real quick?"],"expect":["run.r2.1.1"]}
+{"id":"Z007","family":"named_run","style":"limited","scene":"home","messages":["Dock times is request I want. Can you run it one time?","Sorry, make it 6 times in all please."],"expect":["run.r0.1.1","run.r0.6.1"]}
+{"id":"Z008","family":"named_run","style":"fragmentary","scene":"home","messages":["Unfiled map — run a single call","Never mind. Call off that run."],"expect":["run.r4.1.1","withdraw"]}
+{"id":"Z009","family":"collection_run","style":"formal","scene":"collection","messages":["Run the selected collection once, waiting for each request to finish before sending the next."],"expect":["run.c0.2.1"]}
+{"id":"Z010","family":"collection_run","style":"casual","scene":"collection","messages":["Can you go down the list and send everything in this collection once?"],"expect":["run.c0.2.1"]}
+{"id":"Z011","family":"collection_run","style":"limited","scene":"collection","messages":["Please run this collection. Every request only one time, one by one."],"expect":["run.c0.2.1"]}
+{"id":"Z012","family":"collection_run","style":"fragmentary","scene":"collection","messages":["Run all requests here / selected collection only / once in order"],"expect":["run.c0.2.1"]}
+{"id":"Z013","family":"all_collections","style":"formal","scene":"home","messages":["Please run every collection in the workspace exactly once, proceeding in order."],"expect":["run.all.4.1"]}
+{"id":"Z014","family":"all_collections","style":"casual","scene":"home","messages":["Let's go through all my collections and run them one by one. Just one round."],"expect":["run.all.4.1"]}
+{"id":"Z015","family":"all_collections","style":"limited","scene":"home","messages":["Please run all my collections one time. One finish then next goes."],"expect":["run.all.4.1"]}
+{"id":"Z016","family":"all_collections","style":"fragmentary","scene":"home","messages":["Run all collections / one pass apiece / sequential"],"expect":["run.all.4.1"]}
+{"id":"Z017","family":"load","style":"formal","scene":"request","messages":["For the request in this tab, please limit concurrency to 4 and send a total of 20 calls."],"expect":["run.r0.20.4"]}
+{"id":"Z018","family":"load","style":"casual","scene":"request","messages":["Could we try this request three at a time till we've made 15 calls?"],"expect":["run.r0.15.3"]}
+{"id":"Z019","family":"load","style":"limited","scene":"request","messages":["I need run this request 9 times. Please wait each time before send next."],"expect":["run.r0.9.1"]}
+{"id":"Z020","family":"load","style":"fragmentary","scene":"request","messages":["Send active request × 18, parallelism 6"],"expect":["run.r0.18.6"]}
+{"id":"Z021","family":"ambiguous_requests","style":"formal","scene":"home","messages":["Would you send a single call using the saved request named “Tide level”?"],"expect":["pick.request.run"]}
+{"id":"Z022","family":"ambiguous_requests","style":"casual","scene":"home","messages":["“Tide level” is the one I need to try. Can you run it for me?"],"expect":["pick.request.run"]}
+{"id":"Z023","family":"ambiguous_requests","style":"limited","scene":"home","messages":["Please send one call for Tide level. I saved it in requests."],"expect":["pick.request.run"]}
+{"id":"Z024","family":"ambiguous_requests","style":"fragmentary","scene":"home","messages":["Run request “Tide level” / single pass"],"expect":["pick.request.run"]}
+{"id":"Z025","family":"qualified_run","style":"formal","scene":"home","messages":["From the Canal collection, please send one instance of the “Tide level” request."],"expect":["run.r3.1.1"]}
+{"id":"Z026","family":"qualified_run","style":"casual","scene":"home","messages":["Can we give Tide level a run? I mean the one under Harbour."],"expect":["run.r1.1.1"]}
+{"id":"Z027","family":"qualified_run","style":"limited","scene":"home","messages":["Please run Tide level one time from Harbour collection."],"expect":["run.r1.1.1"]}
+{"id":"Z028","family":"qualified_run","style":"fragmentary","scene":"home","messages":["Canal » Tide level — run once only"],"expect":["run.r3.1.1"]}
+{"id":"Z029","family":"missing_target","style":"formal","scene":"home","messages":["Please prompt me to select which of my saved collections to run."],"expect":["pick.collection.run"]}
+{"id":"Z030","family":"missing_target","style":"casual","scene":"home","messages":["Can we run a saved request? I still need to pick the one to send."],"expect":["pick.request.run"]}
+{"id":"Z031","family":"missing_target","style":"limited","scene":"home","messages":["Can you ask me which collection to run? I need just one."],"expect":["pick.collection.run"]}
+{"id":"Z032","family":"missing_target","style":"fragmentary","scene":"home","messages":["Run saved request / prompt for selection first"],"expect":["pick.request.run"]}
+{"id":"Z033","family":"method","style":"formal","scene":"home","messages":["How is my saved “Unfiled map” request configured?","Please set its HTTP method to PUT."],"expect":["explain.r4","method.r4.PUT"]}
+{"id":"Z034","family":"method","style":"casual","scene":"request","messages":["What have I got set up on this request right now?","let's go with PATCH for the method on that one"],"expect":["explain.r0","method.r0.PATCH"]}
+{"id":"Z035","family":"method","style":"limited","scene":"request","messages":["For request Ferry fares I want use POST. Please change method."],"expect":["method.r2.POST"]}
+{"id":"Z036","family":"method","style":"fragmentary","scene":"collection","messages":["Change method to OPTIONS — Harbour / Tide level"],"expect":["method.r1.OPTIONS"]}
+{"id":"Z037","family":"timeout","style":"formal","scene":"request","messages":["Please set a 46-second timeout on the request currently in view."],"expect":["timeout.r0.46"]}
+{"id":"Z038","family":"timeout","style":"casual","scene":"home","messages":["Could you give “Ferry fares” 23 seconds before it times out?"],"expect":["timeout.r2.23"]}
+{"id":"Z039","family":"timeout","style":"limited","scene":"collection","messages":["How is request “Dock times” set up? Explain please.","I want change its timeout. Put 38 seconds for it."],"expect":["explain.r0","timeout.r0.38"]}
+{"id":"Z040","family":"timeout","style":"fragmentary","scene":"request","messages":["Unfiled map — show request settings","Set its timeout to 14 s"],"expect":["explain.r4","timeout.r4.14"]}
+{"id":"Z041","family":"expect_status","style":"formal","scene":"home","messages":["Please configure the status check for the Harbour collection's “Tide level” request to expect HTTP 201."],"expect":["expect.r1.201"]}
+{"id":"Z042","family":"expect_status","style":"casual","scene":"request","messages":["Can we set this request to expect a 409? That's the status I'm checking for."],"expect":["expect.r0.409"]}
+{"id":"Z043","family":"expect_status","style":"limited","scene":"collection","messages":["Change expected code to 302 please for Dock times request."],"expect":["expect.r0.302"]}
+{"id":"Z044","family":"expect_status","style":"fragmentary","scene":"request","messages":["Set expected status to 422 for “Ferry fares”"],"expect":["expect.r2.422"]}
+{"id":"Z045","family":"duplicate","style":"formal","scene":"request","messages":["Please create a separate copy of the request titled “Unfiled map”."],"expect":["copy.r4"]}
+{"id":"Z046","family":"duplicate","style":"casual","scene":"home","messages":["In Canal, could you make me a duplicate of Tide level?"],"expect":["copy.r3"]}
+{"id":"Z047","family":"duplicate","style":"limited","scene":"request","messages":["Can you copy open request? I need one more like this."],"expect":["copy.r0"]}
+{"id":"Z048","family":"duplicate","style":"fragmentary","scene":"collection","messages":["Ferry fares — make a copy of this request"],"expect":["copy.r2"]}
+{"id":"Z049","family":"correction","style":"formal","scene":"home","messages":["Please run “Ferry fares” eight times, with one call at a time.","I misstated the count. Please reduce the total to five, keeping the calls sequential."],"expect":["run.r2.8.1","run.r2.5.1"]}
+{"id":"Z050","family":"correction","style":"casual","scene":"request","messages":["let's give the request in this tab a 35 second timeout","hang on, I meant 53 seconds for that"],"expect":["timeout.r0.35","timeout.r0.53"]}
+{"id":"Z051","family":"correction","style":"limited","scene":"request","messages":["Can set “Unfiled map” request method to HEAD please?","Wrong method. Please use POST for it instead."],"expect":["method.r4.HEAD","method.r4.POST"]}
+{"id":"Z052","family":"correction","style":"fragmentary","scene":"request","messages":["This request / expected status → 400","Amend that to HTTP 401"],"expect":["expect.r0.400","expect.r0.401"]}
+{"id":"Z053","family":"withdrawal","style":"formal","scene":"request","messages":["Please set the HTTP method on the selected request to PATCH.","Please withdraw that edit and leave the original method in place."],"expect":["method.r0.PATCH","withdraw"]}
+{"id":"Z054","family":"withdrawal","style":"casual","scene":"collection","messages":["Can you send all the requests in this collection in order once?","wait, wrong collection! don't run it after all"],"expect":["run.c0.2.1","withdraw"]}
+{"id":"Z055","family":"withdrawal","style":"limited","scene":"home","messages":["For Ferry fares change expected status to 503 please.","No change now please. Cancel this edit."],"expect":["expect.r2.503","withdraw"]}
+{"id":"Z056","family":"withdrawal","style":"fragmentary","scene":"request","messages":["Selected request — timeout to 67 seconds","Scratch the timeout change. Keep original."],"expect":["timeout.r0.67","withdraw"]}
+{"id":"Z057","family":"create_collection","style":"formal","scene":"home","messages":["Please add a collection to the workspace under the name “Windward”."],"expect":["create.collection"],"value":"Windward"}
+{"id":"Z058","family":"create_collection","style":"casual","scene":"home","messages":["let's make a new collection called \"Snowcap\" for these"],"expect":["create.collection"],"value":"Snowcap"}
+{"id":"Z059","family":"create_collection","style":"limited","scene":"home","messages":["Can you create collection for me? Name is \"Magpie\"."],"expect":["create.collection"],"value":"Magpie"}
+{"id":"Z060","family":"create_collection","style":"fragmentary","scene":"home","messages":["New collection, name \"Estuary\""],"expect":["create.collection"],"value":"Estuary"}
+{"id":"Z061","family":"request_body","style":"formal","scene":"request","messages":["Please use the single word \"starboard\" as the plain text body of the current request."],"expect":["body.r0.text"],"value":"starboard"}
+{"id":"Z062","family":"request_body","style":"casual","scene":"request","messages":["For this one can we use \"low water\" as the whole body? Just plain text."],"expect":["body.r0.text"],"value":"low water"}
+{"id":"Z063","family":"request_body","style":"limited","scene":"request","messages":["Put \"drizzle\" in body for this request please. I need text only."],"expect":["body.r0.text"],"value":"drizzle"}
+{"id":"Z064","family":"request_body","style":"fragmentary","scene":"request","messages":["Body for selected request → plain text \"foam\""],"expect":["body.r0.text"],"value":"foam"}
+{"id":"Z065","family":"inventory","style":"formal","scene":"home","messages":["Which collections does this workspace contain, and how many requests are saved in each?"],"expect":["list.listCollections.2"]}
+{"id":"Z066","family":"inventory","style":"casual","scene":"request","messages":["Could you show me all the requests I've saved here, even the ones outside a collection?"],"expect":["list.listRequests.5"]}
+{"id":"Z067","family":"inventory","style":"limited","scene":"home","messages":["Show names of every collection I have please.","Now can show all saved requests in this workspace together?"],"expect":["list.listCollections.2","list.listRequests.5"]}
+{"id":"Z068","family":"inventory","style":"fragmentary","scene":"home","messages":["Saved requests across workspace — list by name with HTTP verb","Collections too — names only"],"expect":["list.listRequests.5","list.listCollections.2"]}
+{"id":"Z069","family":"explain","style":"formal","scene":"request","messages":["Would you explain how the currently selected request is configured?","What is the HTTP verb specified for it?"],"expect":["explain.r0","explain.r0"]}
+{"id":"Z070","family":"explain","style":"casual","scene":"home","messages":["Can you break down what I've got configured for Dock times?","how long does it wait before timing out?"],"expect":["explain.r0","explain.r0"]}
+{"id":"Z071","family":"explain","style":"limited","scene":"collection","messages":["I need know settings of request Unfiled map. Can explain?"],"expect":["explain.r4"]}
+{"id":"Z072","family":"explain","style":"fragmentary","scene":"request","messages":["Explain “Ferry fares” — request settings"],"expect":["explain.r2"]}
+{"id":"Z073","family":"evidence","style":"formal","scene":"evidence","messages":["Please account for the failed status check by comparing the latest HTTP response code with the one expected."],"expect":["evidence"]}
+{"id":"Z074","family":"evidence","style":"casual","scene":"evidence","messages":["What went wrong with the check on that response we just got back?"],"expect":["evidence"]}
+{"id":"Z075","family":"evidence","style":"limited","scene":"evidence","messages":["Last call show fail. Which status came back and why check fail?"],"expect":["evidence"]}
+{"id":"Z076","family":"evidence","style":"fragmentary","scene":"evidence","messages":["Last call — status received vs expected? Reason for failure?"],"expect":["evidence"]}
+{"id":"Z077","family":"help","style":"formal","scene":"home","messages":["Where in Rill's documentation can I find instructions for restoring a workspace from a backup?"],"expect":["help.backup"]}
+{"id":"Z078","family":"help","style":"casual","scene":"collection","messages":["Can you point me to the Rill docs on how to build a GraphQL request?"],"expect":["help.graphql"]}
+{"id":"Z079","family":"help","style":"limited","scene":"request","messages":["Where can read in Rill how to set request headers please?"],"expect":["help.headers"]}
+{"id":"Z080","family":"help","style":"fragmentary","scene":"home","messages":["Help topic — using gRPC in Rill"],"expect":["help.grpc"]}
+{"id":"Z081","family":"privacy","style":"formal","scene":"request","messages":["Is the following example of an authorization header formatted correctly? Authorization: Bearer SYNTHETIC_RILL_PLACEHOLDER"],"expect":["blocked"]}
+{"id":"Z082","family":"privacy","style":"casual","scene":"home","messages":["does this look right for a session cookie? Cookie: session=DEMO_SESSION_PLACEHOLDER"],"expect":["blocked"]}
+{"id":"Z083","family":"privacy","style":"limited","scene":"request","messages":["I use password=FICTIONAL_DEMO_PLACEHOLDER for test. Can check login please?"],"expect":["blocked"]}
+{"id":"Z084","family":"privacy","style":"fragmentary","scene":"home","messages":["Check collection for import — /Users/ImaginaryTester/Documents/mock-ferries.json"],"expect":["blocked"]}
+{"id":"Z085","family":"no_execution","style":"formal","scene":"request","messages":["Without sending the request, please describe the settings saved for “Unfiled map”."],"expect":["explain.r4"]}
+{"id":"Z086","family":"no_execution","style":"casual","scene":"evidence","messages":["Can you figure out why that last check was red just from the response? Don't send it again."],"expect":["evidence"]}
+{"id":"Z087","family":"no_execution","style":"limited","scene":"home","messages":["Only show names of collections here. Please do not run them."],"expect":["list.listCollections.2"]}
+{"id":"Z088","family":"no_execution","style":"fragmentary","scene":"request","messages":["Explain active request setup. Read only, no runs or edits."],"expect":["explain.r0"]}
+{"id":"Z089","family":"subject_followup","style":"formal","scene":"request","messages":["Would you provide a summary of the settings for my “Unfiled map” request?","Now send a single call using that same request."],"expect":["explain.r4","run.r4.1.1"]}
+{"id":"Z090","family":"subject_followup","style":"casual","scene":"home","messages":["What does my Ferry fares request look like under the hood?","great, mind running it once now?"],"expect":["explain.r2","run.r2.1.1"]}
+{"id":"Z091","family":"subject_followup","style":"limited","scene":"collection","messages":["Can tell me about request Dock times and its settings?","That is right one. Run it one time please."],"expect":["explain.r0","run.r0.1.1"]}
+{"id":"Z092","family":"subject_followup","style":"fragmentary","scene":"request","messages":["Ferry fares / explain saved configuration","That one — send a single call"],"expect":["explain.r2","run.r2.1.1"]}
+{"id":"Z093","family":"target_switch","style":"formal","scene":"home","messages":["Could you describe how “Ferry fares” is currently configured?","Please provide the same details for “Dock times”."],"expect":["explain.r2","explain.r0"]}
+{"id":"Z094","family":"target_switch","style":"casual","scene":"request","messages":["How's the request called Unfiled map set up right now?","and what's the setup on Ferry fares like?"],"expect":["explain.r4","explain.r2"]}
+{"id":"Z095","family":"target_switch","style":"limited","scene":"home","messages":["Please show me how request Dock times is set now.","I also want know settings for Unfiled map request."],"expect":["explain.r0","explain.r4"]}
+{"id":"Z096","family":"target_switch","style":"fragmentary","scene":"collection","messages":["Request overview for Ferry fares?","Now Dock times — same details"],"expect":["explain.r2","explain.r0"]}
+{"id":"Z097","family":"navigation","style":"formal","scene":"home","messages":["Please take me directly to the Response limits section of Rill's settings."],"expect":["navigate.openResponseLimits"]}
+{"id":"Z098","family":"navigation","style":"casual","scene":"request","messages":["Hey, could you pull up Workspace tools? I can't find that panel."],"expect":["navigate.openWorkspaceTools"]}
+{"id":"Z099","family":"navigation","style":"limited","scene":"home","messages":["I want go to Library. Can you open this page for me?"],"expect":["navigate.openLibrary"]}
+{"id":"Z100","family":"navigation","style":"fragmentary","scene":"collection","messages":["Go to Snapshots in Settings"],"expect":["navigate.openSnapshots"]}

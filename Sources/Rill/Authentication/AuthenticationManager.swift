@@ -27,6 +27,7 @@ struct AuthenticationManager: View {
     @SwiftUI.Environment(\.dismiss) private var dismiss
     @ViewState<String> private var section: String
     @ViewState<UUID?> private var selection: UUID?
+    @FocusState private var nameFocus: UUID?
     @ViewState<String> private var secretName = ""
     @ViewState<String> private var secretValue = ""
     @ViewState<UUID?> private var replacing: UUID?
@@ -168,6 +169,7 @@ struct AuthenticationManager: View {
                         title: profile.name, detail: profile.kind.rawValue,
                         icon: "key.horizontal", selected: selection == profile.id
                     ) { selection = profile.id }
+                    .renamable(profile.id, focus: $nameFocus)
                 }
             }
             if let profile = selectedProfile {
@@ -259,6 +261,7 @@ struct AuthenticationManager: View {
             VStack(alignment: .leading, spacing: RillSpacing.section) {
                 RillSection(title: "Profile settings", subtitle: "", icon: "key.horizontal") {
                     TextField("Profile name", text: profile.name)
+                        .focused($nameFocus, equals: original.id)
                         .accessibilityLabel("Profile name")
                     RillSelect(
                         title: "Authentication method", value: original.kind.rawValue,

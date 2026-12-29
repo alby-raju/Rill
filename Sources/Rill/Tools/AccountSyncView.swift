@@ -90,7 +90,7 @@ struct AccountSyncView: View {
                         !controller.busy,
                         controller.destination == account.destination, store.canEdit
                     else { return }
-                    await controller.disconnect(delete: true)
+                    await controller.disconnect(delete: true, in: store)
                     selection = FolderSelection()
                 }
             }
@@ -144,7 +144,8 @@ struct AccountSyncView: View {
                     Button(create ? "Create account" : "Sign in") {
                         Task {
                             await controller.connect(
-                                server: server, space: space, token: token, create: create)
+                                server: server, space: space, token: token, create: create,
+                                in: store)
                             token = ""
                         }
                     }.buttonStyle(RillButtonStyle(emphasis: .primary)).disabled(
@@ -171,7 +172,7 @@ struct AccountSyncView: View {
             Spacer()
             Button("Sign out") {
                 Task {
-                    await controller.disconnect(delete: false)
+                    await controller.disconnect(delete: false, in: store)
                     selection = FolderSelection()
                 }
             }
@@ -230,10 +231,7 @@ struct AccountSyncView: View {
             }
         }
         if let plan = controller.review?.plan, plan.status.canImport {
-            Text(
-                plan.keepsBoth
-                    ? "Keeps local items and links a fresh copy of the incoming selection."
-                    : "Replaces linked items after making a local backup.")
+            Text(plan.linkImpact)
         }
         if !controller.preview.isEmpty {
             RillSection(title: "Review transfer", subtitle: "", icon: "doc.text.magnifyingglass") {

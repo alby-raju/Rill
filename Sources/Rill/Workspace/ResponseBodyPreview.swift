@@ -7,6 +7,8 @@ struct ResponseBodyPreview: View {
     let exchange: Exchange
     let pretty: Bool
     let fontSize: Double
+    let scale: Double
+    let compactZoom: PayloadZoom?
     var findTrigger = 0
     @ViewState private var image: CGImage?
     @ViewState private var kind: ResponseKind?
@@ -28,12 +30,14 @@ struct ResponseBodyPreview: View {
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
+                // In a short split the Body toolbar shares its row with the tabs.
+                compactZoom
                 if let preview, let kind, kind != .binary {
                     MessageToolsButton(
                         readOnly: completeText ?? preview, kind: kind, baseURL: exchange.url,
                         incomplete: completeText == nil
                             && (exchange.previewIsTruncated || exchange.bodyWasTruncated == true),
-                        linkMenu: menu)
+                        zoom: .response, linkMenu: menu)
                 }
                 if kind == .html {
                     Button {
@@ -77,10 +81,13 @@ struct ResponseBodyPreview: View {
                 }
             } else if kind == .image {
                 if let image {
-                    RillScrollView {
-                        Image(decorative: image, scale: 1).resizable().scaledToFit().frame(
-                            maxWidth: 1024
-                        ).padding(20)
+                    GeometryReader { viewport in
+                        let width = min(1024, max(0, viewport.size.width - 40)) * scale
+                        ScrollView([.horizontal, .vertical]) {
+                            Image(decorative: image, scale: 1).resizable().scaledToFit()
+                                .frame(width: width).padding(20)
+                                .frame(minWidth: viewport.size.width)
+                        }
                     }
                 } else {
                     RillScrollView {
@@ -97,9 +104,10 @@ struct ResponseBodyPreview: View {
                         IsolatedHTMLView(
                             html: styled, fontSize: fontSize, findTrigger: findTrigger, menu: menu)
                     } else if simple, let rendered {
-                        RenderedMessageView(
-                            html: rendered, fontSize: fontSize, linkMenu: menu,
-                            findTrigger: findTrigger)
+                        ResponseTextView(
+                            text: rendered.runs.map(\.text).joined(), fontSize: fontSize,
+                            findTrigger: findTrigger, highlight: false, linkMenu: menu,
+                            rendered: rendered)
                     } else if let renderError {
                         Text(renderError).foregroundStyle(.orange).padding(
                             .horizontal, RillSpacing.section)
@@ -212,7 +220,7 @@ struct ResponseBodyPreview: View {
 
 /// Lay out only the visible text in a bounded native viewport. A single fixed-size
 /// SwiftUI Text can exceed the drawing surface for a long line or many JSON rows.
-struct ResponseTextView: NSViewRepresentable {
+struct ResponseTextView: View {
     let text: String
     let fontSize: Double
     let findTrigger: Int
@@ -221,13 +229,50 @@ struct ResponseTextView: NSViewRepresentable {
     var linkMenu: ((URL) -> NSMenu)?
     var selection: NSRange?
     var previewLabel: String?
-    func makeCoordinator() -> ResponseTextCoordinator { ResponseTextCoordinator(findTrigger) }
+    var rendered: RenderedHTML?
+    @ViewState private var finder = RillTextFinder()
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if finder.isPresented {
+                RillTextFindBar(
+                    finder: finder, text: text,
+                    label: "Find in " + (previewLabel ?? "response")
+                )
+                .padding(.horizontal, RillSpacing.section).padding(.vertical, 5)
+            }
+            if let rendered {
+                RenderedMessageView(
+                    html: rendered, fontSize: fontSize, linkMenu: linkMenu, finder: finder)
+            } else {
+                NativeResponseText(
+                    text: text, fontSize: fontSize, highlight: highlight,
+                    baseURL: baseURL, linkMenu: linkMenu, selection: selection,
+                    previewLabel: previewLabel, finder: finder)
+            }
+        }
+        .onChange(of: findTrigger) { finder.open() }
+    }
+}
+
+private struct NativeResponseText: NSViewRepresentable {
+    let text: String
+    let fontSize: Double
+    let highlight: Bool
+    let baseURL: String?
+    let linkMenu: ((URL) -> NSMenu)?
+    let selection: NSRange?
+    let previewLabel: String?
+    let finder: RillTextFinder
+    func makeCoordinator() -> ResponseTextCoordinator { ResponseTextCoordinator() }
 
     func makeNSView(context: Context) -> NSScrollView {
-        Self.scrollView(context.coordinator)
+        Self.scrollView(context.coordinator, finder: finder)
     }
 
-    static func scrollView(_ coordinator: ResponseTextCoordinator) -> NSScrollView {
+    static func scrollView(_ coordinator: ResponseTextCoordinator, finder: RillTextFinder)
+        -> NSScrollView
+    {
         let scroll = NSScrollView()
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
@@ -243,7 +288,7 @@ struct ResponseTextView: NSViewRepresentable {
         view.isSelectable = true
         view.isRichText = false
         view.drawsBackground = false
-        view.usesFindBar = true
+        view.attachFinder(finder)
         view.textContainerInset = NSSize(width: 15, height: 10)
         view.isHorizontallyResizable = false
         view.isVerticallyResizable = true
@@ -263,7 +308,6 @@ struct ResponseTextView: NSViewRepresentable {
         view.setAccessibilityLabel(previewLabel ?? "Response body")
         let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
         if view.font != font { view.font = font }
-        context.coordinator.find(findTrigger)
         context.coordinator.update(text: text, highlight: highlight)
         if let selection, view.selectedRange() != selection,
             NSMaxRange(selection) <= view.string.utf16.count
@@ -277,18 +321,17 @@ struct ResponseTextView: NSViewRepresentable {
 private struct RenderedMessageView: NSViewRepresentable {
     var html: RenderedHTML
     var fontSize: Double
-    var linkMenu: (URL) -> NSMenu
-    var findTrigger: Int
-    func makeCoordinator() -> ResponseTextCoordinator { ResponseTextCoordinator(findTrigger) }
+    var linkMenu: ((URL) -> NSMenu)?
+    let finder: RillTextFinder
+    func makeCoordinator() -> ResponseTextCoordinator { ResponseTextCoordinator() }
     func makeNSView(context: Context) -> NSScrollView {
-        ResponseTextView.scrollView(context.coordinator)
+        NativeResponseText.scrollView(context.coordinator, finder: finder)
     }
 
     func updateNSView(_ scroll: NSScrollView, context: Context) {
         guard let view = scroll.documentView as? MessageTextView else { return }
         view.rendered = true
         view.linkMenu = linkMenu
-        context.coordinator.find(findTrigger)
         guard context.coordinator.renderSize != fontSize else { return }
         context.coordinator.renderSize = fontSize
         view.renderedLinks = []

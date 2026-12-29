@@ -2,6 +2,7 @@ import RillCore
 import SwiftUI
 
 struct CommandExportView: View {
+    @PayloadTextSize private var payloadSize
     @EnvironmentObject private var store: WorkbenchStore
     @SwiftUI.Environment(\.dismiss) private var dismiss
     @ViewState<CommandTarget> private var target = .curl
@@ -26,6 +27,7 @@ struct CommandExportView: View {
             HStack {
                 Toggle("Generate a client program", isOn: $clientSnippet)
                 Spacer()
+                PayloadZoom()
                 if clientSnippet {
                     RillSelect(
                         title: "Client", value: clientTarget.rawValue, selection: $clientTarget,
@@ -97,9 +99,11 @@ struct CommandExportView: View {
             }.buttonStyle(RillButtonStyle(emphasis: .primary))
                 .disabled(generating || store.selected == nil)
             ScrollView([.vertical, .horizontal]) {
-                Text(output).font(.system(.body, design: .monospaced)).textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(RillSpacing.section)
+                Text(output).font(.system(size: payloadSize, design: .monospaced)).textSelection(
+                    .enabled
+                )
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(RillSpacing.section)
             }.rillToolPanel()
             if let error { Text(error).foregroundStyle(.red) }
             RillToolFooter {

@@ -13,41 +13,49 @@ struct CollectionIllustration: View {
     private let ink = Color(red: 0.03, green: 0.26, blue: 0.28)
 
     var body: some View {
-        Canvas { context, size in
-            let scale = min(size.width / 380, size.height / 250)
-            context.translateBy(
-                x: (size.width - 380 * scale) / 2, y: (size.height - 250 * scale) / 2)
-            context.scaleBy(x: scale, y: scale)
+        PaperScene(period: 5.6) { context, phase in
             let water = scheme == .dark ? mint : teal
 
+            let sunset = CGPoint(x: 218, y: 61 + 10 * cos(phase))
             context.fill(
-                Path(ellipseIn: CGRect(x: 218, y: 61, width: 104, height: 104)),
+                Path(ellipseIn: CGRect(origin: sunset, size: CGSize(width: 104, height: 104))),
                 with: .linearGradient(
                     Gradient(colors: [gold, coral]),
                     startPoint: CGPoint(x: 270, y: 61), endPoint: CGPoint(x: 270, y: 144)))
-            var beam = Path()
-            beam.addLines([
-                CGPoint(x: 148, y: 54), CGPoint(x: 360, y: 10), CGPoint(x: 360, y: 94),
-            ])
-            context.fill(
-                beam,
-                with: .linearGradient(
-                    Gradient(colors: [gold, gold.opacity(0.4), gold.opacity(0)]),
-                    startPoint: CGPoint(x: 148, y: 54), endPoint: CGPoint(x: 360, y: 54)))
+            // As the beacon turns toward us the beam shortens to a flare.
+            let direction = cos(phase)
+            let reach = direction * (170 + 38 * direction)
+            let lantern = CGPoint(x: 148, y: 54)
+            if abs(reach) > 1 {
+                let x = lantern.x + reach
+                let y = 80 + 17 * sin(phase)
+                let spread = 35 * abs(direction)
+                var beam = Path()
+                beam.addLines([lantern, CGPoint(x: x, y: y - spread), CGPoint(x: x, y: y + spread)])
+                context.fill(
+                    beam,
+                    with: .linearGradient(
+                        Gradient(colors: [cream, gold.opacity(0.65), gold.opacity(0)]),
+                        startPoint: lantern, endPoint: CGPoint(x: x, y: lantern.y)))
+            }
 
             for (x, y, span) in [(78.0, 51.0, 19.0), (47, 74, 12)] {
+                let x = x + 24 * sin(phase)
+                let y = y + 11 * sin(phase * 2 + span)
+                let tip = 7 * sin(phase * 7 + span)
                 var bird = Path()
-                bird.move(to: CGPoint(x: x - span, y: y - 4))
+                bird.move(to: CGPoint(x: x - span, y: y - 4 + tip))
                 bird.addQuadCurve(
                     to: CGPoint(x: x, y: y + 4), control: CGPoint(x: x - 5, y: y - 4))
                 bird.addQuadCurve(
-                    to: CGPoint(x: x + span, y: y), control: CGPoint(x: x + 7, y: y - 3))
+                    to: CGPoint(x: x + span, y: y + tip), control: CGPoint(x: x + 7, y: y - 3))
                 context.stroke(
                     bird, with: .color(water), style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
             }
 
             // Swells behind the headland, with a few slivers of reflected sunset.
-            for offset in [CGFloat(0), 21] {
+            for layer in 0..<2 {
+                let offset = CGFloat(layer * 21) + 12 * sin(phase * 2 + CGFloat(layer))
                 var swell = Path()
                 swell.move(to: CGPoint(x: 6, y: 147 + offset))
                 swell.addCurve(
@@ -62,7 +70,7 @@ struct CollectionIllustration: View {
                     to: CGPoint(x: 6, y: 147 + offset),
                     control1: CGPoint(x: 293, y: 205 + offset),
                     control2: CGPoint(x: 104, y: 212 + offset))
-                let shade = offset == 0 ? mint : teal
+                let shade = layer == 0 ? mint : teal
                 context.fill(
                     swell,
                     with: .linearGradient(
@@ -78,9 +86,12 @@ struct CollectionIllustration: View {
                 path.closeSubpath()
                 context.fill(path, with: .color(color))
             }
+            let horizon = context.transform
+            context.translateBy(x: 13 * sin(phase * 3), y: 6 * sin(phase * 2))
             fold(cream, [(228, 130), (313, 128), (262, 133)])
             fold(gold, [(253, 138), (293, 136), (277, 140)])
             fold(cream, [(235, 147), (271, 144), (258, 148)])
+            context.transform = horizon
 
             // A lower outcrop catches the last sunlight on its western edge.
             fold(ink, [(258, 171), (299, 149), (320, 154), (348, 167), (312, 179)])
@@ -105,6 +116,13 @@ struct CollectionIllustration: View {
             fold(rust, [(115, 43), (148, 20), (181, 43)])
             fold(coral, [(148, 20), (181, 43), (156, 43)])
             fold(gold, [(148, 20), (181, 43), (168, 43)])
+            let flare = max(0, sin(phase))
+            context.fill(
+                Path(ellipseIn: CGRect(x: 95, y: 1, width: 106, height: 106)),
+                with: .radialGradient(
+                    Gradient(colors: [gold, gold.opacity(0)]),
+                    center: lantern, startRadius: 2, endRadius: 17 + 36 * flare))
+            context.paperStar(at: lantern, radius: 8 + 18 * flare, tint: cream)
 
             // The crags overlap the foot of the tower and dip below the foreground current.
             fold(
@@ -120,6 +138,7 @@ struct CollectionIllustration: View {
             fold(mint, [(185, 142), (212, 160), (175, 164)])
             fold(teal, [(212, 160), (255, 186), (224, 181)])
 
+            context.translateBy(x: 0, y: 7 * sin(phase * 2))
             var current = Path()
             current.move(to: CGPoint(x: 7, y: 163))
             current.addCurve(
@@ -137,7 +156,7 @@ struct CollectionIllustration: View {
                     Gradient(colors: [mint.opacity(0.34), teal, mint.opacity(0.44)]),
                     startPoint: CGPoint(x: 10, y: 163), endPoint: CGPoint(x: 363, y: 187)))
             for index in 0..<8 {
-                let y = CGFloat(183 + index * 7)
+                let y = CGFloat(183 + index * 6) + 6 * sin(phase * 3 - CGFloat(index) * 0.5)
                 let inset = CGFloat(index * 17)
                 var ripple = Path()
                 ripple.move(to: CGPoint(x: 26 + inset, y: y))
@@ -151,6 +170,5 @@ struct CollectionIllustration: View {
                     style: StrokeStyle(lineWidth: 2, lineCap: .round))
             }
         }
-        .accessibilityHidden(true).allowsHitTesting(false)
     }
 }

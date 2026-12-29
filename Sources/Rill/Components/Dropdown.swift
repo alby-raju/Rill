@@ -43,6 +43,8 @@ private struct DropdownAnchor<Panel: View>: NSViewRepresentable {
 
     func makeNSView(context: Context) -> Anchor { Anchor() }
     func updateNSView(_ anchor: Anchor, context: Context) {
+        // The child panel has its own hosting controller and environment.
+        let requestAccent = context.environment.rillRequestAccent
         // Wait for the actual button bounds, including a newly inserted List row.
         anchor.present = { [weak anchor] in
             guard let anchor, isPresented, anchor.panel == nil, let owner = anchor.window,
@@ -65,8 +67,9 @@ private struct DropdownAnchor<Panel: View>: NSViewRepresentable {
             let close: () -> Void = { [weak anchor] in anchor?.dismiss() }
             let content = panel(maxHeight, close)
                 .environment(\.menuOrigin, CopyFeedback(anchor))
+                .environment(\.rillRequestAccent, requestAccent)
                 .foregroundStyle(Color.primary)
-                .tint(RillPalette.accent)
+                .tint(requestAccent ?? RillPalette.accent)
                 .modifier(RillGlassSurface(role: .menu, cornerRadius: 16))
                 .modifier(DropdownReveal(motion: surface.motion, sheet: useSheet))
                 .onExitCommand { close() }

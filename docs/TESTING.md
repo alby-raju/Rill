@@ -1,6 +1,6 @@
 # Testing and validation
 
-**Source version** · Rill 1.1.0 (build 15)
+**Source version** · Rill 1.2.0 (build 17)
 
 To compare offline request preparation with a separately installed HTTPie 3.2.4, run
 `python3 scripts/compare-httpie.py --rill "$(swift build --show-bin-path)/RillCLI" --httpie /path/to/http`.
@@ -58,6 +58,8 @@ python3 -m unittest discover -s scripts/tests -v
 
 The [browser fixture](../scripts/verify-web.mjs) uses disposable browser contexts, a private SQLite database and two loopback servers. Passing the converter path enables [workbench](../scripts/web-workbench.mjs) and [exchange](../scripts/web-exchange.mjs) checks. The Swift fixture suite runs a [Web Crypto round trip](../scripts/web-interop.mjs) when Node 20 or later is available. Browser emulation covers a narrow viewport. Real phone interaction, trusted HTTPS deployment and interoperability with independently installed clients need separate acceptance.
 
+For X09 and B30, check the direct sender with an observed HTTP 403 followed by an offline attempt. The previous response must remain identifiable as earlier evidence. The new attempt has an unknown outcome, no assigned CORS diagnosis and no automatic relay request. A relay allowlist denial has no target response. An allowed server send with a target 403 must retain that status. In the URL field, check that ordinary spaces stay in URL mode while **AI** and a deliberate `? ` prefix open the draft flow.
+
 ## Native fixture suite
 
 Use full Xcode for XCTest and packaging.
@@ -71,7 +73,7 @@ The wrapper builds the native CLI and selected protobuf compiler, starts loopbac
 
 The wrapper also runs `python3 scripts/verify-cli-team.py --cli "$(swift build --show-bin-path)/RillCLI"`. A local server holds the second response open until the CLI displays the first result. The exercise checks installation conflicts, process secrets, selection and routing, saved HTTP failures, retries, machine output and report privacy. The TLS fixture covers token acquisition and renewal. After packaging, run `bash scripts/demo-cli.sh` to inspect the terminal presentation.
 
-The fixture-backed suite covers persistence/recovery, request fidelity, credentials/TLS, imports/bounds, assertions/hooks/runners, schemas, native protocol sessions, CLI behavior, privacy and bulk-tab safety. Tests are grouped under `Tests/RillCoreTests` by behavior domain. The native Kafka mock bridge is test-only and is not independent production-broker acceptance.
+The fixture-backed suite covers persistence/recovery, request fidelity, credentials/TLS, imports/bounds, assertions/hooks/runners, schemas, native protocol sessions, CLI behavior, privacy and bulk-tab safety. Core tests are grouped under `Tests/RillCoreTests` by behavior domain. `Tests/RillIntelligenceTests` covers task behavior and `Tests/RillProvidersTests` covers concrete adapters. The native Kafka mock bridge is test-only and is not independent production-broker acceptance.
 
 ## Focus a regression
 
@@ -104,7 +106,7 @@ Run the DEBUG preview states `welcome-demo` (1050 × 700, light) and `welcome-fa
 
 Run `welcome-returning` at both sizes with two saved requests. It checks that the sample action is visible, opens **Ask Rill** with an empty prompt, visits the Library and returns to Home with the same saved requests. Look for `RILL_RETURNING_HOME_OK`.
 
-The `library-actions` state opens **Ask Rill** and both suggested prompts. It checks that no message is sent, an existing draft survives and the saved requests remain intact. It also opens both row menus, clicks near the edge of a request and uses **Test with AI** on an unfiled request. Look for `RILL_LIBRARY_OK`.
+The `library-actions` state opens **Ask Rill** and both suggested prompts. It checks that no message is sent, an existing draft survives and the saved requests remain intact. It also opens both row menus, clicks near the edge of a request and uses **Test with AI** on an unfiled request. The clicked identity must open a review or a missing-server prompt with no model call and an empty composer. Look for `RILL_LIBRARY_OK`.
 
 In light and dark mode, hover over a collection and a request. The tint and fine outline should follow the rounded edge of the whole row. Check the gap between rows, then move over **Settings**, **Test with AI** and the ellipsis. Each control should respond independently. With keyboard navigation enabled, tab to the main action and check for a stronger outline.
 
@@ -116,12 +118,27 @@ The `about` state opens the real menu command and compares both read-only docume
 
 ### Help and chat walkthroughs
 
-Use the synthetic DEBUG build with `--ui-state help-actions` to exercise search, related topics, Back, contact destinations and an unsent Ask Rill draft. Look for `RILL_HELP_OK`. This check opens no GitHub links. The `agent-guide` state shows the matching workspace guide in chat. On a compatible Mac, `agent-device` also tests an Apple Intelligence explanation of one numbered step and prints `RILL_DEVICE_GUIDE_OK`.
+Run the following offline tests from the repository root with full Xcode selected.
 
-The `agent-app-actions` state also checks two paths without a configured provider.
+```sh
+python3 -m unittest discover -s scripts/tests -p test_conversation_replay.py -v
+swift test --filter 'TaskAgentTests|HelpGuideTests|AgentConversationTests|AgentMessageInputTests|AgentPlannerTests|AgentDeviceModelTests|HostedModelTests'
+```
 
-- `RILL_AGENT_GUIDE_OK` verifies local answers, topic links, a follow-up question and a name edit before approval.
-- `RILL_AGENT_SPACE_OK` verifies creation, cancellation, stale approval, storage failure and workspace switching using disposable preferences and files.
+The [replay baseline](BASELINE-1.2.0.md) covers 179 synthetic cases in 163 sessions. The Python tests inject recording faults and verify the expected effects. The [Swift tests](../Tests/RillIntelligenceTests/TaskAgentTests.swift) pass 260 free-text inputs through a recording adapter, then exercise eight supplied application proposals. They check disabled features, one-use grants, default omission and explicit inclusion of prior text, diagnostics, invalid handles, two read rounds, late replies, cancellation and scope isolation. The compound cases require two to four ordered actions, reject a disabled or malformed later step before presenting the first and clear pending work on Stop.
+
+The [hosted model tests](../Tests/RillProvidersTests/HostedModelTests.swift) intercept requests to exercise the fixed destinations, credential separation, response validation, error categories, cancellation and deadlines. They require no live provider account. A supplied reply gives no evidence of model quality. Keep raw messages and identifying data out of logs.
+
+Test the ordinary build separately from synthetic provider previews. Use disposable workspaces and a loopback target with a request counter.
+
+1. With **Local tools · Inference off**, open **Help → Rill Offline Help**. Search for workspace, follow a related topic and go Back. In chat, type `workspace` and press **Return**. The draft must stay in place. Only **Search Help** should search for the draft. Inspect each tab in **AI settings** without enabling a provider. Check that the selected provider stays checked, inference stays off and no request fires.
+2. With two similarly named requests, click **Test with AI** on the intended one. Confirm method, origin, credentials and count. Cancel, change the request and reopen. Attempting to reuse a stale approval must send nothing. Approve a fresh review once and verify exactly one matching call. Repeat with an unfinished chat draft and verify that it survives.
+3. Type `sample.json` and verify there is no file access. Attach a synthetic two-operation file, choose **Review file**, select one operation and enter a server locally. Remove the file and attach a replacement with the same name but different contents. Require a new selection, destination and review. Reject a server field containing user information, a path, query or fragment.
+4. Send a Workbench request with an expected status of 201 against a mock returning 200. Check **Run evidence** and **Recent results** for the failed expectation. Reading either must leave the request counter unchanged. Start a new chat and confirm old results cannot authorize or target a new operation.
+5. Follow [Verify a check…](WORKBENCH-TOOLS.md#verify-a-check-before-applying-it). Require a passing and a failing example. Two passing examples must block application. Confirm **Cancel** leaves the draft unchanged, **Apply to draft** adds only the reviewed rule and any displayed status, and neither sends a request. Check that switching environment or editing a reviewed target invalidates the review.
+6. Follow the [offline provider checks](../verification/README.md#settings-and-provider-choice) with a dummy key. With a pending review in another window, toggle the recent-turn preference or turn off the preview. Reopen the hidden panel and check that the review cannot be approved. Confirm the transcript stays visible, the request counter is unchanged and the preview is off after relaunch.
+
+Use `--ui-state help-actions` with the synthetic DEBUG app to exercise search, related topics, Back, contact destinations and an unsent Ask Rill draft. Look for `RILL_HELP_OK`. The fixture opens no external links. The `agent-guide` state opens a workspace topic directly. In `agent-app-actions`, `RILL_AGENT_GUIDE_OK` covers explicit Help links, supplied follow-up proposals, a pending name and a single-use creation. `RILL_AGENT_SPACE_OK` covers creation, cancellation, stale approval, storage failure and workspace switching. These cases use disposable preferences and files. [Live DEBUG checks](#ask-rill) require separate evidence.
 
 ## Repository checks
 
@@ -130,7 +147,7 @@ bash scripts/format.sh --check
 python3 scripts/check-docs.py
 python3 scripts/collect-dependency-notices.py --check
 python3 -m unittest discover -s scripts/tests -v
-python3 scripts/stable-release.py plan v1.1.0
+python3 scripts/stable-release.py plan v1.2.0
 ```
 
 Formatting tools and setup are in [CONTRIBUTING.md](../CONTRIBUTING.md). The docs check validates local links/screenshots, the Rill license and preserved MIT notice and the preserved capability checklist. Dependency notices are generated from exact pinned clean checkouts; do not hand-edit the collected license text.
@@ -183,7 +200,7 @@ Build the development artifacts from a clean checkout, then quit Rill and pass t
 ```sh
 bash scripts/release-artifacts.sh
 python3 scripts/verify-installed-cli-tls.py --source-commit "$(git rev-parse HEAD)" \
-  "dist/RillCLI-1.1.0-arm64-development.zip"
+  "dist/RillCLI-1.2.0-arm64-development.zip"
 ```
 
 The verifier extracts the signed CLI into a temporary path with spaces. It generates a 600-request Postman collection, environment file and disposable certificates. Two loopback HTTPS servers require different client identities and check request order, four variable overrides and the client certificate on every request. The verifier checks terminal and JSON reports for success and credential redaction, compares input hashes, and checks the default workspace metadata before and after. It prints a JSON evidence record with the source commit, archive hash, OS, architecture and TLS provider.
@@ -357,7 +374,35 @@ After `zsh scripts/package.sh`, run `python3 scripts/verify-tab-resizing.py`. It
 
 Use `python3 scripts/verify-tab-resizing.py --width 1050 --height 700` to exercise a compact viewport similar to hosted CI. Divider targets are derived from the actual pane size, since WindowServer can clamp the requested window to its display. All tab-switch stability checks remain enabled. Request/response panes use native hosting views with automatic content sizing disabled; their explicit pane minima remain enforced by AppKit.
 
+In `response-find`, look for `RILL_RESPONSE_FIND_OK`. Check that typing `userId` in the focused field selects the first key and shows **1 of 3**. Test Return, ⌘G, ⇧⌘G, the arrows, **Aa**, missing matches, clearing, closing and reopening. The native system bar must stay hidden and the original response bytes must stay unchanged. In `graphql-zoom`, ⌘F searches only the focused editor and Escape returns to Query.
+
+In both appearances, compare the method in the sidebar, tab, picker, Send button and preview with the selected request section, Wrap checkbox and changed zoom percentage. Expect GET green, POST orange, PUT blue, PATCH violet, DELETE red, HEAD cyan and OPTIONS gold. Custom methods start gray. Pass `--ui-method PATCH` or another method to the `body` preview.
+
+The `method-colors` preview creates a pink PROPFIND, verifies the saved preference, cancels a color change, applies blue, then removes the custom method and checks that only the method changed to GET. It returns to DELETE for the snapshot. Look for `RILL_METHOD_COLORS_OK` and `RILL_DROPDOWN_PLACEMENT_OK`.
+
+In the isolated `response-copy` state, the zoom check clicks **+**, **−**, **−** and the percentage, verifies the native response text size at each step and checks the source bytes before testing Copy. In the workbench, check that zoom carries over to Response History and a new response. Check text wrapping, Find, an image, offline HTML and the 70% and 200% limits. The request editor and divider should stay put.
+
+In `control-clicks`, look for `RILL_PAYLOAD_ZOOM_OK`. The test edits a synthetic request with over 1,000 lines of JSON, selects Unicode text in the middle and checks the text size, selection, reading position, draft bytes and Undo through zoom and reset. The response percentage and base font size must stay unchanged. Check **Body**, **GraphQL**, Find, command import, mock bodies and protocol editors at both limits.
+
+In `graphql-zoom`, look for `RILL_GRAPHQL_ZOOM_OK`. With GraphQL off and both editors visible, click **+** twice above Query, then **−** and the percentage. Both Query and Variables must respond at each step and keep their default text. The GET request must stay unchanged and idle. The preview timeout catches a freeze on the first click.
+
+In `payload-zoom`, look for `RILL_GUTTER_OK`. The check enters three lines of JSON, clicks through the zoom range from 100% to 200% to 70%, resets and finishes at 120%. At each step, the text must stay the same distance from the line numbers. Repeat with `-editorWrap NO` and check that a long line can scroll horizontally behind the gutter.
+
+### Request and illustration motion
+
+In an isolated debug window, use the `request-flight` state with the snapshot command below. It clicks **Send** on a delayed loopback route, captures the pending response, clicks **Cancel** and checks a new fast request. Look for `RILL_REQUEST_FLIGHT_OK`. Check that the URL has a thin moving edge. The method picker, Send and Cancel should have no rainbow border. The address animation speeds up while the plane banks in the response pane. Look for a brief highlight on completion. The flight indicates a pending request. Check **Reduce Motion** with the same actions. The status and Cancel button should remain visible.
+
+Move the pointer over the illustrations in Home, Library, a collection, Ask Rill and Help. Look for a slight change in saturation on entry and exit. The animation should continue on its own path while the pointer moves. Buttons and cards should stay in place. With **Reduce Motion** enabled, the illustrations, URL border and Ask Rill outlines should stay still.
+
 ### Ask Rill
+
+In `agent-thinking`, check that the three colored waves flow into each other beside the status. The text and **Stop** button should stay still. With **Reduce Motion** enabled the waves should also stay still. This preview simulates a pending turn locally.
+
+Close a collection review and reopen Ask Rill from the toolbar or ⇧⌘J. Check that Home offers **New chat** and **Resume review** and shows no approval button. Resume the same review without sending anything. After a completed turn, reopen Home and choose **New chat**. The history entry should remain. Look for the marker \`RILL_CHAT_HOME_OK\` in \`collection-actions-ai\`.
+
+Check both appearances. On a collection page, **Test collection with Ask Rill** should be the primary action and **Test with AI** should sit inline on each row. Check for one gray assistant button with an animated edge on the Library and collection pages. The toolbar’s **Ask Rill** button should be gray with no animated edge, including on hover. Open chat and check that the workbench outlines stop. The chat outline should brighten during a turn while the message field keeps a single, stationary focus ring when focused.
+
+Check **Enable Apple Intelligence** in the Ask Rill welcome panel and **Settings → AI agents**. The available action should have a gray fill and a soft moving rainbow edge. With Reduce Motion the edge stays still. Check the gap from the provider card and privacy text. The `agent-providers` state checks that the status and button centers align and the outer margins match for each provider.
 
 Run the debug app on a Mac with an active display. These states use a synthetic workspace, isolated preferences and simulated model replies. The results check sends approved GET requests only to its own temporary loopback server.
 
@@ -365,10 +410,14 @@ Run the debug app on a Mac with an active display. These states use a synthetic 
 swift build --product Rill
 app="$(swift build --show-bin-path)/Rill"
 out="$(mktemp -d)"
-for state in agent-navigation agent-chat agent-expanded agent-choice agent-select agent-collection agent-named agent-home agent-explain agent-review agent-edit agent-results agent-application agent-app-actions agent-guide agent-history agent-history-expanded agent-history-check settings-agents settings-bob; do
+for state in agent-navigation agent-chat agent-thinking agent-expanded agent-choice agent-select agent-collection agent-named agent-home agent-explain agent-review agent-edit agent-results agent-application agent-app-actions agent-guide agent-history agent-history-expanded agent-history-check settings-agents settings-usage settings-bob settings-openai settings-gemini agent-providers; do
     "$app" --ui-state "$state" --ui-snapshot "$out/$state.png" --ui-window-preview yes || exit 1
 done
 ```
+
+Inspect `settings-usage` for a synthetic Apple token count with the full setup visible. Inspect `settings-openai` and `settings-gemini` for the correct service, empty API key, read-only model name and disabled activation until setup. Verify that hovering over the model reveals its identifier. Look for `RILL_SETTINGS_FIT` in the provider check for all four tabs, including the Apple token meter and the external provider diagnostics button. The synthetic Settings states ignore the user’s keys and preferences. In `agent-chat` check the empty state, **Local tools** and composer. Compare **You** and **Rill** labels and avatars in the live conversation and the read-only `agent-history-expanded` transcript.
+
+In `agent-providers`, look for `RILL_PROVIDER_OK` once per provider (`openai.responses`, `google.gemini`, `ibm.bob`), then `RILL_PROVIDERS_OK`. The [fixture](../Sources/Rill/App/ChatProviderPreview.swift) exercises activation, send, **Keep local**, **Share once**, **Share for this chat** and **Stop sharing** through the app controls. It checks that cancelled and reused grants produce no extra calls, follow-ups prompt again after one-time sharing or revocation, the opted-in turn includes earlier text, the private destination is absent and diagnostics record each reply. OpenAI and Gemini use intercepted HTTPS requests. Bob uses a temporary executable and home directory. For each provider, verify one reviewed loopback GET, a follow-up that returns its receipt without a second send, and no contact with a live service. Look for `RILL_PROVIDER_INTERRUPTION_OK` on the two intercepted HTTPS adapters. Changing settings while the adapter is waiting must restore the draft and revoke the grant.
 
 Inspect `agent-select` for the Home picker with a collection and two requests. In `agent-collection`, look for `RILL_WORKSPACE_CHAT_OK` with `live=false`. The fixture selects a request, looks up closed requests by name, checks that a preview has no results, reviews a saved collection with two servers and rejects a stale approval. These checks supply the model’s proposed action. Use the live check below to assess how the model interprets the messages.
 
@@ -378,9 +427,19 @@ Check for `RILL_NAMED_REQUEST_OK` after choosing between two similarly named req
 
 Look for `RILL_CHAT_HISTORY_OK` after cancelling a question, opening a saved conversation, deleting it, returning to an unsent draft, pausing recording and clearing the archive. The preview uses memory only. `ChatHistoryArchiveTests` exercises encrypted files in temporary directories with a test credential store.
 
-For `agent-application`, look for `RILL_AGENT_CONTEXT_OK live=false`. It checks scope, named edits with closed tabs, stale references, TLS profiles, preferences, local inventory and collection creation. For `agent-app-actions`, look for `RILL_AGENT_APP_ACTIONS_OK` after environment and request changes, attachment conflicts, settings, cancellation, and stale or repeated approvals. Both use synthetic provider replies, disposable workspace data and isolated preferences.
+In `agent-results`, check `RILL_INTERRUPTED_RUN_OK`. The test invalidates the context during a delayed loopback response. The original chat must report an uncertain outcome without retrying. A result on a different server must never be attributed to the selected request.
 
-For optional live integration checks, use the same debug executable on a Mac with Apple Intelligence enabled. The on-device model interprets synthetic messages. The checks can apply changes inside the disposable workspace. Only the receipt checks approve traffic, and all traffic goes to isolated loopback servers.
+For `agent-application`, look for `RILL_AGENT_CONTEXT_OK live=false` and `RILL_NATIVE_RECEIPT_OK`. The latter requires an exact native receipt and rejects the wrong request, an earlier workspace revision, a new chat and a different server. It checks scope, named edits with closed tabs, stale references, TLS profiles, preferences, local inventory and collection creation. For `agent-app-actions`, look for `RILL_AGENT_APP_ACTIONS_OK` after environment and request changes, attachment conflicts, settings, cancellation, and stale or repeated approvals. Both use synthetic provider replies, disposable workspace data and isolated preferences.
+
+In `agent-app-actions`, also require `RILL_BOUND_STEPS_OK`. A three-step proposal duplicates a GET request, changes only the copy’s timeout from 9 to 12 seconds and prepares a single run of that copy. The check reviews each change separately, confirms the source still has a 9-second timeout, cancels the traffic review and rejects stale or mismatched references. No request should run.
+
+The `agent-discussion` DEBUG state exercises the reported five-turn regression on the live Apple adapter from Home with saving paused. Check `RILL_DISCUSSION_OK`, two visible inventory replies, a native deletion handoff and unchanged workspace. The `agent-providers` walkthrough also checks two local tool results within one external sharing decision, follow-up references, withdrawal and one approved loopback request per adapter.
+
+Use the [separate English evaluation](../Tests/ConversationEvaluation/README.md) to measure unprompted tool choice through the live controller. Freeze the build and cases before testing, and preserve the first result with its denominators. The runner feeds only synthetic input and never presses approval. It cannot grade the helpfulness of free-form answers.
+
+For a separate live external test, use the regular app without `--ui-state`. Follow [Test a live provider on your Mac](ASK-RILL.md#test-a-live-provider-on-your-mac) with authorized credentials and disposable data. For each provider and model, record consent behavior, answer quality and [diagnostics](ASK-RILL.md#read-last-turn-diagnostics) before changing settings. Keep failed, unavailable and untested configurations distinct. Live calls may incur charges. A passing fixture cannot establish live access or production qualification.
+
+For optional live integration checks, use the same debug executable on a Mac with Apple Intelligence enabled. These specific synthetic DEBUG states enable device inference for evaluation only. A passing preview leaves production qualification unchanged. The on-device model interprets synthetic messages. The checks can apply changes inside the disposable workspace. Only the receipt checks approve traffic, and all traffic goes to isolated loopback servers.
 
 ```sh
 "$app" --ui-state agent-device --ui-snapshot "$out/agent-device.png" --ui-window-preview yes
@@ -395,11 +454,11 @@ For `agent-context`, look for `RILL_AGENT_CONTEXT_OK live=true`. Check that “l
 
 For `agent-language`, look for `RILL_WORKSPACE_CHAT_OK` with `live=true`. Check that “Send” offers a choice, both “Hit Ahaa request” and “can we execute Ahaa API” resolve the right request and “What happened with Ahaa?” reports no completed run. Inspect the step destinations for “Execute Boobo” and “Execute Boobo collection”.
 
-For `agent-receipt`, look for `RILL_DEVICE_RECEIPT_OK`. After one approved request, both a named question and a pronoun follow-up must retrieve the same HTTP 200 receipt without further traffic.
+For `agent-receipt`, look for `RILL_DEVICE_RECEIPT_OK`. Select the named request in the local picker. After one approved request, both a named question and a pronoun follow-up must retrieve the same HTTP 200 receipt without further traffic.
 
 For `agent-all-receipt`, look for `RILL_ALL_RECEIPT_OK`. From Home, the model must prepare all four GETs across two collections. The server must receive no calls before approval and exactly four afterward. An unfiled request stays out of the plan.
 
-Look for `RILL_DEVICE_CHAT_OK` and `RILL_CHAT_TYPING_OK`. The typing check tries two messages with an unavailable provider, retries on Apple, starts a new chat and sends three on-device turns via Return and the arrow button. On macOS 27 with its SDK it also checks streamed and final token counts. Add `--ui-chat usage` to capture the usage panel in Settings. The exact words and example JSON may vary by model version. Provider availability, on-topic reasoning and the quality of generated payloads still need review.
+Look for `RILL_DEVICE_CHAT_OK` and `RILL_CHAT_TYPING_OK`. The typing check preserves a draft with an unavailable provider, exercises explicit offline Help, verifies that switching to Apple does not submit the draft, starts a new chat and sends three on-device turns via Return and the arrow button. On macOS 27 with its SDK it also checks streamed and final token counts. Add `--ui-chat usage` to capture the usage panel in Settings. The exact words and example JSON may vary by model version. Provider availability, on-topic reasoning and the quality of generated payloads still need review.
 
 In a signed debug bundle, capture the `fullscreen` state with `--ui-window-preview yes` in both themes, with and without `--ui-chat expanded`. The check compares pixels above the sidebar and detail columns and prints `RILL_FULLSCREEN_CHROME_OK`. Run one at a time so the display can finish changing spaces.
 

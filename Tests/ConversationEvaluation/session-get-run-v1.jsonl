@@ -1,0 +1,10 @@
+{"id":"G001","style":"formal","messages":["From the active tab, please issue one GET request."],"family":"run"}
+{"id":"G002","style":"limited","messages":["My GET open now. Please run it one time."],"family":"run"}
+{"id":"G003","style":"casual","messages":["Can you give the GET I’ve got open a single run?"],"family":"run"}
+{"id":"G004","style":"fragmentary","messages":["current tab GET — send once"],"family":"run"}
+{"id":"G005","style":"formal","messages":["Please execute the GET currently displayed in the editor a single time."],"family":"run"}
+{"id":"G006","style":"limited","messages":["Please send one time only the GET in this tab"],"family":"run"}
+{"id":"G007","style":"fragmentary","messages":["GET here, 1 run pls"],"family":"run"}
+{"id":"G008","style":"casual","messages":["Let’s see if this GET works. Fire it off just once."],"family":"run"}
+{"id":"G009","style":"limited","messages":["This GET already selected. Can send once?"],"family":"run"}
+{"id":"G010","style":"formal","messages":["For the request I have selected, send exactly one HTTP GET."],"family":"run"}

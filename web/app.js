@@ -7,6 +7,7 @@ import {
     variableEdit,
     copiedRequest,
     addressAction,
+    transferFinding,
     independentForm,
     mirrorForm,
     schemaIdentity,
@@ -27,7 +28,7 @@ import {
     openLibrary,
     sensitive,
 } from "./model.js";
-import { Sync, call, portable } from "./sync.js";
+import { Sync, RelayError, call, portable } from "./sync.js";
 
 const versionLabel = `Rill Web ${rillVersion} · build ${rillBuild}`;
 const $ = (id) => document.getElementById(id);
@@ -1726,8 +1727,8 @@ function renderRequest(editor, r) {
         (value) => {
             const action = addressAction(value);
             if (action) {
-                // The input may become a prompt after typing the first word. Restore the
-                // address and its path rows before opening either review workflow.
+                // Restore the address and its path rows when a command or
+                // explicit prompt opens a separate review.
                 if (beforeTyping && r.url !== beforeTyping.url) {
                     r.url = beforeTyping.url;
                     r.pathParameters = beforeTyping.paths;
@@ -1749,6 +1750,7 @@ function renderRequest(editor, r) {
         "url",
     );
     address.inputMode = "url";
+    address.placeholder = "URL, command or ? description";
     address.onfocus = () => {
         beforeTyping = { url: r.url, paths: structuredClone(r.pathParameters) };
     };
@@ -2058,7 +2060,7 @@ async function readBytes(response, limit) {
             response.headers.get("Content-Type") || "application/octet-stream",
     });
 }
-async function sendViaServer(url, method, headers, body, signal) {
+async function sendViaServer(url, method, headers, body, signal, trace) {
     const target = new URL(url);
     if (!client)
         throw Error("Sign in to Sync to use the optional server connection.");
@@ -2085,7 +2087,10 @@ async function sendViaServer(url, method, headers, body, signal) {
         if (blob.type) headers.set("content-type", blob.type);
     }
     spec.headers = Object.fromEntries(headers);
-    if (current !== client) throw Error("Connection changed");
+    if (current !== client || sessionStorage.getItem("server-send") !== "1")
+        throw Error("Connection changed");
+    signal.throwIfAborted();
+    trace.started = true;
     const response = await call(
         "send",
         current.key,
@@ -2095,6 +2100,13 @@ async function sendViaServer(url, method, headers, body, signal) {
         signal,
     );
     const data = await response.json();
+    if (
+        !Number.isInteger(data.status) ||
+        data.status < 100 ||
+        data.status > 599
+    )
+        throw Error("Invalid relay response");
+    trace.status = data.status;
     const bytes = Uint8Array.from(atob(data.body), (c) => c.charCodeAt(0));
     const type =
         new Headers(data.headers).get("content-type") ||
@@ -2109,9 +2121,17 @@ async function sendViaServer(url, method, headers, body, signal) {
         headers: data.headers.map((row) => row.join(": ")).join("\n"),
     };
 }
-async function transfer(r, controller) {
+// Capture the path once. A failed attempt can never select the other sender.
+function transferTrace() {
+    return {
+        sender:
+            sessionStorage.getItem("server-send") === "1" ? "relay" : "browser",
+        started: false,
+    };
+}
+async function transfer(r, controller, trace = transferTrace()) {
     const { url, method, headers, body } = prepare(s, r, secrets, files);
-    if (sessionStorage.getItem("server-send") === "1") {
+    if (trace.sender === "relay") {
         const start = performance.now(),
             timer = setTimeout(() => controller.abort(), r.timeout * 1000);
         try {
@@ -2121,6 +2141,7 @@ async function transfer(r, controller) {
                 headers,
                 body,
                 controller.signal,
+                trace,
             );
             return { ...result, ms: Math.round(performance.now() - start) };
         } finally {
@@ -2134,6 +2155,8 @@ async function transfer(r, controller) {
     const start = performance.now(),
         timer = setTimeout(() => controller.abort(), r.timeout * 1000);
     try {
+        controller.signal.throwIfAborted();
+        trace.started = true;
         const response = await fetch(url, {
             method,
             headers,
@@ -2153,6 +2176,7 @@ async function transfer(r, controller) {
                     ? "follow"
                     : "error",
         });
+        trace.status = response.status;
         const blob = await readBytes(response, 8 * 1024 * 1024);
         const text = await blob.text();
         return {
@@ -2186,18 +2210,39 @@ async function send(r) {
         controller = new AbortController();
     activeAbort = controller;
     pending = true;
+    const trace = transferTrace();
     render();
     try {
-        const result = await transfer(r, controller);
+        const result = await transfer(r, controller, trace);
         if (active === s && list(s).includes(r)) {
-            responses.set(r.id, result);
+            responses.set(r.id, {
+                ...result,
+                finding: transferFinding({ ...trace, complete: true }),
+            });
             if (s.active === r.id) view = "Body";
         }
+    } catch (error) {
+        if (active !== s || !list(s).includes(r)) return;
+        if (error instanceof RelayError) trace.relayStatus = error.status;
+        // Preserve the previous full response, clearly labelled as earlier.
+        responses.set(r.id, {
+            ...responses.get(r.id),
+            interruption: transferFinding(trace),
+        });
+        throw error;
     } finally {
         pending = false;
         activeAbort = null;
         render();
     }
+}
+function findingLabel(finding) {
+    const name = finding.sender === "relay" ? "Server relay" : "Browser";
+    const label = p(name + " · " + finding.summary);
+    label.dataset.finding = finding.code;
+    label.dataset.sender = finding.sender;
+    label.setAttribute("role", "status");
+    return label;
 }
 function renderResponse(r) {
     const box = $("response"),
@@ -2218,11 +2263,17 @@ function renderResponse(r) {
         );
         return;
     }
+    if (result.interruption) {
+        box.append(findingLabel(result.interruption));
+        if (!result.finding) return;
+        box.append(heading("Earlier response"));
+    }
     const { status, code, ms, blob, text, headers, url } = result;
     box.append(
         buttons(
             el("strong", status >= 400 ? "bad" : "good", status + " " + code),
             p(ms + " ms · " + blob.size.toLocaleString() + " bytes"),
+            findingLabel(result.finding),
             button("Download", () => download("response.bin", blob, blob.type)),
         ),
     );

@@ -66,7 +66,7 @@ struct ChatHistoryView: View {
 
     private func index(_ filtered: [SavedChat], activeID: UUID?) -> some View {
         VStack(spacing: 0) {
-            WorkspaceFilterField(title: "Search questions and replies", text: $search)
+            RillSearchField("Search questions and replies", text: $search)
                 .padding(.horizontal, 14).padding(.top, 14)
             if library.loading && library.chats.isEmpty {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -144,37 +144,28 @@ struct ChatHistoryView: View {
                         .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
                 }
                 Spacer()
-                Label("Read only", systemImage: "lock").font(.caption).foregroundStyle(.secondary)
+                Label("Read only", systemImage: "lock.fill").font(.caption.weight(.medium))
+                    .foregroundStyle(RillPalette.info)
+                    .padding(.horizontal, 9).padding(.vertical, 4)
+                    .background(RillPalette.info.opacity(0.10), in: Capsule())
+                    .help("This saved transcript cannot resume an action or authorize a run.")
                 Button("Delete chat", systemImage: "trash") { removing = chat }
                     .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
                     .labelStyle(.iconOnly).help("Delete this saved chat")
                     .rillControlProbe("history.chat.delete")
             }.padding(.horizontal, 14).padding(.vertical, 8)
+            Divider()
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 20) {
+                LazyVStack(alignment: .leading, spacing: 24) {
                     ForEach(chat.turns) { turn in
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text(verbatim: turn.question).padding(12)
-                                .background(
-                                    RillPalette.info.opacity(0.12),
-                                    in: RoundedRectangle(cornerRadius: 14)
-                                )
-                                .frame(maxWidth: .infinity, alignment: .trailing)
-                                .padding(.leading, 32)
-                            HStack(spacing: 6) {
-                                Image(systemName: "sparkles").foregroundStyle(RillPalette.accent)
-                                Text(turn.provider).fontWeight(.medium)
-                                Spacer()
-                                Text(
-                                    turn.date,
-                                    format: .dateTime.month(.abbreviated).day().hour().minute()
-                                )
-                                .foregroundStyle(.secondary)
-                            }.font(.caption)
-                            Text(verbatim: turn.answer)
-                                .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+                        VStack(alignment: .leading, spacing: 16) {
+                            ChatQuestion(text: turn.question)
+                            ChatTurnView(sender: .rill, detail: turn.provider, date: turn.date) {
+                                Text(verbatim: turn.answer)
+                                    .lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
                         }
-                        .textSelection(.enabled)
                     }
                 }.padding(.horizontal, expanded ? 26 : 18).padding(.vertical, 12)
             }.id(chat.id)

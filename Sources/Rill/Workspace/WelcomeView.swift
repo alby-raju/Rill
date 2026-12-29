@@ -8,7 +8,8 @@ struct LaunchView: View {
         VStack(spacing: 14) {
             Image(systemName: "water.waves")
                 .font(.system(size: 42, weight: .semibold))
-                .foregroundStyle(RillPalette.accent)
+                .foregroundStyle(RillSpectrum.gradient)
+                .background { RillWaveform().frame(width: 232, height: 60) }
             Text("Rill").font(.system(size: 32, weight: .bold, design: .rounded))
             HStack(spacing: 8) {
                 if !reduceMotion { ProgressView().controlSize(.small) }
@@ -51,8 +52,8 @@ struct WelcomeView: View {
                     .accessibilityAddTraits(.isHeader)
                 Text(
                     fresh
-                        ? "Let’s try a sample API on your Mac. You’ll see the reply and your first passing check."
-                        : "Pick up where you left off or start a new request."
+                        ? "Try a sample API on your Mac, then ask Rill to explain the response."
+                        : "Ask Rill to plan a test, debug a response or help you edit a request."
                 )
                 .font(.system(size: compact ? 15 : 17)).lineSpacing(3)
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -96,7 +97,8 @@ struct WelcomeView: View {
             store.runWelcomeDemo()
         }
         .buttonStyle(
-            RillButtonStyle(emphasis: fresh ? .primary : .quiet, size: fresh ? .send : .compact)
+            RillButtonStyle(
+                emphasis: fresh ? .primary : .quiet, size: fresh ? .send : .compact)
         )
         .disabled(!store.canRunWelcomeDemo)
         .help(
@@ -134,10 +136,10 @@ struct WelcomeView: View {
                 }
                 shortcut(
                     "Ask Rill",
-                    detail: fresh ? "Get help testing an API" : "Plan an API test with AI",
-                    icon: "sparkles", tint: Color(nsColor: RillSyntax.violet), highlight: !fresh
+                    detail: fresh ? "Explore your API with AI" : "Plan an API test with AI",
+                    icon: "sparkles", tint: .gray, highlight: true
                 ) {
-                    store.openAgentChat()
+                    store.openAgentHome()
                 }
                 .help("Open Ask Rill (⇧⌘J)")
                 .rillControlProbe("welcome.ask")
@@ -178,29 +180,51 @@ struct WelcomeView: View {
         return Button(action: action) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Image(systemName: icon).foregroundStyle(tint)
+                    Image(systemName: icon)
+                        .foregroundStyle(
+                            highlight ? AnyShapeStyle(RillSpectrum.gradient) : AnyShapeStyle(tint)
+                        )
                         .font(.system(size: 19, weight: .medium))
-                    Spacer()
+                    if highlight {
+                        RillWaveform().frame(height: 38)
+                    } else {
+                        Spacer()
+                    }
                     Image(systemName: "arrow.up.right").font(.callout).foregroundStyle(.secondary)
                 }.frame(height: 24).padding(.bottom, 6)
                 Text(title).font(.headline)
                 Text(detail).font(.callout).foregroundStyle(.secondary).monospacedDigit()
             }
             .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background {
-                shape.fill(RillPalette.response)
-                if highlight {
-                    let colors = LinearGradient(
-                        colors: [.mint, .cyan, .purple], startPoint: .topLeading,
-                        endPoint: .bottomTrailing)
-                    shape.fill(colors.opacity(0.10))
-                    shape.strokeBorder(colors.opacity(0.32))
-                }
-            }
+            .background(highlight ? RillPalette.assistant : RillPalette.response, in: shape)
             .overlay { RillOutline(shape: shape) }
-            .contentShape(Rectangle())
+            .contentShape(shape)
         }
-        .buttonStyle(RillInlineButtonStyle(radius: 16))
+        .buttonStyle(ShortcutStyle(tint: tint))
         .accessibilityLabel(title).accessibilityValue(detail)
+    }
+}
+
+private struct ShortcutStyle: ButtonStyle {
+    let tint: Color
+    @ViewState private var hovering = false
+    @SwiftUI.Environment(\.isEnabled) private var enabled
+    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func makeBody(configuration: Configuration) -> some View {
+        let engaged = enabled && hovering
+        let moves = RillMotion.enabled(reduceMotion)
+        configuration.label
+            .overlay {
+                RoundedRectangle(cornerRadius: 16)
+                    .strokeBorder(tint.opacity(engaged ? 0.65 : 0), lineWidth: 1.5)
+                    .allowsHitTesting(false)
+            }
+            .shadow(color: tint.opacity(engaged ? 0.22 : 0), radius: 11, y: 5)
+            .scaleEffect(moves && configuration.isPressed ? 0.97 : 1)
+            .opacity(enabled ? 1 : 0.5)
+            .animation(RillMotion.selection(reduceMotion), value: hovering)
+            .animation(RillMotion.transition(reduceMotion), value: configuration.isPressed)
+            .onHover { hovering = $0 }
     }
 }

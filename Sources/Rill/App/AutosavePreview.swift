@@ -99,6 +99,7 @@
             demo.closing = true
             guard await demo.flushPendingChanges(), await demo.mockSessions.runningIDs().isEmpty
             else { throw failure("sample save and stop") }
+            demo.leaveWorkspace()
             let resumed = try await open(at: demoDirectory)
             defer { resumed.closing = true }
             guard resumed.selected == sample, resumed.welcomeDemoNeedsRestart,
@@ -235,6 +236,7 @@
             guard tabs.drafts.isEmpty, tabs.activeID == second.id else {
                 throw failure("final checkpoint")
             }
+            store.leaveWorkspace()
             let reopened = try await open(at: directory)
             defer { reopened.closing = true }
             guard reopened.workspace.requests == [first, second], reopened.selected == second,

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct LiveStreamsView: View {
     @EnvironmentObject private var store: WorkbenchStore
+    @PayloadTextSize private var payloadSize
     @SwiftUI.Environment(\.dismiss) private var dismiss
     @ViewState<String> private var mode = "WebSocket"
     @ViewState<String> private var endpoint = ""
@@ -61,8 +62,9 @@ struct LiveStreamsView: View {
                     Text(
                         "Uses the selected request's GraphQL query/variables with graphql-transport-ws. connection_init JSON is optional and may contain credentials; use named-secret templates where practical. Its expanded payload is omitted from the timeline."
                     ).font(.caption).foregroundStyle(.secondary)
-                    TextField("connection_init payload (JSON object)", text: $initPayload).disabled(
-                        running || busy)
+                    TextField("connection_init payload (JSON object)", text: $initPayload)
+                        .font(.system(size: payloadSize, design: .monospaced))
+                        .disabled(running || busy)
                 }
             }
             if mode == "WebSocket" {
@@ -76,8 +78,8 @@ struct LiveStreamsView: View {
                             title: "Send as", selection: $encoding,
                             options: [("Text", "Text"), ("Binary", "Base64 binary")]
                         ).frame(width: 240)
-                        TextField("Message", text: $outgoing).font(
-                            .system(.body, design: .monospaced))
+                        TextField("Message", text: $outgoing)
+                            .font(.system(size: payloadSize, design: .monospaced))
                         Button("Send") { send() }
                             .buttonStyle(RillButtonStyle(emphasis: .primary))
                             .disabled(!running || sending || busy)
@@ -88,6 +90,7 @@ struct LiveStreamsView: View {
             if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
             HStack(spacing: RillSpacing.controls) {
                 Label("Session timeline", systemImage: "clock").font(.headline)
+                PayloadZoom()
                 Spacer()
                 Text("\(records.count) records · \(retainedBytes) retained bytes").font(.caption)
                     .foregroundStyle(.secondary)
@@ -96,6 +99,10 @@ struct LiveStreamsView: View {
                     retainedBytes = 0
                 }.disabled(running || busy || records.isEmpty)
             }.rillControls(size: .compact)
+            if !running && !records.isEmpty {
+                Text(StreamObservation.disconnected.summary).font(.caption).foregroundStyle(
+                    .secondary)
+            }
             RillScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
                     if records.isEmpty {
@@ -109,7 +116,12 @@ struct LiveStreamsView: View {
                             Text(record.direction.rawValue + " · " + record.kind.rawValue).font(
                                 .caption
                             ).foregroundStyle(record.kind == .error ? .red : .secondary)
-                            Text(preview(record)).font(.system(.body, design: .monospaced))
+                            if let fact = record.observation {
+                                Text(fact.summary).font(.callout.weight(.medium)).textSelection(
+                                    .enabled)
+                            }
+                            Text(preview(record))
+                                .font(.system(size: payloadSize, design: .monospaced))
                                 .textSelection(.enabled)
                         }.frame(maxWidth: .infinity, alignment: .leading)
                         Divider()
@@ -161,7 +173,7 @@ struct LiveStreamsView: View {
     private func add(_ record: StreamRecord, id: UUID) {
         guard generation == id else { return }
         guard records.count < 1000, retainedBytes <= 8 * 1024 * 1024 - record.data.count else {
-            error = "Timeline limit reached; connection stopped."
+            error = "Timeline limit reached. Connection stopped. " + StreamObservation.gap.summary
             stop()
             return
         }
@@ -216,7 +228,8 @@ struct LiveStreamsView: View {
                             await MainActor.run {
                                 add(
                                     StreamRecord(
-                                        direction: .inbound, kind: .text, data: Data(text.utf8)),
+                                        direction: .inbound, kind: .text, data: Data(text.utf8),
+                                        observation: .serverEvent),
                                     id: id)
                             }
                         })

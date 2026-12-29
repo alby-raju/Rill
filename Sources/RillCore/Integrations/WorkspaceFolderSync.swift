@@ -180,6 +180,7 @@ public enum FolderSyncStatus: String, Sendable {
     case missing = "Linked file missing"
     public var canPublish: Bool { self == .publish || self == .local }
     public var canImport: Bool { self == .receive || self == .remote || self == .conflict }
+    public var invalidatesReview: Bool { self == .conflict || self == .missing }
 }
 
 /// A revisioned transfer plan shared by manual folder exchange and optional account sync.
@@ -191,8 +192,31 @@ public struct WorkspaceFolderSync: Sendable {
     public let incoming: WorkspaceImportPreview?
     public let keepsBoth: Bool
     public let allowsAutomaticTransfer: Bool
+    /// Background checks may see the same unresolved conflict every second.
+    /// Compare revisions without keeping the whole plan, drafts or response history.
+    public struct ReviewConflict: Equatable, Sendable {
+        fileprivate let local: WorkspaceRevision
+        fileprivate let remote: WorkspaceRevision
+    }
+    public var reviewConflict: ReviewConflict? {
+        status.invalidatesReview ? ReviewConflict(local: local, remote: remote) : nil
+    }
     private let projected: Workspace
     public var outboundCount: Int { outgoing.requests.count }
+    /// Counts from the reviewed selection. Never include titles, endpoints or values.
+    public var linkImpact: String {
+        guard let incoming else { return status.rawValue }
+        let incomingCounts =
+            "\(incoming.collections) collections, \(incoming.requests) requests and \(incoming.environments) environments"
+        let local =
+            "\(outgoing.collections.count) collections, \(outgoing.requests.count) requests and \(outgoing.environments.count) environments"
+        if keepsBoth {
+            return
+                "Keep local items (\(local)). Link a separate copy of \(incomingCounts) with new IDs. Existing requests remain separate."
+        }
+        return
+            "Back up and replace the linked selection (\(local)) with \(incomingCounts). Recheck request and environment links before running."
+    }
     private let local: WorkspaceRevision
     private let remote: WorkspaceRevision
     private let baseline: Workspace

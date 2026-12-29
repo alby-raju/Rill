@@ -1,6 +1,6 @@
 # <img src="web/icon.svg" width="36" alt=""> Rill
 
-**An API client for macOS.** Send a request, inspect the reply and save a check you can run again from the Mac app or Terminal. Try it with a local API before connecting to your own server.
+**An AI-first API workbench for macOS.** Ask Rill to help plan a test, investigate a response or draft a change. Review what will run, then save a check you can repeat from the Mac app or Terminal. [AI chat is an optional preview](#ask-rill).
 
 <!-- BEGIN published release -->
 
@@ -9,6 +9,8 @@
 **Rill 1.1.0 · Build 15**　Apple silicon · macOS 15 or later
 
 <!-- END published release -->
+
+This checkout documents **Rill 1.2.0 · Build 17**. See [what changed](docs/FEATURES.md#new-in-120) or open the [1.1.0 handbook](https://github.com/alby-raju/Rill/blob/v1.1.0/docs/README.md).
 
 [Install](#install-rill-on-mac) · [First request](#send-your-first-request) · [Visual tour](#build-and-organize-requests) · [Ask Rill](#ask-rill) · [Terminal](#use-terminal) · [Support](#feedback-and-support)
 
@@ -55,6 +57,8 @@ Choose **Try 201**, then **Send**. The server still returns `200`. Only your exp
 
 Choose **Use 200**, then **Send**. The check passes again.
 
+In 1.2.0, inspect [Run evidence](docs/WORKBENCH-TOOLS.md#read-the-run-evidence) for the recorded attempt. You can also [verify a new check against two examples](docs/WORKBENCH-TOOLS.md#verify-a-check-before-applying-it) before changing the request.
+
 </details>
 
 Keep the server running for another test or choose **Local Mocks → Stop**.
@@ -88,13 +92,21 @@ Keep the server running for another test or choose **Local Mocks → Stop**.
 
 ## Ask Rill
 
-Press **⇧⌘J** and ask *How do I create a workspace?* Rill can answer from the offline handbook. Choose **Read in Rill Help** to open the source.
+Press **⇧⌘J** with a request open. Choose **Explain request** to check its method, body type and checks. Use **Local tools** beside the message field to [look up recent results](docs/ASK-RILL.md#repeat-a-test-and-read-the-results) or search **Offline Help**. These controls work without a model.
 
-[![Ask Rill answers a workspace question with four steps, a link to the Help topic and a suggested action.](docs/images/agent-guide.png)](docs/images/agent-guide.png)
+**Try the chat preview in 1.2.0.** AI chat is off by default. Open **AI settings** beside **History** below the message box to [enable English conversation](docs/ASK-RILL.md#enable-the-chat-preview). Choose Apple Intelligence on a compatible Mac running macOS 26 or later, [OpenAI or Google Gemini](docs/ASK-RILL.md#connect-google-gemini-or-openai) with an API key, or [IBM Bob](docs/ASK-RILL.md#connect-ibm-bob). The preview stays on across windows until you quit, turn it off or change the provider configuration.
 
-To make a change, try *Create a workspace called Sandbox*. Review the name before choosing **Create and switch**. [Guide answers and simple creation requests](docs/ASK-RILL.md#create-a-workspace-and-a-collection) work without a model.
+Try “Create a local mock called Sample.” Review the name and apply the change, then ask “Can we set it to port 4000?” Check the project and port before applying. If Rill offers to open Local Mocks, “yes please” can bring up that review. The server starts only when you choose **Start** in Local Mocks.
 
-For model-assisted tasks, [check what your provider receives](docs/ASK-RILL.md#privacy-and-limits) and choose [Apple Intelligence](docs/ASK-RILL.md#use-apple-intelligence) or [IBM Bob](docs/ASK-RILL.md#connect-ibm-bob). Leave credentials out of chat.
+[![Chat history showing a saved sample conversation with distinct You and Rill messages.](docs/images/agent-transcript.png)](docs/images/agent-transcript.png)
+
+**Choose what to share.** For external providers, review the message and [included context](docs/ASK-RILL.md#privacy-and-limits). Choose **Keep local**, **Share once** or **Share for this chat**. The last option covers future messages in this conversation and window. Choose **Stop sharing** to restore the prompt before each message. A new chat resets permission. Including up to four recent turns is optional and separate from saving chat history.
+
+Reopen Ask Rill to **Resume chat** or **Resume review**. Models can still lose track of a follow-up. [Check the last turn’s diagnostics](docs/ASK-RILL.md#read-last-turn-diagnostics) and review each proposal. Sharing a message or typing “yes” never approves a workspace change or API run.
+
+To [try one request](docs/ASK-RILL.md#try-one-request), choose **Test with AI** on the request. For a file, choose **Attach JSON** and [select an operation](docs/ASK-RILL.md#use-your-own-api). Review the destination, credentials and count before **Approve & Run**. **Cancel** sends nothing.
+
+The separate [Draft from Description](docs/WORKBENCH-TOOLS.md#draft-from-a-description) tool can use Apple Intelligence or a configured loopback service. Keep secrets out of chat and descriptions.
 
 ## Use Terminal
 
@@ -113,6 +125,8 @@ Look for `sendsRequests` set to `false`. To make a real call on your Mac, [start
 [Local mock servers](docs/LOCAL-MOCKS.md) · [GraphQL and live protocols](docs/guide/protocols.md) · [Rill Web](docs/WEB.md) · [Account sync](docs/ACCOUNT-SYNC.md) · [Features and limits](docs/FEATURES.md) · [Roadmap](ROADMAP.md)
 
 ## Feedback and support
+
+**Help improve Ask Rill for [1.3.0](ROADMAP.md#priority-1--rill-130-conversation-continuity).** If a follow-up went wrong, [report it](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml) with your Rill version, provider and a short exchange using made-up names. Include what you expected and what Rill did. We also welcome [ideas for chat](https://github.com/alby-raju/Rill/discussions/categories/ideas).
 
 [Get help](SUPPORT.md) · [Ask a question](https://github.com/alby-raju/Rill/discussions/categories/q-a) · [Report a bug](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml) · [Request a feature](https://github.com/alby-raju/Rill/issues/new?template=feature_request.yml) · [Report a vulnerability privately](https://github.com/alby-raju/Rill/security/advisories/new)
 

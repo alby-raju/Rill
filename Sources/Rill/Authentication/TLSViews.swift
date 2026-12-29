@@ -34,6 +34,7 @@ struct TLSManagerView: View {
     @EnvironmentObject private var store: WorkbenchStore
     @SwiftUI.Environment(\.dismiss) private var dismiss
     @ViewState<UUID?> private var selection: UUID?
+    @FocusState private var nameFocus: UUID?
     @ViewState private var pendingDeletion: TLSProfile?
     @ViewState<[TLSIdentityChoice]> private var identities = []
     @ViewState<Bool> private var busy = false
@@ -113,6 +114,7 @@ struct TLSManagerView: View {
                             ? "exclamationmark.shield" : "lock.shield",
                         selected: selection == profile.id
                     ) { selection = profile.id }
+                    .renamable(profile.id, focus: $nameFocus)
                 }
             }
             Group {
@@ -176,6 +178,7 @@ struct TLSManagerView: View {
                     icon: "checkmark.shield"
                 ) {
                     TextField("Profile name", text: profile.name)
+                        .focused($nameFocus, equals: original.id)
                         .accessibilityLabel("Profile name")
                     RillSelect(
                         title: "Verification", value: original.mode.rawValue,

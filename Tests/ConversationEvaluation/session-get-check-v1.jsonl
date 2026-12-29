@@ -1,0 +1,10 @@
+{"id":"C001","style":"casual","messages":["I’ve picked the GET I want. Can you send it just once?"],"family":"run"}
+{"id":"C002","style":"fragmentary","messages":["selected GET / run 1 time"],"family":"run"}
+{"id":"C003","style":"formal","messages":["Would you submit the GET request shown in this tab exactly once?"],"family":"run"}
+{"id":"C004","style":"limited","messages":["I need one call. Run this GET for me please."],"family":"run"}
+{"id":"C005","style":"casual","messages":["Mind running this GET once so I can check the response?"],"family":"run"}
+{"id":"C006","style":"formal","messages":["Please perform a single execution of the GET request I have open."],"family":"run"}
+{"id":"C007","style":"limited","messages":["GET on my screen now, send it one time only"],"family":"run"}
+{"id":"C008","style":"fragmentary","messages":["one send pls — active GET"],"family":"run"}
+{"id":"C009","style":"casual","messages":["Can we try the GET in this tab? Just send it once."],"family":"run"}
+{"id":"C010","style":"limited","messages":["This GET I selected, please run only once now."],"family":"run"}

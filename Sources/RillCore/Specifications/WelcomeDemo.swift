@@ -132,7 +132,13 @@ package struct WelcomeDemo: Codable, Sendable {
         else { throw Failure.stopped }
         var transport = AdHocHTTPTransport()
         transport.directLoopback = true
-        return try await RequestEngine.execute(
-            draft, environment: nil, budget: budget, followRedirects: false, transport: transport)
+        let trace = AttemptTrace()
+        var exchange = try await AttemptTrace.$current.withValue(trace) {
+            try await RequestEngine.execute(
+                draft, environment: nil, budget: budget, followRedirects: false,
+                transport: transport)
+        }
+        exchange.evidence = trace.standalone(exchange, request: draft)
+        return exchange
     }
 }

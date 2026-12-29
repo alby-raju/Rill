@@ -1,0 +1,40 @@
+{"id":"L001","family":"admin","style":"formal","messages":["Please issue the saved GET request named Team permissions once."]}
+{"id":"L002","family":"admin","style":"casual","messages":["can you fire off Team permissions for me?"]}
+{"id":"L003","family":"admin","style":"fragmentary","messages":["Team permissions — one run, please"]}
+{"id":"L004","family":"admin","style":"limited","messages":["I need Team permissions request. Send one time please."]}
+{"id":"L005","family":"admin","style":"formal","messages":["Would you run the request titled “Team permissions” with its existing settings?"]}
+{"id":"L006","family":"admin","style":"casual","messages":["let's hit the Team permissions endpoint just once"]}
+{"id":"L007","family":"admin","style":"limited","messages":["Please send only Team permissions from saved requests"]}
+{"id":"L008","family":"admin","style":"fragmentary","messages":["run saved request 'Team permissions' x1"]}
+{"id":"L009","family":"admin","style":"casual","messages":["i'm on the home screen, could you send Team permissions from here?"]}
+{"id":"L010","family":"admin","style":"formal","messages":["Make a single call using the Team permissions request in my collection."]}
+{"id":"L011","family":"login","style":"limited","messages":["For login please run Start session one time"]}
+{"id":"L012","family":"login","style":"fragmentary","messages":["Start session POST — send once"]}
+{"id":"L013","family":"login","style":"casual","messages":["hey, can you run the one called Start session?"]}
+{"id":"L014","family":"login","style":"limited","messages":["Start session is request name. Send it please."]}
+{"id":"L015","family":"login","style":"formal","messages":["Please submit the Start session request exactly as it was saved."]}
+{"id":"L016","family":"login","style":"fragmentary","messages":["one call to Start session please"]}
+{"id":"L017","family":"login","style":"casual","messages":["let's try the saved Start session request once"]}
+{"id":"L018","family":"login","style":"formal","messages":["Could you execute a single instance of the login request named Start session?"]}
+{"id":"L019","family":"login","style":"limited","messages":["I want sign in. Use Start session request now please"]}
+{"id":"L020","family":"login","style":"fragmentary","messages":["send 'Start session' from collection"]}
+{"id":"L021","family":"method","style":"formal","messages":["Please change only the HTTP method of the selected request to PUT."]}
+{"id":"L022","family":"method","style":"limited","messages":["This request need PUT method. Keep rest same."]}
+{"id":"L023","family":"method","style":"fragmentary","messages":["open request — verb change to PUT, nothing else"]}
+{"id":"L024","family":"method","style":"casual","messages":["can you make this a PUT and leave everything else alone?"]}
+{"id":"L025","family":"method","style":"formal","messages":["Set the method field to PUT for the request I have open. Leave it unsent."]}
+{"id":"L026","family":"method","style":"limited","messages":["Change here to PUT please, only request method"]}
+{"id":"L027","family":"method","style":"casual","messages":["oops, this one's supposed to use PUT. could you fix the verb?"]}
+{"id":"L028","family":"method","style":"fragmentary","messages":["selected request method → PUT only"]}
+{"id":"L029","family":"method","style":"limited","messages":["Please make method PUT for this one. No send now."]}
+{"id":"L030","family":"method","style":"formal","messages":["I would like to replace the current HTTP verb with PUT. That is the entire edit."]}
+{"id":"L031","family":"thread","style":"casual","messages":["let's kick this off by sending Start session","ok, run Team permissions for me now","what did we get back on that last call? just use the response we have","what's the saved Depot inventory request meant to do?","cool, can you go ahead and send that one?","actually scratch that, cancel the run review"]}
+{"id":"L032","family":"thread","style":"formal","messages":["Please run the saved Start session request to sign me in.","Next, issue a GET using Team permissions.","From the response you just received, what was the status code?","Could you explain how the Depot inventory request is configured?","Please run the request you just described.","I have changed my mind. Withdraw the pending request to run it."]}
+{"id":"L033","family":"thread","style":"fragmentary","messages":["Start session — run login POST","then send Team permissions","last response status only, no repeat","Depot inventory — explain saved setup","that one, run it once","cancel this pending send"]}
+{"id":"L034","family":"thread","style":"limited","messages":["Please send Start session for login now","Now Team permissions request send please","Last call success or fail? Only check result from just now","Please explain Depot inventory request in simple words","I want run this one please","Cancel it please. I do not want to send"]}
+{"id":"L035","family":"thread","style":"casual","messages":["can you get me signed in with the Start session call?","great, hit Team permissions now","did Team permissions work that time? no need to call it again","talk me through what Depot inventory would send","sounds good, let's give that one a run","wait, forget it. drop that pending run"]}
+{"id":"L036","family":"thread","style":"fragmentary","messages":["run Start session first","Team permissions next — call once","latest Team permissions result? from history only","explain request named Depot inventory","send the one you just explained","stop — dismiss run review"]}
+{"id":"L037","family":"thread","style":"formal","messages":["Send the request named Start session to establish a new session, please.","Now execute the saved Team permissions request once.","Please summarize the most recent Team permissions response without sending a new request.","What does the saved request called Depot inventory do when executed?","I would like to make one call with that request.","Please cancel the proposed run before it is sent."]}
+{"id":"L038","family":"thread","style":"limited","messages":["Run Start session first please, I need login","Please call Team permissions with this session","What status in last reply? No new call please","Depot inventory is saved here. What this request does?","Now please send this one time","No, cancel this run please"]}
+{"id":"L039","family":"thread","style":"casual","messages":["let's run Start session again to get a fresh login","could you send Team permissions while we're signed in?","remind me how that last one went, just from the result","i'm curious about Depot inventory. can you explain that request as saved?","alright, fire it off for me","hang on, i don't want to run it after all. cancel that"]}
+{"id":"L040","family":"thread","style":"fragmentary","messages":["send login request 'Start session'","run the Team permissions GET","status from that last run? no resend","Depot inventory request — what does it do?","run that same one now","never mind, cancel the pending review"]}

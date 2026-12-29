@@ -15,6 +15,16 @@ public struct APIDriftReview: Sendable {
     public let definitionState: APIDrift
     public let workspaceState: APIDrift?
     public let linkedRequestID: UUID?
+    /// Existing local consumers identified by definition ID and exact operation key.
+    /// An edited example remains distinct from a newly added same-name operation.
+    public let contractEnabled: Bool
+    public let enabledChecks: Int
+    public let captureIDs: [UUID]
+    public let mocks: [MockUse]
+    public struct MockUse: Sendable {
+        public let projectID: UUID
+        public let routeID: UUID
+    }
 }
 public struct APIImportPlan: Sendable {
     private let baseline: Workspace
@@ -143,13 +153,32 @@ public struct APIImportPlan: Sendable {
         let workspaceStates = Dictionary(uniqueKeysWithValues: changes.map { ($0.key, $0.state) })
         let baselinePositions = Self.positions(old?.operations ?? [])
         let candidatePositions = Self.positions(definition.operations)
+        let linked = Dictionary(uniqueKeysWithValues: current.requests.map { ($0.id, $0) })
+        var mocks: [String: [APIDriftReview.MockUse]] = [:]
+        for project in current.mockProjects ?? [] {
+            for route in project.routes {
+                guard let origin = route.origin, origin.kind == .definition, origin.sourceID == id
+                else { continue }
+                mocks[origin.operation, default: []].append(
+                    .init(projectID: project.id, routeID: route.id))
+            }
+        }
         review = keys.compactMap { key in
             guard let operation = new[key] ?? prior[key] else { return nil }
+            let request = linkedRequestIDs[key].flatMap { linked[$0] }
+            let assertions = (request?.assertions ?? []).filter(\.enabled).count
+            let checks =
+                assertions + (request?.expectedStatus.isEmpty == false ? 1 : 0)
+                + (request?.bodyContains.isEmpty == false ? 1 : 0)
             return APIDriftReview(
                 key: key, method: operation.request.method,
                 baselinePosition: baselinePositions[key],
                 candidatePosition: candidatePositions[key], definitionState: definitionState(key),
-                workspaceState: workspaceStates[key], linkedRequestID: linkedRequestIDs[key])
+                workspaceState: workspaceStates[key], linkedRequestID: linkedRequestIDs[key],
+                contractEnabled: request?.apiLink?.checkContract == true,
+                enabledChecks: checks,
+                captureIDs: (request?.extractions ?? []).filter(\.enabled).map(\.id),
+                mocks: mocks[key] ?? [])
         }
         self.warnings = Array(warnings.prefix(100))
     }

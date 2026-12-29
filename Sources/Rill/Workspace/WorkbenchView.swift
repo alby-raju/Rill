@@ -1,14 +1,9 @@
 import AppKit
 import RillCore
+import RillProviders
 import SwiftUI
 
 private let accent = RillPalette.accent
-
-// Legacy workspaces may reuse a UUID across requests and collections. Give List
-// a distinct tag for each kind so secondary clicks always address the right row.
-private enum SidebarItem: Hashable {
-    case collection(UUID), request(UUID)
-}
 
 struct WorkbenchView: View {
     @EnvironmentObject private var store: WorkbenchStore
@@ -22,7 +17,6 @@ struct WorkbenchView: View {
     @ViewState private var selector: WorkbenchSelector?
     @FocusState private var layoutFocused: Bool
     @ViewState private var restoringPointerFocus = false
-    @FocusState private var searching: Bool
     @ViewState private var tabStripWidth: CGFloat?
 
     private func binding(for request: RequestDraft) -> Binding<RequestDraft> {
@@ -38,7 +32,7 @@ struct WorkbenchView: View {
             if newValue != store.selectedRequestRows { store.selectedRequestRows = newValue }
         }
     }
-    @ViewState private var renamingRequestID: UUID?
+    @ViewState private var renaming: WorkspaceRowItem?
     @ViewState<WorkspaceTool?> private var pendingTool: WorkspaceTool?
     @AppStorage("collapsedCollectionIDs") private var collapsedCollectionIDs = ""
     @ViewState private var collapsedSearchCollections: Set<UUID> = []
@@ -99,8 +93,16 @@ struct WorkbenchView: View {
         .sheet(isPresented: $store.showCommandImport) {
             CommandImportView().environmentObject(store)
         }
-        .sheet(isPresented: $store.showHelp, onDismiss: { store.helpTopic = nil }) {
-            OfflineHelpView(initialTopic: store.helpTopic) { store.openAgentChat(prompt: $0) }
+        .sheet(
+            isPresented: $store.showHelp,
+            onDismiss: {
+                store.helpTopic = nil
+                store.helpQuery = ""
+            }
+        ) {
+            OfflineHelpView(initialTopic: store.helpTopic, initialQuery: store.helpQuery) {
+                store.openAgentChat(prompt: $0)
+            }
         }
         .sheet(isPresented: $store.showWorkspaceTools) {
             WorkspaceToolsView().environmentObject(store)
@@ -187,24 +189,9 @@ struct WorkbenchView: View {
                 }
             }
             .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 10)
-            HStack(spacing: RillSpacing.controls) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Find a request", text: $store.search).textFieldStyle(.plain)
-                    .disabled(store.workspace.requests.isEmpty && store.search.isEmpty)
-                    .focused($searching)
-                if !store.search.isEmpty {
-                    Button {
-                        store.search = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                    }
-                    .buttonStyle(RillInlineButtonStyle()).accessibilityLabel("Clear search")
-                }
-            }
-            .font(.callout).padding(.horizontal, RillControlSize.standard.inset)
-            .frame(minHeight: RillControlSize.standard.height)
-            .modifier(RillFieldSurface(focused: searching, radius: 17))
-            .padding(.horizontal, 14)
+            RillSearchField("Find a request", text: $store.search)
+                .disabled(store.workspace.requests.isEmpty && store.search.isEmpty)
+                .padding(.horizontal, 14)
             HStack {
                 Text("COLLECTIONS").font(.system(size: 10, weight: .semibold)).foregroundStyle(
                     .secondary)
@@ -234,8 +221,11 @@ struct WorkbenchView: View {
             List(selection: sidebarSelection) {
                 ForEach(store.workspace.collections) { collection in
                     let expanded = collectionExpansion(collection.id)
-                    SidebarCollectionRow(collection: collection, expanded: expanded)
-                        .tag(SidebarItem.collection(collection.id))
+                    let item = WorkspaceRowItem.collection(collection.id)
+                    SidebarCollectionRow(
+                        collection: collection, expanded: expanded, editing: renaming == item,
+                        rename: { beginRename(item) }, finish: { finishRename(item, name: $0) }
+                    ).tag(item)
                     if expanded.wrappedValue {
                         ForEach(filtered(collection.id)) { request in
                             requestRow(request, drag: drag)
@@ -248,7 +238,7 @@ struct WorkbenchView: View {
                     ForEach(filtered(nil)) { request in requestRow(request, drag: drag) }
                 }
             }.listStyle(.sidebar).scrollContentBackground(.hidden)
-                .contextMenu(forSelectionType: SidebarItem.self) { items in
+                .contextMenu(forSelectionType: WorkspaceRowItem.self) { items in
                     if items.count == 1, case .collection(let id) = items.first,
                         let collection = store.workspace.collections.first(where: { $0.id == id })
                     {
@@ -262,25 +252,32 @@ struct WorkbenchView: View {
                     }
                 } primaryAction: { items in
                     // Native List double-click keeps single-click selection and drag intact.
-                    if items.count == 1, case .request(let id) = items.first {
-                        beginRequestRename(id)
-                    }
+                    if items.count == 1, let item = items.first { beginRename(item) }
                 }
                 .onKeyPress(.return) {
-                    guard renamingRequestID == nil, selectedRows.count == 1,
-                        let id = selectedRows.first, store.canEdit
+                    let items = sidebarSelection.wrappedValue
+                    guard renaming == nil, items.count == 1, let item = items.first, store.canEdit
                     else { return .ignored }
-                    beginRequestRename(id)
+                    beginRename(item)
                     return .handled
                 }
                 .onDeleteCommand {
-                    guard renamingRequestID == nil else { return }
-                    store.deleteRequests(visibleRequestIDs.filter(selectedRows.contains))
+                    guard renaming == nil else { return }
+                    if let collection = selectedCollection {
+                        store.deleteCollection(collection)
+                    } else {
+                        store.deleteRequests(visibleRequestIDs.filter(selectedRows.contains))
+                    }
                 }
                 .onKeyPress(keys: ["d"], phases: .down) { key in
-                    guard key.modifiers == .command, renamingRequestID == nil, !selectedIDs.isEmpty
+                    guard key.modifiers == .command, renaming == nil, store.canEdit
                     else { return .ignored }
-                    store.duplicateRequests(selectedIDs)
+                    if let collection = selectedCollection {
+                        store.duplicateCollection(collection)
+                    } else {
+                        guard !selectedIDs.isEmpty else { return .ignored }
+                        store.duplicateRequests(selectedIDs)
+                    }
                     return .handled
                 }
                 .onExitCommand { clearBulkSelection() }
@@ -367,22 +364,26 @@ struct WorkbenchView: View {
         }
     }
 
-    private var sidebarSelection: Binding<Set<SidebarItem>> {
+    private var selectedCollection: RequestCollection? {
+        guard store.selected == nil else { return nil }
+        return store.editor.collectionTab(store.selection, in: store.workspace)
+    }
+
+    private var sidebarSelection: Binding<Set<WorkspaceRowItem>> {
         Binding(
             get: {
-                if store.selected == nil,
-                    let group = store.editor.collectionTab(store.selection, in: store.workspace)
-                {
-                    return [.collection(group.id)]
+                if let group = selectedCollection {
+                    let item = WorkspaceRowItem.collection(group.id)
+                    return renaming == item ? [] : [item]
                 }
                 // The name owns keyboard focus during a rename. Keep the logical
                 // selection so it can return without opening or switching tabs.
                 var visible = selectedRows.intersection(visibleRequestIDs)
-                if let renamingRequestID { visible.remove(renamingRequestID) }
-                return Set(visible.map(SidebarItem.request))
+                if case .request(let id) = renaming { visible.remove(id) }
+                return Set(visible.map(WorkspaceRowItem.request))
             },
             set: { items in
-                if renamingRequestID != nil && items.isEmpty { return }
+                if renaming != nil && items.isEmpty { return }
                 if items.count == 1, case .collection(let id) = items.first {
                     store.openCollectionTab(id)
                     return
@@ -399,33 +400,33 @@ struct WorkbenchView: View {
     }
 
     private func selectAllVisibleRequests() {
-        sidebarSelection.wrappedValue = Set(visibleRequestIDs.map(SidebarItem.request))
+        sidebarSelection.wrappedValue = Set(visibleRequestIDs.map(WorkspaceRowItem.request))
     }
 
     private func clearBulkSelection() {
         selectedRows = Set(store.selected.map { [$0.id] } ?? [])
     }
 
-    private func beginRequestRename(_ id: UUID) {
-        guard store.canEdit, visibleRequestIDs.contains(id) else { return }
-        renamingRequestID = id
+    private func beginRename(_ item: WorkspaceRowItem) {
+        guard store.canEdit else { return }
+        switch item {
+        case .request(let id): guard visibleRequestIDs.contains(id) else { return }
+        case .collection(let id):
+            guard store.workspace.collections.contains(where: { $0.id == id }) else { return }
+        }
+        renaming = item
     }
 
-    private func finishRequestRename(_ id: UUID, name: String?) {
-        guard renamingRequestID == id else { return }
-        renamingRequestID = nil
-        guard store.canEdit, let value = name?.trimmingCharacters(in: .whitespacesAndNewlines),
-            !value.isEmpty,
-            let index = store.workspace.requests.firstIndex(where: { $0.id == id }),
-            store.workspace.requests[index].name != value
-        else { return }
-        store.workspace.requests[index].name = value
+    private func finishRename(_ item: WorkspaceRowItem, name: String?) {
+        guard renaming == item else { return }
+        renaming = nil
+        item.rename(to: name, in: store)
     }
 
     @ViewBuilder private func requestActions(_ ids: [UUID]) -> some View {
         if !ids.isEmpty {
             if ids.count == 1, let id = ids.first {
-                Button("Rename request", systemImage: "pencil") { beginRequestRename(id) }
+                Button("Rename request", systemImage: "pencil") { beginRename(.request(id)) }
                     .disabled(!store.canEdit)
                 Button("Test in Ask Rill", systemImage: "sparkles") { store.testInChat(id) }
                 Divider()
@@ -464,17 +465,19 @@ struct WorkbenchView: View {
     @ViewBuilder private func requestRow(_ request: RequestDraft, drag: SidebarRequestDrag)
         -> some View
     {
-        let editing = renamingRequestID == request.id
+        let item = WorkspaceRowItem.request(request.id)
+        let editing = renaming == item
         let selected = !editing && selectedRows.contains(request.id)
         let row = HStack(spacing: 10) {
             Text(request.method.rawValue).font(.system(size: 9, weight: .bold, design: .monospaced))
                 .foregroundStyle(methodColor(request.method)).lineLimit(1)
+                .minimumScaleFactor(0.9).truncationMode(.middle)
                 .frame(width: 42, alignment: .leading).help(request.method.rawValue)
             if editing {
-                SidebarRequestName(name: request.name) { newName in
-                    finishRequestRename(request.id, name: newName)
+                WorkspaceRowName(item: item, name: request.name) { newName in
+                    finishRename(item, name: newName)
                 }
-                .onDisappear { finishRequestRename(request.id, name: nil) }
+                .onDisappear { finishRename(item, name: nil) }
                 .rillControlProbe("request.renaming")
                 Image(systemName: "return")
                     .font(.system(size: 10, weight: .medium))
@@ -498,7 +501,7 @@ struct WorkbenchView: View {
             .accessibilityElement(children: editing ? .contain : .combine)
             .accessibilityActions {
                 if !editing {
-                    Button("Rename request") { beginRequestRename(request.id) }
+                    Button("Rename request") { beginRename(item) }
                 }
             }
             .help(
@@ -506,7 +509,7 @@ struct WorkbenchView: View {
                     ? "Return to save · Escape to cancel"
                     : request.name + " · Double-click to rename"
             )
-            .tag(SidebarItem.request(request.id))
+            .tag(item)
             .modifier(SidebarSelection(selected: selected, editing: editing))
             .dropDestination(for: String.self) { values, point in
                 store.handleRequestDrop(
@@ -615,7 +618,7 @@ struct WorkbenchView: View {
             Button {
                 store.testInChat(request.id)
             } label: {
-                Image(systemName: "flask").foregroundStyle(RillPalette.accent)
+                Image(systemName: "flask.fill").foregroundStyle(RillPalette.accent)
             }
             .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
             .help("Test with AI").accessibilityLabel("Test with AI")
@@ -765,7 +768,7 @@ struct WorkbenchView: View {
                 .accessibilityLabel("Open workspace tab")
             }
             Spacer()
-            AskRillButton { store.openAgentChat() }
+            AskRillButton(chatVisible: store.agentChatVisible) { store.openAgentHome() }
             Divider().frame(height: 20)
             EnvironmentSwitcher { selector = selector == .environment ? nil : .environment }
                 .environment(\.rillExpanded, selector == .environment)
@@ -798,87 +801,17 @@ struct WorkbenchView: View {
     }
 }
 
-/// A plain SwiftUI field still paints a rectangle while editing in a sidebar.
-/// Let AppKit edit the label in place, keeping the draft local until focus leaves
-/// so searching cannot filter out the row while its name is being typed.
-private struct SidebarRequestName: NSViewRepresentable {
-    let name: String
-    var finish: (String?) -> Void
-
-    func makeCoordinator() -> Coordinator { Coordinator(finish) }
-
-    func makeNSView(context: Context) -> NSTextField {
-        let field = NameField(string: name)
-        field.delegate = context.coordinator
-        field.font = .systemFont(ofSize: 12)
-        field.isBezeled = false
-        field.isBordered = false
-        field.backgroundColor = .clear
-        field.drawsBackground = false
-        field.focusRingType = .none
-        field.usesSingleLineMode = true
-        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        field.setAccessibilityLabel("Request name")
-        field.setAccessibilityHelp("Press Return to rename or Escape to cancel")
-        return field
-    }
-
-    private final class NameField: NSTextField {
-        // A List can reattach the same field while animating the row out.
-        private var needsInitialFocus = true
-
-        override func viewDidMoveToWindow() {
-            super.viewDidMoveToWindow()
-            guard window != nil else { return }
-            // Wait for the contextual menu or double-click to finish tracking.
-            RunLoop.main.perform(inModes: [.default]) { [weak self] in
-                MainActor.assumeIsolated {
-                    guard let self, self.window != nil, self.needsInitialFocus else { return }
-                    self.needsInitialFocus = false
-                    self.selectText(nil)
-                    self.currentEditor()?.drawsBackground = false
-                }
-            }
-        }
-    }
-
-    func updateNSView(_ field: NSTextField, context: Context) {
-        context.coordinator.finish = finish
-    }
-
-    @MainActor final class Coordinator: NSObject, NSTextFieldDelegate {
-        var finish: (String?) -> Void
-        init(_ finish: @escaping (String?) -> Void) { self.finish = finish }
-
-        func controlTextDidEndEditing(_ notification: Notification) {
-            finish((notification.object as? NSTextField)?.stringValue)
-        }
-
-        func control(
-            _ control: NSControl, textView: NSTextView, doCommandBy selector: Selector
-        ) -> Bool {
-            guard !textView.hasMarkedText() else { return false }
-            let cancel = selector == #selector(NSResponder.cancelOperation(_:))
-            guard cancel || selector == #selector(NSResponder.insertNewline(_:)) else {
-                return false
-            }
-            let value = cancel ? nil : textView.string
-            control.abortEditing()
-            finish(value)
-            return true
-        }
-    }
-}
-
 private struct SidebarCollectionRow: View {
     @EnvironmentObject private var store: WorkbenchStore
     let collection: RequestCollection
     @Binding var expanded: Bool
+    let editing: Bool
+    let rename: () -> Void
+    let finish: (String?) -> Void
     @ViewState private var targeted = false
 
     private var selected: Bool {
-        store.selected == nil
+        !editing && store.selected == nil
             && store.editor.collectionTab(store.selection, in: store.workspace)?.id == collection.id
     }
 
@@ -896,15 +829,34 @@ private struct SidebarCollectionRow: View {
             .accessibilityValue(expanded ? "Expanded" : "Collapsed")
             HStack(spacing: 8) {
                 WorkspaceIconView(icon: collection.icon)
-                Text(collection.name).lineLimit(1).truncationMode(.middle)
-                    .foregroundStyle(selected ? Color(nsColor: .labelColor) : .primary)
-                Spacer(minLength: 0)
+                if editing {
+                    WorkspaceRowName(
+                        item: .collection(collection.id), name: collection.name, finish: finish
+                    )
+                    .onDisappear { finish(nil) }
+                    .rillControlProbe("collection.renaming")
+                    Image(systemName: "return")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(.secondary).accessibilityHidden(true)
+                        .allowsHitTesting(false)
+                } else {
+                    Text(collection.name).lineLimit(1).truncationMode(.middle)
+                        .foregroundStyle(selected ? Color(nsColor: .labelColor) : .primary)
+                    Spacer(minLength: 0)
+                }
             }
             .font(.headline)
             .frame(minHeight: RillControlSize.standard.height)
             .contentShape(Rectangle())
-            .draggable("rill.collection." + collection.id.uuidString)
-            .help(collection.name + " · Drag onto another collection to reorder")
+            .accessibilityElement(children: editing ? .contain : .combine)
+            .accessibilityActions {
+                if !editing { Button("Rename collection", action: rename) }
+            }
+            .help(
+                editing
+                    ? "Return to save · Escape to cancel"
+                    : collection.name + " · Double-click to rename · Drag to reorder"
+            )
             RillMenu {
                 CollectionSettingsMenu(store: store, collection: collection)
             } label: {
@@ -923,7 +875,10 @@ private struct SidebarCollectionRow: View {
             #endif
         }
         .contentShape(Rectangle())
-        .modifier(SidebarSelection(selected: selected, targeted: targeted))
+        // Install the drag source at the same level as the native row. A drag
+        // gesture nested on the title can swallow the List's selection click.
+        .draggable("rill.collection." + collection.id.uuidString)
+        .modifier(SidebarSelection(selected: selected, editing: editing, targeted: targeted))
         .dropDestination(for: String.self) { values, _ in
             guard store.handleCollectionDrop(values, on: collection.id) else { return false }
             if !expanded, values.first?.hasPrefix("rill.collection.") != true { expanded = true }
@@ -1058,7 +1013,11 @@ struct RequestEditor: View {
                         }
                         urlFocused = true
                     } label: {
-                        Image(systemName: prompting ? "xmark.circle.fill" : "wand.and.stars")
+                        if prompting {
+                            Image(systemName: "xmark.circle.fill")
+                        } else {
+                            Image(systemName: "wand.and.stars").foregroundStyle(RillPalette.info)
+                        }
                     }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
                         .accessibilityLabel(
                             prompting ? "Cancel description" : "Describe this request"
@@ -1072,6 +1031,11 @@ struct RequestEditor: View {
                 }
                 .padding(5)
                 .modifier(RillFieldSurface(focused: urlFocused, radius: 22))
+                .overlay {
+                    RequestActivity(
+                        running: store.running, responseID: store.response?.id, focused: urlFocused,
+                        visible: !store.agentChatVisible)
+                }
                 if prompting {
                     Button("Review…") { submitAddress() }
                         .buttonStyle(RillButtonStyle(emphasis: .primary, size: .send))
@@ -1099,22 +1063,28 @@ struct RequestEditor: View {
                     } label: {
                         Label("Cancel", systemImage: "stop.fill")
                     }.buttonStyle(RillButtonStyle(size: .send))
+                        .rillControlProbe("request.cancel")
                 } else {
                     Button {
                         store.send()
                     } label: {
                         Label("Send", systemImage: "arrow.up.right")
-                    }.buttonStyle(RillButtonStyle(emphasis: .primary, size: .send))
-                        .rillControlProbe("request.send")
-                        .keyboardShortcut(
-                            store.agentChatVisible
-                                ? nil : KeyboardShortcut(.return, modifiers: .command)
-                        ).disabled(
-                            request.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                || !store.canEdit
-                        ).help(
-                            request.url.isEmpty
-                                ? "Enter a URL to send this request" : "Send request (⌘↵)")
+                    }
+                    .buttonStyle(
+                        RillButtonStyle(
+                            emphasis: .primary, size: .send,
+                            primaryFill: methodColor(request.method))
+                    )
+                    .rillControlProbe("request.send")
+                    .keyboardShortcut(
+                        store.agentChatVisible
+                            ? nil : KeyboardShortcut(.return, modifiers: .command)
+                    ).disabled(
+                        request.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || !store.canEdit
+                    ).help(
+                        request.url.isEmpty
+                            ? "Enter a URL to send this request" : "Send request (⌘↵)")
                 }
             }.padding(.horizontal, RillSpacing.section).padding(.vertical, 12)
                 .background(RillPalette.request)
@@ -1130,7 +1100,8 @@ struct RequestEditor: View {
                         vertical: horizontal,
                         size: geometry.size,
                         leading: paneStyle(
-                            boundedPane { composition }.background(RillPalette.request)),
+                            boundedPane { composition }.background(RillPalette.request)
+                        ).environment(\.rillRequestAccent, methodColor(request.method)),
                         trailing: paneStyle(
                             boundedPane {
                                 // Reset response navigation for each exchange without rebuilding the split view.
@@ -1139,6 +1110,10 @@ struct RequestEditor: View {
                                     workbench: true
                                 )
                                 .id(store.response?.id)
+                                .overlay(alignment: .top) {
+                                    ResponseArrival(id: store.running ? nil : store.response?.id)
+                                        .frame(height: 34)
+                                }
                             }.background(RillPalette.response))
                     ).id(horizontal)
                 }
@@ -1246,6 +1221,7 @@ struct FieldSuggestions: View {
 
 struct FieldEditor: View {
     @EnvironmentObject private var store: WorkbenchStore
+    @SwiftUI.Environment(\.rillControlAccent) private var controlAccent
     @Binding var fields: [Field]
     var noun: String
     var highlight: UUID?
@@ -1442,7 +1418,7 @@ struct FieldEditor: View {
                         .background {
                             if field.id == highlight {
                                 RoundedRectangle(cornerRadius: 9).fill(
-                                    RillPalette.accent.opacity(0.14)
+                                    controlAccent.opacity(0.14)
                                 ).padding(-3)
                             }
                         }.id(field.id)

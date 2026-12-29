@@ -2,6 +2,7 @@ import RillCore
 import SwiftUI
 
 struct ForeignScriptReviewView: View {
+    @PayloadTextSize private var payloadSize
     @EnvironmentObject private var store: WorkbenchStore
     @SwiftUI.Environment(\.dismiss) private var dismiss
     var body: some View {
@@ -12,6 +13,7 @@ struct ForeignScriptReviewView: View {
                     subtitle: "Scripts are disabled. Rill keeps their source for review only.",
                     icon: "doc.text")
                 Spacer()
+                PayloadZoom()
                 Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
             }
             RillNotice(
@@ -24,9 +26,10 @@ struct ForeignScriptReviewView: View {
                         Array((store.selected?.foreignScripts ?? []).enumerated()), id: \.offset
                     ) { _, script in
                         Text(script.origin + " · " + script.stage).font(.headline)
-                        Text(script.source).font(.system(.body, design: .monospaced)).textSelection(
-                            .enabled
-                        ).padding(RillSpacing.section)
+                        Text(script.source).font(.system(size: payloadSize, design: .monospaced))
+                            .textSelection(
+                                .enabled
+                            ).padding(RillSpacing.section)
                             .frame(maxWidth: .infinity, alignment: .leading).rillToolPanel()
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)

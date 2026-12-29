@@ -49,6 +49,15 @@
             let sample = "Customer ID\nEmail address"
             match.insertText(sample, replacementRange: NSRange(location: 0, length: 0))
             try await Task.sleep(for: .milliseconds(100))
+            let size = match.font?.pointSize
+            try await click("payload.zoom.in", in: editor)
+            guard let size, let larger = match.font?.pointSize, larger > size,
+                multilineEditor(root) === match, match.string == sample
+            else { throw fail("zoom in multiline match editor") }
+            try await click("payload.zoom.reset", in: editor)
+            guard match.font?.pointSize == size, match.string == sample else {
+                throw fail("reset multiline match zoom")
+            }
             try await click("checks.close", in: editor)
             guard window.attachedSheet == nil, var request = store.selected,
                 request.bodyContains == sample

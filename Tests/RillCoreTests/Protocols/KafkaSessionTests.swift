@@ -31,6 +31,17 @@ import XCTest
             try await Task.sleep(for: .milliseconds(20))
         }
         let received = await records.snapshot()
+        let observations = received.compactMap(\.observation)
+        for acknowledged in [false, true] {
+            XCTAssertTrue(
+                observations.contains { fact in
+                    guard case .kafkaMessage(let partition, let offset, let confirmed) = fact else {
+                        return false
+                    }
+                    return confirmed == acknowledged && partition >= 0 && offset >= 0
+                })
+        }
+        XCTAssertTrue(observations.allSatisfy { !$0.summary.contains("synthetic-kafka") })
         XCTAssertTrue(
             received.contains {
                 $0.direction == .outbound && $0.text.contains("Publish acknowledged")

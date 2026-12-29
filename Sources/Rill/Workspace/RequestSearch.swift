@@ -10,13 +10,15 @@ struct RequestSearch: View {
         let results = store.searchResults(query)
         VStack(alignment: .leading, spacing: RillSpacing.section) {
             HStack(spacing: RillSpacing.controls) {
-                TextField("Find requests, collections, environments or history", text: $query)
-                    .focused($focused)
-                    .onSubmit {
-                        if !query.isEmpty, results.count == 1, let match = results.first {
-                            open(match)
-                        }
+                RillSearchField(
+                    "Find requests, collections, environments or history", text: $query,
+                    focus: $focused
+                )
+                .onSubmit {
+                    if !query.isEmpty, results.count == 1, let match = results.first {
+                        open(match)
                     }
+                }
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             Divider()

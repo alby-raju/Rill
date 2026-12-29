@@ -14,6 +14,16 @@ with patch.object(sys, "path", [str(ROOT / "scripts"), *sys.path]):
 
 
 class RefreshTests(unittest.TestCase):
+    def test_inference_modules_select_chat_settings_and_drafting_only(self):
+        for module in ("RillIntelligence", "RillProviders"):
+            with self.subTest(module=module):
+                names = refresh.screenshots([f"Sources/{module}/Adapter.swift"])
+                self.assertEqual(
+                    names, refresh.CHAT | {"ai-agents.png", "ai-bob.png", "request-suggestion.png"}
+                )
+                self.assertLessEqual(names, set(refresh.docs_capture.NATIVE))
+                self.assertFalse(names & set(refresh.docs_capture.WEB))
+
     def test_narrow_and_shared_changes(self):
         self.assertFalse(
             refresh.screenshots(["Sources/RillCLI/DiscoveryCommands.swift", "docs/WEB.md"])

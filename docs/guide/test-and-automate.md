@@ -16,7 +16,7 @@ The runner sends saved requests in sequence and reports checks. A run can reach 
 4. Use Environment matrix to compare environments or Load test to repeat requests against an authorized server.
 
 > [!NOTE]
-> All requests can include unrelated targets. In chat, Run all collections excludes Unfiled. An unchecked load sample needs HTTP 2xx to pass.
+> All requests can include Unfiled. The local review for a saved collection includes all its members, even hidden rows. An unchecked load sample needs HTTP 2xx to pass.
 
 <details>
 <summary>Screenshot · Check the Collection menu before starting</summary>
@@ -25,7 +25,7 @@ The runner sends saved requests in sequence and reports checks. A run can reach 
 
 </details>
 
-**Try in Ask Rill**　“List my collections”
+**Example for the chat preview**　“List my collections”
 
 **Related**　[Create a collection](organize-work.md#create-a-collection) · [Add a check or capture a value](send-and-inspect.md#add-a-check-or-capture-a-value) · [Export results and reproduce failures](test-and-automate.md#export-results-and-reproduce-failures)
 
@@ -41,7 +41,7 @@ Use the report to locate the failed step, then confirm its inputs and destinatio
 > [!NOTE]
 > Ordinary reports omit payloads and runtime values. Explicit raw comparisons may retain bodies and headers. Check files before sharing.
 
-**Try in Ask Rill**　“How do I preview a CLI run?”
+**Example for the chat preview**　“How do I preview a CLI run?”
 
 **Related**　[Run a collection](test-and-automate.md#run-a-collection) · [Preview a CLI run](share-and-connect.md#preview-a-cli-run) · [Add a check or capture a value](send-and-inspect.md#add-a-check-or-capture-a-value)
 
@@ -57,7 +57,7 @@ A mock is a server on your Mac that returns a reply you choose. Use it to try re
 > [!NOTE]
 > Closing the editor keeps the listener running. Choose Restart after edits and copy the current address again. From HAR creates synthetic routes. Review them before use.
 
-**Try in Ask Rill**　“Open Local Mocks”
+**Example for the chat preview**　“Open Local Mocks”
 
 **Related**　[Send your first request](start-here.md#send-your-first-request) · [Build and send a request](send-and-inspect.md#build-and-send-a-request) · [Set up environment variables](send-and-inspect.md#set-up-environment-variables)
 
@@ -73,7 +73,7 @@ An API definition describes operations and response shapes. A linked contract ch
 > [!NOTE]
 > Passive inspection sends no traffic. Active checks require a target and use limited GET or HEAD requests. Confirm authorization first.
 
-**Try in Ask Rill**　“Open API Definitions and Tools”
+**Example for the chat preview**　“Open API Definitions and Tools”
 
 **Related**　[Build a local mock API](test-and-automate.md#build-a-local-mock-api) · [Add a check or capture a value](send-and-inspect.md#add-a-check-or-capture-a-value) · [Export results and reproduce failures](test-and-automate.md#export-results-and-reproduce-failures)
 

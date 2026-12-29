@@ -34,7 +34,7 @@ extension RillCLI {
             "openapi-review":
                 "openapi-review SOURCE_ID --source FILE [--workspace FILE] [--format examples|mock --output NEW_FILE] [--json|--quiet] [--show-messages]\nCompare a saved definition with a local candidate and list impacted request IDs and planned refresh actions. Paths are omitted unless explicitly requested. Reads workspace metadata without applying changes, accessing Keychain or sending requests.",
             "report-diff":
-                "report-diff BEFORE AFTER [--metadata-only] [--ignore-json POINTER] [--ignore-header NAME] [--strict-headers] [--latency-percent N] [--latency-floor MS] [--raw-html-diff FILE] [--json|--quiet]\nCompare versioned reports or explicit raw snapshots. Missing payloads are unknown; ordinary reports require --metadata-only. Exit 4 for observed drift, 2 for incomplete/invalid comparison, 0 for complete equality under selected rules. Console output omits payload/header values. Explicit raw HTML includes private JSON differences.",
+                "report-diff BEFORE AFTER [--evidence] [--metadata-only] [--ignore-json POINTER] [--ignore-header NAME] [--strict-headers] [--latency-percent N] [--latency-floor MS] [--raw-html-diff FILE] [--json|--quiet]\nCompare versioned reports or explicit raw snapshots. --evidence requires native IDs and writes two redacted diagnostic lines to stderr. Missing payloads are unknown; ordinary reports require --metadata-only. Exit 4 for observed drift, 2 for incomplete/invalid comparison, 0 for complete equality under selected rules. Console output omits payload/header values. Explicit raw HTML includes private JSON differences.",
             "mock-generate":
                 "mock-generate FILE --output PROJECT [--seed UINT64 | --from-har] [--overwrite] [--json|--quiet]\nGenerate an editable mock project from a local OpenAPI or Swagger file. Use --from-har to build sanitized recording routes from a local HAR 1.2 file. Explicit OpenAPI examples take precedence. Seeded schema fallback is reproducible. No listener, network fetch or workspace access.",
             "mock-serve":
@@ -45,7 +45,7 @@ extension RillCLI {
                 "completion bash|zsh|fish\nPrint static shell completion source. No workspace, network or credential access. Preserve the full CLI installation when adding its bin directory to PATH.",
             "run": runHelp,
             "preflight":
-                "preflight FILE [--request /Folder/Name | --request-pointer /item/0/item/1] [--secret-env KEY=NAME] [--translate-scripts] [--script-inventory] [--folder /Parent/Child | --folder-pointer /item/1/item/0] [--globals FILE] [--environment-file FILE] [--env-var key=value] [--json]\nOffline Postman validation; no requests or credential hydration. Does not execute scripts, iteration data or cookie chains.",
+                "preflight FILE [--request /Folder/Name | --request-pointer /item/0/item/1] [--secret-env KEY=NAME] [--translate-scripts] [--script-inventory] [--folder /Parent/Child | --folder-pointer /item/1/item/0] [--globals FILE] [--environment-file FILE] [--env-var key=value] [--json]\nOffline Postman validation; no requests or credential hydration. Does not execute scripts, iteration data or cookie chains.\n\nrill preflight BEFORE --compare-workspace AFTER [--json|--detail|--quiet]\nCompare two explicit native snapshots for static origin, variable and profile changes. Values are omitted. Partial coverage exits 2.",
             "request":
                 "request [METHOD] URL [--header 'Name: value'] [--header-file NAME=FILE] [--data TEXT|--data-file FILE|--binary-file FILE|--form NAME=VALUE|NAME@PATH] [--multipart] [--json-field PATH=VALUE] [--env-var key=value] [--output FILE|--download FILE|--body-stdout|--pretty-json|--pretty-xml] [--session FILE --session-key-file FILE] [--no-follow] [--headers-stdout | --response-header NAME] [--save-test NEW_FILE] [--json]\nOmit METHOD for GET, or POST with a body. Use :[PORT][/PATH] for localhost or --default-scheme http|https for a bare host. Form fields repeat. File fields use multipart automatically. Use --ca-cert and scoped --ssl-client options for headless TLS. --download streams a successful GET to disk. One explicit HTTP request. Cookies persist only with an explicit encrypted session. --save-test stores a live inline request and expected status in plaintext. Raw output can contain secrets.\nFor automatic bearer tokens: --oauth-endpoint URL --oauth-origin HTTPS_ORIGIN --oauth-client-id ID --oauth-client-secret-name NAME [--oauth-ca-cert FILE]. Supply RILL_OAUTH_SECRET_NAME in the environment.",
         ]
@@ -90,6 +90,7 @@ extension RillCLI {
           --progress auto|always|never   --color auto|always|never   --json | --quiet
           --report FILE --report-format json|markdown|junit|html|ndjson --allure DIR
           --config FILE --seed N [--seed-time EPOCH] --github-annotations --overwrite
+          --evidence   Redacted JSON diagnostic on stderr in place of live progress
           Private exports may contain secrets. Use --output FILE, --comparison-output
           FILE or --export-environment FILE [--export-scope environment] with care.
 
@@ -105,6 +106,7 @@ extension RillCLI {
             --iterations N --retries N --delay MS --retry-delay MS --execution-limit N
             --continue-on-failure --report FILE --report-format json|ndjson|junit|html|markdown
             --detail | --json | --quiet    --progress auto|always|never    --color auto|always|never
+            --evidence   Redacted JSON diagnostic on stderr in place of live progress
             Saved names must be unique. Use list --workspace FILE for IDs. Unchecked responses require HTTP 2xx.
             """
     }

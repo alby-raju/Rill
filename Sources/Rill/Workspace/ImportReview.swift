@@ -10,9 +10,22 @@ struct DefinitionReview: View {
         let counts = Dictionary(grouping: plan.changes, by: \.state).map {
             "\($0.key.rawValue) · \($0.value.count)"
         }.sorted().joined(separator: "   ")
-        let changes = plan.changes.prefix(300).map {
-            "\($0.state.rawValue) · \(String($0.key.prefix(300)))"
+        let uses = Dictionary(uniqueKeysWithValues: plan.review.map { ($0.key, $0) })
+        let visible = plan.changes.prefix(300).map { change in
+            let title = "\(change.state.rawValue) · \(String(change.key.prefix(300)))"
+            guard let item = uses[change.key], item.linkedRequestID != nil || !item.mocks.isEmpty
+            else { return title }
+            let contract = item.contractEnabled ? " · contract enabled" : ""
+            let mocks =
+                item.definitionState == .removed && !item.mocks.isEmpty
+                ? " · \(item.mocks.count) mock routes lose their operation"
+                : " · \(item.mocks.count) linked mock routes"
+            return title + "\n    \(item.enabledChecks) checks · \(item.captureIDs.count) captures"
+                + contract + mocks
         }
+        let changes =
+            visible
+            + (visible.count < plan.changes.count ? ["Showing the first 300 operations."] : [])
         let warnings = plan.warnings.prefix(30).map { String($0.prefix(500)) }
         VStack(alignment: .leading, spacing: RillSpacing.section) {
             RillToolHeading(
@@ -113,8 +126,16 @@ struct ImportReview: View {
                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                             Text("\(index + 1)").monospacedDigit().foregroundStyle(.secondary)
                                 .frame(width: 20, alignment: .trailing)
-                            Text(verbatim: preview.requestNames[index])
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(verbatim: preview.requestNames[index])
+                                    .fixedSize(horizontal: false, vertical: true)
+                                Text(
+                                    preview.requestFindings[index].map(\.rawValue).joined(
+                                        separator: " · ")
+                                )
+                                .font(.caption).foregroundStyle(.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
+                            }
                         }
                     }
                 }

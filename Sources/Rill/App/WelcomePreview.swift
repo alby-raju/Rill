@@ -55,6 +55,8 @@
                 var route = MockRoute()
                 route.path = "/" + path
                 route.body = #"{"ok":true}"#
+                // Leave enough time to inspect the in-flight UI on loopback.
+                if interactive && payments { route.delayMilliseconds = 850 }
                 return route
             }
             let base = try await server.start(routes: routes)
@@ -118,6 +120,7 @@
                 try await click(name, in: window)
                 try await settleChat(chat)
                 guard store.agentChatVisible, chat.plan?.total == 2,
+                    find("chat.caution", in: window.contentView) != nil,
                     chat.reviewedCollection?.group?.id == group.id,
                     chat.reviewedCollection?.requests.map(\.id) == ids,
                     await server.requestCount() == 0
@@ -128,6 +131,19 @@
                 print("RILL_COLLECTION_REVIEW_OK members=2")
                 return
             }
+            let originalReview = chat.reviewID
+            try await click("chat.close", in: window)
+            try await click("chat.launch", in: window)
+            guard store.agentChatVisible, find("chat.home", in: window.contentView) != nil,
+                find("chat.resume", in: window.contentView) != nil,
+                find("chat.approve", in: window.contentView) == nil,
+                chat.reviewID == originalReview, await server.requestCount() == 0
+            else { throw fail("Ask Rill should reopen on Home with a resumable collection review") }
+            try await click("chat.resume", in: window)
+            guard find("chat.home", in: window.contentView) == nil,
+                chat.reviewID == originalReview, chat.plan?.total == 2,
+                await server.requestCount() == 0
+            else { throw fail("Resume should return to the same unapproved review") }
             store.workspace.requests[1].name = "Changed after review"
             chat.approve(store)
             try await settleChat(chat)
@@ -137,15 +153,25 @@
             chat.reset()
             try await Task.sleep(for: .milliseconds(300))
             try await checkReview("chat.collection")
-            try await click("chat.cancelRun", in: window)
+            let cancelledReview = chat.reviewID
+            try await clickReviewButton("chat.cancelRun", in: window)
             guard chat.canReviewCollection, chat.messages.isEmpty else {
                 throw fail("cancel review")
             }
             try await checkReview("chat.collection")
-            try await click("chat.approve", in: window)
+            chat.approve(store, reviewing: cancelledReview)
+            guard !chat.busy, chat.plan != nil, await server.requestCount() == 0 else {
+                throw fail("a cancelled approval advanced a replacement proposal")
+            }
+            print("RILL_STALE_APPROVAL_BLOCKED")
+            try await clickReviewButton("chat.approve", in: window)
             try await settleChat(chat)
-            guard chat.messages.last?.receipt?.passed == 2, await server.requestCount() == 2
-            else { throw fail("expected exactly two approved local requests") }
+            let received = await server.requestCount()
+            guard chat.messages.last?.receipt?.passed == 2, received == 2 else {
+                throw fail(
+                    "expected two approved requests, received \(received), review pending \(chat.plan != nil)"
+                )
+            }
             chat.library.open()
             await chat.library.flush()
             guard let turn = chat.library.chats.first?.turns.first,
@@ -153,6 +179,18 @@
                 !turn.answer.contains("127.0.0.1"), !turn.answer.contains(group.name)
             else { throw fail("local collection receipt history") }
             chat.library.close()
+            try await click("chat.close", in: window)
+            try await click("chat.launch", in: window)
+            guard find("chat.home", in: window.contentView) != nil,
+                find("chat.resume", in: window.contentView) != nil
+            else { throw fail("completed chat should reopen on Home") }
+            try await click("chat.new", in: window)
+            guard chat.messages.isEmpty, chat.plan == nil, chat.prompt.isEmpty,
+                find("chat.resume", in: window.contentView) == nil,
+                find("chat.collection", in: window.contentView) != nil,
+                await server.requestCount() == 2
+            else { throw fail("start fresh without re-running or restoring a review") }
+            print("RILL_CHAT_HOME_OK review resume completed new")
             print("RILL_COLLECTION_ACTIONS_OK filter alias draft stale cancel approved=2 history")
         }
 
@@ -198,20 +236,50 @@
                 try await key("\u{1b}", 53, in: panel)
                 try await Task.sleep(for: .milliseconds(280))
             }
+            func checkRename(_ name: String, title: String) async throws {
+                let selection = store.selection
+                guard let item = find(name, in: window.contentView) else {
+                    throw fail("missing editable Library row")
+                }
+                try await sidebarClick(item, count: 2, x: 64, in: window)
+                guard store.selection == selection,
+                    find("library.renaming", in: window.contentView) != nil,
+                    let field = window.firstResponder as? NSTextView, field.isFieldEditor,
+                    field.string == title, field.selectedRange().length == title.utf16.count
+                else { throw fail("double-click to rename a Library row") }
+                field.insertText("Discard this name", replacementRange: field.selectedRange())
+                try await key("\u{1b}", 53, in: window)
+                guard store.selection == selection,
+                    find("library.renaming", in: window.contentView) == nil
+                else { throw fail("cancel inline Library rename") }
+            }
+            func waitForNavigation(from selection: UUID) async throws {
+                // A single click waits for the system double-click interval.
+                let limit = ProcessInfo.processInfo.systemUptime + NSEvent.doubleClickInterval + 1
+                while store.selection == selection, ProcessInfo.processInfo.systemUptime < limit {
+                    try await Task.sleep(for: .milliseconds(30))
+                }
+                try await Task.sleep(for: .milliseconds(160))
+            }
             try await checkMenu("row.settings")
+            try await checkRename(row, title: collection.name)
             try await click(row, in: window)
+            try await waitForNavigation(from: library)
             let folder = "collection." + collection.name
             guard let tab = store.selection,
                 store.editor.collectionTab(tab, in: store.workspace)?.id == collection.id,
                 find(folder, in: window.contentView)?.selected == true
             else { throw fail("open Library collection and select its sidebar row") }
             try await checkMenu("row.actions")
-            guard let request = saved.first(where: { $0.collectionID == collection.id }),
-                let item = find("collection.item." + request.id.uuidString, in: window.contentView)
+            guard let request = saved.first(where: { $0.collectionID == collection.id })
+            else { throw fail("missing request") }
+            let requestRow = "collection.item." + request.id.uuidString
+            try await checkRename(requestRow, title: request.name)
+            guard let item = find(requestRow, in: window.contentView)
             else { throw fail("missing request row") }
             let edge = NSPoint(x: item.bounds.midX, y: item.bounds.minY + 4)
             try await selectorClick(at: item.convert(edge, to: nil), in: window)
-            try await Task.sleep(for: .milliseconds(300))
+            try await waitForNavigation(from: tab)
             guard store.selected?.id == request.id, !store.agentChatVisible,
                 find(folder, in: window.contentView)?.selected == false,
                 find("sidebar." + request.id.uuidString, in: window.contentView)?.selected == true
@@ -225,16 +293,18 @@
                 find("library.ask", in: window.contentView) != nil
             else { throw fail("return from Library collection") }
             try await click("chat.test", in: window)
-            guard store.agentChatVisible, chat.prompt == "Run my current request",
+            try await settleChat(chat)
+            guard store.agentChatVisible, chat.prompt.isEmpty,
+                chat.plan != nil || chat.pending != nil,
                 store.selected?.id == saved.first(where: { $0.collectionID == nil })?.id,
                 let id = store.selection, !store.running
             else { throw fail("unfiled request action") }
             store.closeAgentChat()
-            chat.prompt = ""
+            chat.reset()
             store.closeTab(id)
             try await Task.sleep(for: .milliseconds(300))
             guard store.selection == library else { throw fail("return from unfiled request") }
-            print("RILL_LIBRARY_OK ask prompts draft collection menus row-padding unfiled")
+            print("RILL_LIBRARY_OK ask prompts draft collection menus row-padding unfiled rename")
         }
 
         static func verifyReturningHome(in window: NSWindow, store: WorkbenchStore) async throws {
@@ -265,6 +335,51 @@
                 find("welcome.ask", in: window.contentView) != nil
             else { throw fail("returning Home should preserve saved requests") }
             print("RILL_RETURNING_HOME_OK requests=2 library ask")
+        }
+
+        /// Capture a pending exchange, then verify Cancel and a fresh, fast response.
+        static func startRequestFlight(
+            in window: NSWindow, store: WorkbenchStore, server: MockServer
+        ) async throws {
+            guard let id = store.selected?.id else { throw fail("missing sample request") }
+            var slow = MockRoute()
+            slow.path = "/slow"
+            slow.delayMilliseconds = 5000
+            var fast = MockRoute()
+            fast.path = "/health"
+            let base = try await server.start(routes: [slow, fast])
+            var request = RequestDraft()
+            request.id = id
+            request.name = "Service health"
+            request.url = base.appendingPathComponent("slow").absoluteString
+            store.update(request)
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            try await Task.sleep(for: .milliseconds(300))
+            try await click("request.send", in: window)
+            guard store.running, store.response == nil,
+                find("request.cancel", in: window.contentView) != nil
+            else { throw fail("missing pending request or Cancel") }
+        }
+
+        static func finishRequestFlight(
+            in window: NSWindow, store: WorkbenchStore, server: MockServer
+        ) async throws {
+            defer { Task { await server.stop() } }
+            try await click("request.cancel", in: window)
+            guard !store.running, store.response == nil, var request = store.selected else {
+                throw fail("Cancel did not clear request activity")
+            }
+            request.url = request.url.replacingOccurrences(of: "/slow", with: "/health")
+            store.update(request)
+            try await click("request.send", in: window)
+            for _ in 0..<80 where store.running {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            guard !store.running, store.response?.status == 200, await server.requestCount() == 2,
+                find("request.send", in: window.contentView) != nil
+            else { throw fail("expected one cancelled request and one fast response") }
+            print("RILL_REQUEST_FLIGHT_OK pending cancelled fast-response")
         }
 
         /// Exercise the real Home, Checks and Send controls in a synthetic workspace.

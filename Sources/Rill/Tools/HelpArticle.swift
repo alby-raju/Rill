@@ -102,7 +102,7 @@ struct HelpArticle: View {
         } label: {
             HStack(spacing: 14) {
                 Image(systemName: "sparkles").font(.title2)
-                    .foregroundStyle(Color(nsColor: RillSyntax.violet))
+                    .foregroundStyle(RillPalette.accent)
                 VStack(alignment: .leading, spacing: 5) {
                     Text("Ask Rill").font(.headline)
                     Text(verbatim: prompt).lineSpacing(2)
@@ -113,13 +113,7 @@ struct HelpArticle: View {
                 Image(systemName: "arrow.up.right").foregroundStyle(.secondary)
             }
             .padding(16)
-            .background(
-                LinearGradient(
-                    colors: [.purple.opacity(0.10), .cyan.opacity(0.07), .mint.opacity(0.08)],
-                    startPoint: .leading, endPoint: .trailing),
-                in: RoundedRectangle(cornerRadius: 14)
-            )
-            .overlay { RillOutline(shape: RoundedRectangle(cornerRadius: 14)) }
+            .background(RillPalette.assistant, in: RoundedRectangle(cornerRadius: 14))
             .contentShape(Rectangle())
         }
         .buttonStyle(RillInlineButtonStyle(radius: 14))

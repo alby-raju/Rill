@@ -5,12 +5,7 @@ struct HelpMapIllustration: View {
     @SwiftUI.Environment(\.colorScheme) private var scheme
 
     var body: some View {
-        Canvas { context, size in
-            let scale = min(size.width / 380, size.height / 250)
-            context.translateBy(
-                x: (size.width - 380 * scale) / 2, y: (size.height - 250 * scale) / 2)
-            context.scaleBy(x: scale, y: scale)
-
+        PaperScene(period: 5) { context, phase in
             let paper = Color(red: 1, green: 0.97, blue: 0.88)
             let gold = Color(red: 1, green: 0.73, blue: 0.38)
             let coral = Color(red: 1, green: 0.45, blue: 0.30)
@@ -36,7 +31,7 @@ struct HelpMapIllustration: View {
             context.fill(
                 Path(ellipseIn: CGRect(x: 15, y: 188, width: 348, height: 44)),
                 with: .color((scheme == .dark ? Color.black : teal).opacity(0.14)))
-            disc(256, 70, 54, gold)
+            disc(256 + 22 * sin(phase), 78 - 15 * cos(phase), 54, gold)
             fold(
                 teal, (18, 216), (43, 75), (138, 38), (226, 70), (307, 40), (330, 186),
                 (221, 225), (126, 191))
@@ -58,10 +53,17 @@ struct HelpMapIllustration: View {
             trail.addCurve(to: point(89, 111), control1: point(131, 144), control2: point(139, 73))
             context.stroke(
                 trail, with: .color(ink),
-                style: StrokeStyle(lineWidth: 5, lineCap: .round, dash: [7, 12]))
+                style: StrokeStyle(
+                    lineWidth: 5, lineCap: .round, dash: [7, 12],
+                    dashPhase: -phase * 95 / .pi))
+            let map = context.transform
+            let bounce = 0.5 + 0.5 * cos(phase * 3)
+            disc(89, 114, 6 + bounce * 12, coral.opacity(0.31 - 0.22 * bounce))
+            context.translateBy(x: 0, y: -16 * bounce)
             disc(89, 66, 30, coral)
             fold(coral, (63, 81), (115, 81), (89, 117))
             disc(89, 66, 12, paper)
+            context.transform = map
 
             disc(284, 163, 73, ink)
             disc(284, 156, 72, gold)
@@ -75,6 +77,10 @@ struct HelpMapIllustration: View {
                 tick.addLine(to: point(284 + length * cos(angle), 156 + length * sin(angle)))
                 context.stroke(tick, with: .color(teal), lineWidth: 3)
             }
+            // Swing the needle about the brass pivot.
+            context.translateBy(x: 284, y: 156)
+            context.rotate(by: .degrees(32 * sin(phase * 2)))
+            context.translateBy(x: -284, y: -156)
             fold(teal, (270, 148), (298, 164), (259, 199))
             fold(ink, (270, 148), (284, 156), (259, 199))
             fold(coral, (270, 148), (298, 164), (309, 113))
@@ -82,6 +88,5 @@ struct HelpMapIllustration: View {
             disc(284, 156, 8, ink)
             disc(284, 156, 4, paper)
         }
-        .accessibilityHidden(true).allowsHitTesting(false)
     }
 }

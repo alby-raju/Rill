@@ -8,7 +8,7 @@
 
 1. Choose **Rill → Copy Rill version** or run `rill --version`. [Rill for Mac](https://github.com/alby-raju/Rill/releases/latest) requires Apple silicon and macOS 15 or later.
 2. Open **Help → Rill Offline Help** and search for your task, or use the [handbook](docs/README.md). For a Terminal command, try `rill help run` or `rill --help`.
-3. In **1.1.0**, use **Contact & feedback** in offline help to open a GitHub form. You can read the steps offline. Opening GitHub requires a connection. You review and submit the form yourself.
+3. Use **Contact & feedback** in offline help to open a GitHub form. You can read the steps offline. Opening GitHub requires a connection. You review and submit the form yourself.
 
 | What happened? | Try this first |
 | --- | --- |
@@ -20,7 +20,9 @@
 | The API returns 401 or 403 | Review [Mac authentication](docs/DESKTOP-EXCHANGE.md#add-authentication), [CLI secret bindings](docs/CLI.md#bearer-tokens-and-api-keys) or [OAuth](docs/CLI-OAUTH.md). |
 | A certificate or hostname check fails | Follow [TLS diagnostics](docs/CLI-TLS-DIAGNOSTICS.md) with verification enabled. |
 | An edit failed to save | Keep the workspace open, resolve the reported problem and [retry the save](docs/WORKBENCH-TOOLS.md#automatic-saving). |
-| Ask Rill cannot answer or prepare a test | [Check your provider](docs/ASK-RILL.md#troubleshooting). In 1.1.0, [look up instructions locally](docs/ASK-RILL.md#find-instructions-offline) even without a model. |
+| Ask Rill says **Inference off** | English chat is off by default each launch. [Enable the preview for this session](docs/ASK-RILL.md#enable-the-chat-preview), or use [local reviews](docs/ASK-RILL.md#try-one-request) and [offline Help](docs/ASK-RILL.md#find-instructions-offline). |
+| Rill asks to share every message | Review [what the provider will receive](docs/ASK-RILL.md#choose-what-to-share). Choose **Share for this chat** to skip repeated prompts. **Stop sharing** restores them. |
+| A follow-up repeats an offer or names the wrong item | Cancel any incorrect review. Try the full action and exact name, then [tell us what happened](#if-ask-rill-loses-the-thread). |
 | A test fails or differs from a previous run | [Investigate the report](docs/RUN-INVESTIGATION.md) or reproduce it with the [local kit](verification/README.md). |
 
 ## Ask the community
@@ -42,6 +44,16 @@ For sensitive community matters, [request a private conversation](https://github
 5. Review screenshots and text before submitting. Remove credentials, private addresses, local paths, personal information and real request data.
 
 For example, “I set the expected status to 201 in the local health check and pressed Send. I expected the check to fail because the server returned 200. The result still said ‘1 check passed’.”
+
+### If Ask Rill loses the thread
+
+We’re working on follow-up questions for 1.3.0. If you can reproduce a problem with made-up names in a test workspace, please [report it](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml). A short example helps more than a full transcript.
+
+- Include the provider and model, what was selected, and whether sharing recent turns was on.
+- Show the request, the offer or result, and your follow-up in order. For example, “After I saved port 4000 for Sample Mock, Rill offered to open Local Mocks. I replied ‘Can we open that?’ and got the same offer again.”
+- Say which review you expected, which one appeared, and whether you applied or cancelled it. Include the phase and outcome from [Last turn diagnostics](docs/ASK-RILL.md#read-last-turn-diagnostics) if available.
+
+Leave out provider keys, cookies, private prompts, actual project names and server addresses.
 
 ### If a Terminal command failed
 

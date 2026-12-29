@@ -1,35 +1,6 @@
 import RillCore
 import SwiftUI
 
-struct WorkspaceFilterField: View {
-    let title: String
-    @Binding var text: String
-    @FocusState private var focused: Bool
-
-    var body: some View {
-        HStack(spacing: 7) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(
-                true)
-            TextField(title, text: $text)
-                .textFieldStyle(.plain).focused($focused).accessibilityLabel(title)
-            if !text.isEmpty {
-                Button {
-                    text = ""
-                    focused = true
-                } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
-                }
-                .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
-                .accessibilityLabel("Clear filter").help("Clear filter")
-            }
-        }
-        .padding(.leading, 12).padding(.trailing, 4).frame(
-            minHeight: RillControlSize.standard.height
-        )
-        .modifier(RillFieldSurface(focused: focused, radius: 12))
-    }
-}
-
 struct CookieManagerView: View {
     let jar: CookieJar
     let request: RequestDraft?
@@ -60,7 +31,7 @@ struct CookieManagerView: View {
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             HStack(spacing: RillSpacing.section) {
-                WorkspaceFilterField(title: "Filter by domain or name", text: $filter)
+                RillSearchField("Filter by domain or name", text: $filter)
                 Toggle(isOn: $showValues) {
                     Label("Show values", systemImage: showValues ? "eye" : "eye.slash")
                 }.toggleStyle(.switch).controlSize(.small).disabled(cookies.isEmpty)

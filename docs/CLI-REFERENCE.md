@@ -8,7 +8,7 @@ Use `rill --help` for syntax and `rill help run` for file options. Run `rill htt
 |---|---|
 | [Set up the CLI](#installation-and-discovery) | `install`, `doctor`, `completion`, `help`, `version` |
 | [Send an HTTP request](CLI-REQUESTS.md) | `request`, `http`, `https`, `httpie` |
-| [Run a JSON file](CLI-COLLECTIONS.md) | `preflight`, `run` |
+| [Run a JSON file](CLI-COLLECTIONS.md) or [compare workspaces](#compare-two-workspaces-offline) | `preflight`, `run` |
 | [Manage a workspace](#workspace-commands) | `init`, `list`, `search`, `collection-import`, `backup`, `restore`, `diagnostics`, `history-diff` |
 | [Run saved requests and monitor progress](#terminal-run-experience) | `run-request`, `run-collection`, `run-folder`, `perf` |
 | [Acquire a workspace token](CLI-OAUTH.md#save-a-token-for-a-workspace) | `oauth-client` |
@@ -112,6 +112,20 @@ rill project-diff ./before.json ./after.json
 
 Inspect native v1, Postman collections and variables, HTTPie Desktop 1.0.0, Insomnia v4 and HAR 1.2 JSON up to 8 MiB per file. See the [migration guide](https://github.com/alby-raju/Rill/blob/main/docs/PROJECT-REVIEW.md) for matching rules and conversion limits. Locations include structural JSON pointers, one-based lines and UTF-8 byte columns. Compare like formats. Native requests match by ID and report moves. Postman items match by position, so reordering can change several entries. Whitespace, object order and equivalent decimal spellings are ignored. Output contains change categories without input values. Exit 4 signals drift and exit 2 signals invalid input. This structural check opens no session and sends no requests. Use preflight for executable compatibility.
 
+## Compare two workspaces offline
+
+Before sending requests after an edit, compare two native Rill workspace files. Rill matches requests by ID and checks for changes to the destination origin, authentication, TLS profiles and variable bindings. It reads the two named files without resolving credentials or sending requests.
+
+```sh
+rill preflight ./before.json --compare-workspace ./after.json --json
+```
+
+The JSON result includes `inspected`, `partial`, `omitted` and `items`. Findings use zero-based request positions in each file and omit values. For example, `originChanged` means the scheme, host or port changed. Verify the actual destination in Workbench before sending.
+
+Exit `0` means the static comparison completed, even if it found changes. Exit `2` means invalid input or incomplete coverage. Added or removed requests, unresolved inputs, runtime dependencies and the 10,000-request comparison limit can leave gaps. Check `partial` and `omitted` before relying on the results.
+
+Omit `--json` to see the first 20 rows in Terminal or use `--detail` to see all available rows. For structural differences across supported file formats, see [read-only project review](#read-only-project-review).
+
 ## Terminal run experience
 
 Use `run-collection --all-saved --workspace ./workspace.json` to include unfiled requests in workspace order. This form requires an explicit workspace and no collection operand. Saved `run-request`, `run-collection`, `run-folder` and `contract-check` accept `--cookies` for an isolated jar and `--execution-limit N` for 1–10,000 attempts.
@@ -146,6 +160,8 @@ The summary shows final request visits, checks across all attempts, retries, rec
 Performance reports show throughput, p50/p95/p99 and min/max latency, plus optional per-sample detail. Performance latency includes failed executed samples. Unexecuted/cancelled samples are excluded. Collection response latency includes only attempts that received an HTTP response. Neither report invents timing or success values for missing responses.
 
 Live progress goes to stderr and the final summary goes to stdout. `--progress auto` requires both streams to be terminals and skips `TERM=dumb`. Use `--progress always` in a CI log or `--progress never` for a final report only. `--json` and `--quiet` always suppress live output. `--color auto` respects `NO_COLOR` and `TERM=dumb`. Use `--color always` or `--color never` to override it. Machine JSON stays free of ANSI styling.
+
+**Run evidence.** Add [`--evidence`](RUN-INVESTIGATION.md#inspect-run-evidence) to `run FILE`, `run-request`, `run-collection`, `run-folder` or `contract-check` to write one versioned JSON diagnostic to stderr in place of live progress. Use `--json` separately for the usual summary on stdout. This flag is incompatible with `--quiet`, `--dry-run`, `--github-annotations` and `--progress always`. The offline `report-diff --evidence` variant requires two inputs identified by native request IDs.
 
 ### Run a saved contract batch
 

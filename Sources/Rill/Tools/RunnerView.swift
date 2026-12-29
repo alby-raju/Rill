@@ -15,6 +15,8 @@ struct RunnerView: View {
     @ViewState<RunReproduction?> private var reproduction: RunReproduction?
     @ViewState<MatrixReport?> private var matrix: MatrixReport?
     @ViewState<LoadReport?> private var load: LoadReport?
+    @ViewState<LoadObservation?> private var previousLoad: LoadObservation?
+    @ViewState<String?> private var loadComparison: String?
     @ViewState<Bool> private var running = false
     @ViewState<Int> private var completed = 0
     @ViewState<String?> private var error: String?
@@ -207,6 +209,26 @@ struct RunnerView: View {
                 ProgressView().controlSize(.small)
                 Text(mode == "Collection" ? "\(completed) completed attempts" : "Running…")
             }
+        } else if !hasResults, error == nil, mode == "Collection",
+            let previous = store.lastRunEvidence
+        {
+            RillScrollView {
+                LazyVStack(alignment: .leading, spacing: RillSpacing.controls) {
+                    Text("Previous collection run · session only").font(.headline)
+                    Text("These results belong to the earlier selection. New targets have not run.")
+                        .foregroundStyle(.secondary).font(.caption)
+                    ForEach(previous.attempts) { attempt in
+                        Text(
+                            "Request \(attempt.requestID.uuidString.prefix(8)) · iteration \(attempt.iteration), attempt \(attempt.attempt)"
+                        )
+                        .font(.caption.monospaced())
+                        RunFindingView(finding: attempt.finding, evidence: attempt)
+                    }
+                    if previous.omittedAttempts > 0 {
+                        Text("\(previous.omittedAttempts) outcomes exceeded the trace limit.")
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(RillSpacing.section)
+            }
         } else if !hasResults && error == nil {
             RillToolEmpty(
                 title: "No run results",
@@ -227,12 +249,20 @@ struct RunnerView: View {
                             results(run.report)
                         }
                         ForEach(matrix.comparisons, id: \.requestID) { comparison in
-                            Text(
-                                "\(String(comparison.requestID.uuidString.prefix(8))): states \(comparison.statesDiffer ? "differ" : "match"), checks \(comparison.checksDiffer ? "differ" : "match"), body fingerprints \(comparison.bodiesDiffer ? "differ (possibly dynamic values)" : "match"), not run: \(comparison.includesNotRun ? "yes" : "no")"
-                            ).font(.caption)
+                            if !comparison.comparable {
+                                Text(
+                                    "\(comparison.requestID.uuidString.prefix(8)) · No matched response pair across environments and visits."
+                                )
+                                .font(.caption)
+                            } else {
+                                Text(
+                                    "\(String(comparison.requestID.uuidString.prefix(8))): states \(comparison.statesDiffer ? "differ" : "match"), checks \(comparison.checksDiffer ? "differ" : "match"), body fingerprints \(comparison.bodiesDiffer ? "differ (possibly dynamic values)" : "match"), not run: \(comparison.includesNotRun ? "yes" : "no")"
+                                ).font(.caption)
+                            }
                         }
                     }
                     if hasResults, let load {
+                        if let loadComparison { Text(loadComparison).font(.callout) }
                         Text(load.passed ? "Load run passed" : "Load run unsuccessful").font(
                             .headline)
                         Text(
@@ -264,10 +294,14 @@ struct RunnerView: View {
             Text(
                 "\(String(outcome.requestID.uuidString.prefix(8))) · iteration \(outcome.iteration), attempt \(outcome.attempt) · \(outcome.state.rawValue) · HTTP \(outcome.status.map(String.init) ?? "—") · \(outcome.duration, specifier: "%.3f") s\(outcome.bodyOmitted ? " · body omitted" : "")"
             ).font(.system(.caption, design: .monospaced))
+            if outcome.state == .failed || outcome.state == .cancelled {
+                RunFindingView(finding: outcome.finding, evidence: outcome.evidence)
+            }
         }
     }
     private func start() {
         let snapshot = store.workspace
+        let revision = store.syncGeneration
         let selectedRequests = requests
         let selectedMode = mode
         let config = configuration
@@ -336,18 +370,36 @@ struct RunnerView: View {
                         request: request, environment: environment, configuration: loadConfig,
                         profiles: profiles, secrets: secrets, tlsProfiles: tls,
                         definitions: snapshot.apiDefinitions ?? [])
-                    if generation == id { load = result }
+                    let observation = await Task.detached {
+                        LoadObservation(
+                            result, request: request, revision: revision,
+                            environmentID: snapshot.selectedEnvironmentID, configuration: loadConfig
+                        )
+                    }.value
+                    if generation == id {
+                        load = result
+                        loadComparison = previousLoad.map { observation.comparison(with: $0) }
+                        previousLoad = observation
+                    }
                 } else {
-                    let result = try await CollectionRunner.run(
-                        requests: selectedRequests, environment: environment, configuration: config,
-                        profiles: profiles, secrets: secrets, tlsProfiles: tls,
-                        definitions: snapshot.apiDefinitions ?? [],
-                        progress: { progress in
-                            await MainActor.run {
-                                if generation == id { completed = progress.completed }
-                            }
-                        })
-                    if generation == id { report = result }
+                    let result = try await RunEvidence.recording {
+                        try await CollectionRunner.run(
+                            requests: selectedRequests, environment: environment,
+                            configuration: config,
+                            profiles: profiles, secrets: secrets, tlsProfiles: tls,
+                            definitions: snapshot.apiDefinitions ?? [],
+                            progress: { progress in
+                                await MainActor.run {
+                                    if generation == id { completed = progress.completed }
+                                }
+                            })
+                    }
+                    if generation == id {
+                        report = result
+                        if store.syncGeneration == revision {
+                            store.lastRunEvidence = result.evidence
+                        }
+                    }
                 }
             } catch { if generation == id { self.error = error.localizedDescription } }
         }

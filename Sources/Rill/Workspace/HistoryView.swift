@@ -21,7 +21,9 @@ struct ClearHistoryButton: View {
 }
 
 struct HistoryView: View {
+    @PayloadTextSize(.response) private var comparisonSize
     @ViewState<String?> private var comparison: String?
+    @ViewState<HistoryComparison?> private var pair: HistoryComparison?
     @ViewState<Bool> private var comparing = false
     @ViewState<Task<Void, Never>?> private var comparisonTask: Task<Void, Never>? = nil
     @EnvironmentObject var store: WorkbenchStore
@@ -43,26 +45,7 @@ struct HistoryView: View {
                                 other.requestName + " · "
                                     + other.date.formatted(date: .omitted, time: .standard)
                             ) {
-                                comparing = true
-                                comparisonTask?.cancel()
-                                comparisonTask = Task {
-                                    let worker = Task.detached {
-                                        try ResponseComparator.compare(selected, other).text
-                                    }
-                                    do {
-                                        let result = try await withTaskCancellationHandler {
-                                            try await worker.value
-                                        } onCancel: {
-                                            worker.cancel()
-                                        }
-                                        if !Task.isCancelled { comparison = result }
-                                    } catch {
-                                        if !Task.isCancelled {
-                                            comparison = error.localizedDescription
-                                        }
-                                    }
-                                    if !Task.isCancelled { comparing = false }
-                                }
+                                compare(selected, other)
                             }
                         }
                     } label: {
@@ -105,13 +88,17 @@ struct HistoryView: View {
             }
         }.padding(RillSpacing.sheet).rillSheetFrame(width: 1000, height: 600).rillToolControls()
             .onChange(of: store.inspectedHistoryID) { resetComparison() }
+            .onChange(of: store.workspace.history.map(\.id)) {
+                if let pair, !isCurrent(pair) { resetComparison() }
+            }
+            .onChange(of: store.syncGeneration) { resetComparison() }
             .onDisappear {
                 resetComparison()
                 store.inspectedHistoryID = nil
             }
             .sheet(
                 isPresented: Binding(
-                    get: { comparison != nil }, set: { if !$0 { comparison = nil } })
+                    get: { comparison != nil }, set: { if !$0 { resetComparison() } })
             ) {
                 VStack {
                     HStack {
@@ -120,16 +107,59 @@ struct HistoryView: View {
                             subtitle: "Compare values across two response snapshots.",
                             icon: "arrow.left.arrow.right")
                         Spacer()
-                        Button("Done") { comparison = nil }.keyboardShortcut(.defaultAction)
+                        PayloadZoom(.response)
+                        Button("Done") { resetComparison() }.keyboardShortcut(.defaultAction)
                     }
+                    Text(pair?.summary ?? "").font(.callout).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     ScrollView([.vertical, .horizontal]) {
-                        Text(comparison ?? "").font(.system(.body, design: .monospaced))
-                            .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(RillSpacing.section)
+                        Text(comparison ?? "").font(
+                            .system(size: comparisonSize, design: .monospaced)
+                        )
+                        .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(RillSpacing.section)
                     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .rillToolPanel()
                 }.padding(RillSpacing.sheet).frame(width: 750, height: 550).rillToolControls()
             }
+    }
+
+    private func isCurrent(_ pair: HistoryComparison) -> Bool {
+        pair.isCurrent(
+            in: store.workspace.history, selected: store.inspectedHistoryID,
+            revision: store.syncGeneration)
+    }
+
+    private func compare(_ first: Exchange, _ second: Exchange) {
+        resetComparison()
+        let selection = HistoryComparison(first, second, revision: store.syncGeneration)
+        guard isCurrent(selection) else {
+            comparison =
+                "A selected response is no longer available. Choose two retained responses."
+            return
+        }
+        pair = selection
+        comparing = true
+        comparisonTask = Task {
+            let worker = Task.detached { try selection.compare().text }
+            let text: String
+            do {
+                text = try await withTaskCancellationHandler {
+                    try await worker.value
+                } onCancel: {
+                    worker.cancel()
+                }
+            } catch {
+                text = error.localizedDescription
+            }
+            guard !Task.isCancelled else { return }
+            guard isCurrent(selection) else {
+                resetComparison()
+                return
+            }
+            comparing = false
+            comparison = text
+        }
     }
 
     private func resetComparison() {
@@ -137,6 +167,7 @@ struct HistoryView: View {
         comparisonTask = nil
         comparing = false
         comparison = nil
+        pair = nil
     }
 
     private func historyRow(_ exchange: Exchange) -> some View {
@@ -160,6 +191,9 @@ struct HistoryView: View {
                 Text(exchange.date.formatted(date: .omitted, time: .standard))
                     .help(exchange.date.formatted(date: .long, time: .standard))
             }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            Text(exchange.evidence == nil ? "Snapshot · limited trace" : "Session · live trace")
+                .font(.caption2).foregroundStyle(.secondary)
+                .help(exchange.finding.summary)
         }.padding(.vertical, 7).accessibilityElement(children: .combine)
     }
 }

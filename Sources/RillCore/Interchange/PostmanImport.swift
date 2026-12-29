@@ -43,6 +43,8 @@ public enum PostmanImporter {
         init(discardUploadPaths: Bool = false) { self.discardUploadPaths = discardUploadPaths }
 
         var requestBytes = 0
+        var findings = Set<RequestImportFinding>()
+        var requestFindings: [UUID: Set<RequestImportFinding>] = [:]
         var workspace = Workspace(), secrets: [UUID: String] = [:], warnings: Set<String> = []
         func text(_ value: Any?) throws -> String {
             guard let value, !(value is NSNull) else { return "" }
@@ -96,8 +98,10 @@ public enum PostmanImporter {
                 try walk(items, path: [name], auth: root["auth"] as? [String: Any], depth: 0)
             }
             try WorkspaceFile.validate(workspace)
-            return ForeignWorkspaceImport(
+            var result = ForeignWorkspaceImport(
                 workspace: workspace, warnings: warnings.sorted(), secretValues: secrets)
+            result.requestFindings = requestFindings
+            return result
         }
         func note(_ object: [String: Any]) throws {
             if let auth = object["auth"], !(auth is NSNull), !(auth is [String: Any]) {
@@ -107,6 +111,7 @@ public enum PostmanImporter {
                 throw PostmanImportError.invalid
             }
             if let events = object["event"] as? [Any], !events.isEmpty {
+                findings.insert(.scriptsOmitted)
                 warnings.insert(
                     "Postman scripts/tests are omitted and never executed. Recreate checks and hooks with Rill APIs; no foreign SDK compatibility is claimed."
                 )
@@ -114,11 +119,13 @@ public enum PostmanImporter {
             if object["protocolProfileBehavior"] != nil || object["certificate"] != nil
                 || object["proxy"] != nil
             {
+                findings.insert(.transportOmitted)
                 warnings.insert(
                     "Postman protocol, proxy and certificate settings are omitted; configure Rill transport explicitly."
                 )
             }
             if object["response"] != nil {
+                findings.insert(.examplesOmitted)
                 warnings.insert(
                     "Saved response examples and descriptions are not imported as captured exchanges."
                 )
@@ -138,6 +145,8 @@ public enum PostmanImporter {
             guard workspace.collections.count <= 1_000 else { throw PostmanImportError.invalid }
             for item in items {
                 try Task.checkCancellation()
+                let parentFindings = findings
+                defer { findings = parentFindings }
                 try note(item)
                 if item["variable"] != nil { throw PostmanImportError.unsupported }
                 let inherited = item["auth"] as? [String: Any] ?? auth
@@ -157,6 +166,7 @@ public enum PostmanImporter {
                     guard requestBytes <= ResourceLimits.workspaceBytes else {
                         throw WorkspaceError.tooLarge
                     }
+                    if !findings.isEmpty { requestFindings[request.id] = findings }
                     workspace.requests.append(request)
                 }
             }

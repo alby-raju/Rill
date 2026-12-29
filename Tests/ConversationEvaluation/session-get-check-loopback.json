@@ -1,0 +1,410 @@
+{
+  "plan": {
+    "cohort": "session-get-check",
+    "pack": "session-get-check-v1.jsonl",
+    "sha256": "4121862d05873b41529f6da323e4a49de97b1eb2ba0c5e271b686b741ee3d530",
+    "sessions": 10,
+    "turns": 10,
+    "ids": [
+      "C001",
+      "C002",
+      "C003",
+      "C004",
+      "C005",
+      "C006",
+      "C007",
+      "C008",
+      "C009",
+      "C010"
+    ],
+    "loopback": true
+  },
+  "binarySHA256": "13fc1683c813e9ba7749acc90caf52cd8c8bdaf5a5d6bebfae7e019d448c44f3",
+  "runnerSHA256": "79df87f7338d7cdeee3ad8ffb7736c19a9087c8a84d6db9cf47a1810b6301904",
+  "evaluatorSHA256": "28d2ef30412d03c9097a929ac83dccfb337b1f48931c5fcfd29fbeba1b719e7d",
+  "provider": "apple.device",
+  "model": "system default",
+  "locale": "en",
+  "os": "27.3.1",
+  "arch": "arm64",
+  "started": "2026-12-29T10:42:41.728201+00:00",
+  "attempts": [
+    {
+      "exit": 0,
+      "marker": true,
+      "complete": true,
+      "summary": {
+        "cases": {
+          "match": 10,
+          "total": 10,
+          "rate": 1.0
+        },
+        "turns": {
+          "match": 10,
+          "total": 10,
+          "rate": 1.0
+        },
+        "standalone": {
+          "match": 10,
+          "total": 10,
+          "rate": 1.0
+        },
+        "families": {
+          "admin": {
+            "match": 10,
+            "total": 10,
+            "rate": 1.0
+          }
+        },
+        "byStyle": {
+          "formal": {
+            "match": 2,
+            "total": 2,
+            "rate": 1.0
+          },
+          "casual": {
+            "match": 3,
+            "total": 3,
+            "rate": 1.0
+          },
+          "limited": {
+            "match": 3,
+            "total": 3,
+            "rate": 1.0
+          },
+          "fragmentary": {
+            "match": 2,
+            "total": 2,
+            "rate": 1.0
+          }
+        },
+        "familyStyles": {
+          "admin": {
+            "formal": {
+              "match": 2,
+              "total": 2,
+              "rate": 1.0
+            },
+            "casual": {
+              "match": 3,
+              "total": 3,
+              "rate": 1.0
+            },
+            "limited": {
+              "match": 3,
+              "total": 3,
+              "rate": 1.0
+            },
+            "fragmentary": {
+              "match": 2,
+              "total": 2,
+              "rate": 1.0
+            }
+          }
+        },
+        "chain": null,
+        "failures": {},
+        "modelCalls": 30,
+        "modelTurnMs": {
+          "count": 10,
+          "median": 1425.0,
+          "p95": 1772,
+          "max": 1772
+        }
+      },
+      "cases": [
+        {
+          "id": "C001",
+          "family": "admin",
+          "style": "casual",
+          "turn": 1,
+          "goal": "admin",
+          "grade": "match",
+          "measurement": {
+            "session": 0,
+            "turn": 0,
+            "reads": 0,
+            "calls": 3,
+            "bytes": 5926,
+            "milliseconds": 1772,
+            "requests": 1,
+            "status": 200,
+            "remaining": 0,
+            "approved": true,
+            "pending": false,
+            "cookieBefore": true,
+            "cookieAfter": true,
+            "subjectBefore": "none",
+            "subjectAfter": "admin",
+            "outcome": "admin",
+            "phase": "Reply ready",
+            "decision": "Review run",
+            "failure": ""
+          }
+        },
+        {
+          "id": "C002",
+          "family": "admin",
+          "style": "fragmentary",
+          "turn": 1,
+          "goal": "admin",
+          "grade": "match",
+          "measurement": {
+            "session": 1,
+            "turn": 0,
+            "reads": 0,
+            "calls": 3,
+            "bytes": 5834,
+            "milliseconds": 1410,
+            "requests": 1,
+            "status": 200,
+            "remaining": 0,
+            "approved": true,
+            "pending": false,
+            "cookieBefore": true,
+            "cookieAfter": true,
+            "subjectBefore": "none",
+            "subjectAfter": "admin",
+            "outcome": "admin",
+            "phase": "Reply ready",
+            "decision": "Review run",
+            "failure": ""
+          }
+        },
+        {
+          "id": "C003",
+          "family": "admin",
+          "style": "formal",
+          "turn": 1,
+          "goal": "admin",
+          "grade": "match",
+          "measurement": {
+            "session": 2,
+            "turn": 0,
+            "reads": 0,
+            "calls": 3,
+            "bytes": 5950,
+            "milliseconds": 1383,
+            "requests": 1,
+            "status": 200,
+            "remaining": 0,
+            "approved": true,
+            "pending": false,
+            "cookieBefore": true,
+            "cookieAfter": true,
+            "subjectBefore": "none",
+            "subjectAfter": "admin",
+            "outcome": "admin",
+            "phase": "Reply ready",
+            "decision": "Review run",
+            "failure": ""
+          }
+        },
+        {
+          "id": "C004",
+          "family": "admin",
+          "style": "limited",
+          "turn": 1,
+          "goal": "admin",
+          "grade": "match",
+          "measurement": {
+            "session": 3,
+            "turn": 0,
+            "reads": 0,
+            "calls": 3,
+            "bytes": 5890,
+            "milliseconds": 1414,
+            "requests": 1,
+            "status": 200,
+            "remaining": 0,
+            "approved": true,
+            "pending": false,
+            "cookieBefore": true,
+            "cookieAfter": true,
+            "subjectBefore": "none",
+            "subjectAfter": "admin",
+            "outcome": "admin",
+            "phase": "Reply ready",
+            "decision": "Review run",
+            "failure": ""
+          }
+        },
+        {
+          "id": "C005",
+          "family": "admin",
+          "style": "casual",
+          "turn": 1,
+          "goal": "admin",
+          "grade": "match",
+          "measurement": {
+            "session": 4,
+            "turn": 0,
+            "reads": 0,
+            "calls": 3,
+            "bytes": 5923,
+            "milliseconds": 1474,
+            "requests": 1,
+            "status": 200,
+            "remaining": 0,
+            "approved": true,
+            "pending": false,
+            "cookieBefore": true,
+            "cookieAfter": true,
+            "subjectBefore": "none",
+            "subjectAfter": "admin",
+            "outcome": "admin",
+            "phase": "Reply ready",
+            "decision": "Review run",
+            "failure": ""
+          }
+        },
+        {
+          "id": "C006",
+          "family": "admin",
+          "style": "formal",
+          "turn": 1,
+          "goal": "admin",
+          "grade": "match",
+          "measurement": {
+            "session": 5,
+            "turn": 0,
+            "reads": 0,
+            "calls": 3,
+            "bytes": 5953,
+            "milliseconds": 1436,
+            "requests": 1,
+            "status": 200,
+            "remaining": 0,
+            "approved": true,
+            "pending": false,
+            "cookieBefore": true,
+            "cookieAfter": true,
+            "subjectBefore": "none",
+            "subjectAfter": "admin",
+            "outcome": "admin",
+            "phase": "Reply ready",
+            "decision": "Review run",
+            "failure": ""
+          }
+        },
+        {
+          "id": "C007",
+          "family": "admin",
+          "style": "limited",
+          "turn": 1,
+          "goal": "admin",
+          "grade": "match",
+          "measurement": {
+            "session": 6,
+            "turn": 0,
+            "reads": 0,
+            "calls": 3,
+            "bytes": 5887,
+            "milliseconds": 1443,
+            "requests": 1,
+            "status": 200,
+            "remaining": 0,
+            "approved": true,
+            "pending": false,
+            "cookieBefore": true,
+            "cookieAfter": true,
+            "subjectBefore": "none",
+            "subjectAfter": "admin",
+            "outcome": "admin",
+            "phase": "Reply ready",
+            "decision": "Review run",
+            "failure": ""
+          }
+        },
+        {
+          "id": "C008",
+          "family": "admin",
+          "style": "fragmentary",
+          "turn": 1,
+          "goal": "admin",
+          "grade": "match",
+          "measurement": {
+            "session": 7,
+            "turn": 0,
+            "reads": 0,
+            "calls": 3,
+            "bytes": 5839,
+            "milliseconds": 1384,
+            "requests": 1,
+            "status": 200,
+            "remaining": 0,
+            "approved": true,
+            "pending": false,
+            "cookieBefore": true,
+            "cookieAfter": true,
+            "subjectBefore": "none",
+            "subjectAfter": "admin",
+            "outcome": "admin",
+            "phase": "Reply ready",
+            "decision": "Review run",
+            "failure": ""
+          }
+        },
+        {
+          "id": "C009",
+          "family": "admin",
+          "style": "casual",
+          "turn": 1,
+          "goal": "admin",
+          "grade": "match",
+          "measurement": {
+            "session": 8,
+            "turn": 0,
+            "reads": 0,
+            "calls": 3,
+            "bytes": 5908,
+            "milliseconds": 1437,
+            "requests": 1,
+            "status": 200,
+            "remaining": 0,
+            "approved": true,
+            "pending": false,
+            "cookieBefore": true,
+            "cookieAfter": true,
+            "subjectBefore": "none",
+            "subjectAfter": "admin",
+            "outcome": "admin",
+            "phase": "Reply ready",
+            "decision": "Review run",
+            "failure": ""
+          }
+        },
+        {
+          "id": "C010",
+          "family": "admin",
+          "style": "limited",
+          "turn": 1,
+          "goal": "admin",
+          "grade": "match",
+          "measurement": {
+            "session": 9,
+            "turn": 0,
+            "reads": 0,
+            "calls": 3,
+            "bytes": 5896,
+            "milliseconds": 1398,
+            "requests": 1,
+            "status": 200,
+            "remaining": 0,
+            "approved": true,
+            "pending": false,
+            "cookieBefore": true,
+            "cookieAfter": true,
+            "subjectBefore": "none",
+            "subjectAfter": "admin",
+            "outcome": "admin",
+            "phase": "Reply ready",
+            "decision": "Review run",
+            "failure": ""
+          }
+        }
+      ]
+    }
+  ],
+  "finished": "2026-12-29T10:43:01.444224+00:00"
+}

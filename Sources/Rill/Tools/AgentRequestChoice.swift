@@ -1,4 +1,5 @@
 import RillCore
+import RillIntelligence
 import SwiftUI
 
 struct AgentRunConfiguration {
@@ -9,12 +10,15 @@ struct AgentRunConfiguration {
 
     init(
         _ draft: RequestDraft, workspace: Workspace, environment: RillCore.Environment?,
-        origin: String
+        origin: String, file: Bool = false, fileEnvironment: String? = nil
     ) {
-        let group = workspace.collections.first { $0.id == draft.collectionID }
+        let group = file ? nil : workspace.collections.first { $0.id == draft.collectionID }
         let title = RunConsole.label(draft.name.isEmpty ? "Untitled request" : draft.name)
         name = group.map { RunConsole.label($0.name) + " / " + title } ?? title
-        self.environment = environment.map { RunConsole.label($0.name) } ?? "No environment"
+        self.environment =
+            file
+            ? (fileEnvironment.map { RunConsole.label($0) } ?? "Attached file settings")
+            : environment.map { RunConsole.label($0.name) } ?? "No environment"
         summary = AgentRequestSummary(draft, environment: environment, origin: origin)
         let original = AgentMessageInput.currentOrigin(draft, environment: environment)
         changedServer = original != nil && original != origin
@@ -28,6 +32,7 @@ struct AgentRequestChoiceView: View {
     private let pageSize = 5
     let choice: AgentChat.RequestChoice
     let choose: (AgentWorkspaceContext.Target) -> Void
+    let canEditMessage: Bool
     let edit: () -> Void
     @EnvironmentObject private var store: WorkbenchStore
 
@@ -68,10 +73,10 @@ struct AgentRequestChoiceView: View {
             Label(choice.question, systemImage: "questionmark.bubble")
                 .font(.headline).fixedSize(horizontal: false, vertical: true)
             if choice.matches.count > pageSize {
-                TextField("Filter by request or collection name", text: $filter)
-                    .textFieldStyle(RillTextFieldStyle(size: .compact))
-                    .accessibilityLabel("Filter by request or collection name")
-                    .onChange(of: filter) { _, _ in page = 0 }
+                RillSearchField(
+                    "Filter by request or collection name", text: $filter, size: .compact
+                )
+                .onChange(of: filter) { _, _ in page = 0 }
             }
             if results.isEmpty {
                 Text("No matches. Try a shorter name.").foregroundStyle(.secondary)
@@ -80,7 +85,7 @@ struct AgentRequestChoiceView: View {
                 row(target)
             }
             HStack(spacing: 8) {
-                Button("Edit message", action: edit)
+                Button(canEditMessage ? "Edit message" : "Cancel", action: edit)
                 Spacer(minLength: 0)
                 if pages > 1 {
                     Text("\(current + 1) of \(pages)").font(.callout.monospacedDigit())

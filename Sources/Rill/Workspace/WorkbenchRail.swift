@@ -4,6 +4,9 @@ import SwiftUI
 struct WorkbenchRail: View {
     @EnvironmentObject private var store: WorkbenchStore
 
+    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ViewState private var hovered: String?
+
     var body: some View {
         VStack(spacing: 8) {
             action("Rill Home", "water.waves", active: store.selection == nil, logo: true) {
@@ -43,10 +46,18 @@ struct WorkbenchRail: View {
         _ label: String, _ symbol: String, active: Bool, logo: Bool = false,
         perform: @escaping () -> Void
     ) -> some View {
-        Button(action: perform) {
+        let over = hovered == symbol
+        let moves = RillMotion.enabled(reduceMotion)
+        return Button(action: perform) {
             Image(systemName: symbol)
                 .font(.system(size: logo ? 23 : 17, weight: logo ? .bold : .medium))
-                .foregroundStyle(active || logo ? RillPalette.accent : Color.primary.opacity(0.7))
+                .foregroundStyle(
+                    active || logo || over ? RillPalette.accent : Color.primary.opacity(0.7)
+                )
+                .rotationEffect(.degrees(moves && over && symbol == "gearshape" ? 45 : 0))
+                .scaleEffect(moves && over ? 1.18 : 1)
+                .offset(y: moves && over ? -1 : 0)
+                .animation(RillMotion.selection(reduceMotion), value: over)
                 .frame(width: 38, height: 38)
                 .background(
                     RillPalette.accent.opacity(active ? 0.14 : 0),
@@ -55,6 +66,9 @@ struct WorkbenchRail: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(RillInlineButtonStyle(radius: 11))
+        .onHover { inside in
+            if inside { hovered = symbol } else if over { hovered = nil }
+        }
         .accessibilityLabel(label)
         .accessibilityAddTraits(active ? .isSelected : [])
         .help(label)

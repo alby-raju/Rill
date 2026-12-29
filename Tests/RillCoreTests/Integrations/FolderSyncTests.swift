@@ -71,6 +71,7 @@ import XCTest
             workspace: original, folder: shared, selection: linkA.selection, link: linkA)
         XCTAssertEqual(receive.status, .remote)
         XCTAssertFalse(receive.keepsBoth)
+        XCTAssertTrue(receive.linkImpact.contains("Back up and replace"))
         let merged = try receive.importing(current: original)
         XCTAssertEqual(merged.0.requests.map(\.name), ["From B"])
         original.requests[0].name = "Concurrent A"
@@ -79,6 +80,23 @@ import XCTest
             workspace: original, folder: shared, selection: linkA.selection, link: linkA)
         XCTAssertEqual(conflict.status, .conflict)
         XCTAssertTrue(conflict.keepsBoth)
+        XCTAssertTrue(conflict.status.invalidatesReview)
+        XCTAssertTrue(FolderSyncStatus.missing.invalidatesReview)
+        XCTAssertFalse(FolderSyncStatus.current.invalidatesReview)
+        XCTAssertFalse(conflict.allowsAutomaticTransfer)
+        XCTAssertTrue(conflict.linkImpact.contains("Keep local items"))
+        XCTAssertTrue(conflict.linkImpact.contains("new IDs"))
+        XCTAssertFalse(conflict.linkImpact.contains("Concurrent A"))
+        XCTAssertFalse(conflict.linkImpact.contains("From B"))
+        let repeated = try WorkspaceFolderSync(
+            workspace: original, folder: shared, selection: linkA.selection, link: linkA)
+        XCTAssertNotNil(conflict.reviewConflict)
+        XCTAssertEqual(conflict.reviewConflict, repeated.reviewConflict)
+        var later = original
+        later.requests[0].name = "Another edit"
+        let changedConflict = try WorkspaceFolderSync(
+            workspace: later, folder: shared, selection: linkA.selection, link: linkA)
+        XCTAssertNotEqual(conflict.reviewConflict, changedConflict.reviewConflict)
         XCTAssertThrowsError(try conflict.publish(current: original, recovery: backup(directory)))
         let both = try conflict.importing(current: original)
         XCTAssertEqual(both.0.requests.map(\.name), ["Concurrent A", "From B"])

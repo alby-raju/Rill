@@ -212,6 +212,9 @@ public enum ResponseRules {
                         == JSONValueParser(Data(rule.expected.utf8)).parse()
                 }
             } catch { passed = false }
+            AttemptTrace.current?.check(
+                .assertion, passed, assertion: rule,
+                status: rule.kind == .status ? rule.expected : nil)
             return CheckResult(
                 title: rule.kind.rawValue
                     + (passed ? " passed" : " failed (missing, invalid or unequal)"), passed: passed

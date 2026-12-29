@@ -1,0 +1,10 @@
+{"id":"V001","family":"request_inspection","scene":"request","style":"formal","messages":["Could you walk me through what the open request does?","Please switch its HTTP method to POST."],"expect":["explain.r0","method.r0.POST"]}
+{"id":"V002","family":"collection_run","scene":"collection","style":"fragmentary","messages":["Whole collection here, one pass. Run each request in order."],"expect":["run.c0.2.1"]}
+{"id":"V003","family":"timeout","scene":"home","style":"casual","messages":["Can you give Ferry fares a bit more time before it times out? Let's say 45 seconds.","Sorry, I meant 50 seconds for that timeout."],"expect":["timeout.r2.45","timeout.r2.50"]}
+{"id":"V004","family":"method","scene":"request","style":"limited","messages":["This request I need PUT method. Change please."],"expect":["method.r0.PUT"]}
+{"id":"V005","family":"response","scene":"evidence","style":"formal","messages":["Why did the most recent response fail its check?","Please revise the expected status for this request to 200."],"expect":["evidence","expect.r0.200"]}
+{"id":"V006","family":"cancel_run","scene":"home","style":"casual","messages":["Would you run Unfiled map for me just once?","Hang on, cancel that run. I need to check the URL first."],"expect":["run.r4.1.1","withdraw"]}
+{"id":"V007","family":"copy","scene":"request","style":"casual","messages":["I'd like to try a different URL without losing this one. Can you make me a copy of the open request?"],"expect":["copy.r0"]}
+{"id":"V008","family":"run_count","scene":"request","style":"fragmentary","messages":["Run this one. 3 times, back to back.","Make it 5 runs total. Still one at a time."],"expect":["run.r0.3.1","run.r0.5.1"]}
+{"id":"V009","family":"expected_status","scene":"home","style":"formal","messages":["Please set the expected response code for Dock times to 204."],"expect":["expect.r0.204"]}
+{"id":"V010","family":"request_run","scene":"home","style":"limited","messages":["Ferry fares request, what it do?","Ok run this one now, only one time please."],"expect":["explain.r2","run.r2.1.1"]}

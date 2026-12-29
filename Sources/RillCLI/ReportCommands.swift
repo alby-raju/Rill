@@ -7,10 +7,12 @@ extension RillCLI {
             Set(args.values.keys).isSubset(of: [
                 "ignore-json", "ignore-header", "latency-percent", "latency-floor", "raw-html-diff",
             ]),
-            args.flags.isSubset(of: ["json", "quiet", "metadata-only", "strict-headers"])
+            args.flags.isSubset(of: [
+                "json", "quiet", "metadata-only", "strict-headers", "evidence",
+            ])
         else {
             throw CLIError.usage(
-                "Use report-diff BEFORE AFTER [--metadata-only] [--ignore-json POINTER] [--ignore-header NAME] [--strict-headers] [--latency-percent N] [--latency-floor MS] [--raw-html-diff FILE] [--json|--quiet]."
+                "Use report-diff BEFORE AFTER [--evidence] [--metadata-only] [--ignore-json POINTER] [--ignore-header NAME] [--strict-headers] [--latency-percent N] [--latency-floor MS] [--raw-html-diff FILE] [--json|--quiet]."
             )
         }
         var options = RunComparisonOptions()
@@ -37,6 +39,18 @@ extension RillCLI {
             let after = try RunSnapshotFile.decode(
                 BoundedFileInput.read(
                     URL(fileURLWithPath: args.operands[1]), limit: ResourceLimits.workspaceBytes))
+            if args.flags.contains("evidence") {
+                guard RunComparator.hasStableReferences(before, after) else {
+                    throw CLIError.usage(
+                        "Evidence requires native request IDs. Positions can change after reordering. Remap the source requests before comparing."
+                    )
+                }
+                for report in [before, after] {
+                    var line = try RunReportExporter.evidence(report)
+                    line.append(10)
+                    try FileHandle.standardError.write(contentsOf: line)
+                }
+            }
             if let destination = args.value("raw-html-diff") {
                 let (result, data) = try RunComparator.rawHTML(before, after, options: options)
                 comparison = result
@@ -44,7 +58,9 @@ extension RillCLI {
             } else {
                 comparison = try RunComparator.compare(before, after, options: options)
             }
-        } catch is CancellationError { throw CancellationError() } catch {
+        } catch is CancellationError { throw CancellationError() } catch let error as CLIError {
+            throw error
+        } catch {
             throw CLIError.usage(
                 "Invalid, oversized or incompatible versioned reports/snapshots or comparison rules, or the new HTML file could not be written. Runtime content and paths omitted."
             )

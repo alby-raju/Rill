@@ -181,6 +181,17 @@ public struct Exchange: Codable, Identifiable, Equatable, Sendable {
     public var originalBodyBytes: Int?
     public var bodyWasTruncated: Bool?
     public var events: [ExecutionEvent]?
+    /// Never persisted in history, workspace files, backups or exports.
+    var evidenceBox: EvidenceBox? = nil
+    public internal(set) var evidence: AttemptEvidence? {
+        get { evidenceBox?.value }
+        set { evidenceBox = newValue.map(EvidenceBox.init) }
+    }
+    private enum CodingKeys: String, CodingKey {
+        case id, date, requestID, requestName, method, url, status, duration, headers, body, checks
+        case preparedRequest, previewLimit, downloadLimit, originalBodyBytes, bodyWasTruncated,
+            events
+    }
     public var previewByteLimit: Int {
         min(max(previewLimit ?? ResourceLimits.previewBytes, 128), 8 * 1024 * 1024)
     }

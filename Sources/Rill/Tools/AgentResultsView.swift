@@ -18,6 +18,21 @@ struct AgentReviewView: View {
     }
 
     private var caution: String {
+        if run.usesCookieJar {
+            let cookie =
+                run.sendsStoredCookies
+                ? "Matching Workbench cookies will be sent."
+                : "No automatic cookies are included in this preview."
+            let scope =
+                collection == nil
+                ? "The response can update your Workbench session."
+                : "Steps share Workbench cookies and stop on a failed request or check."
+            let credentials =
+                run.usesCredentials
+                ? "Check each destination before sharing credentials."
+                : "Check each destination before approving."
+            return [cookie, scope, credentials].joined(separator: " ")
+        }
         if collection != nil {
             return run.usesCredentials
                 ? "Credentials detected. Check that each destination may receive its request and credentials."
@@ -26,6 +41,14 @@ struct AgentReviewView: View {
         return run.usesCredentials
             ? "Credentials detected. Confirm this server may receive them and all request data."
             : "Only approve if this server should receive the request data. Requests can change data."
+    }
+
+    private func endpointLabel(_ endpoint: String) -> Text {
+        let token = String(endpoint.prefix { $0 != " " })
+        guard let method = HTTPMethod(rawValue: token) else { return Text(verbatim: endpoint) }
+        let verb = Text(verbatim: token).foregroundStyle(methodColor(method))
+        let destination = Text(verbatim: String(endpoint.dropFirst(token.count)))
+        return Text("\(verb)\(destination)")
     }
 
     var body: some View {
@@ -45,7 +68,7 @@ struct AgentReviewView: View {
             } else if let configuration {
                 VStack(alignment: .leading, spacing: 7) {
                     Text(verbatim: configuration.name).fontWeight(.semibold)
-                    Text(verbatim: configuration.summary.endpoint)
+                    endpointLabel(configuration.summary.endpoint)
                         .font(.callout.monospaced()).textSelection(.enabled)
                     Label(configuration.environment, systemImage: "square.3.layers.3d")
                         .font(.callout).foregroundStyle(.secondary)
@@ -69,18 +92,19 @@ struct AgentReviewView: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(run.steps.indices, id: \.self) { index in
                             let step = run.steps[index].components(separatedBy: "  ")
+                            let token = step.first ?? "HTTP"
+                            let color =
+                                HTTPMethod(rawValue: token).map(methodColor) ?? RillPalette.accent
                             HStack(spacing: 12) {
                                 Text("\(index + 1)").font(.caption.monospacedDigit())
                                     .foregroundStyle(
                                         .secondary
                                     )
                                     .frame(minWidth: 16, alignment: .trailing)
-                                Text(step.first ?? "HTTP")
-                                    .font(.caption.monospaced().bold()).foregroundStyle(
-                                        RillPalette.accent
-                                    )
+                                Text(token)
+                                    .font(.caption.monospaced().bold()).foregroundStyle(color)
                                     .padding(.horizontal, 8).padding(.vertical, 3)
-                                    .background(RillPalette.accent.opacity(0.12), in: Capsule())
+                                    .background(color.opacity(0.12), in: Capsule())
                                 Text(step.dropFirst().joined(separator: "   ")).lineLimit(1)
                                     .truncationMode(.middle).textSelection(.enabled)
                                     .help(run.steps[index])
@@ -192,23 +216,17 @@ struct AgentMessageView: View {
     @EnvironmentObject private var store: WorkbenchStore
     let message: AgentChat.Message
 
+    private var detail: String? {
+        if message.guide != nil { return "Offline Help" }
+        if message.receipt != nil { return "Run results" }
+        return nil
+    }
+
     var body: some View {
-        HStack(alignment: .top, spacing: 10) {
-            if message.fromUser {
-                Spacer(minLength: 48)
-                VStack(alignment: .trailing, spacing: 7) {
-                    if !message.files.isEmpty {
-                        Label(message.files.joined(separator: "  ·  "), systemImage: "paperclip")
-                            .font(.callout).foregroundStyle(.secondary).lineLimit(1).truncationMode(
-                                .middle)
-                    }
-                    Text(message.text).padding(12)
-                        .background(
-                            RillPalette.info.opacity(0.14), in: RoundedRectangle(cornerRadius: 14))
-                }
-            } else {
-                Image(systemName: message.error ? "exclamationmark.circle" : "sparkles")
-                    .foregroundStyle(message.error ? RillPalette.destructive : RillPalette.accent)
+        if message.fromUser {
+            ChatQuestion(text: message.text, files: message.files)
+        } else {
+            ChatTurnView(sender: .rill, detail: detail, error: message.error) {
                 if let topic = message.guide {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(topic.title).font(.headline).accessibilityAddTraits(.isHeader)
@@ -256,14 +274,13 @@ struct AgentMessageView: View {
                         .lineSpacing(3)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Spacer(minLength: 0)
                 }
             }
-        }.textSelection(.enabled)
+        }
     }
 
     private func results(_ receipt: AgentReceipt) -> some View {
-        let issues = receipt.failed > 0 || receipt.cancelled
+        let issues = receipt.failed > 0 || receipt.cancelled || receipt.uncertain > 0
         let status =
             receipt.cancelled
             ? "Run stopped" : issues ? "Run completed with failures" : "All requests passed"
@@ -276,10 +293,18 @@ struct AgentMessageView: View {
             "HTTP \($0) × \(receipt.statuses[$0] ?? 0)"
         }
         return VStack(alignment: .leading, spacing: 10) {
-            Text(status).font(.headline).foregroundStyle(
-                issues ? RillPalette.destructive : RillPalette.accent)
-            Text(message.text).font(.callout).foregroundStyle(.secondary)
-            HStack {
+            if receipt.uncertain > 0 {
+                Label(
+                    "\(receipt.uncertain) dispatched without a confirmed response. Check the service before retrying.",
+                    systemImage: "exclamationmark.triangle"
+                )
+                .foregroundStyle(RillPalette.destructive)
+            }
+            Label(status, systemImage: issues ? "exclamationmark.circle" : "checkmark.circle.fill")
+                .font(.headline).foregroundStyle(
+                    issues ? RillPalette.destructive : RillPalette.accent)
+            Text(verbatim: message.text).font(.callout).foregroundStyle(.secondary)
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 126), spacing: 8)], spacing: 8) {
                 stat("Passed", String(receipt.passed), RillPalette.accent)
                 stat(
                     "Failed", String(receipt.failed),
@@ -294,7 +319,28 @@ struct AgentMessageView: View {
                 Text(codes.joined(separator: "   ·   ")).font(.callout.monospaced())
             }
             ForEach(receipt.issues, id: \.self) { issue in
-                Text(issue).foregroundStyle(RillPalette.destructive)
+                Text(verbatim: issue).foregroundStyle(RillPalette.destructive)
+            }
+            if !receipt.samples.isEmpty {
+                DisclosureGroup {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 10) {
+                            ForEach(receipt.samples, id: \.ordinal) { sample in
+                                VStack(alignment: .leading, spacing: 4) {
+                                    Text("Sample \(sample.ordinal) · Step \(sample.step)")
+                                        .font(.caption.weight(.semibold)).monospacedDigit()
+                                    Text(verbatim: sample.finding.summary)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                                .accessibilityElement(children: .combine)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                            }
+                        }.padding(.vertical, 6)
+                    }.frame(height: min(216, CGFloat(receipt.samples.count) * 98))
+                } label: {
+                    Text("Run evidence · \(receipt.dispatched) dispatched")
+                        .font(.callout.weight(.semibold))
+                }
             }
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

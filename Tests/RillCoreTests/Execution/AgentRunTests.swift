@@ -68,6 +68,12 @@ import XCTest
         XCTAssertEqual(values, Array(1...6))
         XCTAssertEqual(receipt.total, 6)
         XCTAssertEqual(receipt.passed, 3)
+        XCTAssertEqual(receipt.dispatched, 6)
+        XCTAssertEqual(receipt.uncertain, 0)
+        XCTAssertEqual(receipt.samples.map(\.step), [1, 2, 1, 2, 1, 2])
+        XCTAssertEqual(receipt.samples.map { $0.finding.status }, [200, 403, 200, 403, 200, 403])
+        XCTAssertEqual(Set(receipt.samples.map { $0.finding.id }).count, 6)
+        XCTAssertTrue(receipt.samples.allSatisfy { $0.dispatched })
         XCTAssertEqual(receipt.failed, 3)
         XCTAssertEqual(receipt.statuses, [200: 3, 403: 3])
         XCTAssertEqual(receipt.checkCount, 6)
@@ -137,6 +143,142 @@ import XCTest
         XCTAssertEqual(result.failed, 0)
         let count = await server.requestCount()
         XCTAssertEqual(count, 1)
+    }
+
+    func testConcurrentStopKeepsSevenCompletionsAndOneUncertainDispatch() async throws {
+        // The eighth arrival is held regardless of the order of the two workers.
+        let routes = (1...8).map { index -> MockRoute in
+            var route = MockRoute()
+            route.path = "/{step}"
+            route.scenario = MockScenario(
+                name: "arrival", requiredState: index == 1 ? "start" : String(index),
+                nextState: String(index + 1))
+            if index == 8 { route.delayMilliseconds = 5_000 }
+            return route
+        }
+        let server = MockServer()
+        let origin = try await server.start(routes: routes).absoluteString
+        addTeardownBlock { await server.stop() }
+        let requests = (1...3).map { index -> RequestDraft in
+            var request = RequestDraft()
+            request.url = origin + "/step-\(index)"
+            return request
+        }
+        let plan = try await AgentRun.prepare(
+            source: .collection(requests: requests, environment: nil), origin: origin,
+            intent: .init(kind: .load, count: 20, concurrency: 2))
+        let receipt = try await Task {
+            try await plan.execute { completed, total in
+                XCTAssertEqual(total, 60)
+                guard completed == 7 else { return }
+                for _ in 0..<200 {
+                    if await server.requestCount() >= 8 { break }
+                    try? await Task.sleep(for: .milliseconds(5))
+                }
+                withUnsafeCurrentTask { $0?.cancel() }
+            }
+        }.value
+        XCTAssertTrue(receipt.cancelled)
+        XCTAssertEqual(receipt.passed, 7)
+        XCTAssertEqual(receipt.failed, 0)
+        XCTAssertEqual(receipt.dispatched, 8)
+        XCTAssertEqual(receipt.uncertain, 1)
+        XCTAssertEqual(receipt.statuses, [200: 7])
+        XCTAssertEqual(receipt.samples.map(\.ordinal), Array(1...8))
+        XCTAssertEqual(receipt.samples.filter { $0.finding.code == .outcomeUnknown }.count, 1)
+        let count = await server.requestCount()
+        XCTAssertEqual(count, 8)
+    }
+
+    func testTimedOutPostWarnsOfDuplicationAndNeverRetries() async throws {
+        let server = MockServer()
+        var route = MockRoute()
+        route.method = .POST
+        route.expectedBody = "PRIVATE_BODY"
+        route.delayMilliseconds = 4_000
+        let origin = try await server.start(routes: [route]).absoluteString
+        addTeardownBlock { await server.stop() }
+        var request = RequestDraft()
+        request.url = origin + "/"
+        request.method = .POST
+        request.timeout = 1
+        request.body = "PRIVATE_BODY"
+        request.bodyMode = .text
+        let plan = try await AgentRun.prepare(
+            source: .request(request, environment: nil),
+            origin: origin, intent: .init(kind: .run))
+        let result = try await plan.execute { _, _ in }
+        XCTAssertEqual(result.dispatched, 1)
+        XCTAssertEqual(result.uncertain, 1)
+        XCTAssertEqual(result.failed, 1)
+        XCTAssertTrue(result.statuses.isEmpty)
+        XCTAssertEqual(result.samples.first?.finding.code, .outcomeUnknown)
+        XCTAssertTrue(result.issues.joined().contains("duplicate"))
+        XCTAssertTrue(result.issues.joined().contains("timed out"))
+        XCTAssertFalse(result.issues.joined().contains("PRIVATE_BODY"))
+        let journal = await server.journal()
+        XCTAssertEqual(journal.count, 1)
+        XCTAssertEqual(journal.first?.routeIndex, 0)
+    }
+
+    func testDoubleApprovalRecordsOneFailedRuleEvenWithHTTP200() async throws {
+        let server = MockServer()
+        let origin = try await server.start(routes: [MockRoute()]).absoluteString
+        addTeardownBlock { await server.stop() }
+        var assertion = ResponseAssertion()
+        assertion.kind = .bodyContains
+        assertion.expected = "PRIVATE_BODY"
+        var request = RequestDraft()
+        request.url = origin + "/"
+        request.assertions = [assertion]
+        let plan = try await AgentRun.prepare(
+            source: .request(request, environment: nil),
+            origin: origin, intent: .init(kind: .run))
+        let receipts = await withTaskGroup(of: AgentReceipt?.self) { group in
+            for _ in 1...2 {
+                group.addTask { try? await plan.execute { _, _ in } }
+            }
+            var successes = [AgentReceipt]()
+            for await receipt in group {
+                if let receipt { successes.append(receipt) }
+            }
+            return successes
+        }
+        XCTAssertEqual(receipts.count, 1)
+        let receipt = try XCTUnwrap(receipts.first)
+        XCTAssertEqual(receipt.failed, 1)
+        XCTAssertEqual(receipt.failedChecks, 1)
+        XCTAssertEqual(receipt.statuses, [200: 1])
+        XCTAssertEqual(receipt.samples.first?.finding.ruleID, assertion.id)
+        XCTAssertEqual(receipt.samples.first?.finding.code, .failedCheck)
+        XCTAssertTrue(receipt.issues.joined().contains("1 of 1 checks failed"))
+        XCTAssertFalse(receipt.issues.joined().contains("PRIVATE_BODY"))
+        let count = await server.requestCount()
+        XCTAssertEqual(count, 1)
+    }
+
+    func testCancellationBeforeDispatchConsumesApprovalWithoutTraffic() async throws {
+        let server = MockServer()
+        let origin = try await server.start(routes: [MockRoute()]).absoluteString
+        addTeardownBlock { await server.stop() }
+        var request = RequestDraft()
+        request.url = origin + "/"
+        let plan = try await AgentRun.prepare(
+            source: .request(request, environment: nil),
+            origin: origin, intent: .init(kind: .run))
+        let result = try await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await plan.execute { _, _ in XCTFail("No sample completed") }
+        }.value
+        XCTAssertTrue(result.cancelled)
+        XCTAssertEqual(result.dispatched, 0)
+        XCTAssertEqual(result.uncertain, 0)
+        do {
+            _ = try await plan.execute { _, _ in }
+            XCTFail("The cancelled approval must not be replayed")
+        } catch {}
+        let count = await server.requestCount()
+        XCTAssertEqual(count, 0)
     }
 
     func testCurrentRequestKeepsProfilesWithoutLookingUpSecrets() async throws {

@@ -2,13 +2,11 @@ import AppKit
 import RillCore
 
 @MainActor final class ResponseTextCoordinator: NSObject {
-    var previous: Int
     private weak var view: NSTextView?
     private var enabled = false
     private var highlight = false
     var renderSize: Double?
     private var painted: NSRange?
-    init(_ previous: Int) { self.previous = previous }
 
     func attach(_ view: NSTextView, in scroll: NSScrollView) {
         self.view = view
@@ -16,15 +14,6 @@ import RillCore
         NotificationCenter.default.addObserver(
             self, selector: #selector(tintVisibleText), name: NSView.boundsDidChangeNotification,
             object: scroll.contentView)
-    }
-
-    func find(_ trigger: Int) {
-        guard trigger != previous, let view else { return }
-        previous = trigger
-        view.window?.makeFirstResponder(view)
-        let command = NSMenuItem()
-        command.tag = Int(NSTextFinder.Action.showFindInterface.rawValue)
-        view.performTextFinderAction(command)
     }
 
     func update(text: String, highlight: Bool) {

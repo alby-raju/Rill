@@ -5,6 +5,7 @@ public struct ForeignWorkspaceImport: Sendable {
     public var workspace: Workspace
     public var drafts: [RequestDraft]
     public var warnings: [String]
+    var requestFindings: [UUID: Set<RequestImportFinding>] = [:]
     public var secretValues: [UUID: String]
     public init(
         workspace: Workspace, warnings: [String], secretValues: [UUID: String] = [:],
@@ -79,7 +80,10 @@ public struct ForeignImportPlan: Sendable {
             collections: p.collections, requests: incoming.workspace.requests.count,
             environments: p.environments,
             profiles: p.profiles, tlsProfiles: p.tlsProfiles,
-            secretDescriptors: p.secretDescriptors, requestNames: p.requestNames,
+            secretDescriptors: p.secretDescriptors,
+            requestFindings: RequestImportFinding.groups(
+                in: source, foreign: true, extra: incoming.requestFindings),
+            requestNames: p.requestNames,
             warnings: incoming.warnings + [
                 "Fresh identities are created. Recognized auth and marked secret values are staged in Keychain only on Apply; no traffic or referenced file reads occur.",
                 "URLs, bodies, headers and unmarked variables remain plain text. Review before sharing.",

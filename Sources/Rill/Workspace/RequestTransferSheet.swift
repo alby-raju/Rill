@@ -51,7 +51,7 @@ struct RequestTransferSheet: View {
                         .focused($naming).onAppear { naming = true }
                         .accessibilityLabel("New collection name")
                 } else {
-                    TextField("Find a collection", text: $search)
+                    RillSearchField("Find a collection", text: $search)
                 }
                 Button(
                     creating ? "Use existing" : "New collection",
@@ -93,30 +93,37 @@ struct RequestTransferSheet: View {
             )
             .font(.caption).foregroundStyle(.secondary)
             if let failure { Text(failure).font(.caption).foregroundStyle(.red) }
-            RillToolFooter {
-                Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(actionTitle) {
-                    do {
-                        if creating {
-                            try store.transferRequests(
-                                transfer.requestIDs, toNewCollection: name, copy: transfer.copy)
-                        } else {
-                            try store.transferRequests(
-                                transfer.requestIDs, to: destination, copy: transfer.copy)
-                        }
-                        didTransfer(store.focusedCollectionID)
-                        dismiss()
-                    } catch { failure = error.localizedDescription }
-                }.buttonStyle(RillButtonStyle(emphasis: .primary)).keyboardShortcut(.defaultAction)
-                    .disabled(!ready)
+            ImpactPreview(
+                change: ready
+                    ? .transfer(transfer.requestIDs, to: destination, creating: creating) : nil
+            ) { reviewed in
+                RillToolFooter {
+                    Spacer()
+                    Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                    Button(actionTitle) {
+                        do {
+                            if creating {
+                                try store.transferRequests(
+                                    transfer.requestIDs, toNewCollection: name, copy: transfer.copy)
+                            } else {
+                                try store.transferRequests(
+                                    transfer.requestIDs, to: destination, copy: transfer.copy)
+                            }
+                            didTransfer(store.focusedCollectionID)
+                            dismiss()
+                        } catch { failure = error.localizedDescription }
+                    }.buttonStyle(RillButtonStyle(emphasis: .primary)).keyboardShortcut(
+                        .defaultAction
+                    )
+                    .disabled(!ready || !reviewed)
                     #if DEBUG
                         .background {
                             if RillPreview.checkingControls {
-                                ControlProbe(name: "transfer.apply", selected: ready)
+                                ControlProbe(name: "transfer.apply", selected: ready && reviewed)
                             }
                         }
                     #endif
+                }
             }
         }.rillDialogFrame(.form, scrolling: true)
             .onAppear {

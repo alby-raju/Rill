@@ -12,6 +12,25 @@ struct SelectionRow: View {
     @FocusState private var focused: Bool
     @ViewState private var hovered = false
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    // These rows keep their editor alongside the list. After selection, hand
+    // focus to that item's existing name field. Pickers have no rename action.
+    func renamable(_ id: UUID, focus: FocusState<UUID?>.Binding) -> some View {
+        func rename() {
+            action()
+            Task { @MainActor in
+                await Task.yield()
+                focus.wrappedValue = id
+            }
+        }
+        return
+            self
+            .simultaneousGesture(TapGesture(count: 2).onEnded { rename() })
+            .accessibilityAction(named: "Rename") { rename() }
+            .help(title + " · Double-click to rename")
+            .rillControlProbe("editable.row." + id.uuidString)
+    }
+
     var body: some View {
         Button(action: action) {
             HStack(spacing: 12) {
@@ -89,8 +108,8 @@ struct EnvironmentSelectionPanel: View {
             Text("Choose the variable set used by your requests.").font(.caption)
                 .foregroundStyle(.secondary)
             if store.workspace.environments.count > 5 {
-                TextField("Find environment", text: $search).textFieldStyle(RillTextFieldStyle())
-                    .focused($searchFocused).onAppear { searchFocused = true }
+                RillSearchField("Find environment", text: $search, focus: $searchFocused)
+                    .onAppear { searchFocused = true }
                     .onSubmit {
                         guard !search.isEmpty, matches.count == 1, let match = matches.first
                         else { return }

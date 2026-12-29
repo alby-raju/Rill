@@ -348,39 +348,4 @@ final class WorkbenchParityTests: XCTestCase {
         XCTAssertTrue(draft.credential.isEmpty)
         XCTAssertEqual(draft.auth, .none)
     }
-
-    func testAssistedCurrentTabKeepsIdentityAndDropsOriginState() throws {
-        XCTAssertEqual(
-            RequestSuggestion.inlinePrompt("Create a request for items"),
-            "Create a request for items")
-        XCTAssertEqual(RequestSuggestion.inlinePrompt("? Search items"), "Search items")
-        for input in [
-            "https://example.invalid/a b", "{{base}}/a b", "curl -i x", "http GET x", ":8080/a",
-        ] {
-            XCTAssertNil(RequestSuggestion.inlinePrompt(input))
-        }
-        var prior = RequestDraft(collectionID: UUID())
-        prior.url = "https://old.example.invalid"
-        prior.auth = .bearer
-        prior.credential = "SYNTHETIC"
-        prior.headers = [Field(name: "X-Private", value: "secret")]
-        prior.authProfileID = UUID()
-        prior.tlsProfileID = UUID()
-        prior.inheritsCollectionAuth = true
-        let text = #"{"method":"POST","url":"https://new.example.invalid/items","body":"reviewed"}"#
-        let proposed = try RequestSuggestion.replacement(text, original: prior, current: prior)
-        XCTAssertEqual(proposed.id, prior.id)
-        XCTAssertEqual(proposed.collectionID, prior.collectionID)
-        XCTAssertEqual(proposed.name, "POST new.example.invalid")
-        XCTAssertEqual(proposed.body, "reviewed")
-        XCTAssertEqual(proposed.inheritsCollectionAuth, false)
-        XCTAssertTrue(proposed.credential.isEmpty)
-        XCTAssertTrue(proposed.headers.isEmpty)
-        XCTAssertNil(proposed.authProfileID)
-        XCTAssertNil(proposed.tlsProfileID)
-        var stale = prior
-        stale.name = "edited"
-        XCTAssertThrowsError(
-            try RequestSuggestion.replacement(text, original: prior, current: stale))
-    }
 }

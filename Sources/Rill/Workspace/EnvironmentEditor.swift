@@ -5,8 +5,10 @@ struct EnvironmentEditor: View {
     @EnvironmentObject var store: WorkbenchStore
     @SwiftUI.Environment(\.dismiss) var dismiss
     @ViewState private var selected: UUID?
+    @FocusState private var nameFocus: UUID?
     @ViewState private var pendingDeletion: RillCore.Environment?
     @ViewState private var showTable = false
+    @ViewState private var previewSelection = false
     var body: some View {
         VStack(alignment: .leading, spacing: RillSpacing.section) {
             HStack(spacing: RillSpacing.controls) {
@@ -33,6 +35,30 @@ struct EnvironmentEditor: View {
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 RillToolFooter {
                     newEnvironmentButton
+                    if store.workspace.selectedEnvironmentID != editing.id {
+                        Button("Preview switch…", systemImage: "arrow.triangle.branch") {
+                            previewSelection = true
+                        }
+                        .sheet(isPresented: $previewSelection) {
+                            VStack(alignment: .leading, spacing: RillSpacing.section) {
+                                Text("Switch to " + RunConsole.label(editing.name)).font(
+                                    .title2.bold())
+                                ImpactPreview(change: .environment(editing.id)) { reviewed in
+                                    RillToolFooter {
+                                        Spacer()
+                                        Button("Cancel") { previewSelection = false }
+                                            .keyboardShortcut(.cancelAction)
+                                        Button("Switch environment") {
+                                            previewSelection = false
+                                            store.workspace.selectedEnvironmentID = editing.id
+                                        }
+                                        .disabled(!reviewed || !store.canEdit)
+                                        .buttonStyle(RillButtonStyle(emphasis: .primary))
+                                    }
+                                }
+                            }.rillDialogFrame(.form, scrolling: true)
+                        }
+                    }
                     Spacer()
                     Button("Delete environment", systemImage: "trash", role: .destructive) {
                         pendingDeletion = editing
@@ -89,6 +115,7 @@ struct EnvironmentEditor: View {
                                 ? "square.stack.3d.up" : "arrow.turn.down.right",
                             selected: editing == environment.id
                         ) { selected = environment.id }
+                        .renamable(environment.id, focus: $nameFocus)
                     }
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -149,6 +176,7 @@ struct EnvironmentEditor: View {
                 }
                 HStack(spacing: RillSpacing.controls) {
                     TextField("Environment name", text: environment.name)
+                        .focused($nameFocus, equals: original.id)
                         .accessibilityLabel("Environment name")
                     RillChoiceButton(
                         title: "Color", selection: environment.color,

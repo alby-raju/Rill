@@ -1,0 +1,10 @@
+{"id":"B001","style":"formal","family":"inspect_then_run","scene":"request","messages":["Before I test it, could you explain what the open request does?","Please run that request four times, one at a time."],"expect":["explain.r0","run.r0.4.1"]}
+{"id":"B002","style":"casual","family":"change_method","scene":"home","messages":["hey, can you switch Ferry fares over to POST for me?"],"expect":["method.r2.POST"]}
+{"id":"B003","style":"limited","family":"revise_timeout","scene":"request","messages":["For this request I need timeout 12 seconds please","Sorry I mean 17 seconds for timeout","I change my mind. Cancel this change please."],"expect":["timeout.r0.12","timeout.r0.17","withdraw"]}
+{"id":"B004","style":"fragmentary","family":"collection_run","scene":"collection","messages":["whole open collection, run once, serially"],"expect":["run.c0.2.1"]}
+{"id":"B005","style":"casual","family":"diagnose_then_edit","scene":"evidence","messages":["huh, why did that last check fail?","ok let's change the expected status on this request to 200 then"],"expect":["evidence","expect.r0.200"]}
+{"id":"B006","style":"formal","family":"duplicate","scene":"home","messages":["Please make a duplicate of the saved request named Unfiled map."],"expect":["copy.r4"]}
+{"id":"B007","style":"fragmentary","family":"revise_run","scene":"home","messages":["Ferry fares, 6 runs, 2 in parallel","same request, 8 runs instead, still 2 at a time","scratch that, cancel the run"],"expect":["run.r2.6.2","run.r2.8.2","withdraw"]}
+{"id":"B008","style":"limited","family":"change_expectation","scene":"request","messages":["I want this request to expect status code 204 please"],"expect":["expect.r0.204"]}
+{"id":"B009","style":"formal","family":"switch_subject","scene":"home","messages":["Could you explain how the Dock times request is configured?","Now please explain the Ferry fares request so I can compare them."],"expect":["explain.r0","explain.r2"]}
+{"id":"B010","style":"casual","family":"cancel_method","scene":"request","messages":["can we try PATCH as the method for this one?","nah, cancel the edit and leave it as it was"],"expect":["method.r0.PATCH","withdraw"]}

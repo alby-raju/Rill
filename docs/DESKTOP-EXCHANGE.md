@@ -18,7 +18,7 @@ Start with a [workspace](#keep-projects-separate) for the project. Then choose t
 
 A **workspace** holds your requests, collections and environments for a project. A **collection** groups saved requests inside that workspace.
 
-1. Finish any active sends. Click the workspace name in the sidebar. Choose **New workspace…**, enter a name and choose **Create**, or select an existing workspace from the menu. You can also [create a workspace or collection in chat](ASK-RILL.md#create-a-workspace-and-a-collection).
+1. Finish any active sends. Click the workspace name in the sidebar. Choose **New workspace…**, enter a name and choose **Create**, or select an existing workspace from the menu. Use **File → New Collection** to [create a collection](ASK-RILL.md#create-a-workspace-and-a-collection) inside it.
 2. Before a large import, resolve any [save errors](WORKBENCH-TOOLS.md#automatic-saving) and [make a backup](#back-up-or-transfer-a-workspace).
 3. Preview the import. Check the destination, request names, warnings and file placeholders. Applying the import saves the changes locally without sending requests.
 4. Open one imported request. Check **Auth**, the active environment, attachments and [Preview](WORKBENCH-TOOLS.md#request-preview). Send only after you recognize the destination.

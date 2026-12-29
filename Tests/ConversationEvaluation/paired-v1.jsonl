@@ -1,0 +1,36 @@
+{"id":"F001","scene":"request","messages":["Prepare three runs of the selected request with one in progress at a time."],"family":"current_series","expect":["run.r0.3.1"],"style":"complete"}
+{"id":"F002","scene":"home","messages":["A second copy of Ferry fares for testing, please."],"family":"duplicate_named","expect":["copy.r2"],"style":"fragmentary"}
+{"id":"F003","scene":"collection","messages":["One pass through the current collection, one request at a time."],"family":"collection_pass","expect":["run.c0.2.1"],"style":"fragmentary"}
+{"id":"F004","scene":"request","messages":["can u explain how this request is set up"],"family":"read_current","expect":["explain.r0"],"style":"shorthand"}
+{"id":"F005","scene":"home","messages":["can u set up one run of the tide level request for me","nvm please cancel the run"],"family":"ambiguous_requests","expect":["pick.request.run","withdraw"],"style":"shorthand"}
+{"id":"F006","scene":"evidence","messages":["Huh, that came back OK. Why's the check on my last run red?"],"family":"failed_check","expect":["evidence"],"style":"conversational"}
+{"id":"F007","scene":"request","messages":["Can we give this request 13 seconds before it times out?","Wait, can we make that 19 seconds instead?"],"family":"revise_timeout","expect":["timeout.r0.13","timeout.r0.19"],"style":"conversational"}
+{"id":"F008","scene":"home","messages":["Suggest a filling for a vegetarian picnic sandwich."],"family":"unrelated","expect":["outside"],"style":"complete"}
+{"id":"F009","scene":"request","messages":["Set the expected HTTP status on the open request to 204."],"family":"status_check","expect":["expect.r0.204"],"style":"complete"}
+{"id":"F010","scene":"home","messages":["Tide level request, one run please.","Never mind, cancel it."],"family":"ambiguous_requests","expect":["pick.request.run","withdraw"],"style":"fragmentary"}
+{"id":"F011","scene":"evidence","messages":["what went wrong w/ the status check on my last run"],"family":"failed_check","expect":["evidence"],"style":"shorthand"}
+{"id":"F012","scene":"request","messages":["pls put a 13 sec timeout on this request","sry i meant 19 seconds"],"family":"revise_timeout","expect":["timeout.r0.13","timeout.r0.19"],"style":"shorthand"}
+{"id":"F013","scene":"home","messages":["I'm packing a picnic. What would you put in a vegetarian sandwich?"],"family":"unrelated","expect":["outside"],"style":"conversational"}
+{"id":"F014","scene":"request","messages":["I'm looking for a 204 here. Can you make that the expected status?"],"family":"status_check","expect":["expect.r0.204"],"style":"conversational"}
+{"id":"F015","scene":"request","messages":["Can we run this request three times in a row? I'd like each run to finish before the next starts."],"family":"current_series","expect":["run.r0.3.1"],"style":"conversational"}
+{"id":"F016","scene":"home","messages":["Prepare a duplicate of Ferry fares so I can keep the original for comparison."],"family":"duplicate_named","expect":["copy.r2"],"style":"complete"}
+{"id":"F017","scene":"collection","messages":["Prepare one run of every request in the open collection in sequence."],"family":"collection_pass","expect":["run.c0.2.1"],"style":"complete"}
+{"id":"F018","scene":"request","messages":["A quick rundown of the current request, please."],"family":"read_current","expect":["explain.r0"],"style":"fragmentary"}
+{"id":"F019","scene":"request","messages":["can u make this request expect http 204"],"family":"status_check","expect":["expect.r0.204"],"style":"shorthand"}
+{"id":"F020","scene":"request","messages":["pls run this request 3 times, one after the other"],"family":"current_series","expect":["run.r0.3.1"],"style":"shorthand"}
+{"id":"F021","scene":"home","messages":["Could you make me a copy of Ferry fares? I'd like a spare to experiment with."],"family":"duplicate_named","expect":["copy.r2"],"style":"conversational"}
+{"id":"F022","scene":"collection","messages":["I've got my collection open. Can we run the whole thing once, one request at a time?"],"family":"collection_pass","expect":["run.c0.2.1"],"style":"conversational"}
+{"id":"F023","scene":"request","messages":["Describe how the request I have open is configured."],"family":"read_current","expect":["explain.r0"],"style":"complete"}
+{"id":"F024","scene":"home","messages":["Please prepare a single run of the request named Tide level.","Cancel the pending run request."],"family":"ambiguous_requests","expect":["pick.request.run","withdraw"],"style":"complete"}
+{"id":"F025","scene":"evidence","messages":["Reason for the failed check on the most recent response?"],"family":"failed_check","expect":["evidence"],"style":"fragmentary"}
+{"id":"F026","scene":"request","messages":["A timeout of 13 seconds on this one.","Actually, 19 seconds."],"family":"revise_timeout","expect":["timeout.r0.13","timeout.r0.19"],"style":"fragmentary"}
+{"id":"F027","scene":"home","messages":["what shld i put in a veggie sandwich for a picnic"],"family":"unrelated","expect":["outside"],"style":"shorthand"}
+{"id":"F028","scene":"request","messages":["I've just come back to this tab. Can you walk me through the request that's open?"],"family":"read_current","expect":["explain.r0"],"style":"conversational"}
+{"id":"F029","scene":"home","messages":["I'd like to run the Tide level request once.","On second thought, let's cancel that."],"family":"ambiguous_requests","expect":["pick.request.run","withdraw"],"style":"conversational"}
+{"id":"F030","scene":"evidence","messages":["Use the last recorded response to explain why the status check failed."],"family":"failed_check","expect":["evidence"],"style":"complete"}
+{"id":"F031","scene":"request","messages":["Set the time limit on the selected request to 13 seconds.","Change that timeout to 19 seconds instead."],"family":"revise_timeout","expect":["timeout.r0.13","timeout.r0.19"],"style":"complete"}
+{"id":"F032","scene":"home","messages":["Vegetarian sandwich filling ideas for a picnic?"],"family":"unrelated","expect":["outside"],"style":"fragmentary"}
+{"id":"F033","scene":"request","messages":["Expected response code of 204 for this one, please."],"family":"status_check","expect":["expect.r0.204"],"style":"fragmentary"}
+{"id":"F034","scene":"request","messages":["This request × 3, one run at a time."],"family":"current_series","expect":["run.r0.3.1"],"style":"fragmentary"}
+{"id":"F035","scene":"home","messages":["pls duplicate the ferry fares request for me"],"family":"duplicate_named","expect":["copy.r2"],"style":"shorthand"}
+{"id":"F036","scene":"collection","messages":["pls run through all the requests in this collection once in order"],"family":"collection_pass","expect":["run.c0.2.1"],"style":"shorthand"}

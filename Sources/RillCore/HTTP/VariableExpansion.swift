@@ -64,6 +64,7 @@ public enum VariableExpansion {
                     if key.hasPrefix("$") {
                         guard allowDynamic else { throw VariableEditError.masked }
                         value = try DynamicTemplates.generate(key)
+                        if AttemptTrace.readingRequest { AttemptTrace.current?.dynamicInput() }
                     } else if let cached = cache[key] {
                         value = cached
                     } else {
@@ -74,10 +75,14 @@ public enum VariableExpansion {
                             guard let secretLookup else { throw AuthenticationError.missingSecret }
                             // Secrets are opaque bytes represented as UTF-8 text, never templates.
                             value = try secretLookup(String(key.dropFirst(7)))
+                            if AttemptTrace.readingRequest {
+                                AttemptTrace.current?.secretReference()
+                            }
                         } else {
                             guard let raw = values[key] else {
                                 throw RillError.missingVariable(key)
                             }
+                            if AttemptTrace.readingRequest { AttemptTrace.current?.read(key) }
                             value = try expand(raw, depth: depth + 1)
                         }
                         visiting.remove(key)

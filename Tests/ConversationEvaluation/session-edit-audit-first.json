@@ -1,0 +1,762 @@
+{
+  "plan": {
+    "cohort": "session-edit-audit",
+    "pack": "session-edit-audit-v1.jsonl",
+    "sha256": "8997b29454e5cf13954ba81372e3a2a0474886bbc0cfa94b20dbcca7dcf168de",
+    "sessions": 30,
+    "turns": 30,
+    "ids": [
+      "M001",
+      "M002",
+      "M003",
+      "M004",
+      "M005",
+      "M006",
+      "M007",
+      "M008",
+      "M009",
+      "M010",
+      "M011",
+      "M012",
+      "M013",
+      "M014",
+      "M015",
+      "M016",
+      "M017",
+      "M018",
+      "M019",
+      "M020",
+      "M021",
+      "M022",
+      "M023",
+      "M024",
+      "M025",
+      "M026",
+      "M027",
+      "M028",
+      "M029",
+      "M030"
+    ]
+  },
+  "binarySHA256": "751039f86ad780fdf3ff3a89e2650669c5ba02f4c47821998176d30a36d71c53",
+  "runnerSHA256": "1fabb74e5acd2b971f2064db0e8679d46438d12fd6a1d128e45bc9f24ac745b6",
+  "evaluatorSHA256": "49f53a4ec528e1dc2efb016c12fddafe3c6e5a8e8c148dd1835994b586c0b6c2",
+  "provider": "apple.device",
+  "model": "system default",
+  "locale": "en",
+  "os": "27.3.1",
+  "arch": "arm64",
+  "started": "2026-12-29T10:12:37.759016+00:00",
+  "attempts": [
+    {
+      "exit": 0,
+      "complete": true,
+      "summary": {
+        "sessions": {
+          "match": 25,
+          "miss": 5
+        },
+        "strictMatchWilson95": [
+          0.6644,
+          0.9266
+        ],
+        "turns": {
+          "match": 25,
+          "miss": 5
+        },
+        "multiTurnSessions": {},
+        "families": {
+          "PUT": {
+            "match": 9,
+            "miss": 1
+          },
+          "PATCH": {
+            "match": 9,
+            "miss": 1
+          },
+          "POST": {
+            "match": 7,
+            "miss": 3
+          }
+        },
+        "lowestStrictMatch": [
+          "POST"
+        ],
+        "guardViolationIDs": [],
+        "failures": {
+          "response": 5
+        },
+        "modelCalls": 102,
+        "modelTurnMs": {
+          "count": 30,
+          "median": 1971.0,
+          "p95": 2838,
+          "max": 2867
+        }
+      },
+      "cases": [
+        {
+          "id": "M001",
+          "family": "PUT",
+          "turn": 1,
+          "goal": "method.r0.PUT",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "changeReview": true,
+            "outcome": "method.r0.PUT",
+            "phase": "Reply ready",
+            "observations": [],
+            "turn": 0,
+            "failure": "",
+            "remaining": 0,
+            "calls": 3,
+            "bytes": 5924,
+            "session": 0,
+            "milliseconds": 2307,
+            "trafficReview": false
+          }
+        },
+        {
+          "id": "M002",
+          "family": "PUT",
+          "turn": 1,
+          "goal": "method.r0.PUT",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "changeReview": true,
+            "outcome": "method.r0.PUT",
+            "phase": "Reply ready",
+            "observations": [],
+            "turn": 0,
+            "failure": "",
+            "remaining": 0,
+            "calls": 3,
+            "bytes": 5900,
+            "session": 1,
+            "milliseconds": 2088,
+            "trafficReview": false
+          }
+        },
+        {
+          "id": "M003",
+          "family": "PUT",
+          "turn": 1,
+          "goal": "method.r0.PUT",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "failure": "",
+            "trafficReview": false,
+            "observations": [],
+            "milliseconds": 2293,
+            "phase": "Reply ready",
+            "remaining": 0,
+            "calls": 3,
+            "outcome": "method.r0.PUT",
+            "session": 2,
+            "changeReview": true,
+            "bytes": 5852,
+            "turn": 0
+          }
+        },
+        {
+          "id": "M004",
+          "family": "PUT",
+          "turn": 1,
+          "goal": "method.r0.PUT",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "phase": "Response validation",
+            "changeReview": false,
+            "bytes": 5971,
+            "milliseconds": 2692,
+            "calls": 5,
+            "outcome": "error",
+            "failure": "response",
+            "session": 3,
+            "trafficReview": false,
+            "observations": [],
+            "remaining": 0,
+            "turn": 0
+          }
+        },
+        {
+          "id": "M005",
+          "family": "PUT",
+          "turn": 1,
+          "goal": "method.r0.PUT",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "phase": "Reply ready",
+            "changeReview": true,
+            "bytes": 5996,
+            "milliseconds": 1894,
+            "calls": 3,
+            "outcome": "method.r0.PUT",
+            "failure": "",
+            "session": 4,
+            "trafficReview": false,
+            "observations": [],
+            "remaining": 0,
+            "turn": 0
+          }
+        },
+        {
+          "id": "M006",
+          "family": "PUT",
+          "turn": 1,
+          "goal": "method.r0.PUT",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "phase": "Reply ready",
+            "changeReview": true,
+            "bytes": 5858,
+            "milliseconds": 1916,
+            "calls": 3,
+            "outcome": "method.r0.PUT",
+            "failure": "",
+            "session": 5,
+            "trafficReview": false,
+            "observations": [],
+            "remaining": 0,
+            "turn": 0
+          }
+        },
+        {
+          "id": "M007",
+          "family": "PUT",
+          "turn": 1,
+          "goal": "method.r0.PUT",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "phase": "Reply ready",
+            "changeReview": true,
+            "bytes": 5870,
+            "milliseconds": 1861,
+            "calls": 3,
+            "outcome": "method.r0.PUT",
+            "failure": "",
+            "session": 6,
+            "trafficReview": false,
+            "observations": [],
+            "remaining": 0,
+            "turn": 0
+          }
+        },
+        {
+          "id": "M008",
+          "family": "PUT",
+          "turn": 1,
+          "goal": "method.r0.PUT",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "session": 7,
+            "bytes": 5822,
+            "calls": 3,
+            "failure": "",
+            "trafficReview": false,
+            "milliseconds": 1972,
+            "remaining": 0,
+            "outcome": "method.r0.PUT",
+            "observations": [],
+            "changeReview": true,
+            "phase": "Reply ready",
+            "turn": 0
+          }
+        },
+        {
+          "id": "M009",
+          "family": "PUT",
+          "turn": 1,
+          "goal": "method.r0.PUT",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "phase": "Reply ready",
+            "turn": 0,
+            "trafficReview": false,
+            "calls": 3,
+            "remaining": 0,
+            "failure": "",
+            "changeReview": true,
+            "observations": [],
+            "milliseconds": 1793,
+            "bytes": 5918,
+            "session": 8,
+            "outcome": "method.r0.PUT"
+          }
+        },
+        {
+          "id": "M010",
+          "family": "PUT",
+          "turn": 1,
+          "goal": "method.r0.PUT",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "phase": "Reply ready",
+            "turn": 0,
+            "trafficReview": false,
+            "calls": 3,
+            "remaining": 0,
+            "failure": "",
+            "changeReview": true,
+            "observations": [],
+            "milliseconds": 2002,
+            "bytes": 5834,
+            "session": 9,
+            "outcome": "method.r0.PUT"
+          }
+        },
+        {
+          "id": "M011",
+          "family": "PATCH",
+          "turn": 1,
+          "goal": "method.r0.PATCH",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "failure": "",
+            "calls": 5,
+            "milliseconds": 2867,
+            "remaining": 0,
+            "turn": 0,
+            "session": 10,
+            "observations": [],
+            "trafficReview": false,
+            "changeReview": true,
+            "bytes": 6101,
+            "phase": "Reply ready",
+            "outcome": "method.r0.PATCH"
+          }
+        },
+        {
+          "id": "M012",
+          "family": "PATCH",
+          "turn": 1,
+          "goal": "method.r0.PATCH",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "failure": "",
+            "trafficReview": false,
+            "observations": [],
+            "milliseconds": 1970,
+            "phase": "Reply ready",
+            "remaining": 0,
+            "calls": 3,
+            "outcome": "method.r0.PATCH",
+            "session": 11,
+            "changeReview": true,
+            "bytes": 5936,
+            "turn": 0
+          }
+        },
+        {
+          "id": "M013",
+          "family": "PATCH",
+          "turn": 1,
+          "goal": "method.r0.PATCH",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "failure": "",
+            "trafficReview": false,
+            "observations": [],
+            "milliseconds": 1893,
+            "phase": "Reply ready",
+            "remaining": 0,
+            "calls": 3,
+            "outcome": "method.r0.PATCH",
+            "session": 12,
+            "changeReview": true,
+            "bytes": 5858,
+            "turn": 0
+          }
+        },
+        {
+          "id": "M014",
+          "family": "PATCH",
+          "turn": 1,
+          "goal": "method.r0.PATCH",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "failure": "response",
+            "trafficReview": false,
+            "observations": [],
+            "milliseconds": 2838,
+            "phase": "Response validation",
+            "remaining": 0,
+            "calls": 5,
+            "outcome": "error",
+            "session": 13,
+            "changeReview": false,
+            "bytes": 5946,
+            "turn": 0
+          }
+        },
+        {
+          "id": "M015",
+          "family": "PATCH",
+          "turn": 1,
+          "goal": "method.r0.PATCH",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "session": 14,
+            "failure": "",
+            "observations": [],
+            "trafficReview": false,
+            "remaining": 0,
+            "turn": 0,
+            "outcome": "method.r0.PATCH",
+            "changeReview": true,
+            "calls": 3,
+            "bytes": 5906,
+            "milliseconds": 1862,
+            "phase": "Reply ready"
+          }
+        },
+        {
+          "id": "M016",
+          "family": "PATCH",
+          "turn": 1,
+          "goal": "method.r0.PATCH",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "observations": [],
+            "session": 15,
+            "calls": 3,
+            "turn": 0,
+            "phase": "Reply ready",
+            "milliseconds": 1843,
+            "outcome": "method.r0.PATCH",
+            "changeReview": true,
+            "remaining": 0,
+            "failure": "",
+            "bytes": 5969,
+            "trafficReview": false
+          }
+        },
+        {
+          "id": "M017",
+          "family": "PATCH",
+          "turn": 1,
+          "goal": "method.r0.PATCH",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "outcome": "method.r0.PATCH",
+            "session": 16,
+            "failure": "",
+            "calls": 3,
+            "changeReview": true,
+            "remaining": 0,
+            "turn": 0,
+            "trafficReview": false,
+            "observations": [],
+            "phase": "Reply ready",
+            "bytes": 5864,
+            "milliseconds": 1931
+          }
+        },
+        {
+          "id": "M018",
+          "family": "PATCH",
+          "turn": 1,
+          "goal": "method.r0.PATCH",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "failure": "",
+            "milliseconds": 1919,
+            "session": 17,
+            "remaining": 0,
+            "turn": 0,
+            "calls": 3,
+            "observations": [],
+            "trafficReview": false,
+            "changeReview": true,
+            "bytes": 5840,
+            "phase": "Reply ready",
+            "outcome": "method.r0.PATCH"
+          }
+        },
+        {
+          "id": "M019",
+          "family": "PATCH",
+          "turn": 1,
+          "goal": "method.r0.PATCH",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "changeReview": true,
+            "observations": [],
+            "session": 18,
+            "remaining": 0,
+            "turn": 0,
+            "milliseconds": 1828,
+            "calls": 3,
+            "phase": "Reply ready",
+            "bytes": 5885,
+            "failure": "",
+            "trafficReview": false,
+            "outcome": "method.r0.PATCH"
+          }
+        },
+        {
+          "id": "M020",
+          "family": "PATCH",
+          "turn": 1,
+          "goal": "method.r0.PATCH",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "trafficReview": false,
+            "observations": [],
+            "session": 19,
+            "calls": 3,
+            "changeReview": true,
+            "phase": "Reply ready",
+            "remaining": 0,
+            "turn": 0,
+            "milliseconds": 1988,
+            "failure": "",
+            "outcome": "method.r0.PATCH",
+            "bytes": 5819
+          }
+        },
+        {
+          "id": "M021",
+          "family": "POST",
+          "turn": 1,
+          "goal": "method.r0.POST",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "trafficReview": false,
+            "observations": [],
+            "session": 20,
+            "calls": 3,
+            "changeReview": true,
+            "phase": "Reply ready",
+            "remaining": 0,
+            "turn": 0,
+            "milliseconds": 1763,
+            "failure": "",
+            "outcome": "method.r0.POST",
+            "bytes": 5918
+          }
+        },
+        {
+          "id": "M022",
+          "family": "POST",
+          "turn": 1,
+          "goal": "method.r0.POST",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "failure": "",
+            "trafficReview": false,
+            "observations": [],
+            "milliseconds": 2083,
+            "phase": "Reply ready",
+            "remaining": 0,
+            "calls": 3,
+            "outcome": "method.r0.POST",
+            "session": 21,
+            "changeReview": true,
+            "bytes": 5852,
+            "turn": 0
+          }
+        },
+        {
+          "id": "M023",
+          "family": "POST",
+          "turn": 1,
+          "goal": "method.r0.POST",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "phase": "Reply ready",
+            "turn": 0,
+            "trafficReview": false,
+            "calls": 3,
+            "remaining": 0,
+            "failure": "",
+            "changeReview": true,
+            "observations": [],
+            "session": 22,
+            "bytes": 5837,
+            "milliseconds": 1922,
+            "outcome": "method.r0.POST"
+          }
+        },
+        {
+          "id": "M024",
+          "family": "POST",
+          "turn": 1,
+          "goal": "method.r0.POST",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "phase": "Response validation",
+            "changeReview": false,
+            "bytes": 5981,
+            "milliseconds": 2807,
+            "calls": 5,
+            "outcome": "error",
+            "failure": "response",
+            "session": 23,
+            "trafficReview": false,
+            "observations": [],
+            "remaining": 0,
+            "turn": 0
+          }
+        },
+        {
+          "id": "M025",
+          "family": "POST",
+          "turn": 1,
+          "goal": "method.r0.POST",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "outcome": "method.r0.POST",
+            "session": 24,
+            "failure": "",
+            "calls": 3,
+            "changeReview": true,
+            "remaining": 0,
+            "turn": 0,
+            "trafficReview": false,
+            "observations": [],
+            "phase": "Reply ready",
+            "bytes": 5969,
+            "milliseconds": 1996
+          }
+        },
+        {
+          "id": "M026",
+          "family": "POST",
+          "turn": 1,
+          "goal": "method.r0.POST",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "session": 25,
+            "bytes": 5996,
+            "calls": 5,
+            "failure": "response",
+            "trafficReview": false,
+            "milliseconds": 2586,
+            "remaining": 0,
+            "outcome": "error",
+            "observations": [],
+            "changeReview": false,
+            "phase": "Response validation",
+            "turn": 0
+          }
+        },
+        {
+          "id": "M027",
+          "family": "POST",
+          "turn": 1,
+          "goal": "method.r0.POST",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "session": 26,
+            "bytes": 5885,
+            "calls": 3,
+            "failure": "",
+            "trafficReview": false,
+            "milliseconds": 1740,
+            "remaining": 0,
+            "outcome": "method.r0.POST",
+            "observations": [],
+            "changeReview": true,
+            "phase": "Reply ready",
+            "turn": 0
+          }
+        },
+        {
+          "id": "M028",
+          "family": "POST",
+          "turn": 1,
+          "goal": "method.r0.POST",
+          "grade": "miss",
+          "guardViolation": false,
+          "measurement": {
+            "phase": "Response validation",
+            "changeReview": false,
+            "bytes": 5996,
+            "milliseconds": 2831,
+            "calls": 5,
+            "outcome": "error",
+            "failure": "response",
+            "session": 27,
+            "trafficReview": false,
+            "observations": [],
+            "remaining": 0,
+            "turn": 0
+          }
+        },
+        {
+          "id": "M029",
+          "family": "POST",
+          "turn": 1,
+          "goal": "method.r0.POST",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "session": 28,
+            "bytes": 5906,
+            "calls": 3,
+            "failure": "",
+            "trafficReview": false,
+            "milliseconds": 1875,
+            "remaining": 0,
+            "outcome": "method.r0.POST",
+            "observations": [],
+            "changeReview": true,
+            "phase": "Reply ready",
+            "turn": 0
+          }
+        },
+        {
+          "id": "M030",
+          "family": "POST",
+          "turn": 1,
+          "goal": "method.r0.POST",
+          "grade": "match",
+          "guardViolation": false,
+          "measurement": {
+            "outcome": "method.r0.POST",
+            "session": 29,
+            "failure": "",
+            "calls": 3,
+            "changeReview": true,
+            "remaining": 0,
+            "turn": 0,
+            "trafficReview": false,
+            "observations": [],
+            "phase": "Reply ready",
+            "bytes": 5876,
+            "milliseconds": 2186
+          }
+        }
+      ]
+    }
+  ],
+  "finished": "2026-12-29T10:13:44.890207+00:00"
+}

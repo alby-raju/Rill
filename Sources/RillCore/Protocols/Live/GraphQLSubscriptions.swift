@@ -133,16 +133,23 @@ public actor GraphQLSubscriptionClient {
                 guard phase == .subscribed, message["id"]?.string == operationID,
                     let payload = message["payload"]
                 else { throw GraphQLError.protocolFailure }
-                guard try GraphQL.result(Data(ResponseJSON.encoded(payload).utf8)).valid else {
-                    throw GraphQLError.protocolFailure
-                }
+                let result = try GraphQL.result(Data(ResponseJSON.encoded(payload).utf8))
+                guard result.valid else { throw GraphQLError.protocolFailure }
+                var event = record
+                event.observation = .subscriptionResult(
+                    data: result.hasData && payload["data"] != .null, errors: !result.errors.isEmpty
+                )
+                if let callback { await callback(event) }
+                return
             case "error":
                 guard phase == .subscribed, message["id"]?.string == operationID,
                     message["payload"]?.array != nil
                 else { throw GraphQLError.protocolFailure }
                 if let callback {
                     await callback(
-                        StreamRecord(direction: .inbound, kind: .error, data: record.data))
+                        StreamRecord(
+                            direction: .inbound, kind: .error, data: record.data,
+                            observation: .subscriptionError))
                 }
                 phase = .finished
                 await socket.stop()

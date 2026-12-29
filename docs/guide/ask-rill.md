@@ -8,15 +8,15 @@
 
 ## Get help or ask for an action
 
-Ask Rill can explain features, propose changes and prepare tests. The guide and simple workspace or collection creation requests work without a model.
+Press ⇧⌘J to open Ask Rill. Choose Local tools to inspect a request without a model. To try the English chat preview, open AI settings below the message box.
 
-1. Press ⇧⌘J. Ask “How do I create a workspace?” Choose **Read in Rill Help** to open the instructions.
-2. To do it in chat, type “Create a workspace called Sandbox” or “Create a collection called Practice”. Leave out the name to be prompted.
-3. Review the name. Choose **Create and switch** for a workspace or **Apply change** for a collection. **Edit message** lets you revise the proposal.
-4. With a configured model, try “List my collections” or “Run the Practice collection”. Check each destination and request count before **Approve & Run**.
+1. Select Apple, IBM Bob, Google Gemini or OpenAI. For Gemini or OpenAI, enter your API key in Settings. Choose Enable for your provider. Chat stays on across windows until you quit, change provider settings or turn it off.
+2. Open a request and ask a question. For an external provider, review the message, then choose Keep local, Share once or Share for this chat. Choose Stop sharing to restore prompts. Sharing up to four recent turns is optional and separate from saving history.
+3. For a saved collection, open its tab and choose **Test collection with Ask Rill**. For a file, choose Attach JSON and Review file. Choose an operation if asked, then enter the server in the local address field.
+4. Check the method, destination, credentials and count before **Approve & Run**. Cancel keeps the request unsent.
 
 > [!NOTE]
-> Work one action at a time. Enter credentials, choose files and configure identities in their native editors. Keep secrets out of chat.
+> Questions cannot approve changes or runs. Use Last turn diagnostics in AI settings to inspect timing and errors. Help → Rill Offline Help is always available.
 
 <details>
 <summary>Screenshot · Find the chat controls</summary>
@@ -25,34 +25,34 @@ Ask Rill can explain features, propose changes and prepare tests. The guide and 
 
 </details>
 
-**Try in Ask Rill**　“Create a collection called Practice”
+**Example for the chat preview**　“Create a collection called Practice”
 
 **Related**　[Create or switch a workspace](organize-work.md#create-or-switch-a-workspace) · [Set up Apple Intelligence](ask-rill.md#set-up-apple-intelligence) · [Connect IBM Bob](ask-rill.md#connect-ibm-bob)
 
 ## Set up Apple Intelligence
 
-Apple Intelligence runs on a compatible Mac with macOS 26 or later. Guide answers remain available while the model is unavailable.
+On a compatible Mac with macOS 26 or later, Apple Intelligence can answer questions and propose actions on the device.
 
 1. Turn on System Settings → Apple Intelligence & Siri. Allow the model to finish downloading.
-2. Open Rill → Settings → **AI agents**, or choose **AI settings** in chat.
-3. Select Apple Intelligence and check readiness. Choose Done, then retry your message.
-4. Where supported, the footer shows the current model call’s token count. A new call can reset it within a reply.
+2. Open Rill → Settings → **AI agents** → Apple. Check availability and choose Enable Apple Intelligence. Try a question in Ask Rill (⇧⌘J).
+3. To create a draft, open File → Draft from Description… Choose Apple Intelligence there and enter a short description without secrets.
+4. Choose Generate and inspect the result. Sending an API request requires a separate action.
 
 > [!NOTE]
-> Rill does not silently switch to IBM Bob. Approved API requests still go to their destinations.
+> The chat preview turns off when you quit. Rill never switches providers automatically. Approved API requests still go to their destinations.
 
-**Try in Ask Rill**　“How do I set up IBM Bob?”
+**Example for the chat preview**　“How do I set up IBM Bob?”
 
 **Related**　[Get help or ask for an action](ask-rill.md#get-help-or-ask-for-an-action) · [Connect IBM Bob](ask-rill.md#connect-ibm-bob) · [Find or delete a saved chat](ask-rill.md#find-or-delete-a-saved-chat)
 
 ## Connect IBM Bob
 
-IBM Bob is an optional external provider. IBM receives messages and limited context when you use it. Check your team’s policy first.
+IBM Bob is an optional external provider in the chat preview. A saved selection alone grants no permission to send messages.
 
-1. Install the approved Bob Shell with Node.js 24 or later. Complete setup and verify that bob runs in Terminal.
-2. Open Rill → Settings → **AI agents** → IBM Bob. Use `command -v bob` in Terminal to find the executable. Select it with Choose…
-3. In Settings, enter your inference API key. A general key also needs your Team ID.
-4. Choose **Use IBM Bob** → Done. Switch back by selecting Apple Intelligence.
+1. Check your team’s policy before using an external provider. Inspect the settings under Rill → Settings → **AI agents** → IBM Bob.
+2. For an approved Bob Shell installation, use `command -v bob` in Terminal to locate the executable. Select it with Choose…
+3. An inference key belongs in the API key field. A general key also needs the Team ID. Choose Enable IBM Bob for this session.
+4. Review the sharing prompt. Choose Keep local to decline, Share once for one turn or Share for this chat. Stop sharing restores prompts.
 
 > [!NOTE]
 > Clear removes the shell path. The × beside the key clears the typed key. Typed keys expire on quit. Blank fields can use BOB_API_KEY and BOB_TEAM_ID from the app’s environment.
@@ -64,7 +64,7 @@ IBM Bob is an optional external provider. IBM receives messages and limited cont
 
 </details>
 
-**Try in Ask Rill**　“How do I use Apple Intelligence?”
+**Example for the chat preview**　“How do I use Apple Intelligence?”
 
 **Related**　[Set up Apple Intelligence](ask-rill.md#set-up-apple-intelligence) · [Get help or ask for an action](ask-rill.md#get-help-or-ask-for-an-action) · [Find or delete a saved chat](ask-rill.md#find-or-delete-a-saved-chat)
 
@@ -74,12 +74,12 @@ Chat history starts enabled in each workspace. Rill encrypts up to 50 conversati
 
 1. Choose the clock inside Ask Rill. Search saved conversations and open one to read it without sending it again.
 2. Turn off Save chats to pause recording. Use the trash button to remove one chat or Clear history to remove them all.
-3. Choose New chat for a fresh conversation without attachments. Closing the panel only hides the current chat.
+3. Reopening Ask Rill takes you to chat Home. Choose Resume chat or Resume review to continue. New chat clears the current draft, attachments and pending review. Saved conversations stay in history.
 
 > [!NOTE]
-> Pausing preserves earlier chats. An external provider can keep its own history. API responses have a separate history.
+> Pausing keeps earlier chats and the live task. Reading an archive never restores a pending approval. Response History is separate.
 
-**Try in Ask Rill**　“How do I compare responses?”
+**Example for the chat preview**　“How do I compare responses?”
 
 **Related**　[Get help or ask for an action](ask-rill.md#get-help-or-ask-for-an-action) · [Compare earlier responses](send-and-inspect.md#compare-earlier-responses) · [Connect IBM Bob](ask-rill.md#connect-ibm-bob)
 

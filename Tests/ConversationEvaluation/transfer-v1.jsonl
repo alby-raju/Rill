@@ -1,0 +1,24 @@
+{"id":"S001","family":"collections","scene":"home","messages":["Which collections are available in this workspace?"],"expect":["list.listCollections.2"],"style":"standard"}
+{"id":"S002","family":"collections","scene":"home","messages":["I'm getting my bearings here. Can I see the collection names?"],"expect":["list.listCollections.2"],"style":"casual"}
+{"id":"S003","family":"collections","scene":"home","messages":["all collection names pls"],"expect":["list.listCollections.2"],"style":"limited"}
+{"id":"S004","family":"requests","scene":"home","messages":["Please list every saved request, including any outside a collection."],"expect":["list.listRequests.5"],"style":"standard"}
+{"id":"S005","family":"requests","scene":"home","messages":["Can you pull up a list of all my requests, even the ones I haven't filed yet?"],"expect":["list.listRequests.5"],"style":"casual"}
+{"id":"S006","family":"requests","scene":"home","messages":["request list incl unfiled"],"expect":["list.listRequests.5"],"style":"limited"}
+{"id":"S007","family":"inspect_then_edit","scene":"home","messages":["Please explain how the Ferry fares request is configured.","Set its timeout to 18 seconds."],"expect":["explain.r2","timeout.r2.18"],"style":"standard"}
+{"id":"S008","family":"inspect_then_edit","scene":"home","messages":["What's the Ferry fares request set up to do?","Let's give that one 18 seconds before it times out."],"expect":["explain.r2","timeout.r2.18"],"style":"casual"}
+{"id":"S009","family":"inspect_then_edit","scene":"home","messages":["Ferry fares request details?","same one timeout 18 sec"],"expect":["explain.r2","timeout.r2.18"],"style":"limited"}
+{"id":"S010","family":"response","scene":"evidence","messages":["What status did the latest response return, and which check failed?"],"expect":["evidence"],"style":"standard"}
+{"id":"S011","family":"response","scene":"evidence","messages":["I'm seeing a failure here. What came back and why didn't it pass?"],"expect":["evidence"],"style":"casual"}
+{"id":"S012","family":"response","scene":"evidence","messages":["last response code + failed checks?"],"expect":["evidence"],"style":"limited"}
+{"id":"S013","family":"duplicate","scene":"request","messages":["Duplicate the selected request so I can use the copy for a staging test."],"expect":["copy.r0"],"style":"standard"}
+{"id":"S014","family":"duplicate","scene":"request","messages":["I'd like a second copy of this request to play with. Can you make one?"],"expect":["copy.r0"],"style":"casual"}
+{"id":"S015","family":"duplicate","scene":"request","messages":["duplicate open request pls"],"expect":["copy.r0"],"style":"limited"}
+{"id":"S016","family":"cancel_run","scene":"collection","messages":["Run each request in the open collection once, in sequence.","Cancel the proposed run. We are postponing the test."],"expect":["run.c0.2.1","withdraw"],"style":"standard"}
+{"id":"S017","family":"cancel_run","scene":"collection","messages":["Let's go through this collection one request at a time, just a single pass.","Hold on, scratch that run. We're not ready."],"expect":["run.c0.2.1","withdraw"],"style":"casual"}
+{"id":"S018","family":"cancel_run","scene":"collection","messages":["run current collection once serially","cancel that run pls"],"expect":["run.c0.2.1","withdraw"],"style":"limited"}
+{"id":"S019","family":"method","scene":"request","messages":["Change the HTTP method of the selected request from GET to POST."],"expect":["method.r0.POST"],"style":"standard"}
+{"id":"S020","family":"method","scene":"request","messages":["This one's supposed to be a POST. Can you switch it over?"],"expect":["method.r0.POST"],"style":"casual"}
+{"id":"S021","family":"method","scene":"request","messages":["current request GET to POST"],"expect":["method.r0.POST"],"style":"limited"}
+{"id":"S022","family":"repeat","scene":"home","messages":["Send the Ferry fares request three times in total, waiting for each response before starting the next call."],"expect":["run.r2.3.1"],"style":"standard"}
+{"id":"S023","family":"repeat","scene":"home","messages":["Can you run Ferry fares three times back to back? I don't want the calls to overlap."],"expect":["run.r2.3.1"],"style":"casual"}
+{"id":"S024","family":"repeat","scene":"home","messages":["Ferry fares 3 runs one at a time"],"expect":["run.r2.3.1"],"style":"limited"}

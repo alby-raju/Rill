@@ -9,7 +9,7 @@ struct Arguments: Sendable {
     var referencedRunInputs: [URL] = []
     var configuredOverrideCount = 0
     static let booleanOptions: Set<String> = Set([
-        "quiet", "detail", "json", "apply", "continue-on-failure", "allow-insecure",
+        "quiet", "detail", "json", "evidence", "apply", "continue-on-failure", "allow-insecure",
         "allow-lan", "overwrite", "show-messages", "help", "version", "insecure",
         "fail-fast", "metadata-only", "strict-headers", "github-annotations", "control-stdin",
         "include-system-roots", "cookies", "script-inventory", "translate-scripts", "dry-run",
@@ -36,7 +36,7 @@ struct Arguments: Sendable {
         "ca-cert", "ssl-client-p12", "ssl-passphrase-file", "ssl-client-origin", "ssl-client-map",
         "binary-file", "form", "download", "attachments", "session", "session-key-file",
         "request-id", "execution-limit", "space-metadata", "request", "request-pointer",
-        "secret-env", "server", "bin-dir", "progress",
+        "secret-env", "server", "bin-dir", "progress", "compare-workspace",
     ]).union(RequestTransportOptions.values).union(OAuthOptions.values)
     init(_ input: [String]) throws {
         guard input.count <= 512, input.reduce(0, { $0 + $1.utf8.count }) <= 2 * 1024 * 1024 else {
@@ -89,6 +89,9 @@ struct Arguments: Sendable {
                 throw CLIError.usage(
                     "--save-drafts and --space-metadata require collection-import --format httpie.")
             }
+        }
+        if command != "preflight" && value("compare-workspace") != nil {
+            throw CLIError.usage("--compare-workspace requires preflight.")
         }
         if command != "request" && value("save-test") != nil {
             throw CLIError.usage("--save-test requires request.")
@@ -210,6 +213,16 @@ struct Arguments: Sendable {
         }
         let savedRun = ["run-request", "run-collection", "run-folder", "contract-check"].contains(
             command)
+        if flags.contains("evidence") {
+            guard savedRun || command == "run" || command == "report-diff",
+                flags.isDisjoint(with: ["quiet", "dry-run", "github-annotations"]),
+                value("progress") != "always"
+            else {
+                throw CLIError.usage(
+                    "Use --evidence on report-diff or a file or saved run without --quiet, --dry-run, --github-annotations or --progress always."
+                )
+            }
+        }
         if !savedRun, command != "run", flags.contains("cookies") {
             throw CLIError.usage("--cookies requires a file or saved request/collection run.")
         }
@@ -324,7 +337,7 @@ struct Arguments: Sendable {
             && environment["TERM"] != "dumb"
     }
     var liveProgress: Bool {
-        guard !quiet, !flags.contains("json") else { return false }
+        guard !quiet, !flags.contains("json"), !flags.contains("evidence") else { return false }
         if let mode = value("progress"), mode != "auto" { return mode == "always" }
         return isatty(STDERR_FILENO) == 1 && isatty(STDOUT_FILENO) == 1
             && ProcessInfo.processInfo.environment["TERM"] != "dumb"
@@ -488,6 +501,7 @@ let usage = """
       project-inspect FILE         Read JSON request pointers with line and byte locations
       project-diff BEFORE AFTER    Compare like JSON formats without showing values
       report-diff BEFORE AFTER     Compare versioned reports/raw snapshots; --metadata-only
+          --evidence   Require stable native IDs and emit two redacted diagnostic lines on stderr
           --ignore-json POINTER --ignore-header NAME (repeatable) --strict-headers
           --latency-percent N --latency-floor MS --json; unknown data cannot prove equality
           --raw-html-diff FILE includes potentially sensitive JSON paths and values
@@ -575,6 +589,7 @@ let usage = """
     Run options:
       --progress auto|always|never  Live attempts on stderr, suppressed for --json and --quiet
       --iterations N --delay MS --retries N --retry-delay MS --continue-on-failure
+      --evidence   Write a redacted, versioned JSON diagnostic to stderr for a file or saved run
       --detail shows individual attempts/checks; --json retains machine-readable output.
       --color auto|always|never (default auto; respects NO_COLOR).
       --report FILE --report-format json|markdown|junit|html|ndjson --allure DIRECTORY

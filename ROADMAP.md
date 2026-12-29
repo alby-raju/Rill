@@ -1,6 +1,30 @@
-# Roadmap for CLI-first API testing
+# Rill roadmap
 
-## First after 1.1.0 · Local Jenkins builds
+## Priority 1 · Rill 1.3.0 conversation continuity
+
+Rill 1.2.0 (build 17) includes an [optional English chat preview](docs/ASK-RILL.md#enable-the-chat-preview), off by default. The priority for 1.3.0 is to help Ask Rill follow the same task through a conversation, especially when a user corrects a detail, changes the subject or returns to an earlier result.
+
+- [ ] Test more ways of answering an offer, from “yes please” to “can we open that?” Check that Rill identifies the intended action, asks when the reference is ambiguous and keeps approval separate.
+- [ ] Follow a request, collection or mock across edits, tab changes and interruptions. Check corrections, refusals and changes of subject with saved history paused and with optional sharing of recent turns turned off.
+- [ ] Evaluate complete conversations on Apple Intelligence, OpenAI, Google Gemini and IBM Bob. Record incorrect proposals and lost context even when a review prevents the wrong action. Report live provider results separately from simulated replies.
+
+**Help shape 1.3.0.** [Report a missed follow-up](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml) or [suggest an improvement](https://github.com/alby-raju/Rill/discussions/categories/ideas). Include the provider, Rill version, a few messages and the result you expected. These posts are public. Use sample data and omit keys, real addresses and private transcripts.
+
+<a id="priority-1--rill-120-ai-first-workbench"></a>
+
+## Rill 1.2.0 workbench and evaluation record
+
+[Implementation roadmap](docs/ROADMAP-1.2.0.md) · [Development results](docs/QUALIFICATION-1.2.0.md) · [Conversation findings and tool design](docs/ROADMAP-1.2.0.md#why-the-conversation-design-changed) · [Initial observations](docs/BASELINE-1.2.0.md)
+
+- [x] **First action · [M0.1](docs/ROADMAP-1.2.0.md#m0-establish-the-baseline)** Build the synthetic conversation and execution harness. Capture where the current app loses the user's intent, target or evidence.
+
+The [conversation cases](docs/CONVERSATION-CASES-1.2.0.csv) define what to verify at each gate. The preview leaves independent provider qualification open. Preserve existing files, CLI behavior, manual workflows and the acceptance requirements below. Safety fixes and release checks still apply throughout.
+
+<a id="first-after-110--local-jenkins-builds"></a>
+
+## Next infrastructure priority · Local Jenkins builds
+
+Schedule the migration after the 1.2.0 priority work. Keep the current hosted validation in place until parity is proven.
 
 Move the slow Mac release checks off GitHub-hosted runners. Keep fast pull request checks and release downloads on GitHub.
 
@@ -11,7 +35,7 @@ Move the slow Mac release checks off GitHub-hosted runners. Keep fast pull reque
 
 ## Next Mac release
 
-Prioritize a safe upgrade from [Rill 1.0.0](https://github.com/alby-raju/Rill/releases/tag/v1.0.0) on Apple silicon. Use a disposable workspace with saved requests and collections. Keep [release checks](docs/RELEASE.md#prepare-the-revision) tied to the final commit on `main`.
+Check upgrades from [Rill 1.1.0](https://github.com/alby-raju/Rill/releases/tag/v1.1.0) and [Rill 1.0.0](https://github.com/alby-raju/Rill/releases/tag/v1.0.0) on Apple silicon. Use a disposable workspace with saved requests and collections. Keep [release checks](docs/RELEASE.md#prepare-the-revision) tied to the final commit on `main`.
 
 - [ ] Check a clean install and an upgrade. Reopen the workspace, verify saved requests, collection membership and credential access, then test recovery and rollback.
 - [ ] Verify [Ask Rill](docs/ASK-RILL.md#run-a-saved-collection) with two local destinations. Cancelling a review or changing a target must send nothing. Approving a fresh review must send only the listed requests, once each.

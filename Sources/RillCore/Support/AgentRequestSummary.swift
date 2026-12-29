@@ -18,14 +18,15 @@ public struct AgentRequestSummary: Sendable {
         }
         let path = Self.displayPath(draft.url)
         endpoint = "\(draft.method.rawValue) \(server ?? "[server unavailable]")\(path)"
-        purpose = Self.inferPurpose(draft, path: path)
+        purpose = Self.methodSummary(draft) + " The team’s reason for using it is undocumented."
         configuration = Self.describeConfiguration(draft)
     }
 
     // A path can include arbitrary account names and credentials even in literal segments.
     // Show only recognized route words. Never substitute variable or path parameter values.
     private static let resources: Set<String> = [
-        "users", "accounts", "customers", "orders", "items", "products", "payments", "projects",
+        "users", "invoices", "accounts", "customers", "orders", "items", "products", "payments",
+        "projects",
         "teams", "reports", "events", "sessions", "posts", "comments", "messages", "files",
         "tasks", "devices", "notifications", "transactions", "reservations", "resources",
     ]
@@ -56,78 +57,19 @@ public struct AgentRequestSummary: Sendable {
         return prefix + path.joined(separator: "/") + (segments.count > 12 ? "/…" : "")
     }
 
-    /// Only fixed phrases and recognized resource nouns. Used for on-device follow-ups.
-    static func purpose(of draft: RequestDraft) -> String {
-        inferPurpose(draft, path: displayPath(draft.url))
-    }
-
-    private static func inferPurpose(_ draft: RequestDraft, path: String) -> String {
-        let route = path.lowercased().split(separator: "/")
-        let name = Set(draft.name.prefix(128).lowercased().split { !$0.isLetter })
-        let last = route.last
-        let unclearRoute = last == nil || last == "…" || last == "api"
-        let collection = route.last { resources.contains(String($0)) }
+    private static func methodSummary(_ draft: RequestDraft) -> String {
         if draft.graphql != nil {
-            return
-                "This sends a GraphQL operation. The operation determines what data it reads or changes."
-        }
-        if draft.method == .POST || draft.method == .GET {
-            if last == "login" || last == "signin" || last == "sign-in"
-                || (unclearRoute && name.contains("login"))
-            {
-                return draft.method == .POST
-                    ? "This likely submits sign-in details to start a session or obtain an access token."
-                    : "This likely opens a sign-in page or starts an authentication flow."
-            }
+            return "A GraphQL operation determines the requested data or changes."
         }
         switch draft.method {
-        case .GET:
-            if last == "summary" && route.contains("admin")
-                || (unclearRoute && name.isSuperset(of: ["admin", "summary"]))
-            {
-                return
-                    "This likely retrieves an overview of administrative data, such as counts or status information."
-            }
-            if last == "health" || last == "healthcheck" || last == "ready" {
-                return "This likely checks whether the service is ready to handle requests."
-            }
-            if last == "me" || last == "profile" {
-                return "This likely retrieves profile information for the selected account."
-            }
-            if last == "search" {
-                return "This likely searches for records matching the supplied criteria."
-            }
-            if last == "version" || last == "build" || (unclearRoute && name.contains("build")) {
-                return "This likely identifies which version of the service is running."
-            }
-            if let collection {
-                if collection == last {
-                    return "This likely retrieves a list of \(collection)."
-                }
-                if last == "…" || last == "details" {
-                    return "This likely retrieves details of a specific \(collection.dropLast())."
-                }
-            }
-            if let last, ["summary", "status", "settings", "metrics", "info"].contains(last) {
-                return "This likely retrieves the service’s \(last)."
-            }
-            return
-                "This asks the server for data. The route alone doesn’t identify what it returns."
-        case .POST:
-            if let collection, collection == last {
-                return "This likely submits data to create a new \(collection.dropLast())."
-            }
-            return "This submits data for processing and may create a record or trigger an action."
-        case .PUT: return "This likely creates or replaces the resource at this endpoint."
-        case .PATCH: return "This likely changes selected fields on an existing resource."
-        case .DELETE:
-            return
-                "This asks the server to remove the target resource. Verify the target carefully."
-        case .HEAD:
-            return
-                "This requests status and response headers without downloading the response body."
-        case .OPTIONS: return "This asks which operations the server supports for this endpoint."
-        default: return "Check the API documentation for the behavior of this custom method."
+        case .GET: return "GET requests a representation of the resource."
+        case .POST: return "POST submits data for processing and may change server state."
+        case .PUT: return "PUT requests creation or replacement of the resource."
+        case .PATCH: return "PATCH requests changes to the resource."
+        case .DELETE: return "DELETE requests removal of the resource."
+        case .HEAD: return "HEAD requests status and headers without the response body."
+        case .OPTIONS: return "OPTIONS requests information about supported operations."
+        default: return "Check the API documentation for this method."
         }
     }
 
@@ -153,6 +95,20 @@ public struct AgentRequestSummary: Sendable {
                 facts.append(mode.rawValue)
             }
         }
+        facts.append(contentsOf: timeoutAndChecks(draft))
+        var description = facts.joined(separator: " · ")
+        if hasBody && (draft.method == .GET || draft.method == .HEAD) {
+            description += "\nVerify that the server accepts a body with \(draft.method.rawValue)."
+        }
+        return description
+    }
+
+    /// Local display facts shared by request explanations and inventory inspections.
+    package static func timeoutAndChecks(_ draft: RequestDraft) -> [String] {
+        var facts = [String]()
+        if draft.timeout.isFinite && draft.timeout > 0 {
+            facts.append("Configured timeout \(draft.timeout.formatted()) s")
+        }
         if let status = Int(draft.expectedStatus), (100...599).contains(status) {
             facts.append("Expects HTTP \(status)")
         } else if !draft.expectedStatus.isEmpty {
@@ -166,10 +122,6 @@ public struct AgentRequestSummary: Sendable {
             facts.append("Ask Rill expects HTTP 2xx")
         }
         if draft.apiLink != nil { facts.append("API contract") }
-        var description = facts.joined(separator: " · ")
-        if hasBody && (draft.method == .GET || draft.method == .HEAD) {
-            description += "\nVerify that the server accepts a body with \(draft.method.rawValue)."
-        }
-        return description
+        return facts
     }
 }

@@ -2,6 +2,7 @@ import RillCore
 import SwiftUI
 
 struct CommandImportView: View {
+    @PayloadTextSize private var payloadSize
     @EnvironmentObject private var store: WorkbenchStore
     @SwiftUI.Environment(\.dismiss) private var dismiss
     @ViewState<Bool> private var har = false
@@ -115,11 +116,12 @@ struct CommandImportView: View {
                 )
                 .frame(maxWidth: 310)
                 Spacer()
+                PayloadZoom()
                 Button(parsing ? "Parsing…" : "Preview import", systemImage: "eye") {
                     review()
                 }.disabled(parsing || input.isEmpty)
             }
-            TextEditor(text: $input).font(.system(.body, design: .monospaced))
+            TextEditor(text: $input).font(.system(size: payloadSize, design: .monospaced))
                 .scrollContentBackground(.hidden).padding(10).rillToolPanel().frame(minHeight: 135)
                 .accessibilityLabel(har ? "HAR JSON log" : "cURL or HTTPie command")
             if let needed {
@@ -155,6 +157,12 @@ struct CommandImportView: View {
                         Text(
                             "Body: " + (preview.request.bodyMode?.rawValue ?? "Raw text")
                                 + " · Auth: " + preview.request.auth.rawValue)
+                        Text(
+                            har
+                                ? "Only this request is imported. Captured responses and timing stay out of history."
+                                : "Only the parsed request is imported. Rill never runs the command or opens a pasted file path."
+                        )
+                        .font(.caption).foregroundStyle(.secondary)
                         if !preview.request.credential.isEmpty {
                             Text("The imported auth value will be stored in Keychain on Apply.")
                                 .font(.caption)
@@ -165,7 +173,7 @@ struct CommandImportView: View {
                         ) {
                             if showDetails {
                                 Text(verbatim: preview.reviewText).textSelection(.enabled).font(
-                                    .system(.caption, design: .monospaced))
+                                    .system(size: payloadSize, design: .monospaced))
                             }
                         }
                         ForEach(Array(preview.warnings.enumerated()), id: \.offset) {

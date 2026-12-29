@@ -7,11 +7,14 @@ public struct WorkflowStepResult: Sendable {
     public var stop: Bool
     public var skipped = false
     public var commitVariablesOnFailure = false
-    mutating func requireSuccessWhenUnchecked() {
-        guard !skipped, exchange.checks.isEmpty else { return }
+    mutating func requireSuccessWhenUnchecked(requireStatus: Bool = false) {
+        guard !skipped, exchange.checks.isEmpty || requireStatus else { return }
+        AttemptTrace.current?.check(.defaultStatus, (200...299).contains(exchange.status))
         exchange.checks.append(
             CheckResult(
-                title: "HTTP status is 2xx (no native checks configured)",
+                title: requireStatus
+                    ? "HTTP status is 2xx (no status check configured)"
+                    : "HTTP status is 2xx (no native checks configured)",
                 passed: (200...299).contains(exchange.status)))
     }
     public var passed: Bool { exchange.checks.allSatisfy(\.passed) }
@@ -52,9 +55,21 @@ public enum WorkflowEngine {
         profiles: [AuthenticationProfile] = [], secrets: NamedSecretResolver? = nil,
         tlsProfiles: [TLSProfile] = [], definitions: [APIDefinitionSource] = [],
         fileTLS: FileTLSConfiguration? = nil, cookieJar: CookieJar? = nil,
-        followRedirects: Bool = true
+        followRedirects: Bool = true, recordEvidence: Bool = false
     ) async throws -> WorkflowStepResult {
         try Task.checkCancellation()
+        if recordEvidence && AttemptTrace.current == nil {
+            let trace = AttemptTrace()
+            var result = try await AttemptTrace.$current.withValue(trace) {
+                try await execute(
+                    request, variables: variables, budget: budget, profiles: profiles,
+                    secrets: secrets,
+                    tlsProfiles: tlsProfiles, definitions: definitions, fileTLS: fileTLS,
+                    cookieJar: cookieJar, followRedirects: followRedirects)
+            }
+            result.exchange.evidence = trace.standalone(result.exchange, request: request)
+            return result
+        }
         let prepared = try prepare(request, variables: variables)
         var exchange = try await RequestEngine.execute(
             prepared.request, environment: environment(prepared.variables), budget: budget,
@@ -62,8 +77,12 @@ public enum WorkflowEngine {
             definitions: definitions, followRedirects: followRedirects,
             fileTLS: fileTLS, cookieJar: cookieJar
         )
+        if let trace = AttemptTrace.current {
+            for check in prepared.checks { trace.check(.hook, check.passed) }
+        }
         exchange.checks += prepared.checks
         guard exchange.checks.allSatisfy(\.passed) else {
+            AttemptTrace.current?.skipCaptures()
             return WorkflowStepResult(exchange: exchange, variables: variables, stop: false)
         }
         do {
@@ -72,9 +91,13 @@ public enum WorkflowEngine {
                 request.extractions ?? [], response: exchange)
             { updates[key] = value }
             try validateVariables(updates)
+            AttemptTrace.current?.extracted()
             let post = try HookRuntime.execute(
                 request.postHook, request: prepared.request, variables: updates, response: exchange)
             try validateVariables(post.variables)
+            if let trace = AttemptTrace.current {
+                for check in post.checks { trace.check(.hook, check.passed) }
+            }
             exchange.checks += post.checks
             guard post.checks.allSatisfy(\.passed) else {
                 return WorkflowStepResult(exchange: exchange, variables: variables, stop: false)
@@ -82,6 +105,7 @@ public enum WorkflowEngine {
             return WorkflowStepResult(
                 exchange: exchange, variables: post.variables, next: post.next, stop: post.stop)
         } catch is CancellationError { throw CancellationError() } catch {
+            AttemptTrace.current?.check(.extractionOrHook, false)
             exchange.checks.append(
                 CheckResult(title: "Extraction or post-hook failed", passed: false))
             return WorkflowStepResult(exchange: exchange, variables: variables, stop: false)

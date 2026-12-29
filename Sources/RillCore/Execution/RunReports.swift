@@ -21,6 +21,37 @@ public enum RunReportExporter {
         }
     }
 
+    /// Separate diagnostic contract. Old reports can still provide outcomes and counts,
+    /// but no inference about the rules, captures or bindings that produced those counts.
+    public static func evidence(_ report: RunReport) throws -> Data {
+        try validate(report)
+        struct Diagnostic: Encodable {
+            let schemaVersion = 1
+            let kind = "rill.run-evidence"
+            let reference: RunReproduction.Reference
+            let runID: UUID
+            let attempts: [AttemptEvidence]
+            let findings: [RunFinding]
+            let omittedAttempts: Int
+            let cancelled: Bool
+            let exhausted: Bool
+            let timedOut: Bool
+        }
+        let trace = report.evidence
+        let limit = trace?.attempts.count ?? min(2_000, report.outcomes.count)
+        let diagnostic = Diagnostic(
+            reference: RunReproduction.Reference(report: report), runID: report.id,
+            attempts: trace?.attempts ?? [],
+            findings: report.outcomes.prefix(limit).map(\.finding),
+            omittedAttempts: report.outcomes.count - limit, cancelled: report.cancelled,
+            exhausted: report.exhausted, timedOut: report.timedOut ?? false)
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        let data = try encoder.encode(diagnostic)
+        guard data.count <= 8 * 1024 * 1024 else { throw WorkflowError.limit }
+        return data
+    }
+
     /// Allowlist only. Labels, URLs, checks' expected values, bodies, fingerprints and errors may contain secrets.
     static func sanitized(_ report: RunReport) -> RunReport {
         var copy = report

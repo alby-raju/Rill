@@ -15,9 +15,10 @@ struct OfflineHelpView: View {
     @FocusState private var searching: Bool
     @FocusState private var focusedTopic: String?
 
-    init(initialTopic: String? = nil, ask: ((String) -> Void)? = nil) {
+    init(initialTopic: String? = nil, initialQuery: String = "", ask: ((String) -> Void)? = nil) {
         _page = ViewState(
-            initialValue: Page(id: initialTopic ?? HelpGuide.bundled.sections.first?.id))
+            initialValue: Page(
+                id: initialTopic ?? HelpGuide.bundled.sections.first?.id, query: initialQuery))
         self.ask = ask
     }
 
@@ -220,8 +221,9 @@ struct OfflineHelpView: View {
         }
         .labelStyle(.iconOnly)
         .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
-        .padding(.horizontal, 4).frame(minHeight: RillControlSize.standard.height)
-        .modifier(RillFieldSurface(focused: searching))
+        .font(.callout)
+        .padding(.horizontal, 4).frame(height: RillControlSize.standard.height)
+        .modifier(RillFieldSurface(focused: searching, radius: RillControlSize.standard.height / 2))
     }
 
     private var noMatches: some View {

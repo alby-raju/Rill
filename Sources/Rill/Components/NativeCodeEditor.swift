@@ -23,24 +23,23 @@ struct CodeEditor: View {
     var requestHeader: RequestHeader?
     var focusOnAppear = false
     @ViewState<GraphQLHint?> private var hint: GraphQLHint?
-    @AppStorage("editorFontSize") private var fontSize = 12.0
+    @AppStorage("editorFontSize") private var baseSize = 12.0
+    @PayloadTextSize private var fontSize
     @AppStorage("editorWrap") private var wrap = true
-    @ViewState<String> private var query = ""
-    @ViewState<Int> private var searchStep = 0
-    @FocusState private var finding: Bool
-    @ViewState private var showSearch = false
+    @ViewState private var finder = RillTextFinder()
     @ViewState private var editStep = 0
     var body: some View {
         VStack(spacing: 0) {
-            if let requestHeader, !showSearch {
+            if let requestHeader, !finder.isPresented {
                 compactHeader(requestHeader)
             } else {
                 searchBar
             }
             Divider()
             NativeCodeEditor(
-                text: $text, contentType: contentType, fontSize: fontSize, wrap: wrap, query: query,
-                searchStep: searchStep, completions: completions, baseURL: baseURL,
+                text: $text, contentType: contentType, fontSize: fontSize, wrap: wrap,
+                finder: finder,
+                completions: completions, baseURL: baseURL,
                 graphQLSchema: graphQLSchema, hint: $hint, focusStep: editStep
             )
             .accessibilityLabel(label)
@@ -66,96 +65,104 @@ struct CodeEditor: View {
             Image(systemName: header.icon).foregroundStyle(RillPalette.info).accessibilityHidden(
                 true)
             Text(header.title).font(.callout.weight(.semibold)).lineLimit(1)
-                .accessibilityAddTraits(.isHeader)
+                .accessibilityAddTraits(.isHeader).help(header.title)
             Spacer(minLength: 0)
-            if let format = header.format {
-                Button(format.title, systemImage: "text.alignleft", action: format.action)
-                    .labelStyle(.iconOnly).help(format.title)
-            } else {
-                Toggle("Wrap", isOn: $wrap).font(.callout).fixedSize()
+            PayloadZoom().padding(.trailing, 5)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 4) {
+                    if let format = header.format {
+                        Button(format.title, systemImage: "text.alignleft", action: format.action)
+                            .labelStyle(.iconOnly).help(format.title)
+                    } else {
+                        Toggle("Wrap", isOn: $wrap).font(.callout)
+                    }
+                    findButton
+                    editButton(header)
+                }.fixedSize()
+                HStack(spacing: 4) {
+                    findButton
+                    RillMenu {
+                        if let format = header.format {
+                            Button(
+                                format.title, systemImage: "text.alignleft", action: format.action)
+                        }
+                        Toggle("Wrap", isOn: $wrap)
+                        Button("Edit \(header.title)", systemImage: "pencil") { editStep += 1 }
+                    } label: {
+                        Image(systemName: "ellipsis")
+                    }.rillMenu(size: .compactIcon).accessibilityLabel("Editor options")
+                }
             }
-            Button("Find in \(label)", systemImage: "magnifyingglass") {
-                showSearch = true
-            }.labelStyle(.iconOnly).help("Search and editor options")
-            Button("Edit \(header.title)", systemImage: "pencil") {
-                editStep += 1
-            }.labelStyle(.iconOnly).help("Edit \(header.title)")
         }
         .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
         .padding(.leading, 12).padding(.trailing, 6).padding(.vertical, 3)
         .background(Color.primary.opacity(0.035))
     }
 
+    private var findButton: some View {
+        Button("Find in \(label)", systemImage: "magnifyingglass") {
+            finder.open()
+        }.labelStyle(.iconOnly).help("Search and editor options")
+    }
+
+    private func editButton(_ header: RequestHeader) -> some View {
+        Button("Edit \(header.title)", systemImage: "pencil") {
+            editStep += 1
+        }.labelStyle(.iconOnly).help("Edit \(header.title)")
+    }
+
     private var searchBar: some View {
-        HStack(spacing: 4) {
-            HStack(spacing: 6) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                    .accessibilityHidden(true)
-                TextField("Find", text: $query)
-                    .textFieldStyle(.plain).focused($finding)
-                    .accessibilityLabel("Find in \(label)")
-                    .onSubmit { searchStep += 1 }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 4) {
+                searchField
+                Spacer(minLength: 0)
+                searchOptions
             }
-            .padding(.horizontal, RillControlSize.compact.inset)
-            .frame(
-                minWidth: 84, maxWidth: RillControlWidth.search,
-                minHeight: RillControlSize.compact.height
-            )
-            .modifier(RillFieldSurface(focused: finding, radius: 9))
-            Button {
-                searchStep += 1
-            } label: {
-                Image(systemName: "chevron.down")
-            }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
-                .help("Find next").accessibilityLabel("Find next match")
+            VStack(alignment: .trailing, spacing: 4) {
+                searchField
+                searchOptions
+            }
+        }
+        .font(.callout).padding(RillSpacing.controls).background(Color.primary.opacity(0.025))
+    }
+
+    private var searchField: some View {
+        RillTextFindBar(
+            finder: finder, text: text, label: "Find in \(label)",
+            showsDone: false
+        )
+        .frame(minWidth: 212, maxWidth: 440)
+    }
+
+    private var searchOptions: some View {
+        HStack(spacing: 4) {
             MessageToolsButton(
                 text: $text,
                 kind: contentType.contains("xml")
                     ? .xml : contentType.contains("html") ? .html : .json,
                 baseURL: baseURL)
-            Spacer(minLength: 0)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: RillSpacing.controls) {
-                    Toggle("Wrap", isOn: $wrap)
-                    HStack(spacing: 2) {
-                        Button("A−") { fontSize = max(10, fontSize - 1) }
-                            .help("Decrease editor text size").disabled(fontSize <= 10)
-                            .accessibilityLabel("Decrease editor text size")
-                        Text(fontSize, format: .number).font(.caption.monospacedDigit())
-                            .foregroundStyle(.secondary)
-                        Button("A+") { fontSize = min(26, fontSize + 1) }
-                            .help("Increase editor text size").disabled(fontSize >= 26)
-                            .accessibilityLabel("Increase editor text size")
-                    }
-                    .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
-                    .background(Color.primary.opacity(0.05), in: Capsule())
-                }.fixedSize()
-                RillMenu {
-                    Button(
-                        wrap ? "Disable wrapping" : "Enable wrapping", systemImage: "text.wrap"
-                    ) { wrap.toggle() }
-                    Divider()
-                    Button("Decrease editor text size") { fontSize = max(10, fontSize - 1) }
-                        .disabled(fontSize <= 10)
-                    Button("Increase editor text size") { fontSize = min(26, fontSize + 1) }
-                        .disabled(fontSize >= 26)
-                } label: {
-                    Image(systemName: "textformat.size")
-                }.rillMenu(size: .compactIcon)
-                    .accessibilityLabel("Editor font size and wrapping")
-                    .help("Editor font size and wrapping")
-            }
+            PayloadZoom()
+            RillMenu {
+                Toggle("Wrap", isOn: $wrap)
+                Divider()
+                Button("Decrease base text size") { baseSize = max(10, baseSize - 1) }
+                    .disabled(baseSize <= 10)
+                Button("Increase base text size") { baseSize = min(26, baseSize + 1) }
+                    .disabled(baseSize >= 26)
+            } label: {
+                Image(systemName: "textformat.size")
+            }.rillMenu(size: .compactIcon)
+                .accessibilityLabel("Editor font size and wrapping")
+                .help("Editor font size and wrapping")
             if requestHeader != nil {
                 Button("Close search", systemImage: "xmark") {
-                    showSearch = false
-                    editStep += 1
+                    finder.close()
                 }
                 .labelStyle(.iconOnly)
                 .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
                 .help("Close search")
             }
-        }.font(.callout).padding(RillSpacing.controls).background(Color.primary.opacity(0.025))
-            .onAppear { if showSearch { finding = true } }
+        }
     }
 }
 
@@ -164,8 +171,7 @@ private struct NativeCodeEditor: NSViewRepresentable {
     let contentType: String
     let fontSize: Double
     let wrap: Bool
-    let query: String
-    let searchStep: Int
+    let finder: RillTextFinder
     let completions: [String]
     let baseURL: String?
     let graphQLSchema: GraphQLSchema?
@@ -180,14 +186,14 @@ private struct NativeCodeEditor: NSViewRepresentable {
         scroll.drawsBackground = false
         scroll.clipsToBounds = true
         let view = CompletionTextView(frame: .zero)
+        view.identifier = NSUserInterfaceItemIdentifier("rill.payload.text")
         view.isRichText = false
         view.allowsUndo = true
         view.isAutomaticQuoteSubstitutionEnabled = false
         view.isAutomaticDashSubstitutionEnabled = false
         view.isAutomaticTextReplacementEnabled = false
         view.isAutomaticSpellingCorrectionEnabled = false
-        view.usesFindBar = true
-        view.isIncrementalSearchingEnabled = true
+        view.attachFinder(finder)
         view.drawsBackground = false
         view.textContainerInset = NSSize(width: 10, height: 10)
         view.minSize = NSSize(width: 0, height: 0)
@@ -212,7 +218,7 @@ private struct NativeCodeEditor: NSViewRepresentable {
         let focus = coordinator.parent.focusStep != focusStep
         let syntaxChanged =
             coordinator.parent.contentType != contentType
-            || coordinator.parent.baseURL != baseURL || coordinator.parent.fontSize != fontSize
+            || coordinator.parent.baseURL != baseURL
         coordinator.parent = self
         guard let view = coordinator.view else { return }
         if focus {
@@ -230,46 +236,87 @@ private struct NativeCodeEditor: NSViewRepresentable {
             coordinator.applying = false
         }
         let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
-        if view.font != font { view.font = font }
+        if view.font != font {
+            // Changing the font preserves syntax and link attributes without parsing again.
+            if replaced || view.font == nil {
+                view.font = font
+            } else {
+                resize(view, in: scroll, to: font)
+            }
+            scroll.verticalRulerView?.needsDisplay = true
+        }
         view.typingAttributes = [.font: font, .foregroundColor: NSColor.textColor]
         view.isHorizontallyResizable = !wrap
         view.textContainer?.widthTracksTextView = wrap
-        view.textContainer?.containerSize = NSSize(
-            width: wrap ? max(100, scroll.contentSize.width) : CGFloat.greatestFiniteMagnitude,
-            height: CGFloat.greatestFiniteMagnitude)
         scroll.hasHorizontalScroller = !wrap
         if wrap {
+            // An overlaid line ruler takes up part of the clip view's width.
+            let insets = scroll.contentView.contentInsets
             view.setFrameSize(
                 NSSize(
-                    width: max(100, scroll.contentSize.width),
+                    width: max(100, scroll.contentSize.width - insets.left - insets.right),
                     height: max(scroll.contentSize.height, view.frame.height)))
+        } else {
+            view.textContainer?.containerSize = NSSize(
+                width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
         }
         // textDidChange already painted local edits. Autosave notifications and
         // divider drags should not reparse the payload.
         if replaced || syntaxChanged { coordinator.highlight() }
-        if coordinator.lastSearch != searchStep {
-            coordinator.lastSearch = searchStep
-            let string = view.string as NSString
-            let length = string.length
-            let start = min(NSMaxRange(view.selectedRange()), length)
-            var range = string.range(
-                of: query, options: .caseInsensitive,
-                range: NSRange(location: start, length: length - start))
-            if range.location == NSNotFound {
-                range = string.range(of: query, options: .caseInsensitive)
-            }
-            if !query.isEmpty && range.location != NSNotFound {
-                view.setSelectedRange(range)
-                view.scrollRangeToVisible(range)
-            }
-        }
     }
+    // Keep the same passage in view when wrapped lines reflow, even when the
+    // insertion point is elsewhere in the document.
+    private func resize(_ view: NSTextView, in scroll: NSScrollView, to font: NSFont) {
+        let clip = scroll.contentView
+        let insets = clip.contentInsets
+        var target = clip.bounds
+        let visible = NSRect(
+            x: target.minX + insets.left, y: target.minY + insets.top,
+            width: target.width - insets.left - insets.right,
+            height: target.height - insets.top - insets.bottom)
+        guard !visible.isEmpty, visible.minY > 0 || (!wrap && visible.minX > 0),
+            let layout = view.layoutManager, let container = view.textContainer,
+            let length = view.textStorage?.length, length > 0
+        else {
+            view.font = font
+            return
+        }
+        // NSTextView's insertion lookup hit-tests the window, which can reenter
+        // SwiftUI layout during updateNSView. Read the scrolled anchor from TextKit.
+        let origin = view.textContainerOrigin
+        let center = NSPoint(x: visible.midX - origin.x, y: visible.midY - origin.y)
+        let index = layout.characterIndex(
+            for: center, in: container, fractionOfDistanceBetweenInsertionPoints: nil)
+        guard index < length else {
+            view.font = font
+            return
+        }
+        func position() -> NSPoint {
+            let glyph = layout.glyphIndexForCharacter(at: index)
+            return layout.boundingRect(
+                forGlyphRange: NSRange(location: glyph, length: 1), in: container
+            ).origin
+        }
+        let before = position()
+        view.font = font
+        let after = position()
+        // AppKit can put the ruler inside the clip view. At the leading edge
+        // its bounds start at -leftInset, so scrolling to zero covers the gutter.
+        if wrap || visible.minX <= 0 {
+            target.origin.x = -insets.left
+        } else {
+            target.origin.x += after.x - before.x
+        }
+        if visible.minY > 0 { target.origin.y += after.y - before.y }
+        clip.scroll(to: clip.constrainBoundsRect(target).origin)
+        scroll.reflectScrolledClipView(clip)
+    }
+
     @MainActor final class Coordinator: NSObject, NSTextViewDelegate {
         var parent: NativeCodeEditor
         weak var view: NSTextView?
         var applying = false
         var suggestionTask: Task<Void, Never>?
-        var lastSearch = 0
         init(_ parent: NativeCodeEditor) { self.parent = parent }
         func textDidChange(_ notification: Notification) {
             guard !applying, let view else { return }
@@ -423,23 +470,31 @@ private final class CompletionTextView: MessageTextView {
 
 private final class LineNumberRuler: NSRulerView {
     override var requiredThickness: CGFloat { 44 }
-    override var isOpaque: Bool { false }
+    override var isOpaque: Bool { true }
 
     // The default NSRulerView drawing pass adds a vertical baseline that can
     // extend into the search bar. Keep native ruler positioning and draw only numbers.
     override func draw(_ dirtyRect: NSRect) {
+        // Unwrapped text can scroll behind an overlay ruler.
+        NSColor.textBackgroundColor.setFill()
+        dirtyRect.fill()
         guard let view = clientView as? NSTextView, let layout = view.layoutManager,
             let container = view.textContainer
         else { return }
         let visible = layout.glyphRange(forBoundingRect: view.visibleRect, in: container)
         let string = view.string as NSString
-        let font = view.font ?? .monospacedSystemFont(ofSize: 12, weight: .regular)
+        let font = NSFont.monospacedSystemFont(
+            ofSize: min(12, view.font?.pointSize ?? 12), weight: .regular)
+        // Count the off-screen prefix once per draw, not once per visible row.
+        var previous = 0
+        var line = 1
         layout.enumerateLineFragments(forGlyphRange: visible) { frame, _, _, glyphRange, _ in
             let index = layout.characterIndexForGlyph(at: glyphRange.location)
-            guard string.lineRange(for: NSRange(location: index, length: 0)).location == index
-            else { return }
-            let number =
-                String(string.substring(to: index).filter { $0 == "\n" }.count + 1) as NSString
+            guard index == 0 || string.character(at: index - 1) == 10 else { return }
+            let gap = NSRange(location: previous, length: index - previous)
+            line += string.substring(with: gap).utf8.count { $0 == 10 }
+            previous = index
+            let number = String(line) as NSString
             let attributes: [NSAttributedString.Key: Any] = [
                 .font: font, .foregroundColor: NSColor.secondaryLabelColor,
             ]
@@ -447,7 +502,9 @@ private final class LineNumberRuler: NSRulerView {
             let y =
                 frame.minY + view.textContainerOrigin.y
                 - (view.enclosingScrollView?.contentView.bounds.minY ?? 0)
-            number.draw(at: NSPoint(x: 36 - size.width, y: y), withAttributes: attributes)
+            number.draw(
+                at: NSPoint(x: 40 - size.width, y: y + (frame.height - size.height) / 2),
+                withAttributes: attributes)
         }
     }
 }

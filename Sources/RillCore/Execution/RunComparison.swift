@@ -158,6 +158,13 @@ public struct RunComparisonReport: Encodable, Sendable {
 
 }
 public enum RunComparator {
+    /// Opt-in identity check for the evidence workflow. A positional comparison can
+    /// still be requested through ordinary report-diff, with its existing contract.
+    public static func hasStableReferences(_ before: RunReport, _ after: RunReport) -> Bool {
+        RunReproduction.Reference(report: before) == .requestID
+            && RunReproduction.Reference(report: after) == .requestID
+    }
+
     private struct Key: Hashable {
         let id: UUID
         let iteration: Int

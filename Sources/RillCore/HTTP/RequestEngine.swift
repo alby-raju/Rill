@@ -496,9 +496,18 @@ public enum RequestEngine {
             fileTLS == nil
             ? try selectedProfile?.identityReference.map { try identities.identity(for: $0) } : nil
         let scopedSession = cookieJar?.hasSessionScope == true
-        let frozen = try freeze(
-            draft, environment: environment, profiles: profiles, secrets: secrets,
-            headerEdits: headerEdits, includeImplicitHeaders: !scopedSession)
+        func freezeRequest() throws -> PreparedHTTPRequest {
+            try freeze(
+                draft, environment: environment, profiles: profiles, secrets: secrets,
+                headerEdits: headerEdits, includeImplicitHeaders: !scopedSession)
+        }
+        let frozen: PreparedHTTPRequest
+        if let trace = AttemptTrace.current {
+            frozen = try AttemptTrace.$readingRequest.withValue(true, operation: freezeRequest)
+            trace.prepare()
+        } else {
+            frozen = try freezeRequest()
+        }
         defer { frozen.removeTemporaryBody() }
         var request = frozen.request
         // Hooks and substitutions can change the destination between attempts.
@@ -539,10 +548,12 @@ public enum RequestEngine {
             request.httpBody != nil || frozen.temporaryBody != nil
         {
             let start = ProcessInfo.processInfo.systemUptime
+            try HTTPDispatch.begin(draft.id)
             let received = try await PayloadReadTransport.run(
                 request, delegate: delegate, jar: automaticCookies,
                 budget: budget, headersOnly: headersOnly, download: download)
             let http = received.http
+            AttemptTrace.current?.reply(http.statusCode)
             if headersOnly || download != nil || transport.stream != nil {
                 return Exchange(
                     requestID: draft.id, requestName: draft.name, method: draft.method,
@@ -592,9 +603,11 @@ public enum RequestEngine {
             throw error
         }
         let start = ProcessInfo.processInfo.systemUptime
+        try HTTPDispatch.begin(draft.id)
         if let stream = delegate.stream {
             do {
                 let (http, count) = try await stream.receive(in: session, request: request)
+                AttemptTrace.current?.reply(http.statusCode)
                 return Exchange(
                     requestID: draft.id, requestName: draft.name, method: draft.method,
                     url: http.url?.absoluteString ?? "", status: http.statusCode,
@@ -611,6 +624,7 @@ public enum RequestEngine {
         }
         let (bytes, response) = received
         guard let http = response as? HTTPURLResponse else { throw RillError.invalidURL }
+        AttemptTrace.current?.reply(http.statusCode)
         let headersElapsed = ProcessInfo.processInfo.systemUptime - start
         let maximum = budget.downloadBytes
         if let download {
@@ -674,6 +688,7 @@ public enum RequestEngine {
         var checks: [CheckResult] = []
         if !draft.expectedStatus.isEmpty {
             let matches = Int(draft.expectedStatus) == http.statusCode
+            AttemptTrace.current?.check(.expectedStatus, matches, status: draft.expectedStatus)
             checks.append(
                 CheckResult(
                     title: matches
@@ -682,11 +697,10 @@ public enum RequestEngine {
                     passed: matches))
         }
         if !draft.bodyContains.isEmpty {
+            let matches = String(data: data, encoding: .utf8)?.contains(draft.bodyContains) == true
+            AttemptTrace.current?.check(.bodyContains, matches)
             checks.append(
-                CheckResult(
-                    title: "Body contains \(draft.bodyContains)",
-                    passed: String(data: data, encoding: .utf8)?.contains(draft.bodyContains)
-                        == true))
+                CheckResult(title: "Body contains \(draft.bodyContains)", passed: matches))
         }
         checks += ResponseRules.evaluate(
             draft.assertions ?? [],
@@ -696,20 +710,27 @@ public enum RequestEngine {
                 headers: headers, body: data, checks: []))
         if draft.graphql != nil {
             if let result = try? GraphQL.result(data) {
+                AttemptTrace.current?.check(.graphQLEnvelope, result.valid)
+                AttemptTrace.current?.check(.graphQLErrors, result.errors.isEmpty)
                 checks.append(CheckResult(title: "GraphQL response envelope", passed: result.valid))
                 checks.append(
                     CheckResult(title: "GraphQL server errors", passed: result.errors.isEmpty))
             } else {
+                AttemptTrace.current?.check(.graphQLEnvelope, false)
                 checks.append(
                     CheckResult(title: "GraphQL response envelope invalid", passed: false))
             }
         }
         if let contract {
-            checks += contract.responseChecks(
+            let contractChecks = contract.responseChecks(
                 Exchange(
                     requestID: draft.id, requestName: draft.name, method: draft.method,
                     url: http.url?.absoluteString ?? "", status: http.statusCode, duration: 0,
                     headers: headers, body: data, checks: []))
+            if let trace = AttemptTrace.current {
+                for check in contractChecks { trace.check(.contract, check.passed) }
+            }
+            checks += contractChecks
         }
         var summary = PreparedRequestSummary(request)
         summary.maskPathParameters(of: draft)

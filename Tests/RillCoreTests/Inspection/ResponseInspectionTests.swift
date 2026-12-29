@@ -20,6 +20,34 @@ import XCTest
         addTeardownBlock { try? FileManager.default.removeItem(at: directory) }
         return directory.appendingPathComponent("history.json")
     }
+
+    func testHistoryComparisonRevalidatesBothSnapshotsAndSelection() throws {
+        let first = exchange(#"{"order":1}"#)
+        let second = exchange(#"{"order":2}"#)
+        let generation = UUID()
+        let pair = HistoryComparison(first, second, revision: generation)
+        XCTAssertEqual(try pair.compare().differences.map(\.path), ["/order"])
+        XCTAssertTrue(pair.summary.contains("Different requests"))
+        XCTAssertFalse(pair.summary.contains("SEEDED_SECRET"))
+        XCTAssertFalse(pair.summary.contains("order"))
+        XCTAssertTrue(
+            pair.isCurrent(
+                in: [exchange(), second, first], selected: first.id, revision: generation))
+        XCTAssertFalse(pair.isCurrent(in: [first], selected: first.id, revision: generation))
+        XCTAssertFalse(
+            pair.isCurrent(in: [first, second], selected: second.id, revision: generation))
+        XCTAssertFalse(pair.isCurrent(in: [first, second], selected: first.id, revision: UUID()))
+        var replacement = second
+        replacement.body = Data("{}".utf8)
+        XCTAssertFalse(
+            pair.isCurrent(in: [first, replacement], selected: first.id, revision: generation))
+        replacement.originalBodyBytes = second.body.count
+        XCTAssertThrowsError(
+            try HistoryComparison(first, replacement, revision: generation).compare())
+        XCTAssertThrowsError(try HistoryComparison(first, first, revision: generation).compare())
+        let omitted = ResponseInspection.snapshot(second, settings: .init())
+        XCTAssertThrowsError(try HistoryComparison(first, omitted, revision: generation).compare())
+    }
     func testIndependentSettingsBoundsAndPreviewNeverLoseOriginalBytes() throws {
         var settings = ResponseSettings()
         settings.previewBytes = 128

@@ -55,40 +55,45 @@ struct RillSettingsView: View {
                     .limits: "gauge.with.dots.needle.50percent",
                     .snapshots: "clock.arrow.circlepath",
                 ])
-            RillScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    if section == .general {
-                        RillSection(
-                            title: "Appearance", subtitle: "Choose a theme or follow macOS.",
-                            icon: "circle.lefthalf.filled"
-                        ) {
-                            AppearanceChoices(appearance: $appearance)
-                        }
-                        RillSection(title: "Local data", subtitle: "", icon: "lock.shield") {
-                            Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 11) {
-                                dataRow("key", "Request credentials", "Saved in macOS Keychain.")
-                                dataRow(
-                                    "terminal", "IBM Bob API key",
-                                    "Rill clears the key you enter when you quit.")
-                                dataRow(
-                                    "doc.text", "Request data",
-                                    "URLs, headers, bodies and environment values are saved as entered."
-                                )
-                                dataRow(
-                                    "clock.arrow.circlepath", "Response history",
-                                    store.responseSettings.recordSnapshots
-                                        ? "Snapshots are on. Review retention in Snapshots."
-                                        : "Turn on Snapshots to keep new responses between sessions."
-                                )
+            if section == .agents {
+                AgentSettingsView()
+            } else {
+                RillScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if section == .general {
+                            RillSection(
+                                title: "Appearance", subtitle: "Choose a theme or follow macOS.",
+                                icon: "circle.lefthalf.filled"
+                            ) {
+                                AppearanceChoices(appearance: $appearance)
                             }
+                            RillSection(title: "Local data", subtitle: "", icon: "lock.shield") {
+                                Grid(
+                                    alignment: .leading, horizontalSpacing: 18, verticalSpacing: 11
+                                ) {
+                                    dataRow(
+                                        "key", "Request credentials", "Saved in macOS Keychain.")
+                                    dataRow(
+                                        "terminal", "AI provider keys",
+                                        "Keys entered in AI agents clear when you quit.")
+                                    dataRow(
+                                        "doc.text", "Request data",
+                                        "URLs, headers, bodies and environment values are saved as entered."
+                                    )
+                                    dataRow(
+                                        "clock.arrow.circlepath", "Response history",
+                                        store.responseSettings.recordSnapshots
+                                            ? "Snapshots are on. Review retention in Snapshots."
+                                            : "Turn on Snapshots to keep new responses between sessions."
+                                    )
+                                }
+                            }
+                        } else {
+                            ResponseSettingsView(snapshots: section == .snapshots)
                         }
-                    } else if section == .agents {
-                        AgentSettingsView()
-                    } else {
-                        ResponseSettingsView(snapshots: section == .snapshots)
                     }
-                }
-            }.id(section)
+                }.id(section)
+            }
         }
         .padding(RillSpacing.sheet).frame(width: 650, height: 550).rillToolControls()
     }

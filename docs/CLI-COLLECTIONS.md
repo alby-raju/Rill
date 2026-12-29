@@ -6,11 +6,12 @@
 |---|---|
 | Check a Postman export without sending | [Preflight](#offline-collection-preflight) or [preview the exact run](#preview-a-file-run-offline) |
 | Choose what runs | [One request](CLI-SELECTION.md), [one folder](#run-one-postman-folder) or [a Postman file](#direct-postman-v2-file-runs) |
+| Compare two Rill workspaces before sending | [Check changes to destinations, profiles and variables](CLI-REFERENCE.md#compare-two-workspaces-offline) |
 | Run an exported Rill workspace | [Native files](#run-a-native-rill-file) |
 | Set a service address and protect credentials | [Server overrides and process secrets](#server-overrides-and-process-secrets), [OAuth](CLI-OAUTH.md), [TLS](CLI-COLLECTIONS.md#ca-trust-and-mutual-tls-from-files) |
 | Send different values each time | [Globals](#explicit-postman-globals) and [JSON or CSV data](#jsoncsv-iteration-data) |
 | Send files or reuse a login | [Attachments](#bind-postman-file-attachments) and [cookie chains](#cookie-login-chains) |
-| Review or reuse results | [HTML reports](#offline-html-reports) and [environment export](#final-environment-export) |
+| Review or reuse results | [Run evidence](RUN-INVESTIGATION.md#inspect-run-evidence), [HTML reports](#offline-html-reports) and [environment export](#final-environment-export) |
 
 ## Direct Postman v2 file runs
 

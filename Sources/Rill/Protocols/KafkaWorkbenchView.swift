@@ -14,6 +14,7 @@ private extension KafkaSecurity {
 
 struct KafkaWorkbenchView: View {
     @EnvironmentObject private var store: WorkbenchStore
+    @PayloadTextSize private var payloadSize
     @SwiftUI.Environment(\.dismiss) private var dismiss
     @ViewState<KafkaConfiguration> private var configuration = KafkaConfiguration()
     @ViewState<KafkaSession> private var session = KafkaSession()
@@ -96,6 +97,10 @@ struct KafkaWorkbenchView: View {
                                     icon: "waveform.path")
                             }
                             ForEach(records) { record in
+                                if let fact = record.observation {
+                                    Text(fact.summary).font(.callout.weight(.medium)).textSelection(
+                                        .enabled)
+                                }
                                 Text(record.direction.rawValue + " · " + record.kind.rawValue).font(
                                     .caption
                                 ).foregroundStyle(.secondary)
@@ -103,8 +108,8 @@ struct KafkaWorkbenchView: View {
                                     String(decoding: record.data.prefix(65536), as: UTF8.self)
                                         + (record.data.count > 65536
                                             ? "\n(preview limited to 64 KiB)" : "")
-                                ).font(.system(.caption, design: .monospaced)).textSelection(
-                                    .enabled)
+                                ).font(.system(size: payloadSize, design: .monospaced))
+                                    .textSelection(.enabled)
                                 Divider()
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
@@ -213,7 +218,7 @@ struct KafkaWorkbenchView: View {
     private func add(_ record: StreamRecord, id: UUID) {
         guard generation == id else { return }
         guard records.count < 1000, bytes <= 8 * 1024 * 1024 - record.data.count else {
-            error = "Timeline limit reached; disconnected."
+            error = "Timeline limit reached. Disconnected. " + StreamObservation.gap.summary
             stop()
             return
         }
@@ -255,7 +260,7 @@ struct KafkaWorkbenchView: View {
             do { try await session.publish(data, key: messageKey, contentType: type) } catch {
                 if generation == id {
                     self.error =
-                        "Kafka publish was not acknowledged. Check the session and message settings."
+                        StreamObservation.unconfirmed.summary
                 }
             }
         }

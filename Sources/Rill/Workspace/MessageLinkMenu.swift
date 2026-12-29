@@ -135,6 +135,39 @@ class MessageTextView: NSTextView {
     var linkMenu: ((URL) -> NSMenu)?
     var renderedLinks: [(range: NSRange, url: URL)] = []
     var rendered = false
+    private weak var finder: RillTextFinder?
+
+    func attachFinder(_ finder: RillTextFinder) {
+        self.finder = finder
+        finder.view = self
+        usesFindBar = false
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if let finder, window?.firstResponder === self,
+            event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .command,
+            event.charactersIgnoringModifiers == "f"
+        {
+            finder.open()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    override func performTextFinderAction(_ sender: Any?) {
+        guard let finder, let item = sender as? NSValidatedUserInterfaceItem else {
+            super.performTextFinderAction(sender)
+            return
+        }
+        switch NSTextFinder.Action(rawValue: item.tag) {
+        case .showFindInterface: finder.open()
+        case .hideFindInterface: finder.close()
+        case .nextMatch: finder.advance(1)
+        case .previousMatch: finder.advance(-1)
+        default: super.performTextFinderAction(sender)
+        }
+    }
+
     private func actions(for event: NSEvent) -> NSMenu? {
         let point = convert(event.locationInWindow, from: nil)
         let index = characterIndexForInsertion(at: point)

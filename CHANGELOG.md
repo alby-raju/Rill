@@ -1,5 +1,48 @@
 # Changelog
 
+## 1.2.0 · Build 17 · 29 December 2026
+
+### Ask Rill
+
+- **AI chat is an optional English preview in this stable release.** It is off by default each time you launch Rill. Press **⇧⌘J** and open [AI settings](docs/ASK-RILL.md#enable-the-chat-preview) to enable Apple Intelligence on a compatible Mac, OpenAI, Google Gemini or IBM Bob. The power button turns off the preview across windows.
+- **Change from 1.1.0** · Creating a workspace or collection by typing in chat now requires a model. To do it offline, use **New workspace…** in the workspace menu or **File → New Collection**. Choose **Local tools** for request reviews, recent results and Offline Help.
+- Find **History** and **AI settings** below the message box. Reopen Ask Rill to resume a conversation or pending review, or start fresh. Pausing saved history keeps the current conversation open.
+- For an external provider, choose **Keep local**, **Share once** or **Share for this chat**. Choose **Stop sharing** to restore prompts. Starting a new chat, changing attachments or changing provider settings resets permission. [Sharing up to four recent turns](docs/ASK-RILL.md#privacy-and-limits) is a separate choice.
+- Ask Rill to create a local mock, then ask “Can we set it to port 4000?” Check the project and port in the review. Use **Start** or **Restart** in Local Mocks to use the saved port.
+- Review a proposed request’s method, collection and inherited authentication before creating the draft. Ask about a recent Workbench response or review a multi-step suggestion one step at a time. Sharing a message or typing “yes” never approves a change or API run.
+- Open [Last turn diagnostics](docs/ASK-RILL.md#read-last-turn-diagnostics) to inspect timing and local lookups. Gemini now distinguishes key, quota and service errors and keeps the draft for you to retry.
+
+Models can still misunderstand corrections or lose track of a follow-up. Improving [conversation continuity in 1.3.0](ROADMAP.md#priority-1--rill-130-conversation-continuity) is a priority. [Send feedback](README.md#feedback-and-support) with a short example using made-up data.
+
+### Workbench and Terminal
+
+- Inspect [Run evidence](docs/WORKBENCH-TOOLS.md#read-the-run-evidence) to see which checks ran, whether a capture succeeded and where a later step got its input. [Verify a check](docs/WORKBENCH-TOOLS.md#verify-a-check-before-applying-it) against passing and failing examples offline before applying it.
+- Check **Local impact** when editing an environment or moving requests. Compare two native workspace files offline with `rill preflight before.json --compare-workspace after.json`. Add [`--evidence`](docs/RUN-INVESTIGATION.md#inspect-run-evidence) to supported runs for redacted diagnostics on stderr.
+- Follow each HTTP method’s color from the picker to **Send**, and choose your own colors for custom methods. Use **⌥⌘F** to search a response.
+- Zoom payloads and responses independently from 70% to 200%. Fixed a GraphQL editor freeze and a line-number overlap when zooming.
+- Choose **Draft from Description…** or type `?` followed by a space in the URL field. Ordinary spaces no longer trigger generation.
+
+## 1.2.0-dev.1 · Build 16 · 29 December 2026
+
+This development build is for local evaluation. The public download remains 1.1.0.
+
+- [Enable the Ask Rill preview](docs/ASK-RILL.md#enable-the-chat-preview) for English conversation across windows until you quit. Choose Apple Intelligence on your Mac, Google Gemini, OpenAI or IBM Bob. Check the active provider in the footer and turn off the preview with the power icon.
+- [Connect OpenAI or Google Gemini](docs/ASK-RILL.md#connect-google-gemini-or-openai) with an API key. Rill selects the model automatically and shows its name in **AI agents**. Open **Last turn diagnostics** for details without scrolling past setup.
+- The URL field has a thin animated border that moves faster during a request. In Library and collections, the main Ask Rill button has a gray background with a fine colored edge. The Enable button in Ask Rill and AI agents has a soft rainbow outline. A small, softly glowing waveform moves while Ask Rill thinks or generates a request. Illustrations keep moving at their own pace and brighten slightly on hover. Use macOS **Reduce Motion** for a quieter view.
+- Each built-in HTTP method has a distinct color across the picker, Send button, request controls and preview. Choose **Custom method…** to pick a color for a custom method. Use **Edit custom method…** to recolor it or switch the request back to GET.
+- Use ⌥⌘F in a response to find text as you type, see the match count and jump between results. Search fields across Rill share the same look and clear button.
+- Adjust payload and response zoom independently from 70% to 200%. Use **−** and **+** above a request body, GraphQL editor or response. Click the percentage to reset to 100%. Line numbers stay clear of the text as you zoom. Fixed a freeze when zooming with Query and Variables open together.
+- Review what each external turn can share. Choose **Keep local** or **Share once**. Sharing up to four recent turns is optional and independent of saved chat history. Inspect the latest [turn diagnostics](docs/ASK-RILL.md#read-last-turn-diagnostics) in **AI settings**.
+- Follow **You** and **Rill** in live and saved conversations. Check the request or collection above the message field. With inference off, use **Local tools** to review a request, choose an attached operation, revisit recent results or search Offline Help.
+- Ask about saved collections and requests. Check local inventory replies in the current conversation and inspect the local read count in diagnostics. Collection deletion opens a separate Workbench confirmation.
+- Ask about a recorded Workbench response in the same conversation. The host checks the request, destination and workspace revision before showing available evidence.
+- Review multi-step suggestions one step at a time. Sharing a message grants no approval to change the workspace or send API requests.
+- Keep separate working conversations in different windows. A review is specific to its workspace, selection, draft and provider. A changed permission or stale proposal requires another review.
+- Inspect request and check observations in [run investigation](docs/RUN-INVESTIGATION.md). Opt in with `--evidence` for supported CLI reports. Treat a stopped write as uncertain until you check the service.
+- Compare workspaces without resolving credentials, inspect the impact of environment and collection changes and verify a candidate check against positive and negative examples before applying it.
+- Start request drafting explicitly with **Draft from Description** or `? ` in the URL field. Ordinary text containing spaces no longer starts a model.
+- Check the [measured language limitations](docs/QUALIFICATION-1.2.0.md#results-on-the-revised-controller). Suggestions can still target the wrong action or leave a review open after a cancellation. Use the visible **Cancel** control to discard it.
+
 ## 1.1.0 · Build 15
 
 - Search the illustrated [Rill handbook](docs/README.md) in **Help → Rill Offline Help**. Follow numbered steps, open related topics and choose a contact form. The import guide now explains which Postman scripts and tests are omitted.

@@ -41,6 +41,8 @@ Choose **Export → Local backup** before clearing site data. Keep the file priv
 
 **Direct sending** uses the browser's connection. It omits browser cookies and enforces normal certificate checks, browser-controlled headers and cross-origin access rules (CORS). Browsers block GET and HEAD bodies. Redirect support is limited to simple, bodyless reads without custom headers or query strings.
 
+The response pane labels the path used for each attempt. An HTTP error from the target is different from a relay refusal. If the browser has no observable reply, delivery and cause can be unknown. Verify the server state before retrying a change. A previous response is marked **Earlier response**. The browser does not run saved assertions or retry through another sender.
+
 If a request fails in the browser, check whether the API allows this web origin and whether an HTTPS page is calling an HTTP API. The [Mac app](DESKTOP-EXCHANGE.md#test-an-internal-https-server) supports private certificate authorities and client certificates.
 
 **Server sending** requires a signed-in account and an operator-approved destination. In **Settings**, enable **Use server sending** and review each transfer. The operator receives the outgoing request, including credentials and files. The relay uses its own network and trust settings, blocks redirects, transport headers and cookies, and keeps your account key separate. Uploads and replies are limited to 8 MiB. Canceling cannot undo a request the API already received.
@@ -48,7 +50,7 @@ If a request fails in the browser, check whether the API allows this web origin 
 ## Choose optional services
 
 - **Convert files.** If the operator enables `--tools`, approve transfer of the selected data to the server for command paste, Postman, Insomnia, ZIP selection, HTTPie exchange, GraphQL tools, client snippets, JSONPath or XPath. Review the [conversion limits](DESKTOP-EXCHANGE.md) and preview before **Apply**. The helper reads JSON on standard input. It never executes pasted commands or opens attachment paths. Local backup and preview work without it.
-- **Draft with a model.** In **Settings**, configure an Ollama model or [custom provider](WORKBENCH-TOOLS.md#draft-from-a-description) on numeric loopback with an explicit port. Allow this origin on the model server. Choose **AI**, enter a description without secrets and review the generated draft. Sending is a separate step.
+- **Draft with a model.** In **Settings**, configure an Ollama model or [custom provider](WORKBENCH-TOOLS.md#draft-from-a-description) on numeric loopback with an explicit port. Allow this origin on the model server. Choose **AI** or start with `? ` in the address field. Enter a description without secrets and review the generated draft. Ordinary text in the address field stays in the URL draft. Sending is a separate step.
 - **Share saved work.** In **Sync**, use an invitation or account key. Review the local and remote spaces before publishing or receiving. **Keep both** puts the incoming copy in a separate space. Drafts, local-only environments, dedicated credentials and file bytes stay local. Check ordinary text for secrets. Automatic transfer requires opt-in after review. Re-enter the key after reloading or switching spaces. See [account sync](ACCOUNT-SYNC.md).
 
 ## Start a private instance

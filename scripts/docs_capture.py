@@ -15,6 +15,7 @@ NATIVE = {
     "agent-collections-dark.png": ("agent-application", "dark", 1080, 750),
     "agent-environment-light.png": ("agent-app-actions", "light", 1050, 700),
     "agent-guide.png": ("agent-guide", "light", 1080, 750),
+    "agent-transcript.png": ("agent-history-expanded", "dark", 1440, 920),
     "agent-review.png": ("agent-review", "dark", 1080, 750),
     "ai-agents.png": ("settings-agents", "dark", 1080, 750),
     "ai-bob.png": ("settings-bob", "dark", 1080, 750),
@@ -69,6 +70,11 @@ def _native(root, app, env, directory, names):
             preview = dict(env, HOME=str(home), CFFIXED_USER_HOME=str(home))
             path = home / name
             state, appearance, width, height = NATIVE[name]
+            # A failed child-window stream can recur at precisely the same sheet
+            # geometry. Retry at another supported height, retaining the requested
+            # width and appearance. Only a successful fresh capture is accepted.
+            if attempt and state in {"import-review", "environment-editor", "mock-routes"}:
+                height = (810, 740, 846, 770)[attempt - 1]
             print(f"Capturing {name}", flush=True)
             try:
                 _run(
