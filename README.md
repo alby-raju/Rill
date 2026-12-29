@@ -4,13 +4,13 @@
 
 <!-- BEGIN published release -->
 
-**[Download for Mac](https://github.com/alby-raju/Rill/releases/download/v1.1.0/Rill-1.1.0-arm64.dmg)** · [Standalone CLI](https://github.com/alby-raju/Rill/releases/download/v1.1.0/RillCLI-1.1.0-arm64.zip) · [Handbook](docs/README.md) · [Release notes](https://github.com/alby-raju/Rill/releases/tag/v1.1.0)
+**[Download for Mac](https://github.com/alby-raju/Rill/releases/download/v1.2.0/Rill-1.2.0-arm64.dmg)** · [Standalone CLI](https://github.com/alby-raju/Rill/releases/download/v1.2.0/RillCLI-1.2.0-arm64.zip) · [Handbook](docs/README.md) · [Release notes](https://github.com/alby-raju/Rill/releases/tag/v1.2.0)
 
-**Rill 1.1.0 · Build 15**　Apple silicon · macOS 15 or later
+**Rill 1.2.0 · Build 17**　Apple silicon · macOS 15 or later
 
 <!-- END published release -->
 
-This checkout documents **Rill 1.2.0 · Build 17**. See [what changed](docs/FEATURES.md#new-in-120) or open the [1.1.0 handbook](https://github.com/alby-raju/Rill/blob/v1.1.0/docs/README.md).
+See [what changed in 1.2.0](docs/FEATURES.md#new-in-120) and [how to report a missed follow-up](SUPPORT.md#if-ask-rill-loses-the-thread) for the 1.3.0 chat improvements.
 
 [Install](#install-rill-on-mac) · [First request](#send-your-first-request) · [Visual tour](#build-and-organize-requests) · [Ask Rill](#ask-rill) · [Terminal](#use-terminal) · [Support](#feedback-and-support)
 
