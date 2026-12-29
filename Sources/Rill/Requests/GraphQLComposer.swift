@@ -108,9 +108,10 @@ struct GraphQLComposer: View {
                         request = draft
                     })
             ).toggleStyle(.switch).labelsHidden().help("Use GraphQL JSON POST")
+            let post = Text("POST").foregroundStyle(methodColor(.POST))
             ViewThatFits(in: .horizontal) {
-                Text("Use GraphQL JSON POST").fixedSize()
-                Text("POST").fixedSize()
+                Text("Use GraphQL JSON \(post)").fixedSize()
+                post.fixedSize()
                 Color.clear.frame(width: 0, height: 0)
             }.font(.callout).foregroundStyle(.secondary)
             Spacer(minLength: 0)
@@ -237,7 +238,7 @@ struct GraphQLComposer: View {
                 Text(status).font(.callout).fixedSize(horizontal: false, vertical: true)
                 if !names.isEmpty {
                     Spacer()
-                    TextField("Find schema name", text: $schemaSearch).frame(
+                    RillSearchField("Find schema name", text: $schemaSearch, size: .compact).frame(
                         maxWidth: RillControlWidth.search)
                 }
             }

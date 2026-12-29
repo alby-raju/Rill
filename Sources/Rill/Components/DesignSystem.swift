@@ -31,6 +31,7 @@ enum RillPalette {
     static let chrome = workbenchTone(dark: 0.098, light: 0.945)
     static let request = workbenchTone(dark: 0.12, light: 0.978)
     static let response = workbenchTone(dark: 0.145, light: 1)
+    static let assistant = workbenchTone(dark: 0.185, light: 0.92)
 
     private static func workbenchTone(dark: CGFloat, light: CGFloat) -> Color {
         Color(nsColor: RillSyntax.adaptive(dark: (dark, dark, dark), light: (light, light, light)))
@@ -274,6 +275,7 @@ struct RillButtonStyle: ButtonStyle {
     enum Emphasis { case primary, secondary, quiet }
     var emphasis: Emphasis = .secondary
     var size: RillControlSize = .standard
+    var primaryFill: Color?
     @SwiftUI.Environment(\.isEnabled) private var enabled
     @SwiftUI.Environment(\.colorScheme) private var scheme
     func makeBody(configuration: Configuration) -> some View {
@@ -293,7 +295,7 @@ struct RillButtonStyle: ButtonStyle {
             .modifier(
                 RillButtonResponse(
                     pressed: configuration.isPressed, role: destructive ? .control : surfaceRole,
-                    radius: radius, destructive: destructive)
+                    radius: radius, destructive: destructive, primaryFill: primaryFill)
             )
             .foregroundStyle(
                 destructive
@@ -344,16 +346,25 @@ private struct RillButtonResponse: ViewModifier {
     var role: RillGlassSurface.Role
     var radius: CGFloat
     var destructive = false
+    var primaryFill: Color?
     @ViewState private var hovered = false
     @SwiftUI.Environment(\.isEnabled) private var enabled
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
     @SwiftUI.Environment(\.rillExpanded) private var expanded
 
+    @ViewBuilder private func surface(_ content: Content) -> some View {
+        if role == .primary, let primaryFill {
+            content.background(
+                primaryFill, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+        } else {
+            content.modifier(RillGlassSurface(role: role, cornerRadius: radius, pressed: pressed))
+        }
+    }
+
     func body(content: Content) -> some View {
         let engaged = enabled && (hovered || pressed || expanded)
         let moves = enabled && RillMotion.enabled(reduceMotion)
-        content
-            .modifier(RillGlassSurface(role: role, cornerRadius: radius, pressed: pressed))
+        surface(content)
             .background {
                 if destructive {
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -369,6 +380,14 @@ private struct RillButtonResponse: ViewModifier {
                         .fill(RillPalette.info.opacity(pressed || expanded ? 0.22 : 0.12))
                 }
             }
+            .overlay {
+                if engaged && role == .primary {
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .strokeBorder(.white.opacity(0.54), lineWidth: 1.4)
+                        .allowsHitTesting(false)
+                }
+            }
+            .scaleEffect(moves && pressed && role != .quiet ? 0.965 : 1)
             .animation(moves ? .spring(duration: 0.24, bounce: 0.19) : nil, value: pressed)
             .animation(RillMotion.transition(reduceMotion), value: engaged)
             .onHover { hovered = $0 }
@@ -379,6 +398,14 @@ extension EnvironmentValues {
     @Entry var rillExpanded = false
     @Entry var rillFooterSpacing: CGFloat = 12
     @Entry var rillToolWindow = false
+    /// The request pane supplies the HTTP method color. All other controls keep Rill's accent.
+    @Entry var rillRequestAccent: Color? = nil
+    var rillControlAccent: Color { rillRequestAccent ?? RillPalette.accent }
+}
+
+private struct RillControlTint: ViewModifier {
+    @SwiftUI.Environment(\.rillControlAccent) private var accent
+    func body(content: Content) -> some View { content.tint(accent) }
 }
 
 /// Dropdown arrows track the open state without changing the trigger's measured bounds.
@@ -397,6 +424,7 @@ struct RillChevron: View {
 struct RillFieldSurface: ViewModifier {
     var focused: Bool
     var radius: CGFloat = 11
+    @SwiftUI.Environment(\.rillControlAccent) private var accent
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
@@ -405,7 +433,7 @@ struct RillFieldSurface: ViewModifier {
             .background(Color.primary.opacity(focused ? 0.075 : 0.05), in: shape)
             .overlay {
                 if focused {
-                    shape.strokeBorder(RillPalette.accent, lineWidth: 1.5).allowsHitTesting(false)
+                    shape.strokeBorder(accent, lineWidth: 1.5).allowsHitTesting(false)
                 } else {
                     RillOutline(shape: shape)
                 }
@@ -464,6 +492,7 @@ struct RillNotice: View {
 }
 
 struct RillTabs: View {
+    @SwiftUI.Environment(\.rillRequestAccent) private var requestAccent
     @ViewState private var overflow: Edge.Set = []
     let titles: [String]
     @Binding var selection: String
@@ -519,6 +548,7 @@ struct RillTabs: View {
     private var strip: some View {
         HStack(spacing: 0) {
             ForEach(titles, id: \.self) { title in
+                let selectedAccent = selection == title ? requestAccent : nil
                 Button {
                     selection = title
                 } label: {
@@ -527,14 +557,17 @@ struct RillTabs: View {
                         if let count = badges[title], count > 0 {
                             Text("\(count)").font(.caption2.monospacedDigit().weight(.semibold))
                                 .padding(.horizontal, 5).padding(.vertical, 1)
-                                .background(.secondary.opacity(0.12), in: Capsule())
+                                .background(
+                                    (selectedAccent ?? .secondary).opacity(0.12), in: Capsule())
                         }
                     }.font(
                         .body.weight(selection == title ? .semibold : .medium)
                     )
                     .padding(.horizontal, RillControlSize.compact.inset)
                     .frame(minHeight: RillControlSize.compact.height)
-                    .foregroundStyle(selection == title ? RillPalette.accent : .secondary)
+                    .foregroundStyle(
+                        selection == title ? requestAccent ?? RillPalette.accent : .secondary
+                    )
                     .rillSelection(selection == title)
                     // The gap and the outer inset belong to the adjoining tabs.
                     .padding(.horizontal, 2)
@@ -556,12 +589,14 @@ struct RillTabs: View {
     }
 }
 
-/// A fixed emblem distinguishes a tool's identity from the interactive glass controls.
+/// Animate the emblem once when a new tool appears, without moving its controls.
 struct RillToolIcon: View {
     let icon: String
     var side: CGFloat = 44
     var tint = RillPalette.info
     var withWaves = false
+    @ViewState private var appeared = false
+    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
     @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
     @SwiftUI.Environment(\.accessibilityReduceTransparency) private var opaque
 
@@ -571,9 +606,16 @@ struct RillToolIcon: View {
         Image(systemName: icon)
             .font(.system(size: side * 0.42, weight: .medium))
             .foregroundStyle(tint)
+            .scaleEffect(appeared || !RillMotion.enabled(reduceMotion) ? 1 : 0.52)
+            .rotationEffect(.degrees(appeared || !RillMotion.enabled(reduceMotion) ? 0 : -18))
+            .onAppear {
+                withAnimation(RillMotion.selection(reduceMotion)) { appeared = true }
+            }
             .frame(width: side, height: side)
             .background {
-                if withWaves && !opaque && !strong { toolWaves }
+                if withWaves && !opaque && !strong {
+                    RillWaveform(spectrum: false).frame(width: side * 4.5, height: side)
+                }
                 shape.fill(RillPalette.canvas)
                 shape.fill(
                     LinearGradient(
@@ -584,26 +626,6 @@ struct RillToolIcon: View {
                 shape.strokeBorder(tint.opacity(strong ? 0.65 : 0.24))
             }
             .accessibilityHidden(true)
-    }
-
-    private var toolWaves: some View {
-        Canvas { context, size in
-            let w = size.width
-            let y = size.height / 2
-            for offset: CGFloat in [-10, 0, 10] {
-                var line = Path()
-                line.move(to: CGPoint(x: 0, y: y + offset))
-                line.addCurve(
-                    to: CGPoint(x: w, y: y + offset),
-                    control1: CGPoint(x: 0.38 * w, y: -y + offset),
-                    control2: CGPoint(x: 0.62 * w, y: 3 * y + offset))
-                context.stroke(
-                    line,
-                    with: .linearGradient(
-                        Gradient(colors: [.clear, RillPalette.info, RillPalette.accent, .clear]),
-                        startPoint: .zero, endPoint: CGPoint(x: w, y: 0)), lineWidth: 1)
-            }
-        }.frame(width: side * 4.5, height: side).opacity(0.5).allowsHitTesting(false)
     }
 }
 
@@ -744,11 +766,12 @@ extension View {
             .textFieldStyle(RillTextFieldStyle(size: size))
             .buttonStyle(RillButtonStyle(size: size))
             .toggleStyle(RillCheckboxStyle())
-            .tint(RillPalette.accent)
+            .modifier(RillControlTint())
     }
 
     func rillToolControls() -> some View {
-        rillControls().environment(\.rillToolWindow, true).background { RillToolBackdrop() }
+        rillControls().environment(\.rillToolWindow, true)
+            .environment(\.rillRequestAccent, nil).background { RillToolBackdrop() }
     }
 
     /// Start with room for a single decision. Let the sheet grow with its editor.

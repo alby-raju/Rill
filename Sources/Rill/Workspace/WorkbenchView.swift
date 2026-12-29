@@ -17,7 +17,6 @@ struct WorkbenchView: View {
     @ViewState private var selector: WorkbenchSelector?
     @FocusState private var layoutFocused: Bool
     @ViewState private var restoringPointerFocus = false
-    @FocusState private var searching: Bool
     @ViewState private var tabStripWidth: CGFloat?
 
     private func binding(for request: RequestDraft) -> Binding<RequestDraft> {
@@ -190,24 +189,9 @@ struct WorkbenchView: View {
                 }
             }
             .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 10)
-            HStack(spacing: RillSpacing.controls) {
-                Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                TextField("Find a request", text: $store.search).textFieldStyle(.plain)
-                    .disabled(store.workspace.requests.isEmpty && store.search.isEmpty)
-                    .focused($searching)
-                if !store.search.isEmpty {
-                    Button {
-                        store.search = ""
-                    } label: {
-                        Image(systemName: "xmark.circle.fill")
-                    }
-                    .buttonStyle(RillInlineButtonStyle()).accessibilityLabel("Clear search")
-                }
-            }
-            .font(.callout).padding(.horizontal, RillControlSize.standard.inset)
-            .frame(minHeight: RillControlSize.standard.height)
-            .modifier(RillFieldSurface(focused: searching, radius: 17))
-            .padding(.horizontal, 14)
+            RillSearchField("Find a request", text: $store.search)
+                .disabled(store.workspace.requests.isEmpty && store.search.isEmpty)
+                .padding(.horizontal, 14)
             HStack {
                 Text("COLLECTIONS").font(.system(size: 10, weight: .semibold)).foregroundStyle(
                     .secondary)
@@ -487,6 +471,7 @@ struct WorkbenchView: View {
         let row = HStack(spacing: 10) {
             Text(request.method.rawValue).font(.system(size: 9, weight: .bold, design: .monospaced))
                 .foregroundStyle(methodColor(request.method)).lineLimit(1)
+                .minimumScaleFactor(0.9).truncationMode(.middle)
                 .frame(width: 42, alignment: .leading).help(request.method.rawValue)
             if editing {
                 WorkspaceRowName(item: item, name: request.name) { newName in
@@ -633,7 +618,7 @@ struct WorkbenchView: View {
             Button {
                 store.testInChat(request.id)
             } label: {
-                Image(systemName: "flask").foregroundStyle(RillPalette.accent)
+                Image(systemName: "flask.fill").foregroundStyle(RillPalette.accent)
             }
             .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
             .help("Test with AI").accessibilityLabel("Test with AI")
@@ -783,7 +768,7 @@ struct WorkbenchView: View {
                 .accessibilityLabel("Open workspace tab")
             }
             Spacer()
-            AskRillButton { store.openAgentChat() }
+            AskRillButton(chatVisible: store.agentChatVisible) { store.openAgentHome() }
             Divider().frame(height: 20)
             EnvironmentSwitcher { selector = selector == .environment ? nil : .environment }
                 .environment(\.rillExpanded, selector == .environment)
@@ -1028,7 +1013,11 @@ struct RequestEditor: View {
                         }
                         urlFocused = true
                     } label: {
-                        Image(systemName: prompting ? "xmark.circle.fill" : "wand.and.stars")
+                        if prompting {
+                            Image(systemName: "xmark.circle.fill")
+                        } else {
+                            Image(systemName: "wand.and.stars").foregroundStyle(RillPalette.info)
+                        }
                     }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
                         .accessibilityLabel(
                             prompting ? "Cancel description" : "Describe this request"
@@ -1042,6 +1031,11 @@ struct RequestEditor: View {
                 }
                 .padding(5)
                 .modifier(RillFieldSurface(focused: urlFocused, radius: 22))
+                .overlay {
+                    RequestActivity(
+                        running: store.running, responseID: store.response?.id, focused: urlFocused,
+                        visible: !store.agentChatVisible)
+                }
                 if prompting {
                     Button("Review…") { submitAddress() }
                         .buttonStyle(RillButtonStyle(emphasis: .primary, size: .send))
@@ -1069,28 +1063,31 @@ struct RequestEditor: View {
                     } label: {
                         Label("Cancel", systemImage: "stop.fill")
                     }.buttonStyle(RillButtonStyle(size: .send))
+                        .rillControlProbe("request.cancel")
                 } else {
                     Button {
                         store.send()
                     } label: {
                         Label("Send", systemImage: "arrow.up.right")
-                    }.buttonStyle(RillButtonStyle(emphasis: .primary, size: .send))
-                        .rillControlProbe("request.send")
-                        .keyboardShortcut(
-                            store.agentChatVisible
-                                ? nil : KeyboardShortcut(.return, modifiers: .command)
-                        ).disabled(
-                            request.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-                                || !store.canEdit
-                        ).help(
-                            request.url.isEmpty
-                                ? "Enter a URL to send this request" : "Send request (⌘↵)")
+                    }
+                    .buttonStyle(
+                        RillButtonStyle(
+                            emphasis: .primary, size: .send,
+                            primaryFill: methodColor(request.method))
+                    )
+                    .rillControlProbe("request.send")
+                    .keyboardShortcut(
+                        store.agentChatVisible
+                            ? nil : KeyboardShortcut(.return, modifiers: .command)
+                    ).disabled(
+                        request.url.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || !store.canEdit
+                    ).help(
+                        request.url.isEmpty
+                            ? "Enter a URL to send this request" : "Send request (⌘↵)")
                 }
             }.padding(.horizontal, RillSpacing.section).padding(.vertical, 12)
                 .background(RillPalette.request)
-                .overlay(alignment: .bottom) {
-                    if store.running { RequestActivity().frame(height: 2) }
-                }
             Divider()
             GeometryReader { geometry in
                 let horizontal =
@@ -1103,7 +1100,8 @@ struct RequestEditor: View {
                         vertical: horizontal,
                         size: geometry.size,
                         leading: paneStyle(
-                            boundedPane { composition }.background(RillPalette.request)),
+                            boundedPane { composition }.background(RillPalette.request)
+                        ).environment(\.rillRequestAccent, methodColor(request.method)),
                         trailing: paneStyle(
                             boundedPane {
                                 // Reset response navigation for each exchange without rebuilding the split view.
@@ -1112,6 +1110,10 @@ struct RequestEditor: View {
                                     workbench: true
                                 )
                                 .id(store.response?.id)
+                                .overlay(alignment: .top) {
+                                    ResponseArrival(id: store.running ? nil : store.response?.id)
+                                        .frame(height: 34)
+                                }
                             }.background(RillPalette.response))
                     ).id(horizontal)
                 }
@@ -1219,6 +1221,7 @@ struct FieldSuggestions: View {
 
 struct FieldEditor: View {
     @EnvironmentObject private var store: WorkbenchStore
+    @SwiftUI.Environment(\.rillControlAccent) private var controlAccent
     @Binding var fields: [Field]
     var noun: String
     var highlight: UUID?
@@ -1415,7 +1418,7 @@ struct FieldEditor: View {
                         .background {
                             if field.id == highlight {
                                 RoundedRectangle(cornerRadius: 9).fill(
-                                    RillPalette.accent.opacity(0.14)
+                                    controlAccent.opacity(0.14)
                                 ).padding(-3)
                             }
                         }.id(field.id)

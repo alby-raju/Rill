@@ -8,10 +8,10 @@
 
 ## Get help or ask for an action
 
-Press ⇧⌘J to open Ask Rill. Choose Local tools to inspect a request without a model. To try English chat in this development build, open AI settings.
+Press ⇧⌘J to open Ask Rill. Choose Local tools to inspect a request without a model. To try the English chat preview, open AI settings below the message box.
 
-1. Select Apple, IBM Bob, Google Gemini or OpenAI. For Gemini or OpenAI enter an API key here, never in chat. Choose Enable for this session.
-2. Open a request. Ask a question, then a follow-up. Check the provider and message before choosing Share once for each external turn. Keep local declines.
+1. Select Apple, IBM Bob, Google Gemini or OpenAI. For Gemini or OpenAI, enter your API key in Settings. Choose Enable for your provider. Chat stays on across windows until you quit, change provider settings or turn it off.
+2. Open a request and ask a question. For an external provider, review the message, then choose Keep local, Share once or Share for this chat. Choose Stop sharing to restore prompts. Sharing up to four recent turns is optional and separate from saving history.
 3. For a saved collection, open its tab and choose **Test collection with Ask Rill**. For a file, choose Attach JSON and Review file. Choose an operation if asked, then enter the server in the local address field.
 4. Check the method, destination, credentials and count before **Approve & Run**. Cancel keeps the request unsent.
 
@@ -52,7 +52,7 @@ IBM Bob is an optional external provider in the chat preview. A saved selection 
 1. Check your team’s policy before using an external provider. Inspect the settings under Rill → Settings → **AI agents** → IBM Bob.
 2. For an approved Bob Shell installation, use `command -v bob` in Terminal to locate the executable. Select it with Choose…
 3. An inference key belongs in the API key field. A general key also needs the Team ID. Choose Enable IBM Bob for this session.
-4. Review the sharing prompt for each turn. Choose Keep local to decline or Share once to allow that turn.
+4. Review the sharing prompt. Choose Keep local to decline, Share once for one turn or Share for this chat. Stop sharing restores prompts.
 
 > [!NOTE]
 > Clear removes the shell path. The × beside the key clears the typed key. Typed keys expire on quit. Blank fields can use BOB_API_KEY and BOB_TEAM_ID from the app’s environment.
@@ -74,7 +74,7 @@ Chat history starts enabled in each workspace. Rill encrypts up to 50 conversati
 
 1. Choose the clock inside Ask Rill. Search saved conversations and open one to read it without sending it again.
 2. Turn off Save chats to pause recording. Use the trash button to remove one chat or Clear history to remove them all.
-3. Choose New chat for a fresh conversation without attachments. Closing the panel only hides the current chat.
+3. Reopening Ask Rill takes you to chat Home. Choose Resume chat or Resume review to continue. New chat clears the current draft, attachments and pending review. Saved conversations stay in history.
 
 > [!NOTE]
 > Pausing keeps earlier chats and the live task. Reading an archive never restores a pending approval. Response History is separate.

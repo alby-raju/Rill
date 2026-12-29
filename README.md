@@ -1,6 +1,6 @@
 # <img src="web/icon.svg" width="36" alt=""> Rill
 
-**An API client for macOS.** Send a request, inspect the reply and save a check you can run again from the Mac app or Terminal. Try it with a local API before connecting to your own server.
+**An AI-first API workbench for macOS.** Ask Rill to help plan a test, investigate a response or draft a change. Review what will run, then save a check you can repeat from the Mac app or Terminal. [AI conversation is a development preview](#ask-rill).
 
 <!-- BEGIN published release -->
 
@@ -94,7 +94,7 @@ Keep the server running for another test or choose **Local Mocks → Stop**.
 
 Press **⇧⌘J** with a request open. Choose **Explain request** to check its method, body type and checks. Use **Local tools** beside the message field to [look up recent results](docs/ASK-RILL.md#repeat-a-test-and-read-the-results) or search **Offline Help**. These controls work without a model.
 
-**Try the 1.2.0 development preview.** Open **AI settings** to [enable English conversation](docs/ASK-RILL.md#enable-the-chat-preview) with Apple Intelligence on your Mac or with Google Gemini, OpenAI or IBM Bob. Check the request shown above the message field, then ask `What should I check if this request returns 401?` The preview starts off each time you launch Rill.
+**Try the 1.2.0 development preview.** Open **AI settings** to [enable English conversation](docs/ASK-RILL.md#enable-the-chat-preview) with Apple Intelligence on your Mac or with Google Gemini, OpenAI or IBM Bob. Check the request shown above the message field, then ask `What should I check if this request returns 401?` The preview starts off each time you launch Rill. For [OpenAI and Gemini](docs/ASK-RILL.md#connect-google-gemini-or-openai), supply your API key and Rill selects the model automatically.
 
 [![Chat history showing a saved sample conversation with distinct You and Rill messages.](docs/images/agent-transcript.png)](docs/images/agent-transcript.png)
 

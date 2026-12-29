@@ -178,6 +178,7 @@ extension WorkbenchStore {
 }
 
 struct AgentEditReviewView: View {
+    @PayloadTextSize private var payloadSize
     @EnvironmentObject private var store: WorkbenchStore
     @ObservedObject var review: AgentEditReview
     let cancel: () -> Void
@@ -185,8 +186,14 @@ struct AgentEditReviewView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Label(review.title, systemImage: "pencil.and.list.clipboard")
-                .font(.headline).foregroundStyle(RillPalette.accent)
+            HStack {
+                Label(review.title, systemImage: "pencil.and.list.clipboard")
+                    .font(.headline).foregroundStyle(RillPalette.accent)
+                if review.preview != nil {
+                    Spacer()
+                    PayloadZoom()
+                }
+            }
             Text(verbatim: review.requestTitle).fixedSize(horizontal: false, vertical: true)
             if review.changesTLS {
                 tlsReview
@@ -197,7 +204,7 @@ struct AgentEditReviewView: View {
             if let value = review.preview {
                 ScrollView {
                     Text(verbatim: value)
-                        .font(.callout.monospaced())
+                        .font(.system(size: payloadSize, design: .monospaced))
                         .textSelection(.enabled)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)

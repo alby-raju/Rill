@@ -6,6 +6,7 @@ struct MessageToolsButton: View {
     private let editable: Bool
     private var incomplete = false
     private var showsLabel = false
+    private var zoom: PayloadZoom.Scope = .payload
     let kind: ResponseKind
     let baseURL: String?
     var linkMenu: ((URL) -> NSMenu)?
@@ -20,10 +21,12 @@ struct MessageToolsButton: View {
 
     init(
         readOnly: String, kind: ResponseKind, baseURL: String?, incomplete: Bool = false,
-        showsLabel: Bool = false, linkMenu: ((URL) -> NSMenu)? = nil
+        showsLabel: Bool = false, zoom: PayloadZoom.Scope = .payload,
+        linkMenu: ((URL) -> NSMenu)? = nil
     ) {
         self.incomplete = incomplete
         self.showsLabel = showsLabel
+        self.zoom = zoom
         source = .constant(readOnly)
         editable = false
         self.kind = kind
@@ -46,7 +49,7 @@ struct MessageToolsButton: View {
         .sheet(isPresented: $open) {
             MessageTools(
                 source: source, editable: editable, incomplete: incomplete, kind: kind,
-                baseURL: baseURL, linkMenu: linkMenu)
+                baseURL: baseURL, linkMenu: linkMenu, zoom: zoom)
         }
     }
     private var title: String {
@@ -99,12 +102,15 @@ struct MessageTools: View {
     @ViewState private var hasEdits = false
     @ViewState private var nextOffset: Int?
     @FocusState private var focused: Bool
-    @AppStorage("editorFontSize") private var fontSize = 12.0
+    @PayloadTextSize private var fontSize
+    private let zoom: PayloadZoom.Scope
 
     init(
         source: Binding<String>, editable: Bool, incomplete: Bool, kind: ResponseKind,
-        baseURL: String?, linkMenu: ((URL) -> NSMenu)?
+        baseURL: String?, linkMenu: ((URL) -> NSMenu)?, zoom: PayloadZoom.Scope = .payload
     ) {
+        self.zoom = zoom
+        _fontSize = PayloadTextSize(zoom)
         _source = source
         _original = ViewState(initialValue: source.wrappedValue)
         self.editable = editable
@@ -173,25 +179,14 @@ struct MessageTools: View {
                     .foregroundStyle(.orange)
             }
             HStack(spacing: RillSpacing.controls) {
-                TextField("Find", text: $input.query).focused($focused).onSubmit { advance(1) }
+                RillSearchField("Find", text: $input.query, focus: $focused, size: .compact)
+                    .findNavigation(advance)
                 Toggle("Regex", isOn: $input.regex)
                 Toggle("Match case", isOn: $input.matchCase)
                 Text(count == 0 ? "0 matches" : "\(index + 1) of \(count)")
                     .monospacedDigit().foregroundStyle(.secondary)
-                Button {
-                    advance(-1)
-                } label: {
-                    Image(systemName: "chevron.up")
-                }
-                .buttonStyle(RillButtonStyle(size: .compactIcon))
-                .accessibilityLabel("Previous match").disabled(selection == nil)
-                Button {
-                    advance(1)
-                } label: {
-                    Image(systemName: "chevron.down")
-                }
-                .buttonStyle(RillButtonStyle(size: .compactIcon))
-                .accessibilityLabel("Next match").disabled(selection == nil)
+                RillMatchNavigation(enabled: selection != nil, advance: advance)
+                PayloadZoom(zoom)
             }
             HStack(spacing: RillSpacing.controls) {
                 TextField(

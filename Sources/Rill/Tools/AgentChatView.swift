@@ -2,91 +2,70 @@ import RillCore
 import RillProviders
 import SwiftUI
 
-private let spectrum = LinearGradient(
-    colors: [RillPalette.accent, .cyan, RillPalette.info, .purple],
-    startPoint: .leading, endPoint: .trailing)
-
-/// The main chat launcher keeps the wave’s spark mark.
+/// Keep the color in the spark. Once the panel opens it takes over the emphasis.
 struct AskRillButton: View {
+    let chatVisible: Bool
     let open: () -> Void
     @ViewState private var hovering = false
-    @SwiftUI.Environment(\.colorScheme) private var scheme
-    @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
+    @SwiftUI.Environment(\.isEnabled) private var enabled
 
     var body: some View {
-        let shape = Capsule()
-        let color = RillPalette.info
+        let highlighted = enabled && !chatVisible
+        let engaged = highlighted && hovering
+        let moves = engaged && RillMotion.enabled(reduceMotion)
         Button(action: open) {
             HStack(spacing: 7) {
                 Image(systemName: "sparkles")
                     .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(spectrum)
-                    .scaleEffect(hovering && !reduceMotion ? 1.16 : 1)
-                    .rotationEffect(.degrees(hovering && !reduceMotion ? 12 : 0))
-                    .animation(RillMotion.selection(reduceMotion), value: hovering)
-                Text("Ask Rill")
-                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(highlighted ? RillPalette.accent : Color.secondary)
+                    .rotationEffect(.degrees(moves ? 7 : 0))
+                    .animation(RillMotion.selection(reduceMotion), value: moves)
+                Text("Ask Rill").font(.system(size: 13, weight: .semibold))
             }
             .fixedSize()
-            .foregroundStyle(scheme == .dark ? Color.primary : color)
-            .padding(.horizontal, 15)
-            .frame(height: 34)
-            .background(color.opacity(hovering ? 0.23 : 0.13), in: shape)
-            .overlay(
-                shape.strokeBorder(
-                    color.opacity(
-                        contrast == .increased ? 0.95 : hovering ? 0.82 : 0.42))
-            )
+            .padding(.horizontal, 15).frame(height: 34)
+            .background(RillPalette.assistant.opacity(highlighted ? 1 : 0), in: Capsule())
             .overlay {
-                if hovering {
-                    shape.strokeBorder(spectrum, lineWidth: 1.2)
-                        .allowsHitTesting(false)
+                if contrast == .increased {
+                    Capsule().strokeBorder(Color.primary)
+                } else if highlighted {
+                    Capsule().strokeBorder(Color.primary.opacity(engaged ? 0.27 : 0.10))
                 }
             }
-            .animation(RillMotion.transition(reduceMotion), value: hovering)
-            .contentShape(shape)
+            .animation(RillMotion.transition(reduceMotion), value: engaged)
+            .contentShape(Capsule())
         }
-        .buttonStyle(RillInlineButtonStyle(radius: 18, showsGlass: false))
+        .buttonStyle(RillInlineButtonStyle(radius: 17, showsGlass: false))
         .onHover { hovering = $0 }
         .help("Open the AI assistant (⇧⌘J)")
         .rillControlProbe("chat.launch")
     }
 }
 
-/// A test action belongs to the request. Its flask and mint surface distinguish it
-/// from the global conversation launcher without suggesting an immediate send.
+/// Request actions stay inline beside the item they affect.
 struct TestWithAIButton: View {
-    var compact = false
     let open: () -> Void
     @ViewState private var hovering = false
-    @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @SwiftUI.Environment(\.isEnabled) private var enabled
 
     var body: some View {
-        let shape = RoundedRectangle(cornerRadius: compact ? 8 : 10, style: .continuous)
         Button(action: open) {
             HStack(spacing: 7) {
                 Image(systemName: "flask.fill")
-                    .font(.system(size: compact ? 12 : 14, weight: .medium))
-                    .rotationEffect(.degrees(hovering && !reduceMotion ? -14 : 0))
+                    .foregroundStyle(RillPalette.accent)
+                    .rotationEffect(
+                        .degrees(enabled && hovering && RillMotion.enabled(reduceMotion) ? -14 : 0)
+                    )
                     .animation(RillMotion.selection(reduceMotion), value: hovering)
                 Text("Test with AI")
-                    .font(.system(size: compact ? 12 : 13, weight: .semibold))
             }
+            .font(.system(size: 12, weight: .medium))
             .fixedSize()
-            .foregroundStyle(RillPalette.accent)
-            .padding(.horizontal, compact ? 10 : 13)
-            .frame(height: compact ? 28 : 34)
-            .background(RillPalette.accent.opacity(hovering ? 0.22 : 0.11), in: shape)
-            .overlay(
-                shape.strokeBorder(
-                    RillPalette.accent.opacity(contrast == .increased ? 0.9 : hovering ? 0.62 : 0.3)
-                )
-            )
-            .contentShape(shape)
         }
-        .buttonStyle(RillInlineButtonStyle(radius: compact ? 8 : 10, showsGlass: false))
+        .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
         .onHover { hovering = $0 }
         .help("Prepare a test in Ask Rill. Review it before sending.")
         .rillControlProbe("chat.test")
@@ -115,10 +94,13 @@ struct AgentChatOverlay: View {
                 }
                 AgentChatView(chat: chat)
                     .frame(width: width, height: height)
+                    .rillSpectrum(
+                        radius: 24,
+                        intensity: chat.busy
+                            ? .bright : chat.locked || chat.disclosure != nil ? .quiet : .standard
+                    )
                     .clipShape(panel)
-                    .overlay {
-                        panel.strokeBorder(Color.primary.opacity(0.16)).allowsHitTesting(false)
-                    }
+                    .shadow(color: .indigo.opacity(chat.busy ? 0.18 : 0.04), radius: 15)
                     .shadow(color: .black.opacity(0.24), radius: 24, y: 10)
                     .shadow(color: .black.opacity(0.10), radius: 4, y: 1)
                     .modifier(RillArrival(panel: true))
@@ -137,12 +119,28 @@ private struct ChatWindowAnchor: NSViewRepresentable {
     func updateNSView(_ view: NSView, context: Context) {}
 }
 
+struct ChatSettingsButton: View {
+    let open: () -> Void
+    var fillWidth = false
+
+    var body: some View {
+        Button(action: open) {
+            Label("AI settings", systemImage: "gearshape")
+                .fixedSize()
+                .frame(maxWidth: fillWidth ? .infinity : nil)
+        }
+        .buttonStyle(RillButtonStyle(size: .compact))
+        .help("Choose a provider and review privacy settings in AI agents")
+        .rillControlProbe("chat.settings")
+    }
+}
+
 struct AgentChatView: View {
     @EnvironmentObject private var store: WorkbenchStore
     @ViewState private var anchor = NSView()
+    @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
     private var expanded: Bool { store.agentChatExpanded }
     private var inset: CGFloat { expanded ? 34 : 18 }
-    @SwiftUI.Environment(\.colorScheme) private var scheme
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ObservedObject private var settings = AgentSettings.shared
     @ObservedObject var chat: AgentChat
@@ -157,7 +155,11 @@ struct AgentChatView: View {
         library = chat.library
     }
 
-    private var welcome: Bool { chat.messages.isEmpty && !chat.locked && chat.pending == nil }
+    private var welcome: Bool { store.offersChatResume || !chat.hasConversation }
+    private var canCompose: Bool {
+        !store.offersChatResume && !browsing && !chat.busy && chat.disclosure == nil
+            && store.settingsSection == nil
+    }
     private var canSend: Bool {
         chat.canInterpret && !chat.busy && !chat.attaching && !chat.empty && chat.disclosure == nil
     }
@@ -168,20 +170,24 @@ struct AgentChatView: View {
             Divider()
             if let consent = chat.disclosure {
                 ChatDisclosureView(
-                    consent: consent, settings: settings, cancel: chat.cancelDisclosure,
-                    confirm: { chat.confirmDisclosure(consent, in: store) })
+                    consent: consent, openSettings: openAgentSettings,
+                    cancel: chat.cancelDisclosure,
+                    confirm: { chat.confirmDisclosure(consent, in: store, duration: $0) })
             } else if browsing {
                 ChatHistoryView(library: library, expanded: expanded)
             } else {
                 VStack(spacing: 0) {
                     if welcome {
                         GeometryReader { viewport in
-                            introduction(compact: !expanded && viewport.size.height < 416)
+                            introduction(height: viewport.size.height)
+                                .rillControlProbe("chat.home")
                         }
                     } else {
                         conversation
                     }
-                    if !chat.busy {
+                    if store.offersChatResume {
+                        if chat.busy { progress.padding(.horizontal, inset) }
+                    } else if !chat.busy {
                         if chat.plan == nil && (chat.locked || chat.pending != nil) {
                             HStack {
                                 if chat.canAdvance {
@@ -209,20 +215,24 @@ struct AgentChatView: View {
         .background {
             ZStack {
                 RillPalette.chrome
-                if welcome && !browsing {
-                    RadialGradient(
-                        colors: [RillPalette.accent.opacity(0.07), .clear],
-                        center: UnitPoint(x: 0.5, y: 0.32), startRadius: 0, endRadius: 310)
+                if !browsing && chat.disclosure == nil {
+                    RillSpectrum.gradient
+                        .opacity(welcome ? 0.11 : 0.035)
+                        .mask(
+                            LinearGradient(
+                                colors: [.black, .clear], startPoint: .top, endPoint: .center))
                 }
             }
         }
         .overlay {
-            if chat.disclosure == nil && !browsing && dragging && !chat.locked {
+            if !store.offersChatResume && chat.disclosure == nil && !browsing && dragging
+                && !chat.locked
+            {
                 RoundedRectangle(cornerRadius: 18)
                     .fill(.ultraThinMaterial)
                     .overlay(
                         RoundedRectangle(cornerRadius: 18).strokeBorder(
-                            spectrum, style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
+                            RillSpectrum.gradient, style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
                     )
                     .overlay(
                         Label("Drop collection or environment JSON", systemImage: "paperclip").font(
@@ -232,7 +242,8 @@ struct AgentChatView: View {
             }
         }
         .dropDestination(for: URL.self) { urls, _ in
-            guard chat.disclosure == nil, !browsing, !chat.locked, !urls.isEmpty,
+            guard !store.offersChatResume, chat.disclosure == nil, !browsing, !chat.locked,
+                !urls.isEmpty,
                 urls.allSatisfy(\.isFileURL)
             else {
                 return false
@@ -243,28 +254,26 @@ struct AgentChatView: View {
             dragging = $0
         }
         .task(id: store.agentChatLaunch) {
-            // An explicit launch (including Test with AI) always shows the live
-            // conversation. Dismissing Settings only restores keyboard focus.
+            // Returning from Settings restores focus without relaunching chat.
             browsing = false
             await Task.yield()
-            guard !Task.isCancelled, store.settingsSection == nil else { return }
-            composing = !chat.busy
+            guard !Task.isCancelled else { return }
+            composing = canCompose
         }
         .onChange(of: store.settingsSection) {
-            if store.settingsSection == nil && !browsing && !chat.busy { composing = true }
+            if canCompose { composing = true }
         }
         .onAppear {
             #if DEBUG
                 if RillPreview.capturing { RillPreview.chatAnchor = anchor }
                 if RillPreview.checkingAgentNavigation {
                     RillPreview.toggleChatScreen = toggleSize
-                    RillPreview.showAgentSettings = openAgentSettings
                 }
             #endif
         }
         .onChange(of: chat.pending?.operation.turn.id) { _, _ in server = "" }
         .onChange(of: chat.disclosure?.id) {
-            composing = chat.disclosure == nil && !chat.busy
+            composing = canCompose
         }
         .onDisappear { chat.cancelDisclosure() }
         .onExitCommand {
@@ -280,14 +289,14 @@ struct AgentChatView: View {
                 store.closeAgentChat()
             }
         }
-        .onChange(of: chat.busy) { _, locked in
-            if !browsing && !locked && store.settingsSection == nil { composing = true }
+        .onChange(of: chat.busy) {
+            if canCompose { composing = true }
         }
     }
 
     private func toggleHistory() {
         browsing.toggle()
-        composing = !browsing && !chat.busy
+        composing = canCompose
     }
 
     private func toggleSize() {
@@ -311,24 +320,12 @@ struct AgentChatView: View {
                 Text("Ask Rill").font(.system(size: 16, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 4)
-                Button(action: openAgentSettings) {
-                    HStack(spacing: 5) {
-                        Image(systemName: "gearshape")
-                        Text("AI settings")
-                    }
-                    .fixedSize().font(.callout.weight(.medium))
-                    .foregroundStyle(RillPalette.accent)
-                    .padding(.horizontal, 10).frame(height: 30)
-                    .background(RillPalette.accent.opacity(0.10), in: Capsule())
-                }
-                .buttonStyle(RillInlineButtonStyle(radius: 15))
-                .help("Choose a provider and review privacy settings in AI agents")
-                .rillControlProbe("chat.settings")
                 Button("Chat history", systemImage: "clock.arrow.circlepath", action: toggleHistory)
                     .help("Search saved chats in this workspace")
                     .rillControlProbe("chat.history")
-                if !chat.empty || !chat.messages.isEmpty || chat.attachments.collection != nil
-                    || chat.attachments.environment != nil
+                if !store.offersChatResume
+                    && (!chat.empty || !chat.messages.isEmpty || chat.attachments.collection != nil
+                        || chat.attachments.environment != nil)
                 {
                     Button("New chat", systemImage: "square.and.pencil") {
                         chat.reset()
@@ -347,12 +344,16 @@ struct AgentChatView: View {
             )
             .help(expanded ? "Collapse chat" : "Expand chat")
             Button("Close chat", systemImage: "xmark") { store.closeAgentChat() }
-                .help("Hide chat and keep this conversation")
+                .help("Close Ask Rill. Reopen on Home to resume this chat.")
+                .rillControlProbe("chat.close")
         }
         .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
         .labelStyle(.iconOnly)
         .padding(.leading, inset).padding(.trailing, inset - 6).frame(height: 56)
-        .background(RillPalette.request)
+        .background {
+            RillPalette.request
+            RillSpectrum.gradient.opacity(0.05)
+        }
     }
 
     private var currentCollection: RequestCollection? {
@@ -365,15 +366,27 @@ struct AgentChatView: View {
     }
 
     private var canEnable: Bool {
-        settings.allowsEvaluation && !settings.evaluationEnabled && settings.configuredAdapter
+        !settings.evaluationEnabled && settings.configuredAdapter
     }
 
-    private func introduction(compact: Bool) -> some View {
-        ScrollView {
-            VStack(spacing: expanded ? 22 : compact ? 9 : 15) {
-                VStack(spacing: expanded ? 10 : compact ? 4 : 6) {
+    private func introduction(height: CGFloat) -> some View {
+        let compact = height < 430
+        let controls: CGFloat = settings.isConfigured ? 272 : 322
+        let artHeight = min(expanded ? 160 : 116, max(54, height - controls - (expanded ? 12 : 0)))
+        return ScrollView {
+            VStack(spacing: compact ? 9 : expanded ? 20 : 15) {
+                VStack(spacing: compact ? 4 : expanded ? 10 : 6) {
                     ChatIllustration()
-                        .frame(height: expanded ? 144 : compact ? 60 : 76)
+                        .frame(height: artHeight)
+                        .background {
+                            RillWaveform()
+                                .frame(height: artHeight * 0.62)
+                                .opacity(0.52)
+                                .mask(
+                                    LinearGradient(
+                                        colors: [.black, .black, .clear, .clear, .black, .black],
+                                        startPoint: .leading, endPoint: .trailing))
+                        }
                     Text(
                         settings.isConfigured ? "What would you like to do?" : "Start with Ask Rill"
                     )
@@ -386,54 +399,101 @@ struct AgentChatView: View {
                         .frame(maxWidth: 475)
                     if !settings.isConfigured {
                         if canEnable {
-                            enableButton.padding(.top, 5)
+                            enableButton.padding(.top, 8)
                         } else {
                             Button(
                                 "Open AI settings", systemImage: "gearshape",
                                 action: openAgentSettings
                             )
-                            .buttonStyle(RillButtonStyle()).padding(.top, 5)
+                            .buttonStyle(AskRillActionStyle.activation).padding(.top, 8)
                         }
                     }
                 }
                 .multilineTextAlignment(.center)
-                prompts
+                if store.offersChatResume {
+                    resumeOptions
+                } else {
+                    prompts(compact: compact)
+                }
             }
             .frame(maxWidth: 540)
             .padding(.horizontal, inset)
-            .padding(.vertical, expanded ? 28 : compact ? 9 : 12)
+            .padding(.vertical, compact ? 8 : expanded ? 20 : 12)
             .frame(maxWidth: .infinity)
         }
         .defaultScrollAnchor(.center, for: .alignment)
         .scrollBounceBehavior(.basedOnSize)
     }
 
+    /// Keep the original session intact until the user chooses New chat.
+    /// In particular, no hidden approval can receive a message sent from Home.
+    private var resumeOptions: some View {
+        let running = chat.busy || chat.attaching
+        let reviewing = chat.locked || chat.pending != nil
+        let title = running ? "View progress" : reviewing ? "Resume review" : "Resume chat"
+        let detail =
+            running
+            ? "Return to the running task."
+            : reviewing
+                ? "Check the pending action before approving it."
+                : "Continue your last conversation in this window."
+        return VStack(spacing: 0) {
+            ChatStarter(
+                title: "New chat",
+                detail: reviewing
+                    ? "Start fresh and discard the pending review."
+                    : "Start fresh without the previous draft or attachments.",
+                icon: "square.and.pencil", color: RillPalette.accent
+            ) {
+                chat.reset()
+                store.openAgentChat()
+            }
+            .disabled(running)
+            .opacity(running ? 0.45 : 1)
+            .rillControlProbe("chat.new")
+            Divider().padding(.leading, 55)
+            ChatStarter(
+                title: title, detail: detail, icon: "arrow.uturn.backward",
+                color: Color(nsColor: RillSyntax.sky)
+            ) {
+                store.openAgentChat()
+            }
+            .rillControlProbe("chat.resume")
+            Divider().padding(.leading, 55)
+            ChatStarter(
+                title: "Chat history", detail: "Browse saved conversations.",
+                icon: "clock.arrow.circlepath", color: Color(nsColor: RillSyntax.violet),
+                action: toggleHistory)
+        }
+        .padding(3)
+        .rillToolPanel()
+    }
+
     private var introductionDetail: String {
         if settings.isConfigured {
             return
-                "Ask about a request, investigate a result or suggest a change. You review changes before they apply."
+                "Ask about a request, debug a response or draft a change. You review every edit and run."
         }
         if canEnable {
             return settings.provider.external
-                ? "Preview \(settings.provider.displayName) across all windows until you quit. You review changes and decide what to share each turn."
-                : "Preview AI chat on this Mac across all windows until you quit. You review edits and requests first."
+                ? "Preview \(settings.provider.displayName) across all windows until you quit. Choose whether to share one message or the current chat."
+                : "Try on-device AI in all windows until you quit. You review every edit and run."
         }
         return
-            "Choose a local tool or search offline Help. Check AI settings to see which models are available."
+            "Use local tools now or choose an AI provider to chat about your API."
     }
 
     private func enablePreview() {
         settings.enableEvaluation()
-        composing = true
+        composing = canCompose
     }
 
     private var enableButton: some View {
-        Button(action: enablePreview) {
-            Label(
-                settings.provider == .device ? "Enable Apple Intelligence" : "Enable AI chat",
-                systemImage: "sparkles")
-        }
-        .buttonStyle(RillButtonStyle(emphasis: .primary))
+        Button(
+            settings.provider == .device ? "Enable Apple Intelligence" : "Enable AI chat",
+            systemImage: "sparkles", action: enablePreview
+        )
+        .buttonStyle(AskRillActionStyle.activation)
         .disabled(chat.locked || chat.pending != nil || chat.disclosure != nil)
         .help(
             "Enable the chat preview with \(settings.provider.displayName). Changes and requests require review."
@@ -441,7 +501,7 @@ struct AgentChatView: View {
         .rillControlProbe("chat.enable")
     }
 
-    private var prompts: some View {
+    private func prompts(compact: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         return VStack(alignment: .leading, spacing: 7) {
             Text("Local tools")
@@ -500,68 +560,105 @@ struct AgentChatView: View {
                     store.showHelp = true
                 }
             }
+            .environment(\.controlSize, compact ? .small : .regular)
             .padding(3)
             .background(RillPalette.response, in: shape)
             .overlay(RillOutline(shape: shape))
         }
     }
 
+    private var footerActions: some View {
+        let history = library.saving ? (library.temporary ? "Session" : "On") : "Paused"
+        return HStack(spacing: 10) {
+            Button(action: toggleHistory) {
+                HStack(spacing: 5) {
+                    Label("History", systemImage: "clock.arrow.circlepath")
+                    Text("· " + history).font(.callout).foregroundStyle(.secondary)
+                }
+                .fixedSize()
+                .frame(maxWidth: .infinity)
+            }
+            .buttonStyle(RillButtonStyle(size: .compact))
+            .accessibilityLabel("Chat history")
+            .accessibilityValue(history)
+            .help("Review chats or pause local history")
+            .rillControlProbe("chat.footerHistory")
+            ChatSettingsButton(open: openAgentSettings, fillWidth: true)
+        }
+        .frame(maxWidth: expanded ? 304 : .infinity)
+    }
+
+    private var providerDetail: String {
+        guard settings.isConfigured else { return "Inference off" }
+        let preview = settings.evaluationEnabled ? "Preview · " : ""
+        guard settings.provider.external else { return preview + "On this Mac" }
+        return preview + (chat.sharingForChat ? "Sharing for this chat" : "Ask each time")
+    }
+
+    private var providerControls: some View {
+        let enabled = settings.isConfigured
+        let external = enabled && settings.provider.external
+        return HStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Image(systemName: external ? "network" : "lock.shield")
+                    .font(.body)
+                    .foregroundStyle(enabled ? RillPalette.accent : RillPalette.info)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(enabled ? settings.provider.displayName : "Local tools")
+                        .font(.callout.weight(.semibold)).foregroundStyle(.primary)
+                    Text(providerDetail).font(.caption)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            .rillControlProbe("chat.provider")
+            if !expanded { Spacer(minLength: 0) }
+            if external && chat.sharingForChat {
+                Button("Stop sharing", action: chat.stopSharing)
+                    .buttonStyle(RillButtonStyle(size: .compact))
+                    .fixedSize()
+                    .help("Ask before sharing another message in this chat")
+                    .rillControlProbe("chat.stopSharing")
+            }
+            if enabled && settings.evaluationEnabled {
+                Button("Turn off AI chat preview", systemImage: "power") {
+                    settings.disableEvaluation()
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(RillButtonStyle(size: .compactIcon))
+                .help("Turn off the preview and discard pending reviews")
+                .rillControlProbe("chat.disable")
+            } else if canEnable && !welcome && !chat.locked && chat.pending == nil {
+                Button("Enable preview", action: enablePreview)
+                    .buttonStyle(AskRillActionStyle.compactActivation)
+                    .help(
+                        "Use \(settings.provider.displayName) across all windows until you quit. Review edits and requests first."
+                    )
+                    .disabled(chat.disclosure != nil)
+                    .rillControlProbe("chat.enable")
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private var footer: some View {
-        VStack(spacing: 7) {
+        let layout =
+            expanded
+            ? AnyLayout(HStackLayout(spacing: 20))
+            : AnyLayout(VStackLayout(spacing: 10))
+        return VStack(spacing: 10) {
             if let issue = library.issue {
                 Label(issue, systemImage: "exclamationmark.triangle")
                     .foregroundStyle(RillPalette.destructive)
             }
-            HStack(spacing: 6) {
-                if settings.isConfigured {
-                    Label(
-                        settings.provider.displayName
-                            + (settings.evaluationEnabled ? " · Preview" : ""),
-                        systemImage: settings.provider.external ? "network" : "lock.shield"
-                    )
-                    .foregroundStyle(RillPalette.info)
-                    .help(
-                        settings.provider.external
-                            ? "External processing requires your permission each turn."
-                            : "Conversation runs on this Mac.")
-                    if settings.provider.external {
-                        Text("Ask each time").fontWeight(.medium)
-                    }
-                    if settings.evaluationEnabled {
-                        Button("Turn off AI chat preview", systemImage: "power") {
-                            settings.disableEvaluation()
-                        }
-                        .labelStyle(.iconOnly).buttonStyle(.plain)
-                        .help("Turn off the preview and discard pending reviews")
-                        .rillControlProbe("chat.disable")
-                    }
-                } else {
-                    Label("Local tools · Inference off", systemImage: "lock.shield")
-                    if canEnable && !welcome && !chat.locked && chat.pending == nil {
-                        Button("Enable preview", action: enablePreview)
-                            .buttonStyle(.link)
-                            .help(
-                                "Use \(settings.provider.displayName) across all windows until you quit. Review edits and requests first."
-                            )
-                            .disabled(chat.disclosure != nil)
-                            .rillControlProbe("chat.enable")
+            layout {
+                VStack(alignment: .leading, spacing: 6) {
+                    providerControls
+                    if settings.isConfigured, !settings.provider.external, let usage = chat.usage {
+                        DeviceTokenMeter(usage: usage)
                     }
                 }
-                Spacer(minLength: 0)
-                Button(action: toggleHistory) {
-                    Label(
-                        library.saving
-                            ? (library.temporary ? "Session history" : "History on")
-                            : "History paused",
-                        systemImage: library.saving ? "clock" : "pause.circle"
-                    )
-                    .fixedSize()
-                    .foregroundStyle(RillPalette.info)
-                }.buttonStyle(.plain).help("Review chats or pause local history")
-            }
-            if settings.isConfigured, !settings.provider.external, let usage = chat.usage {
-                DeviceTokenMeter(usage: usage)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                footerActions
             }
             Label(
                 "AI can make mistakes. Check each action before approving.",
@@ -574,7 +671,7 @@ struct AgentChatView: View {
             .accessibilityLabel("AI can make mistakes. Check each action before approving.")
             .rillControlProbe("chat.caution")
         }.font(.caption).foregroundStyle(.secondary)
-            .padding(.horizontal, inset + 3).padding(.vertical, 12)
+            .padding(.horizontal, inset).padding(.vertical, 12)
     }
 
     private var conversation: some View {
@@ -700,13 +797,9 @@ struct AgentChatView: View {
     }
 
     private var progress: some View {
-        VStack(spacing: 12) {
-            HStack(spacing: 12) {
-                if chat.total == 0 {
-                    ThinkingWave().frame(width: 32, height: 26)
-                } else {
-                    ChatAvatar(sender: .rill, size: 26)
-                }
+        VStack(spacing: 6) {
+            HStack(spacing: 9) {
+                ThinkingWave()
                 Text(chat.status).fontWeight(.medium).lineLimit(2)
                 Spacer()
                 if chat.total > 0 {
@@ -719,8 +812,9 @@ struct AgentChatView: View {
                 ProgressView(value: Double(chat.completed), total: Double(chat.total))
                     .tint(RillPalette.accent)
             }
-        }.padding(16).background(
-            RillPalette.info.opacity(0.05), in: RoundedRectangle(cornerRadius: 16))
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(Color.primary.opacity(0.035), in: RoundedRectangle(cornerRadius: 12))
     }
 
     private var composer: some View {
@@ -744,10 +838,16 @@ struct AgentChatView: View {
         .background(
             shape.fill(RillPalette.canvas).shadow(color: .black.opacity(0.08), radius: 9, y: 3)
         )
-        .overlay(RillOutline(shape: shape))
         .overlay {
             if composing {
-                shape.strokeBorder(spectrum, lineWidth: 1.4).allowsHitTesting(false)
+                shape.strokeBorder(
+                    contrast == .increased
+                        ? Color.primary : RillPalette.accent.opacity(canSend ? 0.8 : 0.62),
+                    lineWidth: 1.5
+                )
+                .allowsHitTesting(false)
+            } else {
+                RillOutline(shape: shape)
             }
         }
     }
@@ -863,21 +963,17 @@ struct AgentChatView: View {
                         .font(.system(size: 17, weight: .bold))
                         .offset(y: canSend && !reduceMotion ? -1 : 0)
                         .scaleEffect(canSend && !reduceMotion ? 1.05 : 0.92)
-                        .foregroundStyle(
-                            canSend ? (scheme == .dark ? Color.black : .white) : .secondary
-                        )
-                        .frame(width: 36, height: 36)
-                        .background(
-                            canSend ? RillPalette.accent : Color.primary.opacity(0.08), in: Circle()
-                        )
                         .animation(RillMotion.selection(reduceMotion), value: canSend)
-                }.buttonStyle(RillInlineButtonStyle(radius: 18))
-                    .keyboardShortcut(
-                        composing ? KeyboardShortcut(.return, modifiers: .command) : nil
-                    )
-                    .disabled(!canSend)
-                    .accessibilityLabel("Send message").help("Send message (Return)")
-                    .rillControlProbe("chat.send")
+                }
+                .buttonStyle(
+                    RillButtonStyle(emphasis: canSend ? .primary : .secondary, size: .icon)
+                )
+                .keyboardShortcut(
+                    composing ? KeyboardShortcut(.return, modifiers: .command) : nil
+                )
+                .disabled(!canSend)
+                .accessibilityLabel("Send message").help("Send message (Return)")
+                .rillControlProbe("chat.send")
             }
         }
     }
@@ -894,45 +990,5 @@ struct AgentChatView: View {
         }.padding(.leading, 10).padding(.trailing, 3).padding(.vertical, 2)
             .background(RillPalette.accent.opacity(0.09), in: Capsule())
             .help(collection ? "Collection · \(name)" : "Environment · \(name)")
-    }
-}
-
-struct AgentWave: View {
-    var body: some View {
-        GeometryReader { geometry in
-            let scale = min(geometry.size.height / 120, geometry.size.width / 300)
-            ZStack {
-                RillMotionCanvas(period: 5) { context, size, phase in
-                    for band in 0..<16 {
-                        let n = CGFloat(band) / 15
-                        let scale = scale * (1 + 0.26 * sin(phase * 2 + n * 3))
-                        let y = size.height * 0.5
-                        let w = size.width
-                        var path = Path()
-                        path.move(to: CGPoint(x: 0, y: y))
-                        path.addCurve(
-                            to: CGPoint(x: w * 0.5, y: y),
-                            control1: CGPoint(x: w * 0.23, y: y + 92 * scale * (n - 0.5)),
-                            control2: CGPoint(x: w * 0.32, y: y - 106 * scale * n))
-                        path.addCurve(
-                            to: CGPoint(x: w, y: y),
-                            control1: CGPoint(x: w * 0.68, y: y + 106 * scale * n),
-                            control2: CGPoint(x: w * 0.77, y: y - 92 * scale * (n - 0.5)))
-                        context.stroke(
-                            path,
-                            with: .linearGradient(
-                                Gradient(colors: [.clear, .mint, .cyan, .purple, .clear]),
-                                startPoint: .zero, endPoint: CGPoint(x: w, y: 0)), lineWidth: 0.8)
-                    }
-                }
-                Image(systemName: "sparkles").font(.system(size: 30 * scale, weight: .medium))
-                    .foregroundStyle(spectrum)
-                    .frame(width: 68 * scale, height: 68 * scale)
-                    .background(RillPalette.canvas, in: Circle())
-                    .overlay(Circle().stroke(spectrum.opacity(0.65)))
-                    .shadow(color: .cyan.opacity(0.32), radius: 20)
-            }
-        }.accessibilityHidden(true)
-
     }
 }

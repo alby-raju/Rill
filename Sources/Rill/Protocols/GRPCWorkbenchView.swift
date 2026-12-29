@@ -15,6 +15,7 @@ private extension GRPCCallMode {
 
 struct GRPCWorkbenchView: View {
     @EnvironmentObject private var store: WorkbenchStore
+    @PayloadTextSize private var payloadSize
     @SwiftUI.Environment(\.dismiss) private var dismiss
     @ViewState<GRPCConfiguration> private var configuration = GRPCConfiguration()
     @ViewState<ProtobufSchema?> private var schema: ProtobufSchema?
@@ -65,7 +66,7 @@ struct GRPCWorkbenchView: View {
                         Label("Service catalog", systemImage: "list.bullet.rectangle").font(
                             .headline)
                         definitionControls
-                        TextField("Find service/method", text: $search)
+                        RillSearchField("Find service/method", text: $search, size: .compact)
                         RillSelect(
                             title: "Call mode", value: mode?.title ?? "All call modes",
                             selection: $mode, size: .compact,
@@ -143,7 +144,8 @@ struct GRPCWorkbenchView: View {
                                 Text(record.direction.rawValue + " · " + record.kind.rawValue).font(
                                     .caption
                                 ).foregroundStyle(.secondary)
-                                Text(preview(record)).font(.system(.caption, design: .monospaced))
+                                Text(preview(record))
+                                    .font(.system(size: payloadSize, design: .monospaced))
                                     .textSelection(.enabled)
                                 Divider()
                             }

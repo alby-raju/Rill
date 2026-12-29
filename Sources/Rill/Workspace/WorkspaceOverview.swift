@@ -244,9 +244,9 @@ private struct LibraryAssistant: View {
                     .fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 10) {
                     Button("Ask Rill", systemImage: "sparkles") {
-                        store.openAgentChat()
+                        store.openAgentHome()
                     }
-                    .buttonStyle(RillButtonStyle(emphasis: .primary, size: .send))
+                    .buttonStyle(AskRillActionStyle.launcher(chatVisible: store.agentChatVisible))
                     .help("Open Ask Rill (⇧⌘J)")
                     .accessibilityHint("Open your AI assistant for API testing.")
                     .rillControlProbe("library.ask")
@@ -293,8 +293,8 @@ struct CollectionOverview: View {
                 authentication
                 if !members.isEmpty {
                     HStack(spacing: RillSpacing.controls) {
-                        TextField("Filter by name or method", text: $search)
-                            .rillControlProbe("collection.filter")
+                        RillSearchField(
+                            "Filter by name or method", text: $search, probe: "collection.filter")
                         NewRequestControl(collectionID: collection.id, emphasis: .secondary)
                             .fixedSize()
                     }.padding(.top, 6)
@@ -410,7 +410,7 @@ private struct CollectionTestButton: View {
         ) {
             chat.reviewCollection(collectionID, in: store)
         }
-        .buttonStyle(RillButtonStyle(emphasis: .primary, size: .send))
+        .buttonStyle(AskRillActionStyle.launcher(chatVisible: store.agentChatVisible))
         .disabled(!store.canEdit)
         .help(
             chat.canReviewCollection
@@ -433,7 +433,7 @@ private struct OverviewRequestRow: View {
             Text(request.name).lineLimit(1)
             Spacer()
         } actions: {
-            TestWithAIButton(compact: true) { store.testInChat(request.id) }
+            TestWithAIButton { store.testInChat(request.id) }
                 .accessibilityLabel("Test \(request.name) in Ask Rill")
             RillMenu {
                 Button("Duplicate request") { store.duplicateRequests([request.id]) }

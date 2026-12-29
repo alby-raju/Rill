@@ -14,6 +14,11 @@ public struct DeviceTokenUsage: Sendable, Equatable {
     public let input: Int?
     public let complete: Bool
 
+    #if DEBUG
+        package static let settingsFixture = Self(
+            purpose: .intent, capacity: 8192, used: 383, input: 354, complete: true)
+    #endif
+
     @available(macOS 26.0, *)
     static func collect<T: Generable>(
         _ stream: LanguageModelSession.ResponseStream<T>, session: LanguageModelSession,

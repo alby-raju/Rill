@@ -221,8 +221,9 @@ struct OfflineHelpView: View {
         }
         .labelStyle(.iconOnly)
         .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
-        .padding(.horizontal, 4).frame(minHeight: RillControlSize.standard.height)
-        .modifier(RillFieldSurface(focused: searching))
+        .font(.callout)
+        .padding(.horizontal, 4).frame(height: RillControlSize.standard.height)
+        .modifier(RillFieldSurface(focused: searching, radius: RillControlSize.standard.height / 2))
     }
 
     private var noMatches: some View {

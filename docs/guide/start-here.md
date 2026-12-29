@@ -73,7 +73,7 @@ Inspect a failed check, see how a change affects requests and compare two exampl
 4. In Ask Rill, choose Local tools beside the message field. For a new workspace use the sidebar menu. For a new collection use File → **New Collection**.
 
 > [!NOTE]
-> Try the redesigned Ask Rill conversation in AI agents. The development preview starts off. Offline Help, request reviews and Draft from Description work independently.
+> The Ask Rill chat preview is off by default. Enable it in AI agents. Offline Help, request reviews and Draft from Description work independently.
 
 **Example for the chat preview**　“What can you do?”
 

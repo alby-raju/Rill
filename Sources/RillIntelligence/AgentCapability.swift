@@ -27,6 +27,22 @@ public struct AgentCapability: Codable, Equatable, Sendable {
         case copy = "copy an existing request"
     }
     public let draftSource: DraftSource?
+    /// A new title is a value. It must never be resolved as an existing target.
+    public enum Creation: String, Sendable {
+        case workspace, collection, environment, request, mock
+    }
+    public var creation: Creation? {
+        guard effect == .change, confirmationPurpose == nil else { return nil }
+        switch (id, arguments) {
+        case ("createRequest", .targetAndValue): return .request
+        case ("createWorkspace", .value): return .workspace
+        case ("createCollection", .value): return .collection
+        case ("createEnvironment", .value): return .environment
+        case ("createMockProject", .value), ("createMockProjectOnPort", .targetAndValue):
+            return .mock
+        default: return nil
+        }
+    }
     public enum Effect: String, Codable, Sendable { case inspect, navigate, change }
     public let referenceKind: AgentWorkspaceContext.Kind?
     /// Additional scrutiny for operations that hand off to a separate native confirmation.
@@ -35,6 +51,18 @@ public struct AgentCapability: Codable, Equatable, Sendable {
     public let arguments: Arguments
     public let id: String
     public let detail: String
+
+    /// An offer can only carry a panel destination or a new local item.
+    /// It cannot target an existing object, run a request or replace a review.
+    package var supportsOffer: Bool {
+        guard confirmationPurpose == nil else { return false }
+        if effect == .navigate { return arguments == .none && referenceKind == nil }
+        switch creation {
+        case .collection, .environment, .mock: return referenceKind == nil
+        case .request: return referenceKind == .collection && draftSource == .blank
+        case .workspace, nil: return false
+        }
+    }
 
     public init(
         _ id: String, _ detail: String, arguments: Arguments = .none, effect: Effect = .change,
@@ -88,16 +116,43 @@ public struct AgentToolCall: Equatable, Sendable {
     public let target: String
     public let collection: String
     public let value: String
+    /// Valid only on a new request. This can never change the selected tab's method.
+    public let draftMethod: HTTPMethod?
     public var valueIsGrounded: Bool { valueLiteral != nil }
     // Reserve the actual user-supplied token when checking sibling steps in a plan.
     let valueLiteral: String?
     // Only for local verification of a named subject against the current inventory.
     let titleSource: String?
 
+    /// The host can suggest a relevant panel after an approved action.
+    /// A plain answer or a receipt string can never supply this destination.
+    package init?(panel: AgentCapability) {
+        guard panel.effect == .navigate, panel.supportsOffer else { return nil }
+        tool = panel.id
+        target = ""
+        collection = ""
+        value = ""
+        draftMethod = nil
+        reference = nil
+        valueLiteral = nil
+        titleSource = nil
+    }
+
+    func canOffer(in tools: [AgentCapability]) -> Bool {
+        guard let descriptor = tools.first(where: { $0.id == tool }),
+            descriptor.supportsOffer, reference == nil, collection.isEmpty
+        else { return false }
+        return descriptor.arguments == .none || valueIsGrounded
+            || (descriptor.creation == .request && value.isEmpty)
+    }
+
     init(_ object: JSONValue, user: String, capabilities: [AgentCapability]) throws {
         let parent = object["collection"]?.string
-        guard object.object?.count == (parent == nil ? 4 : 5), let tool = object["tool"]?.string,
+        let method = object["method"]?.string
+        guard object.object?.count == 4 + (parent == nil ? 0 : 1) + (method == nil ? 0 : 1),
+            let tool = object["tool"]?.string,
             let descriptor = capabilities.first(where: { $0.id == tool }),
+            method == nil || descriptor.creation == .request,
             let target = object["target"]?.string, let value = object["value"]?.string,
             target.isEmpty || descriptor.arguments == .target
                 || descriptor.arguments == .targetAndValue,
@@ -125,10 +180,47 @@ public struct AgentToolCall: Equatable, Sendable {
             ? user : nil
         self.tool = tool
         self.target = target
-        self.value = value
+        if descriptor.creation != nil, descriptor.valueFormat == .text, !value.isEmpty {
+            guard let span = AgentWorkspaceAction.titleSpan(value, in: user),
+                let literal = user.range(of: value, options: .caseInsensitive, range: span)
+            else { throw ProposalFailure.response }
+            self.value = String(user[literal])
+        } else {
+            self.value = value
+        }
         // An identifier such as “Endpoint 10” does not also supply a 10s timeout.
         let name = reference == nil ? target : ""
-        if descriptor.valueFormat == .integer, let unit = descriptor.integerUnit {
+        if descriptor.creation == .request {
+            // Reserve title spans first. A request named "Delete" or a collection
+            // named "Post" cannot also supply the HTTP method of the new draft.
+            let names = [value, name].filter { !$0.isEmpty }
+            let remaining: String
+            if let first = names.first {
+                guard
+                    let masked = AgentWorkspaceAction.maskingTitles(
+                        in: user, first: first, second: names.count == 2 ? names[1] : "")
+                else { throw ProposalFailure.response }
+                remaining = masked
+            } else {
+                remaining = user
+            }
+            let verbs = AgentWorkspaceAction.draftMethodLiterals(in: remaining)
+            if let method {
+                // A provider may identify a method written in mixed case. The
+                // proposed argument must still be canonical and independently grounded.
+                guard
+                    (verbs.isEmpty && method == "GET")
+                        || AgentWorkspaceAction.methodLiterals(in: remaining).contains(method)
+                else { throw ProposalFailure.response }
+                draftMethod = HTTPMethod(rawValue: method)
+            } else {
+                guard verbs.count <= 1 else { throw ProposalFailure.response }
+                draftMethod = verbs.first.flatMap(HTTPMethod.init(rawValue:)) ?? .GET
+            }
+        } else {
+            draftMethod = nil
+        }
+        if descriptor.valueFormat == .integer {
             let source =
                 name.isEmpty
                 ? user
@@ -139,7 +231,7 @@ public struct AgentToolCall: Equatable, Sendable {
             let numbers = source?.replacingOccurrences(
                 of: #"[.,](?=[0-9])"#, with: "_", options: .regularExpression)
             valueLiteral = numbers.flatMap { text in
-                unit.literals(for: value).first {
+                (descriptor.integerUnit?.literals(for: value) ?? [value]).first {
                     AgentWorkspaceAction.titleSpan($0, in: text) != nil
                 }
             }

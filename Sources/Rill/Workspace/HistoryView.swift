@@ -21,6 +21,7 @@ struct ClearHistoryButton: View {
 }
 
 struct HistoryView: View {
+    @PayloadTextSize(.response) private var comparisonSize
     @ViewState<String?> private var comparison: String?
     @ViewState<HistoryComparison?> private var pair: HistoryComparison?
     @ViewState<Bool> private var comparing = false
@@ -106,14 +107,17 @@ struct HistoryView: View {
                             subtitle: "Compare values across two response snapshots.",
                             icon: "arrow.left.arrow.right")
                         Spacer()
+                        PayloadZoom(.response)
                         Button("Done") { resetComparison() }.keyboardShortcut(.defaultAction)
                     }
                     Text(pair?.summary ?? "").font(.callout).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     ScrollView([.vertical, .horizontal]) {
-                        Text(comparison ?? "").font(.system(.body, design: .monospaced))
-                            .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(RillSpacing.section)
+                        Text(comparison ?? "").font(
+                            .system(size: comparisonSize, design: .monospaced)
+                        )
+                        .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(RillSpacing.section)
                     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .rillToolPanel()
                 }.padding(RillSpacing.sheet).frame(width: 750, height: 550).rillToolControls()

@@ -29,19 +29,18 @@ final class AgentSettings: ObservableObject {
         }
     }
 
-    // Production eligibility stays independent of the explicit development preview.
+    // The chat preview requires explicit activation, including in stable builds.
     // Never restore an activation or permission from previous application launches.
     @Published private(set) var evaluationEnabled = false
     @Published var includeExternalHistory = false {
         didSet { if oldValue != includeExternalHistory { session = UUID() } }
     }
-    @Published private var configurations = [String: ChatAPIConfiguration]()
+    // Keys entered in Settings stay in memory. Showing a provider never probes the network.
+    @Published private var apiKeys = [String: String]()
     private var apiEnvironment = [String: String]()
 
-    var allowsEvaluation: Bool { RillVersion.developmentSequence != nil }
-
     func enableEvaluation() {
-        guard allowsEvaluation, configuredAdapter, !evaluationEnabled else { return }
+        guard configuredAdapter, !evaluationEnabled else { return }
         evaluationEnabled = true
         session = UUID()
     }
@@ -51,24 +50,27 @@ final class AgentSettings: ObservableObject {
         if includeExternalHistory { includeExternalHistory = false } else { session = UUID() }
     }
 
-    func configuration(for api: ChatAPI) -> ChatAPIConfiguration {
-        configurations[api.identity.id] ?? .init()
+    func enteredKey(for api: ChatAPI) -> String {
+        apiKeys[api.identity.id] ?? ""
     }
 
-    func update(_ configuration: ChatAPIConfiguration, for api: ChatAPI) {
-        guard configuration != self.configuration(for: api) else { return }
-        configurations[api.identity.id] = configuration
+    func setKey(_ key: String, for api: ChatAPI) {
+        guard key != enteredKey(for: api) else { return }
+        apiKeys[api.identity.id] = key
         if provider == api.identity { disableEvaluation() }
     }
 
     func usesEnvironmentKey(for api: ChatAPI) -> Bool {
-        configuration(for: api).key.isEmpty && apiEnvironment[api.keyVariable] != nil
+        enteredKey(for: api).isEmpty && apiEnvironment[api.keyVariable] != nil
     }
 
-    func ready(_ api: ChatAPI) -> Bool {
-        let config = configuration(for: api)
-        return api.acceptsKey(config.resolvedKey(for: api, environment: apiEnvironment))
-            && api.acceptsModel(config.modelID(for: api))
+    private func resolvedKey(for api: ChatAPI) -> String {
+        let key = enteredKey(for: api)
+        return key.isEmpty ? apiEnvironment[api.keyVariable] ?? "" : key
+    }
+
+    private func ready(_ api: ChatAPI) -> Bool {
+        api.acceptsKey(resolvedKey(for: api))
     }
 
     private func registration(for api: ChatAPI) -> Registration {
@@ -79,18 +81,16 @@ final class AgentSettings: ObservableObject {
             }
         ) { [weak self] _ in
             guard let self, ready(api) else { throw ProposalFailure.unavailable }
-            let config = configuration(for: api)
-            let key = config.resolvedKey(for: api, environment: apiEnvironment)
-            let model = config.modelID(for: api)
+            let key = resolvedKey(for: api)
             #if DEBUG
                 if RillPreview.checkingProviderChat {
                     switch api.identity.id {
                     case OpenAIModel.providerID:
                         return OpenAIModel(
-                            key: key, model: model, interceptor: ProviderPreviewProtocol.self)
+                            key: key, interceptor: ProviderPreviewProtocol.self)
                     case GeminiModel.providerID:
                         return GeminiModel(
-                            key: key, model: model, interceptor: ProviderPreviewProtocol.self)
+                            key: key, interceptor: ProviderPreviewProtocol.self)
                     default: throw ProposalFailure.disabled
                     }
                 }
@@ -98,7 +98,7 @@ final class AgentSettings: ObservableObject {
             guard !RillPreview.isRendering, !InstallationCheck.enabled else {
                 throw ProposalFailure.disabled
             }
-            return api.make(key, model)
+            return api.make(key)
         }
     }
 
@@ -183,7 +183,7 @@ final class AgentSettings: ObservableObject {
 
     var enabledFeatures: Set<ModelProfile.Feature> {
         guard let selected else { return [] }
-        if allowsEvaluation && evaluationEnabled { return Set(ModelProfile.Feature.allCases) }
+        if evaluationEnabled { return Set(ModelProfile.Feature.allCases) }
         return selected.enabled
     }
 

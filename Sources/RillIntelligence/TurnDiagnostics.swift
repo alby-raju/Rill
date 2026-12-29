@@ -64,7 +64,8 @@ public final class TurnDiagnostics: Sendable {
         switch reply {
         case .details: return
         case .observed: decision = .lookup
-        case .answer, .clarifySubject: decision = .conversation
+        case .answer, .clarifySubject, .offer, .reviewPending, .unverifiedAnswer:
+            decision = .conversation
         case .outsideScope: decision = .outsideScope
         case .help: decision = .help
         case .withdraw: decision = .withdraw

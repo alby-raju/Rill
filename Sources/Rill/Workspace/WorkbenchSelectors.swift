@@ -108,8 +108,8 @@ struct EnvironmentSelectionPanel: View {
             Text("Choose the variable set used by your requests.").font(.caption)
                 .foregroundStyle(.secondary)
             if store.workspace.environments.count > 5 {
-                TextField("Find environment", text: $search).textFieldStyle(RillTextFieldStyle())
-                    .focused($searchFocused).onAppear { searchFocused = true }
+                RillSearchField("Find environment", text: $search, focus: $searchFocused)
+                    .onAppear { searchFocused = true }
                     .onSubmit {
                         guard !search.isEmpty, matches.count == 1, let match = matches.first
                         else { return }

@@ -804,6 +804,33 @@ final class AgentDeviceModelTests: XCTestCase {
         XCTAssertTrue(unrelated.allSatisfy { $0.mention == nil })
     }
 
+    func testEarlierAnswerOrMockDoesNotBindFollowUpToUnrelatedActiveRequest() throws {
+        var history = AgentConversation.History()
+        let prior = try AgentConversation(message: "Where can I change it?")
+        let panel = AgentCapability("openLocalMocks", "Open Local Mocks.", effect: .navigate)
+        history.record(prior, reply: .answer("I can open the Local Mocks panel."))
+        for discussedMock in [false, true] {
+            let context = TaskContext(discussedMock: discussedMock)
+            let turn = try AgentConversation(
+                message: "can u open it then", history: history, current: RequestDraft(),
+                capabilities: [panel], task: context)
+            let data = try turn.input(includeHistory: !discussedMock)
+            let projection = try DeviceProjection(
+                .init(
+                    data: data, catalog: "", details: "", schema: 1, tools: [panel],
+                    features: Set(ModelProfile.Feature.allCases), activeItem: .request))
+            XCTAssertTrue(projection.subjectOperations.isEmpty)
+            XCTAssertTrue(projection.menu.contains { $0.id == "openPanel" })
+            XCTAssertEqual(projection.discussedMock, discussedMock)
+            if !discussedMock {
+                XCTAssertTrue(projection.intentPrompt.contains("Local Mocks panel"))
+            }
+            guard case .offer(let action) = try decode(.offerPanel(tool: panel.id), in: turn)
+            else { return XCTFail() }
+            XCTAssertEqual(action, AgentToolCall(panel: panel))
+        }
+    }
+
     func testActiveRequestMenuKeepsConfigurationAndHelpDistinct() throws {
         let data = try AgentConversation(message: "Tell me about this setup.").input()
         let setting = AgentCapability(

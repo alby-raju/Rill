@@ -80,7 +80,7 @@
       "In Checks or Workflow, choose Verify a check… and compare a passing and a failing example.",
       "In Ask Rill, choose Local tools beside the message field. For a new workspace use the sidebar menu. For a new collection use File → New Collection."
     ],
-    "note": "Try the redesigned Ask Rill conversation in AI agents. The development preview starts off. Offline Help, request reviews and Draft from Description work independently.",
+    "note": "The Ask Rill chat preview is off by default. Enable it in AI agents. Offline Help, request reviews and Draft from Description work independently.",
     "related": [
       "saving",
       "ask-rill",
@@ -148,7 +148,7 @@
     "keywords": "bulk multi select selection drag reorder duplicate move copy rename sidebar unfiled",
     "body": "Use the sidebar to organize several requests at once, even across collections.",
     "steps": [
-      "Double-click a request name or select one row and press Return. Type the new name. Return saves it and Escape cancels.",
+      "Double-click a request or collection name or select one row and press Return. Type the new name. Return saves it and Escape cancels.",
       "Command-click individual requests or Shift-click a range.",
       "Drag a selected row onto a collection or Unfiled to move the group.",
       "Right-click the selection for Move to collection… or Copy to collection… You can create a destination there."
@@ -266,13 +266,15 @@
     "category": "Send and inspect",
     "icon": "arrow.up.right.circle",
     "title": "Build and send a request",
-    "keywords": "send http url method headers body parameters payload new request post get multipart upload file cancel preview",
+    "keywords": "send http url method headers body parameters payload new request post get multipart upload file cancel preview custom method color remove delete",
     "body": "A request tells a server what to do. Its method selects the operation, its URL points to a resource and its body can carry data.",
     "steps": [
       "Choose New request. If asked, select a collection or Unfiled, then choose Blank request.",
       "Pick the method and press ⌘L to enter an authorized URL. For the sample, use the listening mock address followed by /health.",
+      "For a custom method, choose Custom method… in the method menu, enter its name, pick a color and choose Apply. Rill remembers the color for that exact name on this Mac. Gray restores the default.",
+      "To change the color, choose Edit custom method…. To remove the method from this request, choose Remove and use GET or pick another method in the menu.",
       "Review parameters, Headers, Auth and Body. Use Preview to check the resolved destination.",
-      "Choose Send or press ⌘Return. Press ⌘. to cancel. Read the status and Body on the response side.",
+      "Send matches the method color. Choose Send or press ⌘Return. Press ⌘. to cancel. Read the status and Body on the response side.",
       "For an optional model draft, choose File → Draft from Description… or start a description with a question mark and a space in the URL field. Review the draft before using it."
     ],
     "note": "Preview masks sensitive fields and defers file reads. GET and HEAD with a body can fail on some servers. Reselect an upload if its file changes.",
@@ -322,11 +324,12 @@
     "category": "Send and inspect",
     "icon": "curlybraces",
     "title": "Send a JSON body",
-    "keywords": "body json post payload raw text format content type data 415",
+    "keywords": "body json post payload raw text format content type data zoom font size 415",
     "body": "A request body carries data to an API. Use a test endpoint that accepts POST and JSON. The sample GET route on Home only reads data.",
     "steps": [
       "Choose New request, then JSON. Check the method and enter the URL of your test endpoint.",
       "In Body, choose Raw text and JSON. Replace the example with {\"name\":\"Sandbox\"}.",
+      "Use − or + above the editor to change the text size from 70% to 200%. Click the percentage to reset to 100%. Payload editors share this setting. Responses have their own zoom.",
       "Choose Format JSON. If it fails, check for missing quotes or braces.",
       "Open Preview. Verify the destination, content type and body before choosing Send. Read the status and response body."
     ],
@@ -465,11 +468,12 @@
     "category": "Send and inspect",
     "icon": "text.magnifyingglass",
     "title": "Read and search a response",
-    "keywords": "inspect response body headers search regex filter json xpath html render status codes 404 415 500",
+    "keywords": "inspect response body headers zoom text size magnify search regex filter json xpath html render status codes 404 415 500",
     "body": "A response has an HTTP status, headers and usually a body. A 2xx status can accompany a failed check or a GraphQL error. Run evidence summarizes the checks recorded for the attempt. A missing trace limits what you can conclude.",
     "steps": [
       "Start on Body. For a 404 check the path and method. For a 415 compare Content-Type with the body format.",
-      "Use ⌥⌘F to search. Search and filter offers regex, JSONPath and XPath for XML or HTML.",
+      "Use − and + above the response to zoom out or in. Click the percentage to reset to 100%. Rill remembers the zoom level for responses, including Response History. The request editor keeps its own text size.",
+      "Press ⌥⌘F and type to find text. Use the arrows to move between matches and Aa to match case. Choose Done to close Find. Search and filter offers regex, JSONPath and XPath for XML or HTML.",
       "Choose Render for a complete HTML body up to 2 MiB. The offline view blocks scripts and external resources.",
       "To compare two replies, open Response History. A new edit can clear the response shown beside a request."
     ],
@@ -508,7 +512,7 @@
     "icon": "tray.full",
     "title": "Inspect cookies",
     "keywords": "cookie cookies jar login session reuse expiry",
-    "body": "Workbench automatically reuses matching cookies during the current session.",
+    "body": "Workbench reuses matching cookies during the current session. Approved Ask Rill runs of saved requests and collections can use and update them on the original HTTPS or loopback destinations.",
     "steps": [
       "Open Cookie Manager from the tray in the left rail.",
       "Check the domain, path, HTTPS requirement and expiry against the destination URL.",
@@ -529,10 +533,10 @@
     "icon": "sparkles",
     "title": "Get help or ask for an action",
     "keywords": "assistant ai chatbot ask rill capabilities prompt setup guidance chat actions gemini google openai chatgpt api key diagnostics preview model id",
-    "body": "Press ⇧⌘J to open Ask Rill. Choose Local tools to inspect a request without a model. To try English chat in this development build, open AI settings.",
+    "body": "Press ⇧⌘J to open Ask Rill. Choose Local tools to inspect a request without a model. To try the English chat preview, open AI settings below the message box.",
     "steps": [
-      "Select Apple, IBM Bob, Google Gemini or OpenAI. For Gemini or OpenAI enter an API key here, never in chat. Choose Enable for this session.",
-      "Open a request. Ask a question, then a follow-up. Check the provider and message before choosing Share once for each external turn. Keep local declines.",
+      "Select Apple, IBM Bob, Google Gemini or OpenAI. For Gemini or OpenAI, enter your API key in Settings. Choose Enable for your provider. Chat stays on across windows until you quit, change provider settings or turn it off.",
+      "Open a request and ask a question. For an external provider, review the message, then choose Keep local, Share once or Share for this chat. Choose Stop sharing to restore prompts. Sharing up to four recent turns is optional and separate from saving history.",
       "For a saved collection, open its tab and choose Test collection with Ask Rill. For a file, choose Attach JSON and Review file. Choose an operation if asked, then enter the server in the local address field.",
       "Check the method, destination, credentials and count before Approve & Run. Cancel keeps the request unsent."
     ],
@@ -584,7 +588,7 @@
       "Check your team’s policy before using an external provider. Inspect the settings under Rill → Settings → AI agents → IBM Bob.",
       "For an approved Bob Shell installation, use command -v bob in Terminal to locate the executable. Select it with Choose…",
       "An inference key belongs in the API key field. A general key also needs the Team ID. Choose Enable IBM Bob for this session.",
-      "Review the sharing prompt for each turn. Choose Keep local to decline or Share once to allow that turn."
+      "Review the sharing prompt. Choose Keep local to decline, Share once for one turn or Share for this chat. Stop sharing restores prompts."
     ],
     "note": "Clear removes the shell path. The × beside the key clears the typed key. Typed keys expire on quit. Blank fields can use BOB_API_KEY and BOB_TEAM_ID from the app’s environment.",
     "related": [
@@ -604,7 +608,7 @@
     "steps": [
       "Choose the clock inside Ask Rill. Search saved conversations and open one to read it without sending it again.",
       "Turn off Save chats to pause recording. Use the trash button to remove one chat or Clear history to remove them all.",
-      "Choose New chat for a fresh conversation without attachments. Closing the panel only hides the current chat."
+      "Reopening Ask Rill takes you to chat Home. Choose Resume chat or Resume review to continue. New chat clears the current draft, attachments and pending review. Saved conversations stay in history."
     ],
     "note": "Pausing keeps earlier chats and the live task. Reading an archive never restores a pending approval. Response History is separate.",
     "related": [
@@ -909,10 +913,11 @@
     "category": "Help and support",
     "icon": "keyboard",
     "title": "Use the keyboard and appearance settings",
-    "keywords": "keyboard shortcut shortcuts navigation tabs accessibility voiceover appearance dark light mode settings contrast font",
+    "keywords": "keyboard shortcut shortcuts navigation tabs accessibility voiceover appearance dark light mode settings contrast font reduce motion animation",
     "body": "Use Tab and Shift-Tab to move between controls. Rill follows the system appearance unless you choose a different one in Settings.",
     "steps": [
       "Press ⌘, to open Settings. In General, choose system, light or dark appearance.",
+      "To pause the moving colors and illustrations, turn on Reduce Motion in macOS System Settings → Accessibility → Display.",
       "Use ⌘N for a new request, ⌘K to find a saved one and ⌘L to focus the URL.",
       "Use ⌘⇧[ or ⌘⇧] to cycle tabs and ⌘⇧T to reopen a closed tab.",
       "Press ⇧⌘J for Ask Rill. Open Help → Rill Offline Help to browse this guide."

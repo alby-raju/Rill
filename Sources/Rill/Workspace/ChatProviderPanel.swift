@@ -1,4 +1,3 @@
-import RillIntelligence
 import RillProviders
 import SwiftUI
 
@@ -6,55 +5,41 @@ struct ChatAPISetup: View {
     let api: ChatAPI
     @ObservedObject var settings: AgentSettings
 
-    private func binding(_ field: WritableKeyPath<ChatAPIConfiguration, String>) -> Binding<String>
-    {
-        Binding(get: { settings.configuration(for: api)[keyPath: field] }) { text in
-            var configuration = settings.configuration(for: api)
-            configuration[keyPath: field] = text
-            settings.update(configuration, for: api)
-        }
+    private var key: Binding<String> {
+        Binding(get: { settings.enteredKey(for: api) }, set: { settings.setKey($0, for: api) })
     }
 
     var body: some View {
-        let configuration = settings.configuration(for: api)
+        let entered = settings.enteredKey(for: api)
         let environment = settings.usesEnvironmentKey(for: api)
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
                 Label(api.identity.displayName, systemImage: api.icon).font(.headline)
+                Text(api.modelName)
+                    .font(.callout.weight(.medium))
+                    .padding(.vertical, 3).padding(.horizontal, 8)
+                    .background(RillPalette.accent.opacity(0.12), in: Capsule())
+                    .accessibilityLabel("Automatic model · " + api.modelName)
+                    .help("Rill automatically uses " + api.modelID + " for this provider.")
                 Spacer()
                 Text(api.service).font(.callout.monospaced()).foregroundStyle(.secondary)
             }
-            Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 8) {
-                GridRow {
-                    Text("API key")
-                    HStack {
-                        SecureField(
-                            environment ? "Using " + api.keyVariable : "Session only",
-                            text: binding(\.key)
-                        )
-                        .privacySensitive()
-                        .accessibilityLabel(api.identity.displayName + " API key")
-                        .rillControlProbe(api.identity.id + ".key")
-                        Button("Clear") {
-                            settings.update(.init(model: configuration.model), for: api)
-                        }
-                        .disabled(configuration.key.isEmpty)
-                        .help("Clear the entered key. An environment key remains available.")
-                    }
-                }
-                GridRow {
-                    Text("Model ID")
-                    TextField(api.defaultModel, text: binding(\.model))
-                        .accessibilityLabel(api.identity.displayName + " model ID")
-                        .rillControlProbe(api.identity.id + ".model")
-                }
+            HStack(spacing: 10) {
+                Text("API key")
+                SecureField(
+                    environment ? "Using " + api.keyVariable : "Session only",
+                    text: key
+                )
+                .privacySensitive()
+                .accessibilityLabel(api.identity.displayName + " API key")
+                .rillControlProbe(api.identity.id + ".key")
+                Button("Clear") { settings.setKey("", for: api) }
+                    .disabled(entered.isEmpty)
+                    .help("Clear the entered key. An environment key remains available.")
             }
             .rillControls(size: .compact)
             Group {
-                if !api.acceptsModel(configuration.modelID(for: api)) {
-                    Text("Check the model ID or clear the field for the default model.")
-                        .foregroundStyle(RillPalette.destructive)
-                } else if !configuration.key.isEmpty && !api.acceptsKey(configuration.key) {
+                if !entered.isEmpty && !api.acceptsKey(entered) {
                     Text("Check the API key for spaces or missing characters.")
                         .foregroundStyle(RillPalette.destructive)
                 } else {
@@ -66,37 +51,46 @@ struct ChatAPISetup: View {
                 }
             }.font(.callout).fixedSize(horizontal: false, vertical: true)
         }
-        .padding(14).rillToolPanel()
+        .padding(16).rillToolPanel()
     }
 }
 
 struct ChatDiagnosticPanel: View {
     @ObservedObject var chat: AgentChat
     let provider: AgentPlanner.Provider
+    @ViewState private var presented = false
 
     var body: some View {
         if let result = chat.diagnostic {
-            DisclosureGroup("Last turn diagnostics") {
-                VStack(alignment: .leading, spacing: 6) {
+            Button("Last turn diagnostics", systemImage: "chart.bar.xaxis") {
+                presented = true
+            }
+            .buttonStyle(RillButtonStyle())
+            .fixedSize()
+            .rillControlProbe("agent.diagnostics")
+            .popover(isPresented: $presented) {
+                VStack(alignment: .leading, spacing: 8) {
                     let outcome = result.cancelled ? "Stopped" : result.failure?.rawValue
                     Text(
                         [provider.displayName, result.phase.rawValue, outcome].compactMap { $0 }
                             .joined(separator: " · ")
                     )
-                    .font(.callout.weight(.medium))
+                    .font(.headline)
                     if let decision = result.decision {
                         Text("Interpreted as · " + decision.rawValue)
                     }
-                    Text(
-                        "\(result.elapsedMilliseconds) ms · Model attempts \(result.calls) · Local reads \(result.reads) · \(result.inputBytes) bytes of context"
-                    )
-                    .monospacedDigit()
+                    Divider()
+                    LabeledContent("Elapsed time", value: "\(result.elapsedMilliseconds) ms")
+                    LabeledContent("Model attempts", value: result.calls.formatted())
+                    LabeledContent("Local reads", value: result.reads.formatted())
+                    LabeledContent("Context", value: "\(result.inputBytes.formatted()) bytes")
                     Text("Local to this chat. Counts exclude provider instructions and framing.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
+                .monospacedDigit()
                 .textSelection(.enabled)
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }.padding(.horizontal, 5)
+                .padding(16).frame(width: 320, alignment: .leading)
+            }
         }
     }
 }

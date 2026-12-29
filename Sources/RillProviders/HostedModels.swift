@@ -10,23 +10,22 @@ public struct OpenAIModel: TaskProvider {
     private let client: HostedClient
     public var profile: ModelProfile { client.profile }
 
-    public init(key: String, model: String = Self.modelID) {
-        self.init(key: key, model: model, transport: ProviderTransport())
+    public init(key: String) {
+        self.init(key: key, transport: ProviderTransport())
     }
 
     #if DEBUG
-        package init(key: String, model: String, interceptor: URLProtocol.Type) {
+        package init(key: String, interceptor: URLProtocol.Type) {
             self.init(
-                key: key, model: model, transport: ProviderTransport(interceptor: interceptor))
+                key: key, transport: ProviderTransport(interceptor: interceptor))
         }
     #endif
 
-    init(key: String, model: String, transport: ProviderTransport) {
-        client = HostedClient(.openAI, key: key, model: model, transport: transport)
+    init(key: String, transport: ProviderTransport) {
+        client = HostedClient(.openAI, key: key, model: Self.modelID, transport: transport)
     }
 
     public static func accepts(key: String) -> Bool { HostedClient.accepts(key: key) }
-    public static func accepts(model: String) -> Bool { HostedClient.accepts(model: model) }
     public func infer(_ input: ModelInput) async throws -> ModelOutput {
         try await client.infer(input)
     }
@@ -39,23 +38,22 @@ public struct GeminiModel: TaskProvider {
     private let client: HostedClient
     public var profile: ModelProfile { client.profile }
 
-    public init(key: String, model: String = Self.modelID) {
-        self.init(key: key, model: model, transport: ProviderTransport())
+    public init(key: String) {
+        self.init(key: key, transport: ProviderTransport())
     }
 
     #if DEBUG
-        package init(key: String, model: String, interceptor: URLProtocol.Type) {
+        package init(key: String, interceptor: URLProtocol.Type) {
             self.init(
-                key: key, model: model, transport: ProviderTransport(interceptor: interceptor))
+                key: key, transport: ProviderTransport(interceptor: interceptor))
         }
     #endif
 
-    init(key: String, model: String, transport: ProviderTransport) {
-        client = HostedClient(.gemini, key: key, model: model, transport: transport)
+    init(key: String, transport: ProviderTransport) {
+        client = HostedClient(.gemini, key: key, model: Self.modelID, transport: transport)
     }
 
     public static func accepts(key: String) -> Bool { HostedClient.accepts(key: key) }
-    public static func accepts(model: String) -> Bool { HostedClient.accepts(model: model) }
     public func infer(_ input: ModelInput) async throws -> ModelOutput {
         try await client.infer(input)
     }
@@ -64,6 +62,8 @@ public struct GeminiModel: TaskProvider {
 struct HostedClient: TaskProvider, CustomStringConvertible {
     enum API: Sendable {
         case openAI, gemini
+
+        var timeoutSeconds: Int { self == .gemini ? 30 : 8 }
 
         var endpoint: URL {
             switch self {
@@ -89,7 +89,8 @@ struct HostedClient: TaskProvider, CustomStringConvertible {
         profile = ModelProfile(
             id: api == .openAI ? OpenAIModel.providerID : GeminiModel.providerID,
             schema: 1, locales: ["en"], inputBytes: 16 * 1024, locality: .external,
-            supportsCancellation: true, features: Set(ModelProfile.Feature.allCases))
+            supportsCancellation: true, features: Set(ModelProfile.Feature.allCases),
+            turnTimeoutSeconds: api.timeoutSeconds)
     }
 
     static func accepts(key: String) -> Bool {
@@ -112,7 +113,8 @@ struct HostedClient: TaskProvider, CustomStringConvertible {
         else { throw ProposalFailure.prompt }
 
         var request = URLRequest(
-            url: api.endpoint, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 8)
+            url: api.endpoint, cachePolicy: .reloadIgnoringLocalCacheData,
+            timeoutInterval: TimeInterval(profile.turnTimeoutSeconds))
         request.httpMethod = "POST"
         request.httpShouldHandleCookies = false
         request.setValue("no-store", forHTTPHeaderField: "Cache-Control")
@@ -131,7 +133,8 @@ struct HostedClient: TaskProvider, CustomStringConvertible {
             request.setValue(key, forHTTPHeaderField: "x-goog-api-key")
             request.setValue("2026-05-20", forHTTPHeaderField: "Api-Revision")
             body["system_instruction"] = AgentPlanner.instructions
-            body["generation_config"] = ["max_output_tokens": 2048]
+            // Flash counts thinking against the same output budget as the proposed action.
+            body["generation_config"] = ["max_output_tokens": 2048, "thinking_level": "low"]
             body["response_format"] = ["type": "text", "mime_type": "application/json"]
         }
         request.httpBody = try JSONSerialization.data(withJSONObject: body)

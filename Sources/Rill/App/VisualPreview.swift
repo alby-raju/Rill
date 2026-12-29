@@ -79,16 +79,18 @@ import SwiftUI
             && [
                 "agent-device", "agent-typing", "agent-language", "agent-context", "agent-receipt",
                 "agent-all-receipt", "agent-evaluation", "agent-discussion",
-                "agent-session-language",
+                "agent-session-language", "agent-device-mocks", "agent-device-creation",
             ]
             .contains(
                 argument("--ui-state") ?? "")
         static let checkingProviderChat = capturing && argument("--ui-state") == "agent-providers"
+        static let checkingDeviceMocks = capturing && argument("--ui-state") == "agent-device-mocks"
+        static let showingDeviceUsage =
+            checkingProviderChat || (capturing && argument("--ui-state") == "settings-usage")
         static let checkingAgentNavigation =
             capturing && argument("--ui-state") == "agent-navigation"
         static weak var chatAnchor: NSView?
         static var toggleChatScreen: (() -> Void)?
-        static var showAgentSettings: (() -> Void)?
         static let checkingButtons = capturing && argument("--ui-button-audit") == "yes"
         static var checkingTools: Bool {
             capturing
@@ -139,7 +141,8 @@ import SwiftUI
                 }
                 return store
             }
-            if interactive || layoutReview || checkingClipboard {
+            let responseFind = capturing && argument("--ui-state") == "response-find"
+            if interactive || layoutReview || checkingClipboard || responseFind {
                 let store = WorkbenchStore(preview: "response-passed", preferences: preferences)
                 previewStore = store
                 if capturing, let layout = argument("--ui-layout") {
@@ -160,6 +163,11 @@ import SwiftUI
                     store.update(request)
                 }
                 store.workspace.name = "Preview"
+                if responseFind {
+                    store.response?.body = Data(
+                        #"[{"userId":1042,"name":"Zoë Chen"},{"userId":1075,"name":"Alex Morgan"},{"userId":1091,"name":"Mina Park"}]"#
+                            .utf8)
+                }
                 store.response?.headers = [
                     Field(name: "Content-Type", value: "application/json"),
                     Field(name: "Cache-Control", value: "public, max-age=30"),
@@ -243,8 +251,22 @@ import SwiftUI
                 } else if state == "response-resize" {
                     preferences.set("vertical", forKey: "requestLayout")
                 }
+                if state == "body", let token = argument("--ui-method"),
+                    let method = HTTPMethod(rawValue: token), var request = store.selected
+                {
+                    request.method = method
+                    store.update(request)
+                }
                 if state == "graphql" {
                     store.workspace.requests[0].graphql = GraphQLConfiguration()
+                }
+                if state == "graphql-zoom", var request = store.selected {
+                    request.method = .GET
+                    request.graphql = nil
+                    request.inactiveGraphQL = nil
+                    request.bodyMode = RequestBodyMode.none
+                    request.body = ""
+                    store.update(request)
                 }
                 if state == "workflow", var request = store.selected {
                     request.name = "Local health check"
@@ -304,8 +326,8 @@ import SwiftUI
                 switch argument("--ui-state") {
                 case "response-failed", "response-passed", "response-unchecked", "checks-preview":
                     return "Checks"
-                case "body", "blank", "form", "multipart", "binary": return "Body"
-                case "graphql": return "GraphQL"
+                case "body", "payload-zoom", "blank", "form", "multipart", "binary": return "Body"
+                case "graphql", "graphql-zoom": return "GraphQL"
                 case "auth", "auth-collection", "tls-dropdown": return "Auth"
                 case "workflow": return "Workflow"
                 case "headers": return "Headers"
@@ -649,6 +671,7 @@ import SwiftUI
                     let settings: [String: RillSettingsSection] = [
                         "settings-general": .general, "settings-limits": .limits,
                         "settings-snapshots": .snapshots, "settings-agents": .agents,
+                        "settings-usage": .agents,
                         "settings-bob": .agents, "settings-openai": .agents,
                         "settings-gemini": .agents,
                     ]
@@ -701,12 +724,14 @@ import SwiftUI
                         showSurface(host, size: NSSize(width: 740, height: 580))
                         view = host
                     } else if [
-                        "agent-chat", "agent-results", "agent-review", "agent-attach",
+                        "agent-chat", "agent-thinking", "agent-results", "agent-review",
+                        "agent-attach",
                         "agent-choice", "agent-named", "agent-explain", "agent-home",
                         "agent-select", "agent-collection", "agent-language", "agent-context",
                         "agent-application", "agent-app-actions", "agent-receipt", "agent-guide",
                         "agent-all-receipt", "agent-evaluation", "agent-discussion",
-                        "agent-session-language",
+                        "agent-session-language", "agent-mocks", "agent-device-mocks",
+                        "agent-device-creation", "agent-creation",
                         "agent-cookie-continuity", "agent-server", "agent-expanded", "agent-edit",
                         "agent-answer",
                         "agent-device", "agent-history", "agent-history-expanded",
@@ -725,6 +750,12 @@ import SwiftUI
                             try await verifySessionLanguage(store)
                         } else if state == "agent-discussion" {
                             try await verifyCollectionDiscussion(session, store: store)
+                        } else if state == "agent-device-creation" || state == "agent-creation" {
+                            try await verifyCreationChat(
+                                session, store: store, live: checkingDeviceChat)
+                        } else if state == "agent-mocks" || checkingDeviceMocks {
+                            try await verifyMockDiscussion(
+                                session, store: store, live: checkingDeviceMocks)
                         } else if state == "agent-evaluation" {
                             try await verifyConversationEvaluation(in: window, store: store)
                         } else if state.hasPrefix("agent-history") {
@@ -760,6 +791,9 @@ import SwiftUI
                             try await verifyChat(session, store: store)
                         } else if state == "agent-edit" || state == "agent-answer" {
                             try await verifyConversation(session, store: store, state: state)
+                        } else if state == "agent-thinking" {
+                            AgentSettings.shared.enableEvaluation()
+                            session.showThinkingPreview()
                         } else if state == "agent-expanded" {
                             store.agentChatExpanded = true
                         } else if state != "agent-chat" {
@@ -773,6 +807,10 @@ import SwiftUI
                             throw CocoaError(.coderInvalidValue)
                         }
                         panel.makeKeyAndOrderFront(nil)
+                        if ["agent-chat", "agent-expanded", "agent-thinking"].contains(state) {
+                            // Capture the activation button after the panel's arrival spring settles.
+                            try await Task.sleep(for: .milliseconds(450))
+                        }
                         if state.hasPrefix("agent-history") {
                             try await verifyChatHistory(store, window: panel, state: state)
                         }
@@ -923,6 +961,10 @@ import SwiftUI
                         try await verifyCollection(
                             in: window, store: store,
                             reviewOnly: argument("--ui-state") == "collection-review")
+                    case "request-flight":
+                        try await startRequestFlight(in: window, store: store, server: chatServer)
+                    case "response-find":
+                        try await verifyResponseFind(in: window, store: store)
                     case "library-actions":
                         try await verifyLibrary(in: window, store: store)
                     case "welcome-returning":
@@ -933,6 +975,10 @@ import SwiftUI
                             leaveFailed: argument("--ui-state") == "welcome-failure")
                     case "rail-actions":
                         try await verifyRail(in: window, store: store)
+                    case "payload-zoom":
+                        try await verifyPayloadGutter(in: window, store: store)
+                    case "graphql-zoom":
+                        try await verifyGraphQLZoom(in: window, store: store)
                     case "checks-preview":
                         try await verifyChecksAndPreview(in: window, store: store)
                     case "dropdown-edge":
@@ -1009,6 +1055,9 @@ import SwiftUI
                 guard let data = bitmap.representation(using: .png, properties: [:]) else {
                     finish(1)
                 }
+                if argument("--ui-state") == "request-flight", let store = previewStore {
+                    try await finishRequestFlight(in: window, store: store, server: chatServer)
+                }
                 try data.write(to: URL(fileURLWithPath: path), options: .atomic)
                 if argument("--ui-state") == "fullscreen" {
                     window.toggleFullScreen(nil)
@@ -1033,6 +1082,53 @@ import SwiftUI
         #endif
     }
     #if DEBUG
+        static func verifyChatFooter(in window: NSWindow, expanded: Bool, sharing: Bool = false)
+            throws
+        {
+            window.contentView?.layoutSubtreeIfNeeded()
+            func frame(_ name: String) throws -> NSRect {
+                guard let control = find(name, in: window.contentView),
+                    control.visibleRect.contains(control.bounds.insetBy(dx: 1, dy: 1))
+                else { throw fail("Missing or clipped footer control " + name) }
+                return control.convert(control.bounds, to: nil)
+            }
+            let provider = try frame("chat.provider")
+            let history = try frame("chat.footerHistory")
+            let settings = try frame("chat.settings")
+            let caution = try frame("chat.caution")
+            guard
+                let content = find("chat.send", in: window.contentView)
+                    ?? find("chat.searchHelp", in: window.contentView)
+                    ?? find("chat.home", in: window.contentView),
+                provider.maxY <= content.convert(content.bounds, to: nil).minY,
+                settings.minY >= caution.maxY + 8,
+                abs(history.midY - settings.midY) <= 1,
+                abs(history.width - settings.width) <= 1,
+                min(history.height, settings.height) >= RillControlSize.compact.height - 0.5,
+                history.maxX + 8 <= settings.minX
+            else { throw fail("Chat footer actions misaligned \(history) \(settings)") }
+            var last = provider
+            if sharing {
+                let stop = try frame("chat.stopSharing")
+                guard stop.minX >= provider.maxX + 8, abs(stop.midY - provider.midY) <= 1
+                else { throw fail("Stop sharing crowded the provider label") }
+                last = stop
+            }
+            if AgentSettings.shared.evaluationEnabled {
+                let power = try frame("chat.disable")
+                guard power.minX >= last.maxX + 8, abs(power.midY - provider.midY) <= 1
+                else { throw fail("AI power control misaligned") }
+                last = power
+            }
+            if expanded {
+                guard last.maxX + 16 <= history.minX
+                else { throw fail("Provider controls crowded the history button") }
+            } else {
+                guard provider.minY >= history.maxY + 8, abs(provider.minX - history.minX) <= 1
+                else { throw fail("Compact provider and history rows misaligned") }
+            }
+        }
+
         private static func verifyChatNavigation(in window: NSWindow, store: WorkbenchStore)
             async throws
         {
@@ -1051,15 +1147,17 @@ import SwiftUI
                 if chatAnchor?.window?.isKeyWindow == true && store.agentChatVisible { break }
                 try await Task.sleep(for: .milliseconds(25))
             }
-            try await Task.sleep(for: .milliseconds(250))
+            // The entrance scale also affects converted window coordinates.
+            try await Task.sleep(for: .milliseconds(550))
             guard let panel = chatAnchor?.window, panel === window, store.agentChatVisible,
                 panel.isKeyWindow, !store.agentChatExpanded,
                 let editor = panel.firstResponder as? NSTextView, editor.string.isEmpty,
-                let open = showAgentSettings, let expand = toggleChatScreen
+                let expand = toggleChatScreen
             else {
                 fputs("Chat did not receive keyboard focus\n", stderr)
                 throw CocoaError(.coderInvalidValue)
             }
+            try verifyChatFooter(in: window, expanded: false)
             session.fixtureReply = workspaceReply("run", "address", "")
             editor.insertText(
                 "GET http://127.0.0.1:1/health", replacementRange: NSRange(location: 0, length: 0))
@@ -1103,8 +1201,9 @@ import SwiftUI
                     fputs("Chat resize changed layout or lost the review\n", stderr)
                     throw CocoaError(.coderInvalidValue)
                 }
+                try verifyChatFooter(in: window, expanded: expanded)
             }
-            open()
+            try await clickReviewButton("chat.settings", in: window)
             try await Task.sleep(for: .milliseconds(500))
             guard store.settingsSection == .agents,
                 find("settings.panel", in: window.contentView)?.window === window,
@@ -1197,15 +1296,26 @@ import SwiftUI
             guard !store.agentChatVisible, session.plan?.total == 1 else {
                 throw CocoaError(.coderInvalidValue)
             }
-            store.openAgentChat()
-            try await Task.sleep(for: .milliseconds(250))
-            guard !store.agentChatExpanded, session.plan?.total == 1 else {
-                throw CocoaError(.coderInvalidValue)
-            }
-            session.reset()
-            guard session.plan == nil, session.messages.isEmpty else {
-                throw CocoaError(.coderInvalidValue)
-            }
+            store.openAgentHome()
+            try await Task.sleep(for: .milliseconds(500))
+            guard !store.agentChatExpanded, session.plan?.total == 1,
+                find("chat.home", in: window.contentView) != nil,
+                find("chat.resume", in: window.contentView) != nil,
+                find("chat.approve", in: window.contentView) == nil, !store.running
+            else { throw fail("expected chat Home after closing a pending review") }
+            try verifyChatFooter(in: window, expanded: false)
+            try await click("chat.new", in: window)
+            guard session.plan == nil, session.messages.isEmpty, !store.running,
+                find("chat.resume", in: window.contentView) == nil
+            else { throw fail("New chat from Home should clear the previous review") }
+            session.showHelp("welcome")
+            session.prompt = "Unsent follow-up"
+            try await click("chat.close", in: window)
+            try await click("chat.launch", in: window)
+            guard find("chat.home", in: window.contentView) != nil,
+                find("chat.resume", in: window.contentView) != nil,
+                session.prompt == "Unsent follow-up", !session.messages.isEmpty
+            else { throw fail("reopen Home without losing an unsent follow-up") }
             print(
                 "RILL_AGENT_NAVIGATION_OK focus return popup expand restore settings bob-alignment shortcut escape retained-plan hide reopen reset"
             )
@@ -1254,6 +1364,9 @@ import SwiftUI
                 else { throw fail("message missing after Send") }
                 try await settleChat(chat)
                 try await Task.sleep(for: .milliseconds(220))
+                print(
+                    "RILL_TYPING_TURN", count / 2, chat.diagnostic?.decision?.rawValue ?? "-",
+                    chat.diagnostic?.calls ?? 0, chat.messages.last?.guide?.id ?? "-")
                 guard chat.messages.count == count + 2, chat.messages.last?.fromUser == false,
                     !store.running
                 else {
@@ -1304,11 +1417,14 @@ import SwiftUI
             try await type("hey", button: false)
             guard chat.messages.last?.error == false else { throw fail("first answer") }
             try await type("What is an HTTP 404?", button: true)
-            guard chat.messages.last?.error == false else { throw fail("second answer") }
+            guard chat.messages.last?.error == false, chat.diagnostic?.decision == .conversation
+            else { throw fail("Expected general HTTP advice with a selected request") }
             let answer = chat.messages.last?.text
             try await type("How can I troubleshoot it?", button: false)
             guard chat.messages.last?.text != answer else { throw fail("repeated previous answer") }
-            guard chat.messages.last?.error == false, chat.messages.count == 6 else {
+            guard chat.messages.last?.error == false, chat.messages.count == 6,
+                chat.diagnostic?.decision == .conversation
+            else {
                 throw fail("follow-up")
             }
             #if compiler(>=6.4)
@@ -1397,7 +1513,8 @@ import SwiftUI
                 throw fail("history preview used a persistent workspace")
             }
             func ask(_ question: String, _ answer: String) async throws {
-                session.fixtureReply = #"{"action":"answer","message":"\#(answer)"}"#
+                session.fixtureReply =
+                    #"{"action":"answer","purpose":"advice","message":"\#(answer)"}"#
                 session.prompt = question
                 session.submit(store)
                 try await settleChat(session)
@@ -1504,7 +1621,7 @@ import SwiftUI
             draft.url = "https://api.example.com/customers"
             store.update(draft)
             session.fixtureReply =
-                #"{"action":"answer","message":"This POST has no body. If the server expects JSON, you can start with a small sample and check for a 201 response. Which fields does it require?"}"#
+                #"{"action":"answer","purpose":"advice","message":"This POST has no body. If the server expects JSON, you can start with a small sample and check for a 201 response. Which fields does it require?"}"#
             session.prompt = "What’s missing from this request?"
             session.submit(store)
             try await settleChat(session)
@@ -1628,7 +1745,8 @@ import SwiftUI
             guard session.plan?.steps == plan?.steps,
                 session.messages.last?.text.contains("Recent orders") == true, !store.running
             else { throw fail("Lost the pending operation on follow-up") }
-            session.fixtureReply = #"{"action":"answer","message":"Use Approve & Run to send."}"#
+            session.fixtureReply =
+                #"{"action":"answer","purpose":"advice","message":"Use Approve & Run to send."}"#
             session.prompt = "yes"
             session.submit(store)
             try await settleChat(session)

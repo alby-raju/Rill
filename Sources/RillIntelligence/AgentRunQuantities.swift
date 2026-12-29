@@ -28,6 +28,18 @@ extension AgentReply {
 }
 
 extension AgentConversation {
+    /// Reserve each grounded title and setting exactly once, longest first. The
+    /// remaining numbers belong to run controls or need clarification.
+    func remainingLiterals(after steps: [AgentReply]) -> String {
+        var text = literals
+        for argument in steps.flatMap(\.argumentLiterals).sorted(by: { $0.count > $1.count }) {
+            if let span = AgentWorkspaceAction.titleSpan(argument, in: text) {
+                text.replaceSubrange(span, with: "\0")
+            }
+        }
+        return text
+    }
+
     /// A volume proposal can be within limits yet have lost a number, e.g. by
     /// copying the batch size into both fields. Check the proposed controls as
     /// a set, never infer a tool or assign a number to a field from word order.
@@ -55,13 +67,7 @@ extension AgentConversation {
 
         // A title or a sibling plan step's argument isn't a sample count.
         // URLs and file names have already been removed from the instruction.
-        var text = literals
-        for argument in steps.flatMap(\.argumentLiterals).sorted(by: { $0.count > $1.count }) {
-            if let span = AgentWorkspaceAction.titleSpan(argument, in: text) {
-                text.replaceSubrange(span, with: "\0")
-            }
-        }
-        let supplied = Self.runLiterals(in: text)
+        let supplied = Self.runLiterals(in: remainingLiterals(after: steps))
         // One is the default for both a single call and serial execution.
         // Every increase requires an explicit quantity, even for one API.
         // A provider cannot invent traffic from an empty set of quantities.

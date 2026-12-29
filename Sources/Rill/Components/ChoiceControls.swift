@@ -62,6 +62,7 @@ struct RillChoiceButton<Value: Hashable, Label: View>: View {
 
 /// Keep a single trailing checkmark so the header and all values have the same inset.
 struct RillChoiceList<Value: Hashable>: View {
+    @SwiftUI.Environment(\.rillControlAccent) private var accent
     let title: String
     @Binding var selection: Value
     let options: [(Value, String)]
@@ -132,19 +133,18 @@ struct RillChoiceList<Value: Hashable>: View {
         let custom = index == options.count
         let name = custom ? (extra?.title ?? "") : options[index].1
         let selected = !custom && options[index].0 == selection
+        let color = custom ? nil : optionColor?(options[index].0)
         return Button {
             choose(index)
         } label: {
             HStack(spacing: 8) {
                 Text(name).font(.system(size: 14, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(
-                        custom ? Color.primary : optionColor?(options[index].0) ?? .primary
-                    )
+                    .foregroundStyle(color ?? .primary)
                     .lineLimit(1).truncationMode(.middle)
                 Spacer(minLength: 0)
                 if selected {
                     Image(systemName: "checkmark").font(.body.bold())
-                        .foregroundStyle(RillPalette.accent).accessibilityHidden(true)
+                        .foregroundStyle(color ?? accent).accessibilityHidden(true)
                 }
             }
             .padding(.horizontal, 10).padding(
@@ -155,8 +155,7 @@ struct RillChoiceList<Value: Hashable>: View {
             .background {
                 if selected {
                     RoundedRectangle(cornerRadius: 9, style: .continuous).fill(
-                        optionColor == nil
-                            ? RillPalette.accent.opacity(0.12) : Color.primary.opacity(0.07))
+                        (color ?? accent).opacity(color == nil ? 0.12 : 0.08))
                 }
                 DropdownHighlight(active: (cursor ?? hovered) == index)
             }
@@ -216,6 +215,7 @@ struct RillChoiceList<Value: Hashable>: View {
 
 struct RillCheckboxStyle: ToggleStyle {
     var iconOnly = false
+    @SwiftUI.Environment(\.rillControlAccent) private var accent
     @SwiftUI.Environment(\.isEnabled) private var enabled
     @SwiftUI.Environment(\.colorScheme) private var scheme
     @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
@@ -229,11 +229,11 @@ struct RillCheckboxStyle: ToggleStyle {
             configuration.isOn = !configuration.isOn
         } label: {
             HStack(spacing: 7) {
-                shape.fill(marked ? RillPalette.accent : Color.primary.opacity(0.045))
+                shape.fill(marked ? accent : Color.primary.opacity(0.045))
                     .overlay {
                         shape.strokeBorder(
                             hovered && enabled
-                                ? RillPalette.accent
+                                ? accent
                                 : Color.primary.opacity(
                                     contrast == .increased ? 0.6 : marked ? 0 : 0.28))
                         if marked {
@@ -256,6 +256,7 @@ struct RillCheckboxStyle: ToggleStyle {
 }
 
 struct RillSegments<Value: Hashable>: View {
+    @SwiftUI.Environment(\.rillRequestAccent) private var requestAccent
     let title: String
     @Binding var selection: Value
     let options: [(Value, String)]
@@ -277,7 +278,9 @@ struct RillSegments<Value: Hashable>: View {
                     }.font(.callout.weight(.medium)).lineLimit(1)
                         .padding(.horizontal, 8)
                         .frame(maxWidth: .infinity, minHeight: RillControlSize.compact.height)
-                        .foregroundStyle(selection == value ? Color.primary : Color.secondary)
+                        .foregroundStyle(
+                            selection == value ? requestAccent ?? Color.primary : Color.secondary
+                        )
                         .rillSelection(selection == value)
                         .padding(.horizontal, 1).padding(.vertical, 3)
                         .contentShape(Rectangle())

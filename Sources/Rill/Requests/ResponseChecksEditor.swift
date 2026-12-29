@@ -2,6 +2,7 @@ import RillCore
 import SwiftUI
 
 struct ResponseChecksEditor: View {
+    @PayloadTextSize private var payloadSize
     @EnvironmentObject private var store: WorkbenchStore
     @Binding var request: RequestDraft
     let showWorkflow: () -> Void
@@ -92,7 +93,7 @@ struct ResponseChecksEditor: View {
                 Text("JSON and header rules")
                 Image(systemName: "chevron.right").font(.caption2).accessibilityHidden(true)
             }
-            .font(.callout.weight(.semibold)).foregroundStyle(RillPalette.accent)
+            .font(.callout.weight(.semibold)).foregroundStyle(.tint)
             .padding(.horizontal, 6).frame(minHeight: RillControlSize.compact.height)
             .contentShape(Rectangle())
         }
@@ -202,9 +203,13 @@ struct ResponseChecksEditor: View {
                 VerifyResponseButton(request: $request)
             }
             VStack(alignment: .leading, spacing: RillSpacing.controls) {
-                RequestFieldTitle(title: "Response body contains", icon: "text.magnifyingglass")
+                HStack {
+                    RequestFieldTitle(title: "Response body contains", icon: "text.magnifyingglass")
+                    Spacer()
+                    PayloadZoom()
+                }
                 TextEditor(text: $request.bodyContains)
-                    .font(.system(.body, design: .monospaced))
+                    .font(.system(size: payloadSize, design: .monospaced))
                     .autocorrectionDisabled()
                     .scrollContentBackground(.hidden).padding(10).rillToolPanel()
                     .accessibilityLabel("Response body contains")

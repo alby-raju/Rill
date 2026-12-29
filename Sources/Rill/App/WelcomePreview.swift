@@ -126,25 +126,24 @@
                     await server.requestCount() == 0
                 else { throw fail("expected both collection members and no traffic from " + name) }
             }
-            func clickReviewButton(_ name: String) async throws {
-                // The prepared destinations can wrap, especially with local ports.
-                // Scroll the real control into view before sending a mouse event.
-                try await Task.sleep(for: .milliseconds(300))
-                guard let button = find(name, in: window.contentView) else { throw fail(name) }
-                button.scrollToVisible(button.bounds)
-                try await Task.sleep(for: .milliseconds(300))
-                let point = NSPoint(x: button.bounds.midX, y: button.bounds.midY)
-                guard button.visibleRect.contains(point), button.window === window else {
-                    throw fail("offscreen review control " + name)
-                }
-                try await selectorClick(at: button.convert(point, to: nil), in: window)
-                try await Task.sleep(for: .milliseconds(230))
-            }
             try await checkReview("collection.test")
             if reviewOnly {
                 print("RILL_COLLECTION_REVIEW_OK members=2")
                 return
             }
+            let originalReview = chat.reviewID
+            try await click("chat.close", in: window)
+            try await click("chat.launch", in: window)
+            guard store.agentChatVisible, find("chat.home", in: window.contentView) != nil,
+                find("chat.resume", in: window.contentView) != nil,
+                find("chat.approve", in: window.contentView) == nil,
+                chat.reviewID == originalReview, await server.requestCount() == 0
+            else { throw fail("Ask Rill should reopen on Home with a resumable collection review") }
+            try await click("chat.resume", in: window)
+            guard find("chat.home", in: window.contentView) == nil,
+                chat.reviewID == originalReview, chat.plan?.total == 2,
+                await server.requestCount() == 0
+            else { throw fail("Resume should return to the same unapproved review") }
             store.workspace.requests[1].name = "Changed after review"
             chat.approve(store)
             try await settleChat(chat)
@@ -155,7 +154,7 @@
             try await Task.sleep(for: .milliseconds(300))
             try await checkReview("chat.collection")
             let cancelledReview = chat.reviewID
-            try await clickReviewButton("chat.cancelRun")
+            try await clickReviewButton("chat.cancelRun", in: window)
             guard chat.canReviewCollection, chat.messages.isEmpty else {
                 throw fail("cancel review")
             }
@@ -165,7 +164,7 @@
                 throw fail("a cancelled approval advanced a replacement proposal")
             }
             print("RILL_STALE_APPROVAL_BLOCKED")
-            try await clickReviewButton("chat.approve")
+            try await clickReviewButton("chat.approve", in: window)
             try await settleChat(chat)
             let received = await server.requestCount()
             guard chat.messages.last?.receipt?.passed == 2, received == 2 else {
@@ -180,6 +179,18 @@
                 !turn.answer.contains("127.0.0.1"), !turn.answer.contains(group.name)
             else { throw fail("local collection receipt history") }
             chat.library.close()
+            try await click("chat.close", in: window)
+            try await click("chat.launch", in: window)
+            guard find("chat.home", in: window.contentView) != nil,
+                find("chat.resume", in: window.contentView) != nil
+            else { throw fail("completed chat should reopen on Home") }
+            try await click("chat.new", in: window)
+            guard chat.messages.isEmpty, chat.plan == nil, chat.prompt.isEmpty,
+                find("chat.resume", in: window.contentView) == nil,
+                find("chat.collection", in: window.contentView) != nil,
+                await server.requestCount() == 2
+            else { throw fail("start fresh without re-running or restoring a review") }
+            print("RILL_CHAT_HOME_OK review resume completed new")
             print("RILL_COLLECTION_ACTIONS_OK filter alias draft stale cancel approved=2 history")
         }
 
@@ -324,6 +335,51 @@
                 find("welcome.ask", in: window.contentView) != nil
             else { throw fail("returning Home should preserve saved requests") }
             print("RILL_RETURNING_HOME_OK requests=2 library ask")
+        }
+
+        /// Capture a pending exchange, then verify Cancel and a fresh, fast response.
+        static func startRequestFlight(
+            in window: NSWindow, store: WorkbenchStore, server: MockServer
+        ) async throws {
+            guard let id = store.selected?.id else { throw fail("missing sample request") }
+            var slow = MockRoute()
+            slow.path = "/slow"
+            slow.delayMilliseconds = 5000
+            var fast = MockRoute()
+            fast.path = "/health"
+            let base = try await server.start(routes: [slow, fast])
+            var request = RequestDraft()
+            request.id = id
+            request.name = "Service health"
+            request.url = base.appendingPathComponent("slow").absoluteString
+            store.update(request)
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            try await Task.sleep(for: .milliseconds(300))
+            try await click("request.send", in: window)
+            guard store.running, store.response == nil,
+                find("request.cancel", in: window.contentView) != nil
+            else { throw fail("missing pending request or Cancel") }
+        }
+
+        static func finishRequestFlight(
+            in window: NSWindow, store: WorkbenchStore, server: MockServer
+        ) async throws {
+            defer { Task { await server.stop() } }
+            try await click("request.cancel", in: window)
+            guard !store.running, store.response == nil, var request = store.selected else {
+                throw fail("Cancel did not clear request activity")
+            }
+            request.url = request.url.replacingOccurrences(of: "/slow", with: "/health")
+            store.update(request)
+            try await click("request.send", in: window)
+            for _ in 0..<80 where store.running {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            guard !store.running, store.response?.status == 200, await server.requestCount() == 2,
+                find("request.send", in: window.contentView) != nil
+            else { throw fail("expected one cancelled request and one fast response") }
+            print("RILL_REQUEST_FLIGHT_OK pending cancelled fast-response")
         }
 
         /// Exercise the real Home, Checks and Send controls in a synthetic workspace.

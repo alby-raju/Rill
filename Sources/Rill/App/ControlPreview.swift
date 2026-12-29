@@ -1,4 +1,5 @@
 #if DEBUG
+    import Combine
     import RillCore
     import SwiftUI
 
@@ -40,6 +41,7 @@
             NSApp.activate(ignoringOtherApps: true)
             responseFormatting.send(false)
             try await Task.sleep(for: .milliseconds(270))
+            try await verifyResponseZoom(in: window, body: exchange.body)
             try await click("copy.body", in: window)
             guard board.data(forType: NSPasteboard.PasteboardType("public.data")) == exchange.body
             else { throw fail("copy response bytes") }
@@ -87,13 +89,141 @@
             print("RILL_CLIPBOARD_OK bytes=1 value=1 headers=2 anchors=4 conflict=1")
         }
 
+        private static func verifyResponseZoom(in window: NSWindow, body: Data) async throws {
+            func pointSize() throws -> CGFloat {
+                guard
+                    let text = find(
+                        "rill.response.text", in: window.contentView, as: NSTextView.self),
+                    let font = text.font, text.string.utf8.elementsEqual(body)
+                else { throw fail("missing or changed response text during zoom") }
+                return font.pointSize
+            }
+            let original = try pointSize()
+            try await click("response.zoom.in", in: window)
+            guard try pointSize() > original else { throw fail("zoom in") }
+            try await click("response.zoom.out", in: window)
+            guard try pointSize() == original else { throw fail("undo zoom in") }
+            try await click("response.zoom.out", in: window)
+            guard try pointSize() < original else { throw fail("zoom out") }
+            try await click("response.zoom.reset", in: window)
+            guard try pointSize() == original else { throw fail("reset response zoom") }
+        }
+
+        static func verifyResponseFind(in window: NSWindow, store: WorkbenchStore) async throws {
+            if NSApp.activationPolicy() == .prohibited { NSApp.setActivationPolicy(.regular) }
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            try await Task.sleep(for: .milliseconds(270))
+            guard let exchange = store.response else { throw fail("missing Find fixture") }
+            let original = exchange.previewText(pretty: true)
+            let query = "userId"
+            let matches = original.ranges(of: query).map { NSRange($0, in: original) }
+            guard matches.count == 3, original.contains("\n")
+            else { throw fail("expected three matches in pretty JSON") }
+            let (first, second, third) = (matches[0], matches[1], matches[2])
+
+            func response() throws -> NSTextView {
+                guard
+                    let view = find(
+                        "rill.response.text", in: window.contentView, as: NSTextView.self),
+                    view.enclosingScrollView?.isFindBarVisible == false
+                else { throw fail("missing response or unexpected system Find bar") }
+                guard view.string == original, store.response?.body == exchange.body,
+                    store.response?.id == exchange.id
+                else { throw fail("Find changed the response") }
+                return view
+            }
+            func field() throws -> NSTextView {
+                guard find("find.close", in: window.contentView) != nil,
+                    let editor = window.firstResponder as? NSTextView, editor.isFieldEditor
+                else { throw fail("response Find did not receive keyboard focus") }
+                return editor
+            }
+            // Wait for the debounced search to publish the real UTF-16 selection.
+            func expect(_ range: NSRange?, after action: String) async throws {
+                for _ in 0..<40 {
+                    let selection = try response().selectedRange()
+                    if let range {
+                        if selection == range { return }
+                    } else if selection.length == 0 {
+                        return
+                    }
+                    try await Task.sleep(for: .milliseconds(30))
+                }
+                throw fail("unexpected response selection after " + action)
+            }
+            func type(_ value: String, expecting range: NSRange?) async throws {
+                let editor = try field()
+                editor.insertText(
+                    value, replacementRange: NSRange(location: 0, length: editor.string.utf16.count)
+                )
+                // A pending lookup can clear a stale match before it reports no results.
+                if range == nil { try await Task.sleep(for: .milliseconds(300)) }
+                try await expect(range, after: value)
+                guard try field().string == value else { throw fail("Find lost the query") }
+            }
+            func open() async throws {
+                try await click("response.find", in: window)
+                guard try field().string.isEmpty else { throw fail("unexpected initial query") }
+                try await type(query, expecting: first)
+            }
+
+            try await open()
+            try await click("find.next", in: window)
+            try await expect(second, after: "Next")
+            try await click("find.previous", in: window)
+            try await expect(first, after: "Previous")
+            try await key("\r", 36, in: window)
+            try await expect(second, after: "Return")
+            for (flags, match) in [
+                (NSEvent.ModifierFlags.command, third),
+                (NSEvent.ModifierFlags([.command, .shift]), second),
+            ] {
+                _ = try field()
+                let character = flags.contains(.shift) ? "G" : "g"
+                for type in [NSEvent.EventType.keyDown, .keyUp] {
+                    guard
+                        let event = NSEvent.keyEvent(
+                            with: type, location: .zero, modifierFlags: flags,
+                            timestamp: ProcessInfo.processInfo.systemUptime,
+                            windowNumber: window.windowNumber, context: nil, characters: character,
+                            charactersIgnoringModifiers: character, isARepeat: false, keyCode: 5)
+                    else { throw fail("Find keyboard navigation") }
+                    NSApp.sendEvent(event)
+                }
+                try await Task.sleep(for: .milliseconds(180))
+                try await expect(match, after: flags.contains(.shift) ? "⇧⌘G" : "⌘G")
+            }
+            try await type("USERID", expecting: first)
+            try await click("find.case", in: window)
+            try await expect(nil, after: "Match case")
+            try await click("find.case", in: window)
+            try await expect(first, after: "Ignore case")
+            try await type("missingKey", expecting: nil)
+            try await type(query, expecting: first)
+            try await click("find.clear", in: window)
+            try await expect(nil, after: "Clear")
+            guard try field().string.isEmpty else { throw fail("Find did not clear") }
+            try await click("find.close", in: window)
+            guard find("find.close", in: window.contentView) == nil else {
+                throw fail("Find did not close")
+            }
+            try await open()
+            print(
+                "RILL_RESPONSE_FIND_OK focus first next previous keyboard case no-match clear close reopen"
+            )
+        }
+
         static let checkingControls =
             isRendering
             && CommandLine.arguments.contains(
                 where: [
-                    "control-clicks", "collection-actions", "request-rename", "method-colors",
+                    "control-clicks", "payload-zoom", "graphql-zoom", "collection-actions",
+                    "request-rename",
+                    "method-colors",
                     "about", "welcome-demo", "welcome-failure", "welcome-returning",
                     "library-actions", "collection-actions-ai", "collection-review",
+                    "request-flight", "response-find",
                     "tls-dropdown",
                     "dropdown-edge", "checks-preview", "preview-format", "rail-actions",
                 ]
@@ -203,14 +333,20 @@
         }
 
         static func find(_ name: String, in root: NSView?) -> ControlProbe.Marker? {
+            find(name, in: root, as: ControlProbe.Marker.self)
+        }
+
+        private static func find<T: NSView>(
+            _ name: String, in root: NSView?, as type: T.Type, matching: (T) -> Bool = { _ in true }
+        ) -> T? {
             guard let root else { return nil }
-            if let match = root as? ControlProbe.Marker, match.identifier?.rawValue == name,
-                !match.visibleRect.isEmpty
+            if let match = root as? T, match.identifier?.rawValue == name,
+                !match.visibleRect.isEmpty, matching(match)
             {
                 return match
             }
             for child in root.subviews {
-                if let match = find(name, in: child) { return match }
+                if let match = find(name, in: child, as: type, matching: matching) { return match }
             }
             return nil
         }
@@ -233,6 +369,35 @@
             }
             try await Task.sleep(for: .milliseconds(80))
         }
+        static func clickReviewButton(_ name: String, in window: NSWindow) async throws {
+            // The last reply can still be wrapping while the transcript scrolls.
+            // Re-read the real control after layout and issue exactly one click.
+            var previous: NSRect?
+            for _ in 0..<20 {
+                try await Task.sleep(for: .milliseconds(100))
+                window.contentView?.layoutSubtreeIfNeeded()
+                guard let button = find(name, in: window.contentView), button.window === window,
+                    !button.bounds.isEmpty
+                else {
+                    previous = nil
+                    continue
+                }
+                guard button.visibleRect.contains(button.bounds.insetBy(dx: 1, dy: 1)) else {
+                    button.scrollToVisible(button.bounds.insetBy(dx: 0, dy: -12))
+                    previous = nil
+                    continue
+                }
+                let frame = button.convert(button.bounds, to: nil)
+                if frame == previous {
+                    try await selectorClick(at: NSPoint(x: frame.midX, y: frame.midY), in: window)
+                    try await Task.sleep(for: .milliseconds(230))
+                    return
+                }
+                previous = frame
+            }
+            throw fail("Review control did not settle in view: " + name)
+        }
+
         static func click(_ name: String, in target: NSWindow, trailing: Bool = false) async throws
         {
             if checkingTools {
@@ -304,31 +469,106 @@
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
             try await Task.sleep(for: .milliseconds(270))
-            try await click("picker." + title, in: window)
-            var panel = try dropdown(title, in: window)
-            if title == "HTTP method" {
-                try await click("choice.DELETE", in: panel)
-                guard store.selected?.method == .DELETE else { throw fail("method selection") }
-                try await click("picker.HTTP method", in: window)
-                panel = try dropdown(title, in: window)
-                try await key("\u{f72b}", 119, in: panel)  // End selects the custom method entry.
-                try await key("\r", 36, in: panel)
-                try await Task.sleep(for: .milliseconds(500))
-                guard let dialog = window.attachedSheet,
-                    (dialog.firstResponder as? NSTextView)?.isFieldEditor == true
-                else { throw fail("custom method field was not focused") }
-                try verifyDialog(dialog)
-                try await key("x", 7, in: dialog)
-                try await key("\u{1b}", 53, in: dialog)
-                try await Task.sleep(for: .milliseconds(350))
-                guard window.attachedSheet == nil, store.selected?.method == .DELETE else {
-                    throw fail("cancel custom method")
+            func openMenu() async throws -> NSWindow {
+                // Wait for the owner to regain focus after a sheet closes.
+                for _ in 0..<30 where !window.isKeyWindow {
+                    try await Task.sleep(for: .milliseconds(50))
                 }
-                try await click("picker.HTTP method", in: window)
-                panel = try dropdown(title, in: window)
+                try await click("picker." + title, in: window)
+                return try dropdown(title, in: window)
+            }
+            var panel = try await openMenu()
+            if title == "HTTP method" {
+                guard let original = store.selected, let custom = HTTPMethod(rawValue: "PROPFIND")
+                else { throw fail("method fixture") }
+                var sent = false
+                let observation = store.$running.sink { if $0 { sent = true } }
+                defer { observation.cancel() }
+
+                func edit(_ color: MethodSwatch? = nil) async throws -> NSWindow {
+                    let menu = try await openMenu()
+                    if color != nil, find("choice.PROPFIND", in: menu.contentView)?.selected != true
+                    {
+                        throw fail("missing selected custom method")
+                    }
+                    // End reaches both the create and edit actions.
+                    try await key("\u{f72b}", 119, in: menu)
+                    try await key("\r", 36, in: menu)
+                    try await Task.sleep(for: .milliseconds(500))
+                    guard let dialog = window.attachedSheet,
+                        let field = dialog.firstResponder as? NSTextView, field.isFieldEditor
+                    else { throw fail("custom method field was not focused") }
+                    if let color {
+                        guard field.string == custom.rawValue,
+                            find("method.color." + color.name, in: dialog.contentView)?.selected
+                                == true,
+                            MethodColors.shared.swatch(for: custom) == color,
+                            MethodColors(preferences: preferences).swatch(for: custom) == color
+                        else { throw fail("custom method did not retain " + color.name) }
+                    } else {
+                        try verifyDialog(dialog)
+                        guard field.string.isEmpty else { throw fail("stale custom method") }
+                        field.insertText(custom.rawValue, replacementRange: field.selectedRange())
+                        try await Task.sleep(for: .milliseconds(100))
+                    }
+                    return dialog
+                }
+                func check(_ method: HTTPMethod) async throws {
+                    for _ in 0..<30 where window.attachedSheet != nil {
+                        try await Task.sleep(for: .milliseconds(40))
+                    }
+                    var expected = original
+                    expected.method = method
+                    guard window.attachedSheet == nil else { throw fail("method sheet still open") }
+                    guard store.selected == expected, !sent, store.workspace.history.isEmpty else {
+                        throw fail("unexpected request after choosing " + method.rawValue)
+                    }
+                }
+
+                try await click("choice.DELETE", in: panel)
+                try await check(.DELETE)
+                var dialog = try await edit()
+                try await key("\u{1b}", 53, in: dialog)
+                try await check(.DELETE)
+                dialog = try await edit()
+                try await click("method.color.Pink", in: dialog)
+                try await click("method.apply", in: dialog)
+                try await check(custom)
+                for cancel in [true, false] {
+                    dialog = try await edit(.pink)
+                    try await click("method.color.Blue", in: dialog)
+                    guard find("method.color.Blue", in: dialog.contentView)?.selected == true
+                    else { throw fail("choose Blue") }
+                    if cancel {
+                        try await key("\u{1b}", 53, in: dialog)
+                    } else {
+                        try await click("method.apply", in: dialog)
+                    }
+                    try await check(custom)
+                }
+                dialog = try await edit(.blue)
+                try await click("method.remove", in: dialog)
+                try await check(.GET)
+                panel = try await openMenu()
+                guard find("choice.GET", in: panel.contentView)?.selected == true,
+                    find("choice.PROPFIND", in: panel.contentView) == nil
+                else { throw fail("removed custom method remained in the picker") }
+                try await click("choice.DELETE", in: panel)
+                try await check(.DELETE)
+                panel = try await openMenu()
                 guard find("choice.DELETE", in: panel.contentView)?.selected == true,
                     find("choice.GET", in: panel.contentView)?.selected == false
                 else { throw fail("method row selection") }
+                let colors = MethodColors.shared
+                guard let lowercase = HTTPMethod(rawValue: "propfind"),
+                    colors.swatch(for: lowercase) == .gray, colors.swatch(for: custom) == .blue,
+                    Set(HTTPMethod.allCases.map { colors.swatch(for: $0).name }).count
+                        == HTTPMethod.allCases.count
+                else { throw fail("method color collision") }
+                colors.set(.gray, for: custom)
+                guard MethodColors(preferences: preferences).swatch(for: custom) == .gray
+                else { throw fail("custom color reset") }
+                print("RILL_METHOD_COLORS_OK create persist cancel recolor remove sends=0")
             }
             print("RILL_DROPDOWN_PLACEMENT_OK", title)
             return panel
@@ -386,6 +626,172 @@
             return panel
         }
 
+        static func verifyGraphQLZoom(in window: NSWindow, store: WorkbenchStore) async throws {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            try await Task.sleep(for: .milliseconds(270))
+            guard let root = window.contentView, let draft = store.selected, draft.method == .GET,
+                draft.graphql == nil, draft.inactiveGraphQL == nil, draft.body.isEmpty
+            else { throw fail("expected an inactive GraphQL editor") }
+            func editor(_ source: String) -> NSTextView? {
+                find("rill.payload.text", in: root, as: NSTextView.self) { $0.string == source }
+            }
+            let query = "query { __typename }"
+            guard let base = editor(query)?.font?.pointSize, editor("{}")?.font?.pointSize == base
+            else { throw fail("missing default GraphQL query or variables") }
+            for (action, percent) in [("in", 110), ("in", 120), ("out", 110), ("reset", 100)] {
+                // Both editors share the same zoom identifiers. Click the toolbar
+                // directly above Query even if Variables is first in the view tree.
+                root.layoutSubtreeIfNeeded()
+                guard let scroll = editor(query)?.enclosingScrollView else {
+                    throw fail("missing GraphQL query viewport")
+                }
+                let frame = scroll.convert(scroll.bounds, to: nil)
+                let button = find("payload.zoom." + action, in: root, as: ControlProbe.Marker.self)
+                {
+                    let rect = $0.convert($0.bounds, to: nil)
+                    return (frame.minX...frame.maxX).contains(rect.midX)
+                        && (0...48).contains(rect.midY - frame.maxY)
+                }
+                guard let button else { throw fail("missing GraphQL query zoom " + action) }
+                let rect = button.convert(button.bounds, to: nil)
+                try await selectorClick(at: NSPoint(x: rect.midX, y: rect.midY), in: window)
+                try await Task.sleep(for: .milliseconds(230))
+                let expected = base * CGFloat(percent) / 100
+                for source in [query, "{}"] {
+                    guard let size = editor(source)?.font?.pointSize, abs(size - expected) < 0.01,
+                        store.selected == draft, !store.running
+                    else { throw fail("inactive GraphQL zoom at \(percent)% for " + source) }
+                }
+            }
+            guard let queryView = editor(query), window.makeFirstResponder(queryView),
+                let command = NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: .command,
+                    timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber,
+                    context: nil, characters: "f", charactersIgnoringModifiers: "f",
+                    isARepeat: false, keyCode: 3),
+                window.performKeyEquivalent(with: command)
+            else { throw fail("GraphQL Find shortcut") }
+            try await Task.sleep(for: .milliseconds(260))
+            guard let field = window.firstResponder as? NSTextView, field.isFieldEditor,
+                queryView.enclosingScrollView?.isFindBarVisible == false
+            else { throw fail("GraphQL Find focus") }
+            field.insertText("__typename", replacementRange: NSRange(location: 0, length: 0))
+            try await Task.sleep(for: .milliseconds(350))
+            guard queryView.selectedRange() == (query as NSString).range(of: "__typename"),
+                store.selected == draft
+            else { throw fail("Find in Query") }
+            try await key("\u{1b}", 53, in: window)
+            guard window.firstResponder === queryView, store.selected == draft else {
+                throw fail("GraphQL Find dismissal")
+            }
+            print("RILL_GRAPHQL_ZOOM_OK find=1")
+        }
+
+        static func verifyPayloadGutter(in window: NSWindow, store: WorkbenchStore) async throws {
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            try await Task.sleep(for: .milliseconds(270))
+            guard let text = find("rill.payload.text", in: window.contentView, as: NSTextView.self),
+                let scroll = text.enclosingScrollView, let ruler = scroll.verticalRulerView,
+                let layout = text.layoutManager, let container = text.textContainer,
+                window.makeFirstResponder(text)
+            else { throw fail("missing request body or line numbers") }
+            let sample = "{\n\"name\":\"\"\n}"
+            text.insertText(
+                sample, replacementRange: NSRange(location: 0, length: text.string.utf16.count))
+            try await Task.sleep(for: .milliseconds(100))
+            // A zoom can leave both the draft and font correct while shifting the
+            // whole document behind an overlaid ruler. Compare actual glyphs.
+            guard let base = text.font?.pointSize else { throw fail("missing editor font") }
+            func check(_ percent: Int) throws -> CGFloat {
+                let right = ruler.convert(ruler.bounds, to: scroll).maxX
+                let glyphs = layout.usedRect(for: container)
+                let left = text.convert(
+                    glyphs.offsetBy(dx: text.textContainerOrigin.x, dy: text.textContainerOrigin.y),
+                    to: scroll
+                ).minX
+                guard !glyphs.isEmpty, scroll.rulersVisible, left > right,
+                    let size = text.font?.pointSize,
+                    abs(size - base * CGFloat(percent) / 100) < 0.01,
+                    text.string == sample, store.selected?.body == sample
+                else {
+                    throw fail("payload at \(percent)%: gutter ends at \(right), text at \(left)")
+                }
+                return left - right
+            }
+            var percent = 100
+            let margin = try check(percent)
+            for goal in [200, 70, 100, 120] {
+                while goal != percent {
+                    let action = goal == 100 ? "reset" : goal > percent ? "in" : "out"
+                    try await click("payload.zoom." + action, in: window)
+                    percent = goal == 100 ? 100 : percent + (goal > percent ? 10 : -10)
+                    guard abs(try check(percent) - margin) < 1 else {
+                        throw fail("body text shifted at \(percent)%")
+                    }
+                }
+            }
+            print("RILL_GUTTER_OK margin=\(margin) wrap=\(container.widthTracksTextView)")
+        }
+
+        private static func verifyPayloadZoom(in window: NSWindow, store: WorkbenchStore)
+            async throws
+        {
+            func editor() -> NSTextView? {
+                find("rill.payload.text", in: window.contentView, as: NSTextView.self)
+            }
+            guard let original = store.selected, original.contentType == "application/json",
+                original.body.first == "{", let text = editor(), text.string == original.body,
+                let baseSize = text.font?.pointSize, window.makeFirstResponder(text)
+            else { throw fail("missing JSON payload editor") }
+
+            // Make a real, undoable edit. The selection spans multiple UTF-16 code units.
+            text.breakUndoCoalescing()
+            let rows = String(repeating: "  {\"customer\": 123, \"active\": true},\n", count: 512)
+            let addition = "\"rows\":[\n" + rows + "  {\"note\":\"Café ☕️\"},\n" + rows + "  {}],\n"
+            text.insertText(addition, replacementRange: NSRange(location: 1, length: 0))
+            text.breakUndoCoalescing()
+            try await Task.sleep(for: .milliseconds(100))
+            let range = (text.string as NSString).range(of: "Café ☕️")
+            guard range.location != NSNotFound, let draft = store.selected,
+                draft.body == text.string
+            else { throw fail("payload edit was not applied") }
+            text.setSelectedRange(range)
+            text.centerSelectionInVisibleArea(nil)
+            let responseZoom = preferences.integer(forKey: "responseZoomPercent")
+            let editorSize = preferences.double(forKey: "editorFontSize")
+            for (action, percent) in [("in", 110), ("out", 100), ("out", 90), ("reset", 100)] {
+                try await click("payload.zoom." + action, in: window)
+                guard editor() === text, text.selectedRange() == range,
+                    text.string.utf8.elementsEqual(draft.body.utf8), store.selected == draft
+                else { throw fail("payload zoom changed the draft or selection") }
+                guard let layout = text.layoutManager, let container = text.textContainer,
+                    layout.boundingRect(
+                        forGlyphRange: layout.glyphRange(
+                            forCharacterRange: range, actualCharacterRange: nil),
+                        in: container
+                    ).intersects(text.visibleRect)
+                else { throw fail("payload zoom lost reading position") }
+                let expected = baseSize * CGFloat(percent) / 100
+                guard let font = text.font, abs(font.pointSize - expected) < 0.01,
+                    preferences.integer(forKey: "payloadZoomPercent") == percent,
+                    preferences.integer(forKey: "responseZoomPercent") == responseZoom,
+                    preferences.double(forKey: "editorFontSize") == editorSize
+                else { throw fail("payload zoom at \(percent)%") }
+            }
+            guard window.makeFirstResponder(text), let undo = text.undoManager, undo.canUndo else {
+                throw fail("payload zoom lost undo history")
+            }
+            undo.undo()
+            try await Task.sleep(for: .milliseconds(100))
+            guard text.string == original.body, store.selected == original else {
+                throw fail("undo after payload zoom")
+            }
+            print("RILL_PAYLOAD_ZOOM_OK selection=1 undo=1")
+        }
+
         static func verifyControlClicks(in window: NSWindow, store: WorkbenchStore) async throws
             -> NSWindow
         {
@@ -402,6 +808,7 @@
                 }
             }
             print("RILL_TAB_PADDING_OK clicks=8")
+            try await verifyPayloadZoom(in: window, store: store)
             try await click("picker.Content type", in: window)
             let panel = try dropdown("Content type", in: window)
             try await key("\u{f701}", 125, in: panel)

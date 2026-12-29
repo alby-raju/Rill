@@ -13,6 +13,7 @@ struct VerifyResponseButton: View {
 }
 
 private struct ResponseVerificationSheet: View {
+    @PayloadTextSize private var payloadSize
     @EnvironmentObject private var store: WorkbenchStore
     @SwiftUI.Environment(\.dismiss) private var dismiss
     @Binding var request: RequestDraft
@@ -57,11 +58,15 @@ private struct ResponseVerificationSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: RillSpacing.section) {
-            RillToolHeading(
-                title: "Verify a response check",
-                subtitle:
-                    "Compare local examples for \(RunConsole.label(request.name)). No requests are sent.",
-                icon: "checkmark.seal")
+            HStack {
+                RillToolHeading(
+                    title: "Verify a response check",
+                    subtitle:
+                        "Compare local examples for \(RunConsole.label(request.name)). No requests are sent.",
+                    icon: "checkmark.seal")
+                Spacer()
+                PayloadZoom()
+            }
             RillScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     inputs.disabled(checking || review != nil)
@@ -189,8 +194,11 @@ private struct ResponseVerificationSheet: View {
     }
 
     private func textInput(_ value: Binding<String>, label: String, height: CGFloat) -> some View {
-        TextEditor(text: value).font(.system(.body, design: .monospaced)).autocorrectionDisabled()
-            .scrollContentBackground(.hidden).padding(6).rillToolPanel().frame(height: height)
+        TextEditor(text: value).font(.system(size: payloadSize, design: .monospaced))
+            .autocorrectionDisabled()
+            .scrollContentBackground(.hidden).padding(6).rillToolPanel().frame(
+                height: max(height, ceil(payloadSize * 1.3) + 16)
+            )
             .accessibilityLabel(label)
     }
 

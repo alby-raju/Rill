@@ -66,7 +66,7 @@ struct ChatHistoryView: View {
 
     private func index(_ filtered: [SavedChat], activeID: UUID?) -> some View {
         VStack(spacing: 0) {
-            WorkspaceFilterField(title: "Search questions and replies", text: $search)
+            RillSearchField("Search questions and replies", text: $search)
                 .padding(.horizontal, 14).padding(.top, 14)
             if library.loading && library.chats.isEmpty {
                 ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)

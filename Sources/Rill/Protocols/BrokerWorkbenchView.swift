@@ -13,6 +13,7 @@ struct BrokerWorkbenchView: View {
 }
 struct MQTTAMQPWorkbenchView: View {
     @EnvironmentObject private var store: WorkbenchStore
+    @PayloadTextSize private var payloadSize
     @SwiftUI.Environment(\.dismiss) private var dismiss
     @ViewState<MQTTConfiguration> private var configuration = MQTTConfiguration()
     @ViewState<MQTTClient> private var mqtt = MQTTClient()
@@ -140,7 +141,8 @@ struct MQTTAMQPWorkbenchView: View {
                                     String(decoding: record.data.prefix(65536), as: UTF8.self)
                                         + (record.data.count > 65536
                                             ? "\n(preview limited to 64 KiB)" : "")
-                                ).font(.system(.body, design: .monospaced)).textSelection(.enabled)
+                                ).font(.system(size: payloadSize, design: .monospaced))
+                                    .textSelection(.enabled)
                                 Divider()
                             }
                         }.frame(maxWidth: .infinity, alignment: .leading).padding(12)

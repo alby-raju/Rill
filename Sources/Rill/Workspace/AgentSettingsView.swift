@@ -5,18 +5,35 @@ import SwiftUI
 
 struct AgentSettingsView: View {
     @EnvironmentObject private var store: WorkbenchStore
+    @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
     @ObservedObject private var settings = AgentSettings.shared
     @ViewState private var shown = AgentSettings.shared.provider
     @ViewState private var invalidProgram = false
     @FocusState private var keyFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        // Reserve scrolling for unusually large text. Keep the selected tab and key
+        // bindings above both layouts so a longer warning cannot reset the form.
+        ViewThatFits(in: .vertical) {
+            controls.fixedSize(horizontal: false, vertical: true)
+                .rillControlProbe("agent.content")
+            RillScrollView { controls.padding(.trailing, 12) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .rillControlProbe("agent.viewport")
+        .onAppear {
+            shown = settings.provider
+            invalidProgram = false
+        }
+    }
+
+    private var controls: some View {
+        VStack(alignment: .leading, spacing: 10) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Ask Rill").font(.title2.weight(.semibold)).accessibilityAddTraits(
                         .isHeader)
-                    Text("Development preview · Review suggestions before using them.")
+                    Text("Chat preview · Review suggestions before using them.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
@@ -45,9 +62,14 @@ struct AgentSettingsView: View {
             } else if let api = ChatAPI.supported.first(where: { $0.identity == shown }) {
                 ChatAPISetup(api: api, settings: settings).id(api.identity.id)
             }
-            if settings.allowsEvaluation {
-                activation
-            }
+            footer
+        }
+    }
+
+    private var footer: some View {
+        // The selected Bob tab has three setup fields and the history option.
+        let compact = shown == .bob && settings.provider == shown
+        return VStack(alignment: .leading, spacing: 6) {
             if shown.external {
                 if settings.provider == shown {
                     Toggle(
@@ -55,63 +77,66 @@ struct AgentSettingsView: View {
                         isOn: $settings.includeExternalHistory
                     )
                     .toggleStyle(.checkbox).font(.callout)
+                    .rillControlProbe("agent.includeHistory")
                 }
                 privacy(
                     "network",
-                    "Each message requires Share once. The provider receives your text and limited request and result summaries. Its data policies apply. Keep secrets out of chat."
+                    "Share once or for this chat. The provider gets your text and limited request and result summaries. Its data policies apply. Keep secrets out of chat."
                 )
+                .rillControlProbe("agent.sharingNote")
             } else {
                 privacy(
                     "lock.shield",
                     "Apple Intelligence works on this Mac. Approved API requests still go to the server you review."
                 )
             }
-            if settings.provider == shown {
-                ChatDiagnosticPanel(chat: store.agentChat, provider: shown)
-            }
+            activation.padding(.vertical, compact ? 6 : 12)
         }
-        .onAppear {
-            shown = settings.provider
-            invalidProgram = false
-        }
+        .padding(.horizontal, RillSpacing.section)
     }
 
     private var activation: some View {
         let selected = settings.provider == shown
         let ready = settings.ready(shown)
         let active = selected && settings.evaluationEnabled
-        return HStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
+        return HStack(alignment: .center, spacing: 12) {
+            VStack(alignment: .leading, spacing: 4) {
                 Text(active ? "AI chat enabled" : "AI chat preview")
-                    .font(.callout.weight(.semibold))
+                    .font(.headline)
                 Text(
                     active
-                        ? "Enabled until you quit or change provider settings."
+                        ? "Until you quit or change provider settings."
                         : settings.language != "en"
                             ? "Chat requires English as the app language."
                             : ready
-                                ? "English · Applies to all windows until you quit."
+                                ? "English · All windows until you quit."
                                 : "Finish setup to enable this provider."
                 )
                 .font(.callout).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 5)
-            Button(active ? "Turn off" : "Enable " + shown.displayName) {
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .rillControlProbe("agent.status")
+            if selected {
+                ChatDiagnosticPanel(chat: store.agentChat, provider: shown)
+            }
+            Group {
                 if active {
-                    settings.disableEvaluation()
+                    Button("Turn off", action: settings.disableEvaluation)
+                        .buttonStyle(RillButtonStyle(emphasis: .quiet))
                 } else {
-                    guard ready else { return }
-                    settings.provider = shown
-                    settings.enableEvaluation()
+                    Button("Enable " + shown.displayName, systemImage: "sparkles") {
+                        guard ready else { return }
+                        settings.provider = shown
+                        settings.enableEvaluation()
+                    }
+                    .buttonStyle(AskRillActionStyle.activation)
+                    .disabled(!ready)
                 }
             }
-            .buttonStyle(RillButtonStyle(emphasis: active ? .quiet : .primary, size: .compact))
-            .disabled(!ready && !active)
             .fixedSize()
             .rillControlProbe("agent.enable")
         }
-        .padding(.horizontal, 4)
     }
 
     private func choice(_ agent: AgentPlanner.Provider, title: String, icon: String) -> some View {
@@ -120,7 +145,8 @@ struct AgentSettingsView: View {
             shown = agent
         } label: {
             HStack(spacing: 6) {
-                Image(systemName: icon).foregroundStyle(RillPalette.accent)
+                Image(systemName: icon).foregroundStyle(
+                    shown == agent ? RillPalette.accent : RillPalette.info)
                 Text(title).font(.callout.weight(.medium)).lineLimit(1).minimumScaleFactor(0.85)
                 if active {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(RillPalette.accent)
@@ -134,11 +160,14 @@ struct AgentSettingsView: View {
             .overlay {
                 let shape = RoundedRectangle(cornerRadius: 9)
                 if shown == agent {
-                    shape.strokeBorder(RillPalette.accent.opacity(0.6))
+                    shape.strokeBorder(
+                        contrast == .increased ? Color.primary : RillPalette.accent.opacity(0.7),
+                        lineWidth: contrast == .increased ? 2 : 1)
                 } else {
                     RillOutline(shape: shape)
                 }
-            }.contentShape(Rectangle())
+            }
+            .contentShape(Rectangle())
         }
         .buttonStyle(RillInlineButtonStyle())
         .accessibilityLabel(agent.displayName)
@@ -151,11 +180,11 @@ struct AgentSettingsView: View {
             Image(systemName: icon).foregroundStyle(RillPalette.info).accessibilityHidden(true)
             Text(text).font(.callout).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-        }.padding(.horizontal, 4)
+        }
     }
 
     private var bob: some View {
-        VStack(alignment: .leading, spacing: 9) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 18) {
                 Label {
                     Text(settings.provider == .bob ? "IBM Bob" : "Set up IBM Bob")
@@ -216,7 +245,7 @@ struct AgentSettingsView: View {
             }
         }
         .rillControls(size: .compact)
-        .padding(14).rillToolPanel()
+        .padding(.horizontal, 14).padding(.vertical, 12).rillToolPanel()
     }
 
     private var program: some View {

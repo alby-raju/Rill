@@ -4,7 +4,8 @@ import RillCore
 public enum ProposalFailure: String, LocalizedError, Equatable {
     case response, limit, prompt, disabled, timeout, busy, disclosure, unavailable
     case authentication, rateLimited, transport, modelUnavailable
-    case providerSetup, unsafeConfiguration, localContext, unchangedMethod, refused
+    case permissionDenied, projectSetup, dailyQuota, invalidRequest, serviceUnavailable, serverError
+    case providerSetup, unsafeConfiguration, localContext, unchangedMethod, refused, mockPort
     public var errorDescription: String? {
         switch self {
         case .refused:
@@ -17,13 +18,27 @@ public enum ProposalFailure: String, LocalizedError, Equatable {
             "Check the selected workspace, current item and proposed change."
         case .unchangedMethod:
             "The selected request already uses that method. Nothing was changed or sent."
+        case .mockPort:
+            "I couldn’t verify the mock port. Give one whole port number from 1 to 65535, or 0 for a free port."
         case .authentication:
-            "The provider denied access. Check your key and model permissions in AI agents."
+            "The provider denied access. Check your API key and account permissions."
+        case .permissionDenied:
+            "Access denied (HTTP 403). Check the key’s permissions and project restrictions."
+        case .projectSetup:
+            "Check the project’s eligibility and billing settings with the provider."
+        case .dailyQuota:
+            "The project reached its daily quota (HTTP 429). Wait for it to reset."
+        case .invalidRequest:
+            "The provider rejected the request format (HTTP 400). Check the app version."
+        case .serviceUnavailable:
+            "The provider is temporarily unavailable (HTTP 503). Wait a moment and try again."
+        case .serverError:
+            "The provider returned a server error. Try again later."
         case .rateLimited:
             "The provider reached a quota or rate limit. Check your plan before trying again."
         case .transport: "The connection failed. Check network access to the selected provider."
         case .modelUnavailable:
-            "The provider could not use that model. Check the model ID in AI agents."
+            "This model is unavailable. Check access with your provider or choose another provider in AI agents."
         case .response: "The proposal was incomplete or couldn’t be verified. No action was taken."
         case .limit:
             "This exceeds a tool or lookup limit. Try a smaller task. Load tests allow 1–500 samples and up to 10 at once."
@@ -51,10 +66,13 @@ public struct ModelProfile: Sendable, Equatable {
     public let locality: Locality
     public let supportsCancellation: Bool
     public let features: Set<Feature>
+    /// A single deadline covers the entire turn, including any lookup continuations.
+    package let turnTimeoutSeconds: Int
 
     public init(
         id: String, schema: Int, locales: Set<String>, inputBytes: Int,
-        locality: Locality, supportsCancellation: Bool, features: Set<Feature>
+        locality: Locality, supportsCancellation: Bool, features: Set<Feature>,
+        turnTimeoutSeconds: Int = 8
     ) {
         self.id = id
         self.schema = schema
@@ -63,6 +81,7 @@ public struct ModelProfile: Sendable, Equatable {
         self.locality = locality
         self.supportsCancellation = supportsCancellation
         self.features = features
+        self.turnTimeoutSeconds = min(30, max(1, turnTimeoutSeconds))
     }
 }
 
@@ -135,6 +154,7 @@ public struct ModelInput: Sendable {
     package let hasAttachment: Bool
     package let hasAddress: Bool
     package let mentions: [Mention]
+    package let mockMention: String?
     private let diagnostics: TurnDiagnostics?
 
     /// Some adapters separate intent and arguments into two constrained generations.
@@ -151,7 +171,8 @@ public struct ModelInput: Sendable {
         canResume: Bool = false, hasEvidence: Bool = false, hasPrevious: Bool = false,
         previousItem: AgentWorkspaceContext.Kind? = nil, hasAttachment: Bool = false,
         hasAddress: Bool = false, mentions: [Mention] = [], canReviseRun: Bool = false,
-        pendingConfirmation: String? = nil, latestReceiptHandle: String? = nil
+        pendingConfirmation: String? = nil, latestReceiptHandle: String? = nil,
+        mockMention: String? = nil
     ) {
         self.data = data
         self.catalog = catalog
@@ -168,6 +189,7 @@ public struct ModelInput: Sendable {
         self.hasAttachment = hasAttachment
         self.hasAddress = hasAddress
         self.mentions = mentions
+        self.mockMention = mockMention
         self.canReviseRun = canReviseRun
         self.orientation = orientation
         self.runContext = runContext
@@ -235,13 +257,15 @@ public actor TaskAgent {
 
     public func respond(
         to turn: AgentConversation, using selection: ProviderSelection,
-        grant: DisclosureGrant? = nil, deadline: Duration = .seconds(8),
-        topics: [String] = [], diagnostics: TurnDiagnostics? = nil, read: ToolReader? = nil
+        grant: DisclosureGrant? = nil, deadline: Duration? = nil,
+        topics: [String] = [], diagnostics: TurnDiagnostics? = nil,
+        offer: AgentToolCall? = nil, read: ToolReader? = nil
     ) async throws -> AgentReply {
         try Task.checkCancellation()
         guard !running else { throw ProposalFailure.busy }
         running = true
-        let end = ContinuousClock.now.advanced(by: min(.seconds(8), deadline))
+        let budget = Duration.seconds(selection.profile.turnTimeoutSeconds)
+        let end = ContinuousClock.now.advanced(by: min(budget, deadline ?? budget))
         // Race against a monotonic deadline even if an SDK ignores cancellation.
         // Keep the slot occupied until the original worker actually exits.
         let (stream, continuation) = AsyncStream<Result<AgentReply, ProposalFailure>>.makeStream(
@@ -250,7 +274,7 @@ public actor TaskAgent {
             defer { running = false }
             do {
                 let reply = try await Self.interpret(
-                    turn, selection, grant, topics, end, diagnostics, read)
+                    turn, selection, grant, topics, end, diagnostics, offer, read)
                 continuation.yield(.success(reply))
             } catch let failure as ProposalFailure {
                 continuation.yield(.failure(failure))
@@ -278,7 +302,7 @@ public actor TaskAgent {
     private static func interpret(
         _ turn: AgentConversation, _ selection: ProviderSelection,
         _ grant: DisclosureGrant?, _ topics: [String], _ end: ContinuousClock.Instant,
-        _ diagnostics: TurnDiagnostics?, _ read: ToolReader?
+        _ diagnostics: TurnDiagnostics?, _ offer: AgentToolCall?, _ read: ToolReader?
     ) async throws -> AgentReply {
         diagnostics?.enter(.context)
         let profile = selection.profile
@@ -300,15 +324,26 @@ public actor TaskAgent {
         // Earlier replies can include receipt summaries. Restrict those at the same
         // boundary as current evidence. A read-only Help turn has no workspace context.
         let evidence = enabled.contains(.evidence)
+        // Accepting a frozen action cannot account for a supplied setting or
+        // quantity. Let the model propose a fresh action with those arguments.
+        let availableOffer =
+            evidence && !turn.includesAddress && !turn.task.canWithdraw
+                && offer?.canOffer(in: tools) == true
+                && AgentWorkspaceAction.methodLiterals(in: turn.literals).isEmpty
+                && !turn.literals.utf8.contains(where: { (48...57).contains($0) }) ? offer : nil
         // Validate scope locally for every adapter. Only on-device inference
         // with workspace access may see bounded title hints.
         let localMentions = turn.mentions
         let mentions = evidence && !external ? localMentions : []
         let mentionBytes = ModelInput.Mention.inputBytes(mentions)
+        let mockMention =
+            evidence && !external && tools.contains(where: { $0.id == "setMockPort" })
+            ? turn.mockMention : nil
         let data = try turn.input(
             limit: max(512, min(3200, budget - catalog.utf8.count - 512)),
             includeHistory: evidence && (!external || grant?.includeHistory == true),
-            includeEvidence: evidence || turn.guide != nil, includeEdits: enabled.contains(.edit))
+            includeEvidence: evidence || turn.guide != nil, includeEdits: enabled.contains(.edit),
+            offeredTool: availableOffer?.tool)
         var details = ""
         var observations = [ToolObservation]()
         var reads = [AgentToolCall]()
@@ -363,7 +398,10 @@ public actor TaskAgent {
                 mentions: mentionBytes <= budget - used ? mentions : [],
                 canReviseRun: evidence && turn.task.canReviseRun && features.contains(.traffic),
                 pendingConfirmation: continuing ? nil : pendingConfirmation,
-                latestReceiptHandle: evidence ? turn.task.latestReceiptHandle : nil)
+                latestReceiptHandle: evidence ? turn.task.latestReceiptHandle : nil,
+                mockMention: !continuing
+                    && (mockMention?.utf8.count ?? 0) <= budget - used - mentionBytes
+                    ? mockMention : nil)
             diagnostics?.sending(request)
             let raw: String
             switch try await selection.provider.infer(request) {
@@ -373,12 +411,13 @@ public actor TaskAgent {
             }
             try Task.checkCancellation()
             diagnostics?.enter(.validation)
-            let reply = try turn.interpret(raw)
+            let reply = try turn.interpret(raw, accepting: continuing ? nil : availableOffer)
             if case .observed = reply {
                 guard !observations.isEmpty else { throw ProposalFailure.response }
                 return .observed
             }
             if case .withdraw = reply, !canWithdraw { throw ProposalFailure.response }
+            if case .reviewPending = reply, !canWithdraw { throw ProposalFailure.response }
             if case .details(let section, let page) = reply {
                 guard !continuing else { return .observed }
                 guard round < 2, pages.insert("\(section)/\(page)").inserted else {
@@ -479,7 +518,7 @@ public actor TaskAgent {
         case .help(let topic):
             guard topics.contains(topic) else { throw ProposalFailure.response }
             required = .help
-        case .application(let call):
+        case .application(let call), .offer(let call):
             guard let tool = tools.first(where: { $0.id == call.tool }) else {
                 throw ProposalFailure.disabled
             }
@@ -493,7 +532,8 @@ public actor TaskAgent {
         case .resume, .review: required = .traffic
         case .edit: required = .edit
         case .evidence: required = .evidence
-        case .answer, .outsideScope, .withdraw: required = .conversation
+        case .answer, .outsideScope, .withdraw, .reviewPending, .unverifiedAnswer:
+            required = .conversation
         }
         guard enabled.contains(required) else { throw ProposalFailure.disabled }
     }

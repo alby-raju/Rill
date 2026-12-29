@@ -73,10 +73,10 @@ struct AgentRequestChoiceView: View {
             Label(choice.question, systemImage: "questionmark.bubble")
                 .font(.headline).fixedSize(horizontal: false, vertical: true)
             if choice.matches.count > pageSize {
-                TextField("Filter by request or collection name", text: $filter)
-                    .textFieldStyle(RillTextFieldStyle(size: .compact))
-                    .accessibilityLabel("Filter by request or collection name")
-                    .onChange(of: filter) { _, _ in page = 0 }
+                RillSearchField(
+                    "Filter by request or collection name", text: $filter, size: .compact
+                )
+                .onChange(of: filter) { _, _ in page = 0 }
             }
             if results.isEmpty {
                 Text("No matches. Try a shorter name.").foregroundStyle(.secondary)

@@ -3,6 +3,7 @@ import SwiftUI
 
 struct LiveStreamsView: View {
     @EnvironmentObject private var store: WorkbenchStore
+    @PayloadTextSize private var payloadSize
     @SwiftUI.Environment(\.dismiss) private var dismiss
     @ViewState<String> private var mode = "WebSocket"
     @ViewState<String> private var endpoint = ""
@@ -61,8 +62,9 @@ struct LiveStreamsView: View {
                     Text(
                         "Uses the selected request's GraphQL query/variables with graphql-transport-ws. connection_init JSON is optional and may contain credentials; use named-secret templates where practical. Its expanded payload is omitted from the timeline."
                     ).font(.caption).foregroundStyle(.secondary)
-                    TextField("connection_init payload (JSON object)", text: $initPayload).disabled(
-                        running || busy)
+                    TextField("connection_init payload (JSON object)", text: $initPayload)
+                        .font(.system(size: payloadSize, design: .monospaced))
+                        .disabled(running || busy)
                 }
             }
             if mode == "WebSocket" {
@@ -76,8 +78,8 @@ struct LiveStreamsView: View {
                             title: "Send as", selection: $encoding,
                             options: [("Text", "Text"), ("Binary", "Base64 binary")]
                         ).frame(width: 240)
-                        TextField("Message", text: $outgoing).font(
-                            .system(.body, design: .monospaced))
+                        TextField("Message", text: $outgoing)
+                            .font(.system(size: payloadSize, design: .monospaced))
                         Button("Send") { send() }
                             .buttonStyle(RillButtonStyle(emphasis: .primary))
                             .disabled(!running || sending || busy)
@@ -88,6 +90,7 @@ struct LiveStreamsView: View {
             if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
             HStack(spacing: RillSpacing.controls) {
                 Label("Session timeline", systemImage: "clock").font(.headline)
+                PayloadZoom()
                 Spacer()
                 Text("\(records.count) records · \(retainedBytes) retained bytes").font(.caption)
                     .foregroundStyle(.secondary)
@@ -117,7 +120,8 @@ struct LiveStreamsView: View {
                                 Text(fact.summary).font(.callout.weight(.medium)).textSelection(
                                     .enabled)
                             }
-                            Text(preview(record)).font(.system(.body, design: .monospaced))
+                            Text(preview(record))
+                                .font(.system(size: payloadSize, design: .monospaced))
                                 .textSelection(.enabled)
                         }.frame(maxWidth: .infinity, alignment: .leading)
                         Divider()

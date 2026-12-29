@@ -12,20 +12,26 @@
             let host: String
             let model: String
             let key: String
+            let failFirst: Bool
+            var attempts = 0
             var prompts: [String] = []
         }
         private static let fixture = Mutex<Fixture?>(nil)
-        static func prepare(_ api: ChatAPI, key: String) {
-            fixture.withLock { $0 = Fixture(host: api.service, model: api.defaultModel, key: key) }
+        static func prepare(_ api: ChatAPI, key: String, failFirst: Bool = false) {
+            fixture.withLock {
+                $0 = Fixture(host: api.service, model: api.modelID, key: key, failFirst: failFirst)
+            }
         }
+        static var attempts: Int { fixture.withLock { $0?.attempts ?? 0 } }
+        static let privateError = "SYNTHETIC_PRIVATE_PROVIDER_ERROR"
         static var prompts: [String] { fixture.withLock { $0?.prompts ?? [] } }
         static func clear() { fixture.withLock { $0 = nil } }
         static let first = "HTTP headers carry metadata."
         static let second = "The request body carries the payload."
 
         static let replies = [
-            #"{"action":"answer","message":"\#(first)"}"#,
-            #"{"action":"answer","message":"\#(second)"}"#,
+            #"{"action":"answer","purpose":"advice","message":"\#(first)"}"#,
+            #"{"action":"answer","purpose":"advice","message":"\#(second)"}"#,
             #"{"action":"application","tool":"listCollections","target":"","value":""}"#,
             #"{"action":"application","tool":"inspectCollection","target":"$previous","value":""}"#,
             #"{"action":"application","tool":"reviewDeleteCollection","target":"$previous","value":""}"#,
@@ -58,13 +64,15 @@
 
         override func startLoading() {
             do {
+                // Count even attempts that fail validation, including a different host.
+                Self.fixture.withLock { $0?.attempts += 1 }
                 guard let url = request.url, url.scheme == "https", request.httpMethod == "POST",
                     let input = try JSONSerialization.jsonObject(with: body()) as? [String: Any],
                     let prompt = input["input"] as? String, input["store"] as? Bool == false,
                     let model = input["model"] as? String
                 else { throw URLError(.badURL) }
                 let openAI = url.host == "api.openai.com"
-                let index = try Self.fixture.withLock { fixture in
+                let (index, failFirst) = try Self.fixture.withLock { fixture in
                     guard let expected = fixture, expected.host == url.host,
                         expected.model == model,
                         url.path == (openAI ? "/v1/responses" : "/v1beta/interactions"),
@@ -74,13 +82,19 @@
                         !prompt.contains(expected.key), expected.prompts.count <= Self.replies.count
                     else { throw URLError(.badURL) }
                     fixture?.prompts.append(prompt)
-                    return expected.prompts.count
+                    return (expected.prompts.count, expected.failFirst)
                 }
                 // Leave the last request in flight until the host revokes the session.
                 guard index < Self.replies.count else { return }
                 let text = Self.replies[index]
                 var response: [String: Any] = ["model": model, "status": "completed"]
-                if openAI {
+                let unavailable = failFirst && index == 0
+                if unavailable {
+                    let key = request.value(forHTTPHeaderField: "x-goog-api-key") ?? ""
+                    response = [
+                        "error": ["code": "unavailable", "message": Self.privateError + key]
+                    ]
+                } else if openAI {
                     response["object"] = "response"
                     response["output"] = [
                         [
@@ -97,7 +111,7 @@
                 let data = try JSONSerialization.data(withJSONObject: response)
                 guard
                     let http = HTTPURLResponse(
-                        url: url, statusCode: 200, httpVersion: "HTTP/1.1",
+                        url: url, statusCode: unavailable ? 503 : 200, httpVersion: "HTTP/1.1",
                         headerFields: ["Content-Type": "application/json"])
                 else { throw URLError(.badServerResponse) }
                 client?.urlProtocol(self, didReceive: http, cacheStoragePolicy: .notAllowed)
@@ -128,7 +142,7 @@
                 settings.disableEvaluation()
                 settings.program = nil
                 settings.key = ""
-                for api in ChatAPI.supported { settings.update(.init(), for: api) }
+                for api in ChatAPI.supported { settings.setKey("", for: api) }
                 ProviderPreviewProtocol.clear()
                 try? files.removeItem(at: root)
             }
@@ -151,12 +165,47 @@
             member.name = "PRIVATE_MEMBER"
             store.workspace.requests.append(member)
             let original = store.workspace
+            func verifySettingsFit(_ identity: AgentPlanner.Provider, diagnostics: Bool = false)
+                throws
+            {
+                window.contentView?.layoutSubtreeIfNeeded()
+                guard let viewport = find("agent.viewport", in: window.contentView),
+                    let content = find("agent.content", in: window.contentView),
+                    let status = find("agent.status", in: window.contentView),
+                    let action = find("agent.enable", in: window.contentView),
+                    viewport.bounds.insetBy(dx: -1, dy: -1).contains(
+                        content.convert(content.bounds, to: viewport)),
+                    !diagnostics || find("agent.diagnostics", in: window.contentView) != nil
+                else { throw fail("AI setup overflow or missing controls for " + identity.id) }
+                let copy = status.convert(status.bounds, to: viewport)
+                let button = action.convert(action.bounds, to: viewport)
+                guard abs(copy.midY - button.midY) <= 1, copy.maxX + 10 <= button.minX,
+                    abs(copy.minX - (viewport.bounds.maxX - button.maxX)) <= 1
+                else { throw fail("AI activation row alignment for " + identity.id) }
+                if diagnostics && identity.external {
+                    guard let history = find("agent.includeHistory", in: window.contentView),
+                        let note = find("agent.sharingNote", in: window.contentView),
+                        let chart = find("agent.diagnostics", in: window.contentView)
+                    else { throw fail("Missing sharing options for " + identity.id) }
+                    let text = note.convert(note.bounds, to: nil)
+                    guard history.convert(history.bounds, to: nil).minY >= text.maxY + 4,
+                        text.minY >= status.convert(status.bounds, to: nil).maxY + 8,
+                        text.minY >= chart.convert(chart.bounds, to: nil).maxY + 8,
+                        text.minY >= action.convert(action.bounds, to: nil).maxY + 8
+                    else { throw fail("Sharing options must precede diagnostics and activation") }
+                }
+                print(
+                    "RILL_SETTINGS_FIT " + identity.id
+                        + " \(content.bounds.height) / \(viewport.bounds.height)")
+            }
             func activate(_ identity: AgentPlanner.Provider, tab: String) async throws {
                 chat.reset()
                 store.closeAgentChat()
                 store.settingsSection = .agents
                 try await Task.sleep(for: .milliseconds(300))
+                if settings.provider == .device { try verifySettingsFit(.device) }
                 try await click(tab, in: window)
+                try verifySettingsFit(identity)
                 try await click("agent.enable", in: window)
                 guard settings.provider == identity, settings.evaluationEnabled,
                     settings.isConfigured
@@ -172,6 +221,7 @@
             func exercise(_ identity: AgentPlanner.Provider, prompts: () throws -> [String])
                 async throws
             {
+                try verifyChatFooter(in: window, expanded: true)
                 chat.prompt = "Explain the headers in https://private.invalid/PRIVATE_PATH"
                 try await Task.sleep(for: .milliseconds(180))
                 try await click("chat.send", in: window)
@@ -181,10 +231,21 @@
                     )
                 }
                 try await click("chat.keepLocal", in: window)
-                chat.confirmDisclosure(cancelled, in: store)
+                chat.confirmDisclosure(cancelled, in: store, duration: .chat)
                 guard chat.disclosure == nil, !chat.prompt.isEmpty, !chat.busy,
-                    try prompts().isEmpty
+                    !chat.sharingForChat, try prompts().isEmpty
                 else { throw fail("Cancelled sharing sent a turn") }
+
+                // Revoke before the task can finish assembling the first message.
+                let draft = chat.prompt
+                chat.submit(store)
+                guard let early = chat.disclosure else { throw fail("Missing initial consent") }
+                chat.confirmDisclosure(early, in: store, duration: .chat)
+                chat.stopSharing()
+                try await settleChat(chat)
+                guard !chat.sharingForChat, chat.prompt == draft, try prompts().isEmpty else {
+                    throw fail("Revocation lost the draft or shared a pending message")
+                }
                 for (index, answer) in [
                     ProviderPreviewProtocol.first, ProviderPreviewProtocol.second,
                 ].enumerated() {
@@ -193,8 +254,10 @@
                     try await click("chat.send", in: window)
                     guard let approval = chat.disclosure, !chat.busy, try prompts().count == index
                     else { throw fail("A new turn needs fresh consent") }
-                    try await click("chat.shareOnce", in: window)
-                    chat.confirmDisclosure(approval, in: store)
+                    try await click(index == 0 ? "chat.shareOnce" : "chat.shareForChat", in: window)
+                    guard chat.disclosure == nil, chat.sharingForChat == (index == 1)
+                    else { throw fail("Sharing duration for " + identity.id) }
+                    chat.confirmDisclosure(approval, in: store, duration: .chat)
                     try await settleChat(chat)
                     guard let metric = chat.diagnostic, metric.phase == .completed,
                         metric.calls == 1,
@@ -210,13 +273,17 @@
                     else { throw fail("Unexpected disclosure for " + identity.id) }
                 }
                 let previousCount = await server.requestCount()
-                func share(_ text: String) async throws {
+                func share(_ text: String, renew: Bool = false) async throws {
                     chat.prompt = text
                     chat.submit(store)
-                    guard let consent = chat.disclosure, !chat.busy else {
-                        throw fail("Missing run consent")
+                    if renew {
+                        guard let consent = chat.disclosure, !chat.busy, !chat.sharingForChat
+                        else { throw fail("No prompt after Stop sharing") }
+                        chat.confirmDisclosure(consent, in: store, duration: .chat)
                     }
-                    chat.confirmDisclosure(consent, in: store)
+                    guard chat.disclosure == nil, chat.sharingForChat, chat.busy else {
+                        throw fail("Chat permission did not cover a follow-up")
+                    }
                     try await settleChat(chat)
                 }
                 try await share("What groups are here and what is inside?")
@@ -237,8 +304,19 @@
                     }),
                     await server.requestCount() == previousCount
                 else { throw fail("Lost subject or sent an unapproved change") }
+                let review = chat.reviewID
+                try await Task.sleep(for: .milliseconds(180))
+                try verifyChatFooter(in: window, expanded: true, sharing: true)
+                store.agentChatExpanded = false
+                try await Task.sleep(for: .milliseconds(450))
+                try verifyChatFooter(in: window, expanded: false, sharing: true)
+                try await clickReviewButton("chat.stopSharing", in: window)
+                guard !chat.sharingForChat, chat.reviewID == review, store.deletion == nil
+                else { throw fail("Stopping sharing changed the review") }
+                try verifyChatFooter(in: window, expanded: false)
+                store.agentChatExpanded = true
                 chat.withdraw()
-                try await share("Run the current request")
+                try await share("Run the current request", renew: true)
                 guard chat.plan?.origin == origin, chat.plan?.total == 1,
                     await server.requestCount() == previousCount
                 else { throw fail("Run review") }
@@ -260,13 +338,7 @@
                     chat.focusedTarget(in: store) == nil, chat.plan?.origin == origin,
                     await server.requestCount() == previousCount
                 else { throw fail("Failed continuation lost facts or restored an old subject") }
-                try await Task.sleep(for: .milliseconds(550))
-                guard let mark = find("chat.approve", in: window.contentView) else {
-                    throw fail("Missing Approve & Run")
-                }
-                mark.scrollToVisible(mark.bounds)
-                try await Task.sleep(for: .milliseconds(300))
-                try await click("chat.approve", in: window)
+                try await clickReviewButton("chat.approve", in: window)
                 try await settleChat(chat)
                 guard chat.plan == nil, chat.messages.last?.receipt?.passed == 1,
                     chat.focusedTarget(in: store)?.item == .request(sample.id),
@@ -284,37 +356,86 @@
                     !transmitted.contains(where: { $0.contains(origin) || $0.contains("127.0.0.1") }
                     )
                 else { throw fail("Provider receipt or destination disclosure") }
+                try await clickReviewButton("chat.settings", in: window)
+                try verifySettingsFit(identity, diagnostics: true)
+                store.closeSettings()
+                chat.reset()
+                guard !chat.sharingForChat else { throw fail("Permission survived a new chat") }
                 print(
                     "RILL_PROVIDER_OK " + identity.id
-                        + " activate cancel consent tool-feedback subject deletion-review diagnostics approve receipt"
+                        + " activate cancel consent chat-sharing revoke tool-feedback subject deletion-review diagnostics approve receipt"
                 )
+            }
+
+            func verifyGeminiRecovery(_ api: ChatAPI, key: String) async throws {
+                ProviderPreviewProtocol.prepare(api, key: key, failFirst: true)
+                let count = await server.requestCount()
+                let draft = "  What does the body contain?  "
+                store.agentChatExpanded = false
+                chat.prompt = draft
+                chat.submit(store)
+                guard chat.disclosure != nil, ProviderPreviewProtocol.attempts == 0 else {
+                    throw fail("Gemini sent before consent")
+                }
+                try await clickReviewButton("chat.shareOnce", in: window)
+                try await settleChat(chat)
+                guard chat.diagnostic?.failure == .serviceUnavailable,
+                    chat.diagnostic?.calls == 1, ProviderPreviewProtocol.attempts == 1,
+                    settings.provider == api.identity, chat.prompt == draft, !chat.sharingForChat,
+                    let failure = chat.messages.last, failure.error,
+                    failure.text.contains("Gemini"), failure.text.contains("503"),
+                    !chat.messages.contains(where: {
+                        $0.text.contains(ProviderPreviewProtocol.privateError)
+                            || $0.text.contains(key)
+                    })
+                else { throw fail("Gemini service error, privacy or draft retention") }
+                chat.submit(store)
+                guard chat.disclosure != nil, ProviderPreviewProtocol.attempts == 1 else {
+                    throw fail("Gemini retried without fresh consent")
+                }
+                try await clickReviewButton("chat.shareForChat", in: window)
+                try await settleChat(chat)
+                guard settings.provider == api.identity, chat.sharingForChat, chat.prompt.isEmpty,
+                    chat.diagnostic?.phase == .completed, ProviderPreviewProtocol.attempts == 2,
+                    chat.messages.last?.text.contains(ProviderPreviewProtocol.second) == true,
+                    !chat.locked, store.workspace == original, await server.requestCount() == count
+                else { throw fail("Gemini did not recover on an authorized retry") }
+                chat.reset()
+                store.agentChatExpanded = true
+                // The next check measures the expanded layout after the transition.
+                try await Task.sleep(for: .milliseconds(550))
+                print("RILL_GEMINI_RECOVERY_OK compact 503 redaction draft consent retry")
             }
 
             for api in ChatAPI.supported {
                 let key = UUID().uuidString
-                ProviderPreviewProtocol.prepare(api, key: key)
-                settings.update(.init(key: key, model: api.defaultModel), for: api)
+                settings.setKey(key, for: api)
                 try await activate(api.identity, tab: api.identity.id + ".tab")
+                if api.identity.id == GeminiModel.providerID {
+                    try await verifyGeminiRecovery(api, key: key)
+                }
+                ProviderPreviewProtocol.prepare(api, key: key)
                 try await exercise(api.identity) { ProviderPreviewProtocol.prompts }
 
                 let draft = "  Explain the same request again  "
                 chat.prompt = draft
                 chat.submit(store)
                 guard let consent = chat.disclosure else { throw fail("Interrupted consent") }
-                chat.confirmDisclosure(consent, in: store)
+                chat.confirmDisclosure(consent, in: store, duration: .chat)
                 for _ in 0..<100
                 where ProviderPreviewProtocol.prompts.count < ProviderPreviewProtocol.replies.count
                     + 1
                 {
                     try await Task.sleep(for: .milliseconds(20))
                 }
-                guard chat.busy, chat.prompt.isEmpty,
+                guard chat.busy, chat.prompt.isEmpty, chat.sharingForChat,
                     ProviderPreviewProtocol.prompts.count == ProviderPreviewProtocol.replies.count
                         + 1
                 else { throw fail("Delayed provider call") }
                 settings.disableEvaluation()
                 try await Task.sleep(for: .milliseconds(100))
                 guard !chat.busy, chat.prompt == draft, chat.disclosure == nil,
+                    !chat.sharingForChat,
                     !settings.isConfigured, chat.plan == nil, !store.running
                 else { throw fail("Interrupted draft or grant survived incorrectly") }
                 print("RILL_PROVIDER_INTERRUPTION_OK " + api.identity.id)

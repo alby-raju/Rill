@@ -66,6 +66,19 @@ public struct AgentWorkspaceAction: Equatable, Sendable {
         HTTPMethod.allCases.map(\.rawValue).filter { titleSpan($0, in: message) != nil }
     }
 
+    /// For a draft with no proposed method, prefer HTTP's uppercase spelling over
+    /// ordinary words in the same message. Preserve lowercase shorthand, but a
+    /// sentence-initial “Put” alone is insufficient to infer a PUT request.
+    /// Callers reserve the new title and its parent before checking the remainder.
+    package static func draftMethodLiterals(in message: String) -> [String] {
+        let verbs = HTTPMethod.allCases.map(\.rawValue)
+        let explicit = verbs.filter { titleSpan($0, in: message, caseSensitive: true) != nil }
+        if !explicit.isEmpty { return explicit }
+        return verbs.filter {
+            titleSpan($0.lowercased(), in: message, caseSensitive: true) != nil
+        }
+    }
+
     /// Match both titles against the same user turn. Reserve the longer span first so
     /// “Login” cannot be counted twice when it also occurs in “Login Services”.
     package static func maskingTitles(
@@ -86,7 +99,7 @@ public struct AgentWorkspaceAction: Equatable, Sendable {
 
     static func titleSpan(
         _ title: String, in text: String, excluding reserved: Range<String.Index>? = nil,
-        enclosing inner: Range<String.Index>? = nil
+        enclosing inner: Range<String.Index>? = nil, caseSensitive: Bool = false
     ) -> Range<String.Index>? {
         guard !title.isEmpty, !title.contains("\0") else { return nil }
         let quotes: [Character: Character] = ["\"": "\"", "'": "'", "“": "”", "‘": "’", "«": "»"]
@@ -96,7 +109,7 @@ public struct AgentWorkspaceAction: Equatable, Sendable {
         var start = text.startIndex
         while start < text.endIndex,
             let match = text.range(
-                of: title, options: [.caseInsensitive],
+                of: title, options: caseSensitive ? .literal : .caseInsensitive,
                 range: start..<text.endIndex)
         {
             var span = match

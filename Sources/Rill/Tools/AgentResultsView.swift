@@ -43,6 +43,14 @@ struct AgentReviewView: View {
             : "Only approve if this server should receive the request data. Requests can change data."
     }
 
+    private func endpointLabel(_ endpoint: String) -> Text {
+        let token = String(endpoint.prefix { $0 != " " })
+        guard let method = HTTPMethod(rawValue: token) else { return Text(verbatim: endpoint) }
+        let verb = Text(verbatim: token).foregroundStyle(methodColor(method))
+        let destination = Text(verbatim: String(endpoint.dropFirst(token.count)))
+        return Text("\(verb)\(destination)")
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: collection == nil ? 13 : 10) {
             VStack(alignment: .leading, spacing: 5) {
@@ -60,7 +68,7 @@ struct AgentReviewView: View {
             } else if let configuration {
                 VStack(alignment: .leading, spacing: 7) {
                     Text(verbatim: configuration.name).fontWeight(.semibold)
-                    Text(verbatim: configuration.summary.endpoint)
+                    endpointLabel(configuration.summary.endpoint)
                         .font(.callout.monospaced()).textSelection(.enabled)
                     Label(configuration.environment, systemImage: "square.3.layers.3d")
                         .font(.callout).foregroundStyle(.secondary)
@@ -84,18 +92,19 @@ struct AgentReviewView: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(run.steps.indices, id: \.self) { index in
                             let step = run.steps[index].components(separatedBy: "  ")
+                            let token = step.first ?? "HTTP"
+                            let color =
+                                HTTPMethod(rawValue: token).map(methodColor) ?? RillPalette.accent
                             HStack(spacing: 12) {
                                 Text("\(index + 1)").font(.caption.monospacedDigit())
                                     .foregroundStyle(
                                         .secondary
                                     )
                                     .frame(minWidth: 16, alignment: .trailing)
-                                Text(step.first ?? "HTTP")
-                                    .font(.caption.monospaced().bold()).foregroundStyle(
-                                        RillPalette.accent
-                                    )
+                                Text(token)
+                                    .font(.caption.monospaced().bold()).foregroundStyle(color)
                                     .padding(.horizontal, 8).padding(.vertical, 3)
-                                    .background(RillPalette.accent.opacity(0.12), in: Capsule())
+                                    .background(color.opacity(0.12), in: Capsule())
                                 Text(step.dropFirst().joined(separator: "   ")).lineLimit(1)
                                     .truncationMode(.middle).textSelection(.enabled)
                                     .help(run.steps[index])

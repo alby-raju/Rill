@@ -89,7 +89,7 @@ struct HTTPiePicker: View {
                 )
             }
             HStack(spacing: RillSpacing.controls) {
-                TextField("Filter items", text: $filter)
+                RillSearchField("Filter items", text: $filter, size: .compact)
                 Button("Select visible") { selection.ids.formUnion(visible.map(\.id)) }
                     .disabled(visible.isEmpty)
                 Button("Clear visible") { selection.ids.subtract(visible.map(\.id)) }

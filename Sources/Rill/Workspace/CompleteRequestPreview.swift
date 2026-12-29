@@ -105,6 +105,7 @@ struct CompleteRequestPreview: View {
 }
 
 private struct FrozenMessageViewer: View {
+    @PayloadTextSize private var payloadSize
     let snapshot: CompleteRequestSnapshot
     let source: UUID
     @EnvironmentObject private var store: WorkbenchStore
@@ -126,6 +127,7 @@ private struct FrozenMessageViewer: View {
                     ),
                     includesSummary: false)
                 Spacer()
+                PayloadZoom()
                 if let page, rendered == selection {
                     MessageToolsButton(
                         readOnly: page.text, kind: .text, baseURL: snapshot.url,
@@ -185,7 +187,7 @@ private struct FrozenMessageViewer: View {
                     }.font(.caption)
                 }
                 ResponseTextView(
-                    text: page.text, fontSize: 12, findTrigger: 0, highlight: false,
+                    text: page.text, fontSize: payloadSize, findTrigger: 0, highlight: false,
                     baseURL: snapshot.url, linkMenu: { store.requestLinkMenu($0, source: source) },
                     previewLabel: "Complete request"
                 ).rillToolPanel()

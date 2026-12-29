@@ -25,7 +25,7 @@ public struct AgentPlanQueue: Sendable {
                 lastRun = action.intent == nil ? nil : action
             case .application, .edit, .evidence, .help: lastRun = nil
             case .observed, .plan, .details, .withdraw, .resume, .answer, .outsideScope, .review,
-                .clarifySubject:
+                .clarifySubject, .offer, .reviewPending, .unverifiedAnswer:
                 throw ProposalFailure.response
             }
         }

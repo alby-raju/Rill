@@ -4,6 +4,38 @@ import XCTest
 @testable import RillIntelligence
 
 final class AgentConversationTests: XCTestCase {
+    func testOutcomeClaimsAreNotReceiptsOrHistory() throws {
+        let tool = AgentCapability("createRequest", "Draft", arguments: .targetAndValue)
+        let turn = try AgentConversation(message: "Create a GET named Alby", capabilities: [tool])
+        let pending = try AgentConversation(
+            message: "yes", capabilities: [tool], task: .init(review: .application(tool, nil)))
+        var history = AgentConversation.History()
+        for wire in [
+            #"{"action":"answer","message":"New GET request created with name 'alby'."}"#,
+            #"{"action":"answer","purpose":"outcome","message":"Saved a file."}"#,
+            #"{"action":"answer","purpose":"offer","message":"I can open the panel."}"#,
+        ] {
+            let reply = try turn.interpret(wire)
+            XCTAssertEqual(reply, .unverifiedAnswer)
+            XCTAssertEqual(try pending.interpret(wire), .reviewPending)
+            history.record(turn, reply: reply)
+        }
+        let next = try AgentConversation(message: "yes", history: history)
+        XCTAssertEqual(
+            try pending.interpret(
+                #"{"action":"application","tool":"createRequest","target":"","value":""}"#),
+            .reviewPending)
+        XCTAssertTrue(try next.input().contains(#""recent":[]"#))
+        XCTAssertEqual(
+            try turn.interpret(
+                #"{"action":"answer","purpose":"advice","message":"201 Created indicates success."}"#
+            ),
+            .answer("201 Created indicates success."))
+        XCTAssertThrowsError(
+            try turn.interpret(
+                #"{"action":"answer","purpose":"advice","message":"ok","approved":true}"#))
+    }
+
     func testMethodChoicesAreScopedToTheEditableRequestAndCurrentTurn() throws {
         var request = RequestDraft()
         request.method = try XCTUnwrap(HTTPMethod(rawValue: "PRIVATE-CUSTOM"))

@@ -64,7 +64,7 @@ struct WorkspaceTool: Identifiable {
                     detail: "Ask AI to explain, edit and test your API.",
                     icon: "sparkles",
                     shortcut: KeyboardShortcut("j", modifiers: [.command, .shift])
-                ) { $0.openAgentChat() },
+                ) { $0.openAgentHome() },
                 WorkspaceTool(
                     id: "openCollectionRunner", title: "Collection Runner",
                     detail: "Run collections, environment matrices and load tests.",
@@ -202,26 +202,9 @@ struct WorkspaceToolsBrowser: View {
     }
 
     private func search(resultCount: Int) -> some View {
-        HStack(spacing: RillSpacing.controls) {
-            Image(systemName: "magnifyingglass").foregroundStyle(.secondary)
-                .accessibilityHidden(true)
-            TextField("Find a workspace tool", text: $filter)
-                .textFieldStyle(.plain).focused($searchFocused)
-                .accessibilityLabel("Find a workspace tool")
-            if !filter.isEmpty {
-                Text(resultCount == 1 ? "1 result" : "\(resultCount) results")
-                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                Button("Clear search", systemImage: "xmark.circle.fill") {
-                    filter = ""
-                    searchFocused = true
-                }.labelStyle(.iconOnly)
-                    .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
-                    .help("Clear search")
-            }
-        }
-        .padding(.leading, 12).padding(.trailing, 4)
-        .frame(minHeight: RillControlSize.standard.height)
-        .modifier(RillFieldSurface(focused: searchFocused))
+        RillSearchField(
+            "Find a workspace tool", text: $filter, focus: $searchFocused,
+            status: filter.isEmpty ? nil : resultCount == 1 ? "1 result" : "\(resultCount) results")
     }
 
     private func toolRow(_ tool: WorkspaceTool) -> some View {

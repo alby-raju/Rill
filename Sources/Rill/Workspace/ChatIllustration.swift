@@ -4,32 +4,31 @@ import SwiftUI
 struct ChatIllustration: View {
     @SwiftUI.Environment(\.colorScheme) private var scheme
 
+    private static let cream = Color(red: 1, green: 0.97, blue: 0.88)
+    private static let amber = Color(red: 1, green: 0.72, blue: 0.39)
+    private static let coral = Color(red: 1, green: 0.46, blue: 0.32)
+    private static let mint = Color(red: 0.35, green: 0.83, blue: 0.71)
+    private static let teal = Color(red: 0.02, green: 0.46, blue: 0.40)
+    private static let ink = Color(red: 0.03, green: 0.26, blue: 0.28)
+
     var body: some View {
-        RillMotionCanvas(period: 7) { context, size, phase in
-            let scale = min(size.width / 380, size.height / 190)
-            context.translateBy(
-                x: (size.width - 380 * scale) / 2, y: (size.height - 190 * scale) / 2)
-            context.scaleBy(x: scale, y: scale)
-
+        PaperScene(period: 5.5, height: 190) { context, phase in
             let dark = scheme == .dark
-            let cream = Color(red: 1, green: 0.97, blue: 0.88)
-            let amber = Color(red: 1, green: 0.72, blue: 0.39)
-            let coral = Color(red: 1, green: 0.46, blue: 0.32)
-            let mint = Color(red: 0.35, green: 0.83, blue: 0.71)
-            let teal = Color(red: 0.02, green: 0.46, blue: 0.40)
-            let ink = Color(red: 0.03, green: 0.26, blue: 0.28)
-            let accent = dark ? mint : teal
-
-            let sunset = CGPoint(x: 233, y: 78)
+            let accent = dark ? Self.mint : Self.teal
+            let drift = sin(phase)
+            let sunset = CGPoint(x: 233, y: 78 + 6 * cos(phase))
             context.fill(
                 Path(CGRect(x: 0, y: 0, width: 380, height: 190)),
                 with: .radialGradient(
-                    Gradient(colors: [amber.opacity(dark ? 0.15 : 0.32), coral.opacity(0)]),
-                    center: sunset, startRadius: 10, endRadius: 78))
+                    Gradient(colors: [
+                        Self.amber.opacity(dark ? 0.24 : 0.36), Self.coral.opacity(0),
+                    ]),
+                    center: sunset, startRadius: 48, endRadius: sunset.y))
             context.fill(
-                Path(ellipseIn: CGRect(x: 166, y: 11, width: 134, height: 134)),
+                Path(
+                    ellipseIn: CGRect(x: sunset.x - 67, y: sunset.y - 67, width: 134, height: 134)),
                 with: .linearGradient(
-                    Gradient(colors: [amber, coral, coral.opacity(0.12)]),
+                    Gradient(colors: [Self.amber, Self.coral, Self.coral.opacity(0.12)]),
                     startPoint: CGPoint(x: 233, y: 15), endPoint: CGPoint(x: 233, y: 143)))
 
             func cloud(x: CGFloat, y: CGFloat, width: CGFloat, height: CGFloat, tint: Color) {
@@ -51,76 +50,82 @@ struct ChatIllustration: View {
                 context.fill(
                     path,
                     with: .linearGradient(
-                        Gradient(colors: [tint.opacity(dark ? 0.31 : 0.24), tint.opacity(0.05)]),
+                        Gradient(colors: [tint.opacity(dark ? 0.42 : 0.30), tint.opacity(0.05)]),
                         startPoint: point(0, 1), endPoint: point(0, 0)))
             }
-            let drift = sin(phase)
-            cloud(x: 14 + 11 * drift, y: 101, width: 154, height: 41, tint: accent)
-            cloud(x: 215 - 8 * drift, y: 118, width: 146, height: 37, tint: dark ? cream : coral)
-            cloud(x: 236 + 6 * drift, y: 150, width: 136, height: 47, tint: accent)
+            cloud(x: 26 - 22 * drift, y: 101, width: 154, height: 41, tint: accent)
+            cloud(
+                x: 208 + 22 * drift, y: 118, width: 146, height: 37,
+                tint: dark ? Self.cream : Self.coral)
+            cloud(x: 216 - 24 * drift, y: 150, width: 136, height: 47, tint: accent)
 
-            let horizon = context.transform
-            context.translateBy(x: 186 + 7 * drift, y: 106 - 7 * sin(phase * 2))
-            context.rotate(by: .degrees(3 * cos(phase * 2)))
-            context.translateBy(x: -186, y: -106)
-            var trail = Path()
-            trail.move(to: CGPoint(x: 18, y: 119))
-            trail.addCurve(
-                to: CGPoint(x: 108, y: 136), control1: CGPoint(x: 44, y: 179),
-                control2: CGPoint(x: 112, y: 180))
-            trail.addCurve(
-                to: CGPoint(x: 75, y: 140), control1: CGPoint(x: 105, y: 110),
-                control2: CGPoint(x: 67, y: 116))
-            trail.addCurve(
-                to: CGPoint(x: 151, y: 121), control1: CGPoint(x: 85, y: 170),
-                control2: CGPoint(x: 126, y: 152))
-            context.stroke(
-                trail,
-                with: .linearGradient(
-                    Gradient(colors: [accent.opacity(0.3), accent]),
-                    startPoint: CGPoint(x: 18, y: 119), endPoint: CGPoint(x: 151, y: 121)),
-                style: StrokeStyle(
-                    lineWidth: 3.3, lineCap: .round, dash: [0.1, 8],
-                    dashPhase: -phase * 81 / (2 * .pi)))
-
-            // The two wings and the folded keel meet at a single sharp point.
-            let nose = CGPoint(x: 276, y: 39)
-            func facet(_ fill: Color, _ a: CGPoint, _ b: CGPoint, _ c: CGPoint) {
-                var path = Path()
-                path.addLines([a, b, c])
-                path.closeSubpath()
-                context.fill(path, with: .color(fill))
-            }
-            let farWing = CGPoint(x: 98, y: 77)
-            let ridge = CGPoint(x: 158, y: 104)
-            let keel = CGPoint(x: 166, y: 148)
-            let root = CGPoint(x: 188, y: 114)
-            let nearWing = CGPoint(x: 220, y: 151)
-            facet(amber, farWing, ridge, nose)
-            facet(cream, farWing, CGPoint(x: 150, y: 92), nose)
-            facet(coral, ridge, keel, nose)
-            facet(ink, keel, root, nose)
-            facet(teal, root, nearWing, nose)
-            facet(ink, CGPoint(x: 204, y: 132.5), nearWing, nose)
-
+            // Keep the loop on the horizon while the plane banks.
+            let flight = CGAffineTransform(
+                translationX: 186 + 39 * drift,
+                y: 108 - 13 * sin(phase * 2)
+            ).rotated(by: -0.14 * cos(phase * 2))
+                .translatedBy(x: -186, y: -106)
             let violet = Color(nsColor: RillSyntax.violet)
-            context.transform = horizon
             for (x, y, radius, tint) in [
                 (137.0, 34.0, 14.0, violet), (113, 51, 6, accent),
                 (319, 62, 10, accent), (336, 47, 5, violet),
             ] {
-                let radius = radius * (1 + 0.21 * sin(phase * 3 + x))
-                var star = Path()
-                star.move(to: CGPoint(x: x, y: y - radius))
-                for point in [
-                    CGPoint(x: x + radius * 0.8, y: y), CGPoint(x: x, y: y + radius),
-                    CGPoint(x: x - radius * 0.8, y: y), CGPoint(x: x, y: y - radius),
-                ] {
-                    star.addQuadCurve(to: point, control: CGPoint(x: x, y: y))
-                }
-                context.fill(star, with: .color(tint))
+                let point = CGPoint(x: x, y: y + 6 * cos(phase * 2 + x))
+                context.paperStar(
+                    at: point, radius: radius * (1 + 0.52 * sin(phase * 3 + x)), tint: tint)
             }
+            Self.contrail(in: &context, phase: phase, end: CGPoint(x: 167, y: 119).applying(flight))
+            context.concatenate(flight)
+            Self.drawPlane(in: &context)
         }
-        .accessibilityHidden(true).allowsHitTesting(false)
+    }
+
+    private static func contrail(in context: inout GraphicsContext, phase: CGFloat, end: CGPoint) {
+        let start = CGPoint(x: 12, y: 112 + 17 * cos(phase * 2))
+        let light = GraphicsContext.Shading.linearGradient(
+            Gradient(colors: [.clear] + RillSpectrum.colors),
+            startPoint: start, endPoint: CGPoint(x: max(135, end.x), y: 143))
+        let loop = 75 + 12 * sin(phase)
+        var trail = Path()
+        trail.move(to: start)
+        trail.addCurve(
+            to: CGPoint(x: loop + 18, y: 136), control1: CGPoint(x: 39, y: 183),
+            control2: CGPoint(x: loop + 23, y: 184))
+        trail.addCurve(
+            to: CGPoint(x: loop - 17, y: 140), control1: CGPoint(x: loop + 15, y: 106),
+            control2: CGPoint(x: loop - 25, y: 116))
+        trail.addCurve(
+            to: end, control1: CGPoint(x: loop - 7, y: 177),
+            control2: CGPoint(x: end.x - 29, y: end.y + 23))
+        var halo = context
+        halo.opacity = 0.20
+        halo.stroke(trail, with: light, lineWidth: 12)
+        context.stroke(
+            trail, with: light,
+            style: StrokeStyle(
+                lineWidth: 4.5, lineCap: .round, dash: [0.1, 9.9],
+                dashPhase: -phase * 150 / .pi))
+    }
+
+    /// Shared with the in-flight request. The nose is at (276, 39).
+    static func drawPlane(in context: inout GraphicsContext) {
+        let nose = CGPoint(x: 276, y: 39)
+        func facet(_ fill: Color, _ a: CGPoint, _ b: CGPoint, _ c: CGPoint) {
+            var path = Path()
+            path.addLines([a, b, c])
+            path.closeSubpath()
+            context.fill(path, with: .color(fill))
+        }
+        let farWing = CGPoint(x: 98, y: 77)
+        let ridge = CGPoint(x: 158, y: 104)
+        let keel = CGPoint(x: 166, y: 148)
+        let root = CGPoint(x: 188, y: 114)
+        let nearWing = CGPoint(x: 220, y: 151)
+        facet(amber, farWing, ridge, nose)
+        facet(cream, farWing, CGPoint(x: 150, y: 92), nose)
+        facet(coral, ridge, keel, nose)
+        facet(ink, keel, root, nose)
+        facet(teal, root, nearWing, nose)
+        facet(ink, CGPoint(x: 204, y: 132.5), nearWing, nose)
     }
 }

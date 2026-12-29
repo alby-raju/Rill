@@ -5,12 +5,13 @@ import SwiftUI
 struct RillMotionCanvas: View {
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
     @SwiftUI.Environment(\.appearsActive) private var active
+    @SwiftUI.Environment(\.isEnabled) private var enabled
     var period: TimeInterval = 8
     let paint: (inout GraphicsContext, CGSize, CGFloat) -> Void
 
     var body: some View {
-        let moving = active && RillMotion.enabled(reduceMotion)
-        TimelineView(.animation(minimumInterval: 1.0 / 24, paused: !moving)) { tick in
+        let moving = active && enabled && RillMotion.enabled(reduceMotion)
+        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !moving)) { tick in
             let seconds = tick.date.timeIntervalSinceReferenceDate
             let fraction = seconds.truncatingRemainder(dividingBy: period) / period
             Canvas { context, size in
@@ -34,92 +35,111 @@ struct RillArrival: ViewModifier {
         let entering = enabled && RillMotion.enabled(reduceMotion) && !arrived
         content
             .opacity(entering ? 0.25 : 1)
-            .scaleEffect(entering && panel ? 0.95 : 1, anchor: .bottomTrailing)
-            .offset(y: entering ? (panel ? 18 : 8) : 0)
+            .scaleEffect(entering && panel ? 0.90 : 1, anchor: .bottomTrailing)
+            .offset(y: entering ? (panel ? 26 : 12) : 0)
             .onAppear {
-                withAnimation(entering ? .smooth(duration: panel ? 0.24 : 0.18) : nil) {
+                withAnimation(entering ? .spring(duration: panel ? 0.38 : 0.28, bounce: 0.12) : nil)
+                {
                     arrived = true
                 }
             }
     }
 }
 
-/// Indeterminate activity, never a simulated percentage. The moving light
-/// fades at both edges so each pass joins the next without a jump.
-struct RequestActivity: View {
-    var body: some View {
-        RillMotionCanvas(period: 1.35) { context, size, phase in
-            let track = Path(
-                roundedRect: CGRect(origin: .zero, size: size), cornerRadius: size.height / 2)
-            context.fill(track, with: .color(RillPalette.accent.opacity(0.13)))
-            let travel = (phase / (2 * .pi) + 0.5).truncatingRemainder(dividingBy: 1)
-            let width = min(size.width * 0.48, 270)
-            let start = (size.width + width) * travel - width
-            context.fill(
-                track,
-                with: .linearGradient(
-                    Gradient(colors: [.clear, RillPalette.accent, .cyan, .clear]),
-                    startPoint: CGPoint(x: start, y: 0), endPoint: CGPoint(x: start + width, y: 0)))
-        }
-    }
-}
-
-/// Each bar follows the one before it. Its frame stays fixed as the chat
-/// changes from a submitted prompt to an answer or a review.
+/// Soft, overlapping waves for a pending turn. The endpoints stay pinned
+/// while each crest travels and changes height at its own pace.
 struct ThinkingWave: View {
+    @SwiftUI.Environment(\.colorScheme) private var scheme
+    @SwiftUI.Environment(\.accessibilityReduceTransparency) private var opaque
+    @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
+
     var body: some View {
-        RillMotionCanvas(period: 1.45) { context, size, phase in
-            let step = size.width / 7
-            let stroke = step * 0.67
+        let dark = scheme == .dark
+        let glow = !opaque && contrast != .increased
+        let colors =
+            dark
+            ? RillSpectrum.colors
+            : [Color.teal, .blue, .indigo, .purple, .pink, .orange]
+        RillMotionCanvas(period: 4.8) { context, size, phase in
+            let mid = size.height / 2
+            if dark && glow { context.blendMode = .plusLighter }
+            for layer in 0..<3 {
+                let offset = CGFloat(layer) * 2 * .pi / 3
+                let travel = phase * (layer == 1 ? -2 : 2) + offset
+                let height = mid * (0.60 + 0.23 * sin(phase * 3 + offset))
+                let ink = GraphicsContext.Shading.linearGradient(
+                    Gradient(colors: [
+                        .clear, colors[layer], colors[layer + 2], colors[layer + 3], .clear,
+                    ]), startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0))
+                var wave = Path()
+                wave.move(to: CGPoint(x: 0, y: mid))
+                for sample in 1...48 {
+                    let t = CGFloat(sample) / 48
+                    let envelope = sin(.pi * t)
+                    let bend = 0.65 * sin(phase + offset + 2 * .pi * t)
+                    let crest = sin(3 * .pi * t - travel + bend)
+                    wave.addLine(
+                        to: CGPoint(
+                            x: size.width * t, y: mid + height * envelope * envelope * crest))
+                }
+                if glow {
+                    context.opacity = dark ? 0.10 : 0.08
+                    context.stroke(wave, with: ink, lineWidth: 4)
+                    context.opacity = 0.21
+                    context.stroke(wave, with: ink, lineWidth: 2.2)
+                }
+                context.opacity = glow ? 0.9 : 1
+                context.stroke(wave, with: ink, lineWidth: glow ? 1.15 : 1.5)
+            }
+        }
+        .frame(width: 44, height: 16)
+    }
+}
+
+/// The wave travels through the frame instead of only changing amplitude.
+/// Layers converge at each edge, so it also works behind narrow tool icons.
+struct RillWaveform: View {
+    var spectrum = true
+
+    var body: some View {
+        let colors = spectrum ? RillSpectrum.colors : [RillPalette.accent, .cyan, .indigo]
+        RillMotionCanvas(period: 3.6) { context, size, phase in
             let ink = GraphicsContext.Shading.linearGradient(
-                Gradient(colors: [RillPalette.accent, .cyan, Color(nsColor: RillSyntax.violet)]),
-                startPoint: .zero, endPoint: CGPoint(x: size.width, y: 0))
-            for index in 0..<7 {
-                let center = CGFloat(index) - 3
-                let amplitude = 1 - abs(center) / 4
-                let beat = (1 + cos(phase - center * 0.95)) / 2
-                let height = stroke + (size.height - stroke) * amplitude * (0.24 + 0.76 * beat)
-                let rect = CGRect(
-                    x: (CGFloat(index) + 0.5) * step - stroke / 2, y: (size.height - height) / 2,
-                    width: stroke, height: height)
-                context.fill(Path(roundedRect: rect, cornerRadius: stroke / 2), with: ink)
+                Gradient(colors: [.clear] + colors + [.clear]), startPoint: .zero,
+                endPoint: CGPoint(x: size.width, y: 0))
+            let mid = size.height / 2
+            for band in -5...5 {
+                let k = CGFloat(band) / 5
+                let shift = phase * 2 + k * 1.4
+                let reach = mid * (0.73 + 0.2 * cos(phase + k * 3))
+                var path = Path()
+                path.move(to: CGPoint(x: 0, y: mid))
+                for sample in 1...64 {
+                    let t = CGFloat(sample) / 64
+                    let wave = sin(t * 4 * .pi - shift)
+                    let detail = cos(t * 6 * .pi + phase + k)
+                    let y = mid + reach * sin(.pi * t) * (0.76 * wave + 0.24 * detail)
+                    path.addLine(to: CGPoint(x: size.width * t, y: y))
+                }
+                context.opacity = 0.92 - abs(k) * 0.6
+                context.stroke(path, with: ink, lineWidth: band == 0 ? 2 : 0.9)
             }
         }
     }
 }
 
-/// An in-flight request follows the tangent of the dotted arc between endpoints.
-struct RequestFlight: View {
+struct AgentWave: View {
     var body: some View {
-        RillMotionCanvas(period: 2.2) { context, size, phase in
-            let ink = RillPalette.accent
-            let base = size.height * 0.74
-            let height = size.height * 0.44
-            let span = size.width - 16
-            var arc = Path()
-            arc.move(to: CGPoint(x: 8, y: base))
-            arc.addQuadCurve(
-                to: CGPoint(x: size.width - 8, y: base),
-                control: CGPoint(x: size.width / 2, y: base - 2 * height))
-            context.stroke(
-                arc, with: .color(ink.opacity(0.48)),
-                style: StrokeStyle(lineWidth: 2, lineCap: .round, dash: [0.1, 6]))
-            for x in [8.0, size.width - 8] {
-                context.fill(
-                    Path(ellipseIn: CGRect(x: x - 3, y: base - 3, width: 6, height: 6)),
-                    with: .color(ink))
-            }
-            let position = (phase / (2 * .pi) + 0.5).truncatingRemainder(dividingBy: 1)
-            context.translateBy(
-                x: 8 + span * position, y: base - 4 * height * position * (1 - position))
-            context.rotate(by: .radians(atan2(4 * height * (2 * position - 1), span)))
-            context.opacity = min(1, min(position, 1 - position) * 7)
-            var upper = Path()
-            upper.addLines([CGPoint(x: -10, y: -8), CGPoint(x: 12, y: 0), CGPoint(x: -4, y: 0)])
-            var lower = Path()
-            lower.addLines([CGPoint(x: -10, y: 8), CGPoint(x: 12, y: 0), CGPoint(x: -4, y: 0)])
-            context.fill(upper, with: .color(.mint))
-            context.fill(lower, with: .color(ink))
+        ZStack {
+            RillWaveform()
+            Image(systemName: "sparkles")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(RillSpectrum.gradient)
+                .frame(width: 28, height: 28)
+                .background(RillPalette.canvas, in: Circle())
+                .overlay(Circle().strokeBorder(RillSpectrum.gradient.opacity(0.55)))
+                .shadow(color: .indigo.opacity(0.18), radius: 5)
         }
+        .accessibilityHidden(true)
     }
 }

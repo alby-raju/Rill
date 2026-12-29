@@ -87,6 +87,10 @@ final class AgentChat: ObservableObject {
     private var factRevision = UUID()
     private var lastTopic: String?
     private var lastAppliedTool: String?
+    // Offers expire on the next message. Only a successful local review can
+    // establish a mock project as the subject of a later configuration change.
+    private var offer: (call: AgentToolCall, checkpoint: Checkpoint)?
+    private var discussedMock: (id: UUID, revision: UUID)?
     private var proposedTool: AgentCapability?
     struct FileChoice {
         let checkpoint: Checkpoint
@@ -94,21 +98,50 @@ final class AgentChat: ObservableObject {
         let operation: Operation
     }
     @Published private(set) var fileChoice: FileChoice?
+
+    enum SharingDuration { case once, chat }
+
+    // Only the live chat remembers this choice. Each message still needs a new
+    // checkpoint and a single-use DisclosureGrant for its own turn.
+    struct SharingScope: Equatable {
+        let task: TaskScope
+        let session: UUID
+        let provider: AgentPlanner.Provider
+        let includeHistory: Bool
+    }
+
+    private var sharingScope: SharingScope {
+        let settings = AgentSettings.shared
+        return SharingScope(
+            task: scope, session: settings.session, provider: settings.provider,
+            includeHistory: settings.includeExternalHistory)
+    }
+
+    @Published private var sharedChat: SharingScope?
+    var sharingForChat: Bool { sharedChat == sharingScope }
+
+    func stopSharing() {
+        guard sharingForChat else { return }
+        sharedChat = nil
+        if submittedDraft != nil { stop() }
+    }
+
     struct Disclosure {
         let id = UUID()
         let message: String
-        let session: UUID
-        let scope: TaskScope
+        let sharing: SharingScope
         let checkpoint: Checkpoint
         let recording: UUID?
     }
     @Published private(set) var disclosure: Disclosure?
     func cancelDisclosure() { disclosure = nil }
 
-    func confirmDisclosure(_ grant: Disclosure, in store: WorkbenchStore) {
+    func confirmDisclosure(
+        _ grant: Disclosure, in store: WorkbenchStore, duration: SharingDuration = .once
+    ) {
         guard disclosure?.id == grant.id else { return }
         disclosure = nil
-        submit(store, consent: grant)
+        submit(store, consent: grant, duration: duration)
     }
 
     init(windows: WorkspaceWindows, library: ChatLibrary) {
@@ -187,7 +220,9 @@ final class AgentChat: ObservableObject {
     private var reviewedSubmission: ChatLibrary.Submission?
     private var session: UUID?
     private var runTarget: AgentChatTarget?
-    private var lastTarget: AgentChatTarget?
+    private var lastTarget: AgentChatTarget? {
+        didSet { if lastTarget != nil { discussedMock = nil } }
+    }
     private(set) var configuration: AgentRunConfiguration?
     var reviewedCollection: AgentChatTarget? { runTarget?.isCollection == true ? runTarget : nil }
     // Local receipts retain target identity across follow-ups without exposing
@@ -216,7 +251,13 @@ final class AgentChat: ObservableObject {
     #if DEBUG
         // Set only by the isolated screenshot and interaction tests.
         var fixtureReply: String?
+        func showThinkingPreview() {
+            guard RillPreview.capturing else { return }
+            append(.init(text: "Which checks should I add to this request?", fromUser: true))
+            status = "Thinking with Apple Intelligence…"
+        }
         var evaluationThread: UUID { scope.thread }
+        var evaluationTool: String? { proposedTool?.id }
         var evaluationNavigation: String? {
             guard application != nil, let tool = proposedTool, tool.effect == .navigate else {
                 return nil
@@ -250,9 +291,11 @@ final class AgentChat: ObservableObject {
         busy || sequence != nil || fileChoice != nil || plan != nil || review != nil
             || application != nil || choice != nil || attaching
     }
+    var hasConversation: Bool { !messages.isEmpty || locked || pending != nil }
     var empty: Bool { prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
     private func append(_ message: Message, for submission: ChatLibrary.Submission? = nil) {
+        offer = nil
         messages = Array(messages.suffix(19)) + [message]
         scrollID = UUID()
         guard !message.fromUser else { return }
@@ -326,6 +369,8 @@ final class AgentChat: ObservableObject {
     }
 
     private func clearContext() {
+        offer = nil
+        discussedMock = nil
         sequence = nil
         disclosure = nil
         awaitingName = nil
@@ -456,7 +501,9 @@ final class AgentChat: ObservableObject {
 
     private var simulated: Bool {
         #if DEBUG
-            RillPreview.capturing && !RillPreview.checkingDeviceChat
+            RillPreview.capturing
+                && (!RillPreview.checkingDeviceChat
+                    || (RillPreview.checkingDeviceMocks && fixtureReply != nil))
                 && !RillPreview.checkingProviderChat
         #else
             false
@@ -515,6 +562,7 @@ final class AgentChat: ObservableObject {
 
     private func newThread() {
         diagnostic = nil
+        sharedChat = nil
         scope = TaskScope(workspace: scope.workspace, window: scope.window)
         let prior = publication
         publication = Task { [facts, scope] in
@@ -553,6 +601,7 @@ final class AgentChat: ObservableObject {
     }
 
     private func discardReview() {
+        offer = nil
         if let reviewedSubmission, plan != nil || review != nil || application != nil {
             history.recordWithdrawal(for: reviewedSubmission.turn)
         }
@@ -650,11 +699,14 @@ final class AgentChat: ObservableObject {
         return nil
     }
 
-    private func submit(_ store: WorkbenchStore, consent: Disclosure?) {
+    private func submit(
+        _ store: WorkbenchStore, consent: Disclosure?, duration: SharingDuration = .once
+    ) {
         guard !busy, !attaching, !empty, store.agentChat === self else { return }
         synchronizeSettings()
         let settings = AgentSettings.shared
         let model = settings.provider
+        let needsConsent = model.external && !simulated
         let message = prompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let metrics = TurnDiagnostics()
         observations = []
@@ -685,9 +737,8 @@ final class AgentChat: ObservableObject {
         let recording: UUID?
         if let consent {
             recording = consent.recording
-            guard model.external, !simulated, consent.message == message,
-                consent.session == settings.session,
-                consent.checkpoint == checkpoint, consent.scope == scope
+            guard needsConsent, consent.message == message,
+                consent.sharing == sharingScope, consent.checkpoint == checkpoint
             else {
                 append(
                     .init(
@@ -695,9 +746,10 @@ final class AgentChat: ObservableObject {
                         error: true))
                 return
             }
-        } else if model.external && !simulated {
+            if duration == .chat { sharedChat = consent.sharing }
+        } else if needsConsent && !sharingForChat {
             disclosure = Disclosure(
-                message: message, session: settings.session, scope: scope, checkpoint: checkpoint,
+                message: message, sharing: sharingScope, checkpoint: checkpoint,
                 recording: library.recording)
             return
         } else {
@@ -716,7 +768,13 @@ final class AgentChat: ObservableObject {
                 guard id == generation, checkpoint == Checkpoint(store),
                     session == settings.session, store.agentChat === self
                 else { throw AgentMessageInput.Failure.changed }
+                // Stop sharing may have been clicked while local facts were pending.
+                // Leave the draft untouched and issue no grant for that turn.
+                let approved = (consent != nil && duration == .once) || sharingForChat
+                guard !needsConsent || approved else { return }
                 lastTarget = focusedTarget(in: store)
+                if discussedMock?.revision != checkpoint.revision { discussedMock = nil }
+                let priorOffer = offer?.checkpoint == checkpoint ? offer?.call : nil
                 if lastObservation?.checkpoint != checkpoint
                     || lastObservation?.subject != lastTarget?.item
                 {
@@ -737,7 +795,7 @@ final class AgentChat: ObservableObject {
                     fileOperations: attachments.collection?.snapshot?.operations.count,
                     visibleCount: store.sidebarGroups.values.reduce(0) { $0 + $1.count },
                     lastObservation: lastObservation?.result,
-                    awaitingStep: sequence != nil)
+                    awaitingStep: sequence != nil, discussedMock: discussedMock != nil)
                 let turn = try AgentConversation(
                     message: message, history: history, current: store.selected,
                     response: context.currentResponse(
@@ -760,8 +818,8 @@ final class AgentChat: ObservableObject {
                 preservePendingQuestion()
                 append(.init(text: turn.display, fromUser: true, files: attachedNames))
                 let reply = try await answer(
-                    turn, external: consent != nil, diagnostics: metrics,
-                    store: store, checkpoint: checkpoint)
+                    turn, external: approved, diagnostics: metrics,
+                    store: store, checkpoint: checkpoint, offer: priorOffer)
                 metrics.enter(.presentation)
                 try Task.checkCancellation()
                 guard id == generation, checkpoint == Checkpoint(store),
@@ -796,13 +854,13 @@ final class AgentChat: ObservableObject {
                         Task.isCancelled
                         ? "Stopped after the local lookup."
                         : "The local result is above. I couldn’t finish the follow-up. "
-                            + error.localizedDescription
+                            + model.chatError(error)
                     append(.init(text: note, error: !Task.isCancelled))
                     return
                 }
                 append(
                     .init(
-                        text: Task.isCancelled ? "Stopped." : error.localizedDescription,
+                        text: Task.isCancelled ? "Stopped." : model.chatError(error),
                         error: !Task.isCancelled))
                 if prompt.isEmpty { prompt = submitted }
             }
@@ -895,7 +953,7 @@ final class AgentChat: ObservableObject {
     ) async throws {
         if attachments.collection != nil || attachments.environment != nil {
             switch reply {
-            case .application, .edit: throw AgentMessageInput.Failure.conflict
+            case .application, .offer, .edit: throw AgentMessageInput.Failure.conflict
             default: break
             }
         }
@@ -903,8 +961,24 @@ final class AgentChat: ObservableObject {
         case .plan: throw ProposalFailure.response
         case .observed:
             guard !observations.isEmpty else { throw ProposalFailure.response }
+        case .unverifiedAnswer:
+            append(
+                .init(
+                    text:
+                        "I couldn’t verify that reply. Nothing was changed or sent. You can revise your message below.",
+                    error: true))
+            if prompt.isEmpty { prompt = message }
+        case .reviewPending:
+            guard pendingReview != nil else { throw AgentMessageInput.Failure.changed }
+            let button = application?.button ?? (plan != nil ? "Approve & Run" : "Apply change")
+            let guidance =
+                review?.canApply == false
+                ? "Choose a profile in the review below to continue."
+                : "Choose “\(button)” in the review below to continue."
+            append(.init(text: "The proposal is still waiting for your approval. " + guidance))
         case .clarifySubject:
             lastTarget = nil
+            discussedMock = nil
             lastObservation = nil
             history.record(turn, reply: reply)
             append(
@@ -942,9 +1016,19 @@ final class AgentChat: ObservableObject {
             try await resolve(pending.operation, target: target, store: store, id: id)
         case .answer(let text):
             history.record(turn, reply: reply)
+            let status = pendingReview == nil ? "No action taken" : "Review still pending"
             append(
-                .init(text: "AI suggestion · Verify against local evidence\n\n" + text),
+                .init(text: "AI suggestion · " + status + "\n\n" + text),
                 for: submission)
+        case .offer(let call):
+            guard !compound, !hasPendingWork else { throw ProposalFailure.response }
+            // Validate the suggestion before showing it. Never retain the
+            // executable review or copy its private detail into saved history.
+            _ = try AgentApplication(call, in: store, instruction: turn.instruction)
+            let question = AgentApplication.offerQuestion(for: call)
+            history.record(turn, reply: reply)
+            append(.init(text: question), for: submission)
+            offer = (call, Checkpoint(store))
         case .application(let call):
             // A prevalidated sequence advances through the same local reader as a
             // single tool. A read cannot consume a pending review or grant authority.
@@ -956,30 +1040,50 @@ final class AgentChat: ObservableObject {
                 }
                 return
             }
-            if !compound { discardReview() }
-            previous = message
-            if call.value.isEmpty && ["createWorkspace", "createCollection"].contains(call.tool) {
-                let kind: AgentApplication.Creation =
-                    call.tool == "createWorkspace" ? .workspace : .collection
+            // Only a resolved port review may replace the previous subject. A failed
+            // lookup for a different project must not leave the old one as "it".
+            let previousMockID = discussedMock?.id
+            if call.tool != "openLocalMocks" { discussedMock = nil }
+            let descriptor = AgentApplication.capabilities.first { $0.id == call.tool }
+            if call.value.isEmpty, let kind = descriptor?.creation,
+                kind == .workspace || kind == .collection || kind == .environment
+            {
+                if !compound { discardReview() }
+                previous = message
                 awaitingName = kind
                 append(.init(text: "What should I call the \(kind.rawValue)?"))
                 return
             }
             do {
                 let needsAddress = !compound || call.tool == "createRequest"
-                application = try AgentApplication(
+                let replacement = try AgentApplication(
                     call, in: store,
-                    address: needsAddress ? turn.destination(allowPath: true) : nil)
+                    address: needsAddress ? turn.destination(allowPath: true) : nil,
+                    previousMockID: previousMockID, instruction: turn.instruction)
+                // A failed revision must not erase the last valid proposal.
+                if !compound { discardReview() }
+                previous = message
+                application = replacement
             } catch let issue as AgentApplication.Clarification {
+                // The old target is no longer safe to approve while a new
+                // reference is unresolved.
+                if !compound { discardReview() }
                 sequence = nil
                 lastTarget = nil
+                discussedMock = nil
                 append(.init(text: issue.question))
                 return
             }
             history.record(turn, reply: reply)
             applicationTurn = turn
-            proposedTool = AgentApplication.capabilities.first { $0.id == call.tool }
+            proposedTool = descriptor
             if let application {
+                if let mock = application.mockProjectID {
+                    lastTarget = nil
+                    if call.tool == "setMockPort" {
+                        discussedMock = (mock, store.syncGeneration)
+                    }
+                }
                 // A proposed copy does not exist yet. Do not bind "it" to the original.
                 if application.createsRequest || application.createsCollection
                     || application.createsWorkspace
@@ -1369,6 +1473,7 @@ final class AgentChat: ObservableObject {
             let observation = try AgentApplication.observe(
                 call, in: store, previous: discussed?.item)
         else { return nil }
+        discussedMock = nil
         if let subject = observation.subject {
             if call.reference == .previous, discussed?.item == subject {
                 lastTarget = discussed
@@ -1392,7 +1497,7 @@ final class AgentChat: ObservableObject {
 
     private func answer(
         _ turn: AgentConversation, external: Bool, diagnostics: TurnDiagnostics,
-        store: WorkbenchStore, checkpoint: Checkpoint
+        store: WorkbenchStore, checkpoint: Checkpoint, offer: AgentToolCall?
     )
         async throws -> AgentReply
     {
@@ -1428,7 +1533,7 @@ final class AgentChat: ObservableObject {
                 includeHistory: settings.includeExternalHistory) : nil
         return try await TaskAgent.shared.respond(
             to: turn, using: selection, grant: grant,
-            topics: HelpGuide.bundled.sections.map(\.id), diagnostics: diagnostics,
+            topics: HelpGuide.bundled.sections.map(\.id), diagnostics: diagnostics, offer: offer,
             read: { @MainActor [weak self, weak store] call in
                 try Task.checkCancellation()
                 guard let self, let store, id == generation,
@@ -1501,6 +1606,11 @@ final class AgentChat: ObservableObject {
             }
             lastObservation = nil
             lastAppliedTool = tool?.id
+            if let tool { history.recordAppliedTool(tool, for: turn.id) }
+            if let mock = application.mockProjectID {
+                lastTarget = nil
+                discussedMock = (mock, store.syncGeneration)
+            }
             if let subject = application.subject {
                 lastTarget = try? AgentChatTarget(store, item: subject)
             }
@@ -1515,7 +1625,17 @@ final class AgentChat: ObservableObject {
             {
                 lastTarget = try? AgentChatTarget(store, item: .collection(id))
             }
-            append(.init(text: receipt), for: submission)
+            if application.mockProjectID != nil, sequence == nil,
+                let panel = AgentApplication.capabilities.first(where: { $0.id == "openLocalMocks" }
+                ),
+                let call = AgentToolCall(panel: panel)
+            {
+                let question = AgentApplication.offerQuestion(for: call)
+                append(.init(text: receipt + " " + question), for: submission)
+                offer = (call, Checkpoint(store))
+            } else {
+                append(.init(text: receipt), for: submission)
+            }
             completedStep(in: store, turn: turn)
         } catch {
             if prompt.isEmpty { prompt = previous }

@@ -128,11 +128,31 @@ struct DeviceTitle {
     var name: String
 }
 
+/// A new resource's name and its containing collection are different arguments.
+/// Neither field can be populated from a previously selected request.
+@available(macOS 26.0, *)
+@Generable
+struct DeviceNewRequest {
+    @Guide(description: "Exact new request title, omitting the HTTP method. Omit if unnamed.")
+    var name: String?
+    @Guide(description: "Only a separately specified destination collection name. Omit if absent.")
+    var collection: String?
+}
+
 @available(macOS 26.0, *)
 @Generable
 struct DeviceInteger {
     @Guide(description: "The new number from the latest user message only.")
     var value: Int
+}
+
+@available(macOS 26.0, *)
+@Generable
+struct DeviceMock {
+    @Guide(description: "Only the explicit project title, omitting generic terms and pronouns.")
+    var name: String?
+    @Guide(description: "The requested integer port, if supplied.")
+    var port: Int?
 }
 
 @available(macOS 26.0, *)
@@ -271,7 +291,11 @@ struct DeviceEvidence {
 @Generable
 enum DeviceProposal {
     case finish
+    case offerPanel(tool: String)
+    case acceptOffer
+    case reviewPending
     case answer(message: String)
+    case unverifiedAnswer
     case outside
     case withdraw
     case resume
@@ -368,6 +392,7 @@ enum DeviceEdit {
 private struct WireAction: Encodable {
     let action: String
     var message: String?
+    var purpose: String?
     var section: String?
     var page: Int?
     var topic: String?
@@ -397,7 +422,14 @@ extension DeviceProposal {
         let wire: WireAction
         switch self {
         case .finish: wire = WireAction(action: "finish")
-        case .answer(let message): wire = WireAction(action: "answer", message: message)
+        case .offerPanel(let tool):
+            wire = WireAction(action: "offer", tool: tool, target: "", value: "")
+        case .acceptOffer: wire = WireAction(action: "acceptOffer")
+        case .reviewPending: wire = WireAction(action: "reviewPending")
+        case .answer(let message):
+            wire = WireAction(action: "answer", message: message, purpose: "advice")
+        case .unverifiedAnswer:
+            wire = WireAction(action: "answer", message: "No action taken.", purpose: "outcome")
         case .outside: wire = WireAction(action: "outside")
         case .withdraw: wire = WireAction(action: "withdraw")
         case .resume: wire = WireAction(action: "resume")

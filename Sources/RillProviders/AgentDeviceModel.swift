@@ -62,6 +62,7 @@ public struct AgentDeviceModel: TaskProvider {
 struct DeviceProjection {
     enum Operation: String, CaseIterable {
         case answer
+        case offerPanel
         case clarify
         case explainAPI
         case previousResults
@@ -82,6 +83,8 @@ struct DeviceProjection {
             switch self {
             case .answer:
                 "Greet the user or answer a general question about HTTP, troubleshooting, or an earlier explanation."
+            case .offerPanel:
+                "Suggest an alternative panel only if the requested operation is unsupported."
             case .clarify:
                 "Ask for a missing subject or clarify ambiguous or unsupported instructions."
             case .explainAPI:
@@ -114,6 +117,9 @@ struct DeviceProjection {
             let reads = !input.tools.isEmpty || !input.topics.isEmpty || input.hasEvidence
             switch self {
             case .answer, .clarify, .outsideScope: return input.features.contains(.conversation)
+            case .offerPanel:
+                return !input.canWithdraw && !input.hasAddress
+                    && input.tools.contains { $0.effect == .navigate && $0.supportsOffer }
             case .explainAPI, .previousResults: return input.features.contains(.evidence)
             case .showReceipts: return input.features.contains(.evidence) && input.hasEvidence
             case .findHelp: return input.features.contains(.help) && !input.topics.isEmpty
@@ -143,6 +149,10 @@ struct DeviceProjection {
     let titlePrompt: String
     let user: String
     let followsExplanation: Bool
+    let hasConversationSubject: Bool
+    let discussedMock: Bool
+    let offeredTool: AgentCapability?
+    let reviewPending: Bool
     let methodChanges: [String]?
     let suppliedMethods: [String]
     let methodSubject: String
@@ -155,6 +165,12 @@ struct DeviceProjection {
         let data = try JSONDecoder().decode(
             AgentConversation.Input.self, from: Data(input.data.utf8))
         self.input = input
+        offeredTool = input.tools.first { $0.id == data.offeredTool && $0.supportsOffer }
+        reviewPending = input.canWithdraw && data.reviewPending == true
+        discussedMock = data.discussedMock == true
+        // A lone selected request is not necessarily what “it” refers to.
+        hasConversationSubject =
+            data.followsAnswer || data.discussedMock == true || offeredTool != nil
         suppliedMethods =
             input.features.contains(.edit)
             ? AgentWorkspaceAction.methodLiterals(in: data.user) : []

@@ -5,12 +5,15 @@ import SwiftUI
 struct RunFindingView: View {
     let finding: RunFinding
     let evidence: AttemptEvidence?
+    var scale: Double = 1
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Label("Run evidence", systemImage: "list.bullet.clipboard")
                 .font(.callout.weight(.semibold))
-            Text(finding.summary).font(.callout).fixedSize(horizontal: false, vertical: true)
+            Text(finding.summary)
+                .font(scale == 1 ? .callout : .system(size: 12 * scale))
+                .fixedSize(horizontal: false, vertical: true)
             if let evidence {
                 DisclosureGroup("Attempt \(evidence.id.uuidString.prefix(8))") {
                     VStack(alignment: .leading, spacing: 4) {
@@ -44,7 +47,7 @@ struct RunFindingView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .padding(.top, 4)
                 }
-                .font(.caption)
+                .font(scale == 1 ? .caption : .system(size: 11 * scale))
             }
         }
         .textSelection(.enabled)

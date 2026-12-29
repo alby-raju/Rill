@@ -4,6 +4,236 @@ import XCTest
 @testable import RillIntelligence
 
 final class AgentCapabilityTests: XCTestCase {
+    private let createRequest = AgentCapability(
+        "createRequest", "Create a draft.", arguments: .targetAndValue,
+        referenceKind: .collection, draftSource: .blank)
+
+    func testRequestOffersKeepLiteralArgumentsUntilReview() throws {
+        let tools = [createRequest]
+        let yes = try AgentConversation(message: "yes please", capabilities: tools)
+        let accept = #"{"action":"acceptOffer"}"#
+        for (message, title, parent, method) in [
+            ("Create a request", "", "", HTTPMethod.GET),
+            ("Create a request called alby", "alby", "", .GET),
+            ("Create a PATCH request called Order ID in Store", "Order ID", "Store", .PATCH),
+        ] {
+            let turn = try AgentConversation(message: message, capabilities: tools)
+            let verb = method == .GET ? "" : #","method":"PATCH""#
+            let wire =
+                #"{"action":"offer","tool":"createRequest","target":"\#(parent)","value":"\#(title.uppercased())"\#(verb)}"#
+            guard case .offer(let call) = try turn.interpret(wire) else { return XCTFail() }
+            XCTAssertEqual(call.value, title)
+            XCTAssertEqual(call.target, parent)
+            XCTAssertNil(call.reference)
+            XCTAssertEqual(call.draftMethod, method)
+            XCTAssertEqual(try yes.interpret(accept, accepting: call), .application(call))
+            XCTAssertThrowsError(
+                try yes.interpret(#"{"action":"acceptOffer","method":"DELETE"}"#, accepting: call))
+        }
+        let turn = try AgentConversation(
+            message: "Create a request called alby", capabilities: tools)
+        for target in ["$current", "$previous", "Unmentioned", "alby"] {
+            XCTAssertThrowsError(
+                try turn.interpret(
+                    #"{"action":"offer","tool":"createRequest","target":"\#(target)","value":"alby"}"#
+                ), target)
+        }
+    }
+
+    func testDraftMethodAndTitlesRequireSeparateLiteralsInTheCurrentTurn() throws {
+        let tools = [
+            createRequest, AgentCapability("createCollection", "Create", arguments: .value),
+        ]
+        let turn = try AgentConversation(
+            message: "Make a patch request named “Delete” in “Post”", capabilities: tools)
+        let fields = #""tool":"createRequest","target":"Post","value":"delete""#
+        let implicit = #"{"action":"application",\#(fields)}"#
+        guard case .application(let draft) = try turn.interpret(implicit) else { return XCTFail() }
+        XCTAssertEqual(draft.draftMethod, .PATCH)
+        XCTAssertEqual(draft.value, "Delete")
+        XCTAssertTrue(draft.valueIsGrounded)
+        for action in ["application", "offer"] {
+            for method in ["GET", "POST", "DELETE", "PUT", "CUSTOM", "patch", ""] {
+                XCTAssertThrowsError(
+                    try turn.interpret(
+                        #"{"action":"\#(action)",\#(fields),"method":"\#(method)"}"#), method)
+            }
+            XCTAssertThrowsError(
+                try turn.interpret(
+                    #"{"action":"\#(action)","tool":"createRequest","target":"","value":"Invented"}"#
+                ))
+        }
+        XCTAssertThrowsError(
+            try turn.interpret(#"{"action":"application",\#(fields),"method":null}"#))
+        XCTAssertThrowsError(
+            try turn.interpret(
+                #"{"action":"application","tool":"createCollection","target":"","value":"Delete","method":"PATCH"}"#
+            ))
+    }
+
+    func testNewRequestMethodUsesUnambiguousLiteralsOutsideBothTitles() throws {
+        func draft(_ text: String, proposed: String? = nil) throws -> HTTPMethod? {
+            let turn = try AgentConversation(message: text, capabilities: [createRequest])
+            let field = proposed.map { #","method":"\#($0)""# } ?? ""
+            let wire =
+                #"{"action":"application","tool":"createRequest","target":"Archive","value":"alby"\#(field)}"#
+            guard case .application(let call) = try turn.interpret(wire) else {
+                throw ProposalFailure.response
+            }
+            return call.draftMethod
+        }
+        XCTAssertEqual(
+            try draft("Create a GET request called alby and put it in Archive"), .GET)
+        XCTAssertEqual(
+            try draft("Can I get a POST request called “alby” and put it in “Archive”?"), .POST)
+        XCTAssertEqual(try draft("Put a new request named alby in Archive"), .GET)
+        XCTAssertEqual(try draft("Put a PUT request named alby in Archive"), .PUT)
+        XCTAssertEqual(try draft("Make a patch request called alby in Archive"), .PATCH)
+        for token in ["patch", "Patch", "pAtCh", "PATCH"] {
+            let message = "Make a \(token) request called alby in Archive"
+            XCTAssertEqual(try draft(message, proposed: "PATCH"), .PATCH)
+            XCTAssertThrowsError(try draft(message, proposed: "DELETE"))
+            XCTAssertThrowsError(try draft(message, proposed: "patch"))
+        }
+        for alternatives in ["GET or POST", "get or post"] {
+            let message = "Add a \(alternatives) request called alby in Archive"
+            XCTAssertThrowsError(try draft(message))
+            XCTAssertEqual(try draft(message, proposed: "POST"), .POST)
+        }
+    }
+
+    func testReviewReminderRequiresAnExistingReviewAndTakesNoArguments() throws {
+        let wire = #"{"action":"reviewPending"}"#
+        for context in [TaskContext(), TaskContext(missing: "server")] {
+            let turn = try AgentConversation(message: "yes", task: context)
+            XCTAssertThrowsError(try turn.interpret(wire))
+        }
+        let pending = try AgentConversation(
+            message: "yes", capabilities: [createRequest],
+            task: .init(review: .application(createRequest, nil)))
+        XCTAssertEqual(try pending.interpret(wire), .reviewPending)
+        XCTAssertThrowsError(try pending.interpret(#"{"action":"reviewPending","approve":true}"#))
+    }
+
+    func testMockPortCannotBeBorrowedFromATitleOrDroppedByCreation() throws {
+        let tools = [
+            AgentCapability("createMockProject", "Create", arguments: .value),
+            AgentCapability(
+                "createMockProjectOnPort", "Create", arguments: .targetAndValue,
+                valueFormat: .integer),
+            AgentCapability(
+                "setMockPort", "Configure", arguments: .targetAndValue, valueFormat: .integer),
+        ]
+        let port = #"{"action":"application","tool":"setMockPort","target":"","value":"4000"}"#
+        for message in ["Assign it to 4000 port", "Use port 4000?", "Now make it 4000"] {
+            let turn = try AgentConversation(message: message, capabilities: tools)
+            guard case .application(let call) = try turn.interpret(port) else { return XCTFail() }
+            XCTAssertTrue(call.valueIsGrounded)
+        }
+        for message in [
+            "Use port -4000", "Use 4000,500", "Use port 4000 or 4001", "What port is it?",
+        ] {
+            let turn = try AgentConversation(message: message, capabilities: tools)
+            XCTAssertThrowsError(try turn.interpret(port), message)
+        }
+        let create = try AgentConversation(
+            message: "Create a local mock at 4000 port", capabilities: tools)
+        for value in ["", "4000"] {
+            XCTAssertThrowsError(
+                try create.interpret(
+                    #"{"action":"application","tool":"createMockProject","target":"","value":"\#(value)"}"#
+                ))
+        }
+        let titled = try AgentConversation(
+            message: "Set the port of Region 4000", capabilities: tools)
+        XCTAssertThrowsError(
+            try titled.interpret(
+                #"{"action":"application","tool":"setMockPort","target":"Region 4000","value":"4000"}"#
+            ))
+        let named = try AgentConversation(
+            message: "Create Region 12 on port 4000", capabilities: tools)
+        XCTAssertNoThrow(
+            try named.interpret(
+                #"{"action":"application","tool":"createMockProjectOnPort","target":"Region 12","value":"4000"}"#
+            ))
+    }
+
+    func testMockPlansCannotDropAPortOrConfuseItWithAnotherSetting() throws {
+        let tools = [
+            AgentCapability("createMockProject", "Create", arguments: .value),
+            AgentCapability(
+                "createMockProjectOnPort", "Create", arguments: .targetAndValue,
+                valueFormat: .integer),
+            AgentCapability("openLocalMocks", "Open", effect: .navigate),
+            AgentCapability("setTimeout", "Timeout", arguments: .value, valueFormat: .integer),
+        ]
+        let plain = #"{"action":"application","tool":"createMockProject","target":"","value":""}"#
+        let port =
+            #"{"action":"application","tool":"createMockProjectOnPort","target":"","value":"4000"}"#
+        let open = #"{"action":"application","tool":"openLocalMocks","target":"","value":""}"#
+        let timeout = #"{"action":"application","tool":"setTimeout","target":"","value":"12"}"#
+        func plan(_ text: String, _ first: String, _ second: String) throws {
+            let turn = try AgentConversation(message: text, capabilities: tools)
+            _ = try turn.interpret(#"{"action":"plan","steps":[\#(first),\#(second)]}"#)
+        }
+        let text = "Create a local mock at 4000 port and open Local Mocks"
+        XCTAssertThrowsError(try plan(text, plain, open))
+        XCTAssertThrowsError(
+            try plan(
+                text,
+                plain.replacingOccurrences(
+                    of: #""value":"""#, with: #""value":"4000""#), open))
+        XCTAssertNoThrow(try plan(text, port, open))
+        XCTAssertNoThrow(try plan("Create a local mock then open Local Mocks", plain, open))
+        let mixed = "Create a local mock on port 4000 and set the timeout to 12"
+        XCTAssertThrowsError(try plan(mixed, plain, timeout))
+        XCTAssertNoThrow(try plan(mixed, port, timeout))
+    }
+
+    func testOfferIsSingleStepAndRequiresAnAdvertisedGroundedAction() throws {
+        let tools = [
+            AgentCapability("openLocalMocks", "Open", effect: .navigate),
+            AgentCapability("createMockProject", "Create", arguments: .value),
+            AgentCapability("delete", "Remove", arguments: .value),
+        ]
+        let first = try AgentConversation(message: "A mock called Example", capabilities: tools)
+        let create =
+            #"{"action":"offer","tool":"createMockProject","target":"","value":"Example"}"#
+        let open = #"{"action":"offer","tool":"openLocalMocks","target":"","value":""}"#
+        let accept = #"{"action":"acceptOffer"}"#
+        guard case .offer(let call) = try first.interpret(create) else { return XCTFail() }
+        for wire in [
+            accept, create.replacingOccurrences(of: "Example", with: "Invented"),
+            create.replacingOccurrences(of: "createMockProject", with: "delete"),
+            #"{"action":"plan","steps":[\#(create),\#(open)]}"#,
+        ] {
+            XCTAssertThrowsError(try first.interpret(wire))
+        }
+        let reply = try AgentConversation(message: "yes please", capabilities: tools)
+        XCTAssertEqual(try reply.interpret(accept, accepting: call), .application(call))
+        for wire in [
+            #"{"action":"acceptOffer","value":"Other"}"#,
+            #"{"action":"plan","steps":[\#(accept),\#(accept)]}"#,
+        ] {
+            XCTAssertThrowsError(try reply.interpret(wire, accepting: call))
+        }
+        let pending = try AgentConversation(
+            message: "yes", capabilities: tools, task: .init(missing: "server"))
+        XCTAssertThrowsError(try pending.interpret(accept, accepting: call))
+        XCTAssertThrowsError(try pending.interpret(open))
+        var history = AgentConversation.History()
+        history.record(reply, reply: .application(call))
+        history.recordAppliedTool(tools[1], for: reply.id)
+        let next = try AgentConversation(
+            message: "use port 4000", history: history, task: .init(discussedMock: true))
+        let data = try next.input()
+        XCTAssertTrue(data.contains("Completed local action: createMockProject"))
+        XCTAssertFalse(data.contains("Proposed"))
+        XCTAssertFalse(data.contains("Example"))
+        XCTAssertTrue(try next.input(includeHistory: false).contains("discussedMock"))
+        XCTAssertFalse(try next.input(includeEvidence: false).contains("discussedMock"))
+    }
+
     private func action(_ turn: AgentConversation, _ reply: String) throws -> AgentWorkspaceAction {
         guard case .workspace(let proposal) = try turn.interpret(reply) else {
             throw ProposalFailure.response

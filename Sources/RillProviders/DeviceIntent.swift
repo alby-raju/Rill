@@ -2,6 +2,14 @@ import Foundation
 import RillIntelligence
 
 extension AgentPlanner {
+    static let mockIntent = """
+        A local mock is a mock project. Creating one with a port uses createMockProjectOnPort
+        (target is the new name or empty, value is the port). Without a port use createMockProject.
+        Changing an existing mock's port uses setMockPort (value is the new port, target is
+        the explicit project name or empty for the discussed mock). Never use a pronoun as a name.
+        A port is not a request count, timeout or status. No server starts.
+        """
+
     static let volumeIntent = """
         Extract the total per request separately from the parallel batch size. Preserve both
         quantities whether written in digits or words, in either order. A batch limit does
@@ -95,6 +103,10 @@ extension DeviceProjection {
         tools.filter { $0.effect == .navigate && $0.arguments == .none }
     }
 
+    var creations: [AgentCapability] {
+        tools.filter { $0.creation != nil && $0.id != "createMockProjectOnPort" }
+    }
+
     /// An incomplete tool selection can be narrowed within the same effect.
     /// A conversation cannot become a send, navigation or a mutation.
     func refinements(of operation: Operation) -> [String] {
@@ -148,7 +160,7 @@ extension DeviceProjection {
     /// actual target (including any duplicates) and validates every argument.
     var subjectOperations: [Operation] {
         guard input.observations.isEmpty, !input.canWithdraw,
-            !input.hasAttachment, !input.hasAddress
+            !input.hasAttachment, !input.hasAddress, !hasConversationSubject
         else { return [] }
         let operations: [Operation]
         if hasOnlyActiveRequest {
@@ -252,6 +264,13 @@ extension DeviceProjection {
                 return (operation.detail, id)
             }
             guard let tool = tools.first(where: { $0.id == id }) else { return nil }
+            // Both port actions require an explicit integer from this turn.
+            // Don't invite a default or a number from the workspace summary.
+            if (id == "createMockProjectOnPort" || id == "setMockPort"),
+                !user.utf8.contains(where: { (48...57).contains($0) })
+            {
+                return nil
+            }
             return (tool.detail, id)
         }
         if !panelIDs.isEmpty {
@@ -299,6 +318,9 @@ extension DeviceSelection {
             ? AgentPlanner.interpretation + """
 
                 \(AgentPlanner.configurationIntent)
+                \(AgentPlanner.mockIntent)
+                A follow-up can request the action suggested in the earlier reply. Resolve
+                pronouns in context. Use the panel tool to open a suggested destination.
                 Select one tool. Users may omit the verb or use shorthand for API tasks.
                 A sequence of calls is a run. A new HTTP verb is a configuration edit.
                 Use explainAPI for saved configuration. A list shows names and counts.
@@ -387,6 +409,10 @@ extension DeviceSelection {
             return draft.id
         }
         if selected != "openPanel" { return try await requestProperty(selected) }
+        return try await selectPanel()
+    }
+
+    func selectPanel() async throws -> String {
         let panels = projection.panels
         return try await choose(
             "destination", from: panels.map(\.id),

@@ -227,6 +227,7 @@ public struct TaskContext: Sendable {
     public let review: Review?
     let canWithdraw: Bool
     let hasPrevious: Bool
+    let discussedMock: Bool
     let canReviseRun: Bool
     let discussedItem: AgentWorkspaceContext.Target?
     var discussedKind: AgentWorkspaceContext.Kind? { discussedItem?.kind }
@@ -253,7 +254,8 @@ public struct TaskContext: Sendable {
         topic: String? = nil, missing: String? = nil, review: Review? = nil,
         lastAppliedTool: String? = nil, choice: Choice? = nil,
         fileOperations: Int? = nil, visibleCount: Int? = nil,
-        lastObservation: ToolObservation? = nil, awaitingStep: Bool = false
+        lastObservation: ToolObservation? = nil, awaitingStep: Bool = false,
+        discussedMock: Bool = false
     ) {
         self.receipts = Array(receipts.suffix(32))
         self.topic = topic
@@ -261,6 +263,7 @@ public struct TaskContext: Sendable {
         self.review = review
         self.canWithdraw = awaitingStep || review != nil || choice != nil || missing != nil
         self.hasPrevious = discussed != nil
+        self.discussedMock = discussedMock && discussed == nil
         self.discussedAllCollections = discussed == .allCollections
         if case .traffic(let subject, _) = review {
             canReviseRun = subject == discussed
@@ -305,6 +308,10 @@ public struct TaskContext: Sendable {
         let firstNote = lines.count
         if let lastObservation { lines.append("Last local lookup: " + lastObservation.summary) }
         if let lastAppliedTool { lines.append("Completed local action: \(lastAppliedTool)") }
+        if self.discussedMock {
+            lines.append(
+                "The discussed item is a local mock project, separate from the active tab.")
+        }
         if let choice { lines.append(choice.description) }
         if let topic { lines.append("Last Help topic: \(topic)") }
         if let review {

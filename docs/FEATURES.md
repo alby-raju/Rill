@@ -2,7 +2,7 @@
 
 [← Handbook](README.md) · [Mac app](#working-with-requests-and-responses) · [CLI](#ad-hoc-cli-requests) · [Collections](#direct-collection-file-execution) · [Protocols](#live-and-broker-protocols) · [Test coverage](#release-acceptance)
 
-**Source version** · Rill 1.2.0 (build 16)
+**Source version** · Rill 1.2.0 (build 17)
 
 Rill lets you send requests, save working examples and check that an API still behaves as expected. The Mac app and CLI share a request engine. A separate [browser editor](WEB.md) runs on a private server. No account is required for local work.
 
@@ -13,7 +13,7 @@ After [installing Rill](../README.md#install-rill-on-mac), choose **Rill → Cop
 | Task | Where to start |
 | --- | --- |
 | Ask about a request or suggest an edit | In the development build, press **⇧⌘J** and open **AI settings** to [enable the English chat preview](ASK-RILL.md#enable-the-chat-preview). Check the selection and review each proposed change. |
-| Try a provider | Choose [Apple Intelligence](ASK-RILL.md#use-apple-intelligence), [Google Gemini or OpenAI](ASK-RILL.md#connect-google-gemini-or-openai) or [IBM Bob](ASK-RILL.md#connect-ibm-bob). [Test a live turn](ASK-RILL.md#test-a-live-provider-on-your-mac) and inspect [diagnostics](ASK-RILL.md#read-last-turn-diagnostics). |
+| Try a provider | Choose [Apple Intelligence](ASK-RILL.md#use-apple-intelligence), [Google Gemini or OpenAI](ASK-RILL.md#connect-google-gemini-or-openai) or [IBM Bob](ASK-RILL.md#connect-ibm-bob). Rill selects the model for OpenAI and Gemini. [Test a live turn](ASK-RILL.md#test-a-live-provider-on-your-mac) and inspect [diagnostics](ASK-RILL.md#read-last-turn-diagnostics). |
 | Investigate a failed run | [Inspect evidence for the recorded attempt](WORKBENCH-TOOLS.md#read-the-run-evidence) or [read recent results](ASK-RILL.md#repeat-a-test-and-read-the-results). |
 | Test an assertion offline | [Compare a passing and a failing example](WORKBENCH-TOOLS.md#verify-a-check-before-applying-it). |
 | Spot a change of destination or authentication | Check **Local impact** when [moving requests](WORKBENCH-TOOLS.md#rename-and-organize-requests-in-110) or editing an environment. |

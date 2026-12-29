@@ -10,6 +10,10 @@ public enum AgentReply: Sendable, Equatable {
     case outsideScope
     case help(String)
     case withdraw
+    /// Remind the user about the existing control. Carries no approval or new arguments.
+    case reviewPending
+    /// Generated text that is not safe to present as advice. Never retain the text.
+    case unverifiedAnswer
     case resume
     case evidence([UUID])
     case details(String, Int)
@@ -17,6 +21,7 @@ public enum AgentReply: Sendable, Equatable {
     case workspace(AgentWorkspaceAction)
     case edit(AgentDraftEdit)
     case application(AgentToolCall)
+    case offer(AgentToolCall)
     case plan([AgentReply])
 }
 
@@ -31,7 +36,14 @@ public struct AgentConversation: Sendable {
         public mutating func record(_ turn: AgentConversation, reply: AgentReply) {
             let summary: String
             switch reply {
-            case .answer(let text): summary = text
+            case .answer(let text):
+                remember(turn.id, user: turn.instruction, summary: text, answered: true)
+                return
+            case .offer(let call):
+                remember(
+                    turn.id, user: "Workspace question",
+                    summary: "Offered \(call.tool). No action taken.")
+                return
             case .application(let call):
                 remember(
                     turn.id, user: "Workspace action",
@@ -43,9 +55,16 @@ public struct AgentConversation: Sendable {
                     turn.id, user: "Unresolved target",
                     summary: "Asked which request or collection to use. No item was selected.")
                 return
-            case .help(let topic): summary = "Read Help topic \(topic)."
+            case .help(let topic):
+                // The guide is the subject of a follow-up, even with a request open.
+                remember(
+                    turn.id, user: turn.instruction, summary: "Read Help topic \(topic).",
+                    answered: true)
+                return
             case .evidence: summary = "Displayed local run evidence."
-            case .outsideScope, .observed, .resume, .details, .plan: return
+            case .outsideScope, .observed, .resume, .details, .plan, .reviewPending,
+                .unverifiedAnswer:
+                return
             case .review(let intent):
                 summary =
                     "Proposed \(intent.count) run(s) per step, concurrency \(intent.concurrency)."
@@ -88,11 +107,11 @@ public struct AgentConversation: Sendable {
 
         private mutating func remember(
             _ id: UUID, user: String, summary: String,
-            explainedConfiguration: Bool? = nil
+            explainedConfiguration: Bool? = nil, answered: Bool? = nil
         ) {
             let entry = Entry(
                 user: user, assistant: String(summary.prefix(1200)),
-                explainedConfiguration: explainedConfiguration)
+                explainedConfiguration: explainedConfiguration, answered: answered)
             if let index = entries.lastIndex(where: { $0.turn == id }) {
                 entries[index].entry = entry
             } else {
@@ -121,6 +140,11 @@ public struct AgentConversation: Sendable {
             entries[index].entry.assistant += " Applied to the request."
         }
 
+        public mutating func recordAppliedTool(_ tool: AgentCapability, for turn: UUID) {
+            guard let index = entries.lastIndex(where: { $0.turn == turn }) else { return }
+            entries[index].entry.assistant = "Completed local action: \(tool.id)."
+        }
+
         public mutating func record(_ receipt: AgentReceipt, for turn: UUID) {
             guard let index = entries.lastIndex(where: { $0.turn == turn }) else { return }
             let codes = receipt.statuses.keys.sorted().prefix(12).map {
@@ -140,12 +164,18 @@ public struct AgentConversation: Sendable {
         package let user: String
         var assistant: String
         let explainedConfiguration: Bool?
+        let answered: Bool?
     }
 
     package struct Input: Codable, Sendable {
         let context: String
         let recent: [Entry]
         package let user: String
+        // Only the advertised tool ID crosses the boundary, never its arguments.
+        package let offeredTool: String?
+        package let reviewPending: Bool?
+        package let discussedMock: Bool?
+        package var followsAnswer: Bool { recent.last?.answered == true }
 
         // Only for the active request. An empty list means a method was
         // mentioned but none of the supplied values would change the verb.
@@ -158,7 +188,9 @@ public struct AgentConversation: Sendable {
         // explicit roles, so a previous assistant answer cannot become the latest prompt.
         package func intentPrompt(orientation: String, priorTurns: Int = 4) -> String {
             let prior = recent.suffix(priorTurns).map {
-                "Previous user: \($0.user)\nEarlier reply: \($0.assistant)"
+                let source =
+                    $0.answered == true ? "Earlier advice (no action taken)" : "Earlier reply"
+                return "Previous user: \($0.user)\n\(source): \($0.assistant)"
             }
             let task = orientation.isEmpty ? [] : [orientation]
             return (task + prior + ["User: \(user)"]).joined(separator: "\n")
@@ -186,6 +218,7 @@ public struct AgentConversation: Sendable {
         let discussed: Bool
     }
     private let savedTitles: [SavedTitle]
+    private let mockTitles: [String]
     public let instruction: String
     public let includesAddress: Bool
     private let address: String?
@@ -203,8 +236,38 @@ public struct AgentConversation: Sendable {
             .replacingOccurrences(of: "[file]", with: "\0")
     }
 
-    /// Only TaskAgent asks for these hints, off the main actor. Copy spelling from
-    /// this turn's unmasked spans, never from storage. No hint selects a target.
+    // Copy spelling from this turn's unmasked spans, never from storage.
+    private func titleHint(_ title: String, in text: String) -> Range<String.Index>? {
+        guard let span = AgentWorkspaceAction.titleSpan(title, in: text),
+            let name = text.range(of: title, options: .caseInsensitive, range: span)
+        else { return nil }
+        let typed = String(text[name])
+        // An unquoted kind can be ordinary syntax even when an item has that name.
+        if span == name, AgentWorkspaceContext.Kind(rawValue: typed.lowercased()) != nil {
+            return nil
+        }
+        guard instruction.contains(typed), RunConsole.label(typed, limit: 128) == typed,
+            typed.rangeOfCharacter(from: .newlines) == nil,
+            !typed.contains("«"), !typed.contains("»"), UUID(uuidString: typed) == nil,
+            typed == typed.trimmingCharacters(in: .whitespaces)
+        else { return nil }
+        return name
+    }
+
+    /// Kept apart from request and collection mentions. A mock is never a run target.
+    var mockMention: String? {
+        let text = literals
+        var result: String?
+        for title in mockTitles {
+            guard !Task.isCancelled else { return nil }
+            guard let name = titleHint(title, in: text) else { continue }
+            guard result == nil else { return nil }
+            result = String(text[name])
+        }
+        return result
+    }
+
+    /// Only TaskAgent asks for these hints, off the main actor. No hint selects a target.
     var mentions: [ModelInput.Mention] {
         guard !savedTitles.isEmpty else { return [] }
         let text = literals
@@ -212,20 +275,8 @@ public struct AgentConversation: Sendable {
         for entry in savedTitles {
             let (kind, title) = (entry.kind, entry.name)
             guard !Task.isCancelled else { return [] }
-            guard let span = AgentWorkspaceAction.titleSpan(title, in: text),
-                let name = text.range(of: title, options: .caseInsensitive, range: span)
-            else { continue }
+            guard let name = titleHint(title, in: text) else { continue }
             let typed = String(text[name])
-            // An unquoted kind can be ordinary syntax even when an item has
-            // that name. Keep independent hints for explicitly named items.
-            if span == name, AgentWorkspaceContext.Kind(rawValue: typed.lowercased()) != nil {
-                continue
-            }
-            guard instruction.contains(typed), RunConsole.label(typed, limit: 128) == typed,
-                typed.rangeOfCharacter(from: .newlines) == nil,
-                !typed.contains("«"), !typed.contains("»"), UUID(uuidString: typed) == nil,
-                typed == typed.trimmingCharacters(in: .whitespaces)
-            else { continue }
             // Avoid promoting a word inside a different saved title. A title
             // shared by two kinds can appear once for each kind.
             guard !hints.values.contains(where: { $0 != name && $0.overlaps(name) }) else {
@@ -278,6 +329,7 @@ public struct AgentConversation: Sendable {
         history = History()
         capabilities = []
         savedTitles = []
+        mockTitles = []
         instruction = parsed.instruction
         display = AgentMessageInput.displayText(question)
         context = """
@@ -312,6 +364,13 @@ public struct AgentConversation: Sendable {
         instruction = text.instruction
         display = AgentMessageInput.displayText(message)
         self.history = history
+        if let projects = workspace?.mockProjects, projects.count <= 256, !hasCollection,
+            display.utf8.count <= 1024, capabilities.contains(where: { $0.id == "setMockPort" })
+        {
+            mockTitles = projects.map(\.name).filter { (1...128).contains($0.utf8.count) }
+        } else {
+            mockTitles = []
+        }
         // Bound snapshot work on the UI thread. An oversized inventory gets no
         // hints rather than a biased sample. Do not retain requests or identities.
         if let workspace, !hasCollection, display.utf8.count <= 1024,
@@ -425,7 +484,7 @@ public struct AgentConversation: Sendable {
 
     package func input(
         limit: Int = 3200, includeHistory: Bool = true, includeEvidence: Bool = true,
-        includeEdits: Bool = true
+        includeEdits: Bool = true, offeredTool: String? = nil
     ) throws -> String {
         let context =
             includeEvidence ? self.context + "\n" + task.summary : "No workspace context shared."
@@ -437,6 +496,9 @@ public struct AgentConversation: Sendable {
         while true {
             let input = Input(
                 context: context, recent: recent.map(\.entry), user: instruction,
+                offeredTool: includeEvidence ? offeredTool : nil,
+                reviewPending: includeEvidence && task.review != nil ? true : nil,
+                discussedMock: includeEvidence && task.discussedMock ? true : nil,
                 activeMethod: methods.isEmpty ? nil : activeMethod?.rawValue,
                 methodChanges: methods.isEmpty ? nil : changes)
             let encoder = JSONEncoder()
@@ -452,6 +514,10 @@ public struct AgentConversation: Sendable {
     }
 
     public func interpret(_ raw: String) throws -> AgentReply {
+        try interpret(raw, accepting: nil)
+    }
+
+    func interpret(_ raw: String, accepting offer: AgentToolCall?) throws -> AgentReply {
         let invalid = ProposalFailure.response
         guard raw.utf8.count <= 32 * 1024 else { throw invalid }
         var response = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -465,6 +531,21 @@ public struct AgentConversation: Sendable {
             let root = try? JSONValueParser(Data(response.utf8), preserveNumberSpelling: true)
                 .parse()
         else { throw invalid }
+        // Only at the top level. An acceptance cannot add arguments or be
+        // embedded in a sequence. The original call still needs normal review.
+        if root["action"]?.string == "acceptOffer" {
+            guard root.object?.count == 1, let offer, offer.canOffer(in: capabilities),
+                !hasAttachment, !includesAddress, !task.canWithdraw
+            else { throw invalid }
+            return .application(offer)
+        }
+        if root["action"]?.string == "offer" {
+            guard !hasAttachment, !includesAddress, !task.canWithdraw else { throw invalid }
+            let call = try AgentToolCall(root, user: literals, capabilities: capabilities)
+            guard call.canOffer(in: capabilities) else { throw invalid }
+            try validateMockPorts([.application(call)])
+            return .offer(call)
+        }
         if root["action"]?.string == "plan" {
             guard guide == nil, root.object?.count == 2, let steps = root["steps"]?.array,
                 AgentPlanQueue.bounds.contains(steps.count)
@@ -489,9 +570,51 @@ public struct AgentConversation: Sendable {
                 guard destinations == 1 else { throw invalid }
             }
             try AgentPlanQueue.validate(replies)
+            try validateMockPorts(replies)
             return .plan(replies)
         }
-        return try singleAction(root)
+        let reply = try singleAction(root)
+        try validateMockPorts([reply])
+        // Some providers repeat the tool with blank fields on confirmation.
+        // No new arguments means we keep the original review, including its URL,
+        // destination, verb and title. This can never approve it.
+        if case .application(let call) = reply, case .application(let prior, _) = task.review,
+            prior.creation != nil, prior.id == call.tool, call.target.isEmpty, call.value.isEmpty,
+            !includesAddress, !hasAttachment,
+            AgentWorkspaceAction.methodLiterals(in: literals).isEmpty
+        {
+            return .reviewPending
+        }
+        return reply
+    }
+
+    // A model can select plain creation and silently drop the requested port,
+    // or mistake the port itself for a project title. Verify numeric arguments
+    // separately from titles without choosing an operation on the user's behalf.
+    private func validateMockPorts(_ steps: [AgentReply]) throws {
+        var hasMock = false
+        for case .application(let call) in steps {
+            switch call.tool {
+            case "createMockProject":
+                if Int(call.value) != nil { throw ProposalFailure.mockPort }
+            case "createMockProjectOnPort", "setMockPort":
+                guard call.valueIsGrounded, UInt16(call.value) != nil else {
+                    throw ProposalFailure.mockPort
+                }
+            default: continue
+            }
+            hasMock = true
+        }
+        guard hasMock else { return }
+        for case .workspace(let action) in steps where action.intent != nil {
+            // The independent run check accounts for every remaining
+            // quantity, including word forms, without reusing a port as a count.
+            return try validateRunQuantities(steps)
+        }
+        let remaining = remainingLiterals(after: steps)
+        if remaining.utf8.contains(where: { (48...57).contains($0) }) {
+            throw ProposalFailure.mockPort
+        }
     }
 
     private func validatePlanReference(_ reply: AgentReply, final: Bool) throws {
@@ -508,7 +631,10 @@ public struct AgentConversation: Sendable {
             switch descriptor.arguments {
             case .none: break
             case .value, .targetAndValue:
-                guard !call.value.isEmpty else { throw invalid }
+                guard
+                    !call.value.isEmpty || call.tool == "createMockProject"
+                        || descriptor.creation == .request
+                else { throw invalid }
             case .target:
                 guard !call.target.isEmpty else { throw invalid }
             }
@@ -534,6 +660,7 @@ public struct AgentConversation: Sendable {
         if guide != nil && action != "answer" && action != "outside" { throw invalid }
         switch action {
         case "finish" where fields.count == 1: return .observed
+        case "reviewPending" where fields.count == 1 && task.review != nil: return .reviewPending
         case "withdraw" where fields.count == 1: return .withdraw
         case "resume" where fields.count == 1 && includesAddress && task.missing == "server":
             return .resume
@@ -568,14 +695,26 @@ public struct AgentConversation: Sendable {
             let proposal = try AgentWorkspaceAction(root, user: instruction)
             if proposal.edit != nil, includesAddress { throw invalid }
             return .workspace(proposal)
-        case "answer" where fields.count == 2:
+        case "answer":
+            let purpose = root["purpose"]?.string
             guard
+                fields.count == (purpose == nil ? 2 : 3),
                 let text = root["message"]?.string?.trimmingCharacters(in: .whitespacesAndNewlines),
                 (1...8192).contains(text.utf8.count),
                 text.unicodeScalars.allSatisfy({
                     !CharacterSet.controlCharacters.contains($0) || [9, 10, 13].contains($0.value)
                 })
             else { throw invalid }
+            // Only the host can report an outcome. A workbench response needs
+            // a declared conversational purpose, even when local history is off.
+            // Legacy standalone Q&A has no tool catalog or pending review.
+            switch purpose {
+            case "advice", "question", "social": break
+            case nil where capabilities.isEmpty && task.review == nil: break
+            case nil, "outcome", "offer":
+                return task.review == nil ? .unverifiedAnswer : .reviewPending
+            default: throw invalid
+            }
             return .answer(text)
         case "outside" where fields.count == 1:
             return .outsideScope

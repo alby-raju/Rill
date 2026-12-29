@@ -79,8 +79,8 @@ final class HostedModelTests: XCTestCase, @unchecked Sendable {
 
     private func model(_ api: API, key: String) -> any TaskProvider {
         switch api {
-        case .openAI: OpenAIModel(key: key, model: OpenAIModel.modelID, transport: transport)
-        case .gemini: GeminiModel(key: key, model: GeminiModel.modelID, transport: transport)
+        case .openAI: OpenAIModel(key: key, transport: transport)
+        case .gemini: GeminiModel(key: key, transport: transport)
         }
     }
 
@@ -121,6 +121,87 @@ final class HostedModelTests: XCTestCase, @unchecked Sendable {
         )
     }
 
+    func testOfferFollowUpUsesOnlyToolIdentityAndRestoresGroundedArgumentsLocally() async throws {
+        let create = AgentCapability("createMockProject", "Create a local mock.", arguments: .value)
+        let open = AgentCapability("openLocalMocks", "Open Local Mocks.", effect: .navigate)
+        let tools = [create, open]
+        for api in [API.openAI, .gemini] {
+            for (tool, value, followUp) in [
+                (create, "Quiet Warehouse", "yes please"),
+                (open, "", "can u open it then"),
+            ] {
+                let first = try AgentConversation(
+                    message: "A local mock called Quiet Warehouse", capabilities: tools)
+                let wire =
+                    #"{"action":"offer","tool":"\#(tool.id)","target":"","value":"\#(value)"}"#
+                let replies = [wire, #"{"action":"acceptOffer"}"#]
+                let key = try ProviderFixture.prepare(
+                    replies.map { .data(try envelope(api, text: $0)) })
+                let provider = model(api, key: key)
+                let selection = try ProviderSelection(
+                    provider: provider, locale: "en", enabled: provider.profile.features)
+                let agent = TaskAgent()
+                let proposal = try await agent.respond(
+                    to: first, using: selection,
+                    grant: .init(turn: first.id, provider: provider.profile.id))
+                guard case .offer(let offered) = proposal else { return XCTFail() }
+                var history = AgentConversation.History()
+                history.record(first, reply: proposal)
+                let next = try AgentConversation(
+                    message: followUp, history: history, capabilities: tools)
+                let accepted = try await agent.respond(
+                    to: next, using: selection,
+                    grant: .init(turn: next.id, provider: provider.profile.id),
+                    offer: offered)
+                XCTAssertEqual(accepted, .application(offered))
+                XCTAssertEqual(offered.value, value)
+                let requests = ProviderFixture.trace(key).requests
+                XCTAssertEqual(requests.count, 2)
+                let body = try payload(XCTUnwrap(requests.last))
+                let input = try XCTUnwrap(body["input"] as? String)
+                let data = try projection(input).data
+                XCTAssertEqual(data["offeredTool"]?.string, tool.id)
+                XCTAssertEqual(data["user"]?.string, followUp)
+                XCTAssertTrue(data["recent"]?.array?.isEmpty == true)
+                XCTAssertFalse(input.contains("Quiet Warehouse"))
+                XCTAssertFalse(input.contains(first.id.uuidString))
+            }
+        }
+    }
+
+    func testExternalAdaptersKeepTheGETDraftInReviewAfterYes() async throws {
+        let tool = AgentCapability(
+            "createRequest", "Create a draft.", arguments: .targetAndValue,
+            referenceKind: .collection, draftSource: .blank)
+        let enabled: Set<ModelProfile.Feature> = [.conversation, .edit, .evidence]
+        let first = try AgentConversation(
+            message: "Create a GET request called alby", current: RequestDraft(),
+            capabilities: [tool])
+        let wire =
+            #"{"action":"application","tool":"createRequest","target":"","value":"Alby","method":"GET"}"#
+        let proposal = try first.interpret(wire)
+        guard case .application(let draft) = proposal else { return XCTFail() }
+        XCTAssertEqual(draft.value, "alby")
+        XCTAssertEqual(draft.draftMethod, .GET)
+        let start = try await externalTurn(
+            first, replies: [wire], expected: proposal, enabled: enabled)
+        XCTAssertNil(start.first?.data["reviewPending"])
+
+        var history = AgentConversation.History()
+        history.record(first, reply: proposal)
+        let yes = try AgentConversation(
+            message: "yes", history: history, capabilities: [tool],
+            task: .init(review: .application(tool, nil)))
+        let next = try await externalTurn(
+            yes, replies: [#"{"action":"reviewPending"}"#], expected: .reviewPending,
+            enabled: enabled)
+        let data = try XCTUnwrap(next.first).data
+        XCTAssertEqual(data["reviewPending"], .bool(true))
+        let context = try XCTUnwrap(data["context"]?.string)
+        XCTAssertTrue(context.contains("Unapproved review: createRequest"))
+        XCTAssertFalse(context.contains("alby"))
+    }
+
     func testKeysAreExplicitAndCannotReplaceTheFixedHTTPSDestination() throws {
         for key in [
             "", "a\nb", "bad\rvalue", "two tokens", "é", String(repeating: "x", count: 4097),
@@ -132,8 +213,7 @@ final class HostedModelTests: XCTestCase, @unchecked Sendable {
             "", "../other", "a\nb", "https://other.invalid", "a?q=1", "model#1",
             String(repeating: "x", count: 129),
         ] {
-            XCTAssertFalse(OpenAIModel.accepts(model: model))
-            XCTAssertFalse(GeminiModel.accepts(model: model))
+            XCTAssertFalse(HostedClient.accepts(model: model))
         }
         for api in [API.openAI, .gemini] {
             let key = UUID().uuidString
@@ -228,6 +308,10 @@ final class HostedModelTests: XCTestCase, @unchecked Sendable {
             XCTAssertEqual(reply, .answer("Open Help."))
             let trace = ProviderFixture.trace(key)
             XCTAssertEqual(trace.requests.count, 3)
+            let expected = api == .openAI ? OpenAIModel.modelID : GeminiModel.modelID
+            for request in trace.requests {
+                XCTAssertEqual(try payload(request)["model"] as? String, expected)
+            }
             let prompts = try trace.requests.map { try XCTUnwrap(payload($0)["input"] as? String) }
             XCTAssertTrue(prompts[0].contains("showGuide [navigate none] Display Help"))
             XCTAssertTrue(prompts[1].contains("showGuide: Display Help"))
@@ -753,6 +837,63 @@ final class HostedModelTests: XCTestCase, @unchecked Sendable {
         }
     }
 
+    func testGeminiUsesOneLongerBudgetAndLowerLatencyGeneration() throws {
+        let client = HostedClient(.gemini, key: "fixture", model: GeminiModel.modelID)
+        let request = try client.request(input)
+        XCTAssertEqual(GeminiModel(key: "fixture").profile.turnTimeoutSeconds, 30)
+        XCTAssertEqual(request.timeoutInterval, 30)
+        XCTAssertEqual(request.value(forHTTPHeaderField: "Api-Revision"), "2026-05-20")
+        let body = try payload(request)
+        let settings = try XCTUnwrap(body["generation_config"] as? [String: Any])
+        XCTAssertEqual(settings["thinking_level"] as? String, "low")
+        XCTAssertEqual(settings["max_output_tokens"] as? Int, 2048)
+        XCTAssertEqual(body["store"] as? Bool, false)
+        let openAI = HostedClient(.openAI, key: "fixture", model: OpenAIModel.modelID)
+        XCTAssertEqual(openAI.profile.turnTimeoutSeconds, 8)
+        XCTAssertEqual(try openAI.request(input).timeoutInterval, 8)
+    }
+
+    func testGeminiFailureGuidanceIsBoundedAndNeverEchoesTheResponseOrRetries() async throws {
+        func failure(_ status: Int, _ code: String) -> Reply {
+            let text = #"{"error":{"code":"\#(code)","message":"PRIVATE_PROMPT"}}"#
+            return .data(Data(text.utf8), status: status)
+        }
+        let invalidKey =
+            #"{"error":{"code":400,"message":"PRIVATE_PROMPT","details":[{"reason":"API_KEY_INVALID"}]}}"#
+        let oversized = Data((String(repeating: " ", count: 8192) + invalidKey).utf8)
+        let cases: [(Reply, ProposalFailure)] = [
+            (failure(400, "authentication"), .authentication),
+            (.data(Data(invalidKey.utf8), status: 400), .authentication),
+            (.data(oversized, status: 400), .invalidRequest),
+            (failure(400, "failed_precondition"), .projectSetup),
+            (failure(400, "parameter_unknown"), .invalidRequest),
+            (failure(401, "authentication"), .authentication),
+            (failure(402, "payment_required"), .projectSetup),
+            (failure(403, "permission_denied"), .permissionDenied),
+            (failure(404, "model_not_found"), .modelUnavailable),
+            (failure(429, "quota_exceeded"), .dailyQuota),
+            (failure(429, "rate_limit_exceeded"), .rateLimited),
+            (failure(429, "PRIVATE_PROMPT"), .rateLimited),
+            (.data(Data(), status: 429), .rateLimited),
+            (failure(500, "api_error"), .serverError),
+            (failure(503, "service_unavailable"), .serviceUnavailable),
+            (failure(504, "deadline_exceeded"), .timeout),
+            (.failure(.timedOut), .timeout),
+        ]
+        for (fixture, expected) in cases {
+            let key = ProviderFixture.prepare([fixture])
+            do {
+                _ = try await model(.gemini, key: key).infer(input)
+                XCTFail("Accepted a provider error")
+            } catch {
+                XCTAssertEqual(error as? ProposalFailure, expected)
+                XCTAssertFalse(error.localizedDescription.contains("PRIVATE_PROMPT"))
+                XCTAssertFalse(error.localizedDescription.contains(key))
+            }
+            XCTAssertEqual(ProviderFixture.trace(key).requests.count, 1)
+        }
+    }
+
     func testTransportFailureMappingIsBoundedPrivateAndNeverRetries() async throws {
         let failure = Data("SYNTHETIC_PRIVATE_ERROR".utf8)
         let cases: [(Reply, ProposalFailure)] = [
@@ -853,12 +994,15 @@ final class HostedModelTests: XCTestCase, @unchecked Sendable {
     }
 
     func testTransportUsesNoCookiesCacheStoredCredentialsOrRedirects() throws {
-        let config = transport.configuration()
+        let config = transport.configuration(for: .openAI)
         XCTAssertNil(config.urlCredentialStorage)
         XCTAssertNil(config.httpCookieStorage)
         XCTAssertFalse(config.httpShouldSetCookies)
         XCTAssertNil(config.urlCache)
         XCTAssertEqual(config.timeoutIntervalForResource, 8)
+        let gemini = transport.configuration(for: .gemini)
+        XCTAssertEqual(gemini.timeoutIntervalForResource, 30)
+        XCTAssertEqual(gemini.timeoutIntervalForRequest, 30)
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
         let url = API.openAI.endpoint

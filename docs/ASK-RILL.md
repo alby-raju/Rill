@@ -45,7 +45,7 @@ For collection removal, check the collection name and request count. **Review in
 
 ## Find a previous answer
 
-Use **Expand** for a larger chat and **Collapse** to return to the compact panel. **Close** hides the chat. **New chat** clears the active conversation and attachments.
+Use **Expand** for a larger chat and **Collapse** to return to the compact panel. After you close the panel, **Ask Rill** and **⇧⌘J** open chat Home. Choose **Resume chat** or **Resume review** to return to the conversation, or **View progress** during a run. **New chat** clears the active conversation, draft, attachments and pending review. Saved chats stay in history.
 
 Choose the clock in **Ask Rill** to open **Chat history**. Search questions and replies, then select a conversation. Expand the panel to keep your results beside the transcript. The back arrow returns to the current chat with your draft intact. Browsing an old conversation is read-only and sends nothing to an AI provider or API.
 
@@ -121,16 +121,16 @@ On a compatible Mac with macOS 26 or later, turn on **System Settings → Apple 
 
 ## Connect Google Gemini or OpenAI
 
-Open **AI settings** and choose the tab for the service you intend to test. You need API access for that service. Rill does not use a browser sign-in. Provider charges may apply.
+1. Open **AI settings** and choose **Google Gemini** or **OpenAI**. Rill selects the model automatically and shows its name beside the provider. Hover over the model name to see its exact identifier.
+2. Enter the provider’s **API key** in Settings, or launch Rill with the corresponding environment variable below. You need API access for that provider. A ChatGPT or Gemini browser session cannot sign you in here. API charges may apply.
+3. Choose **Enable Google Gemini** or **Enable OpenAI**. This checks local setup only. [Try a message](#test-a-live-provider-on-your-mac) and review **Share once** to check whether your account can use the displayed model.
 
-| Tab | API key source if the field is empty | Default Model ID in this build | Activation |
-| --- | --- | --- | --- |
-| Google Gemini | `GEMINI_API_KEY` | `gemini-3.8-flash` | **Enable Google Gemini** |
-| OpenAI | `OPENAI_API_KEY` | `gpt-5.4-mini` | **Enable OpenAI** |
+| Provider | Model used by this build | Key source when the field is empty |
+| --- | --- | --- |
+| Google Gemini | Gemini 3.8 Flash (`gemini-3.8-flash`) | `GEMINI_API_KEY` |
+| OpenAI | GPT-5.4 mini (`gpt-5.4-mini`) | `OPENAI_API_KEY` |
 
-Enter your key in **API key**. Leave **Model ID** blank to try the displayed default or enter a compatible model ID your account can access. Choose the activation button for that tab. This checks local setup only. [Test a live turn](#test-a-live-provider-on-your-mac) to check whether the provider accepts the key and model.
-
-Typed keys and model overrides clear on quit. **Clear** removes the typed key. If Rill received the corresponding environment variable at launch, that key remains available. Keep keys out of chat and workspace fields.
+Typed keys clear on quit. **Clear** removes the typed key. If Rill received the corresponding environment variable at launch, that key remains available. Changing the active provider’s key turns off the preview until you enable it again. Keep keys out of chat and workspace fields.
 
 ## Connect IBM Bob
 
@@ -177,7 +177,7 @@ Record the build, provider and model, which step failed, the observed counts and
 
 ## Read last turn diagnostics
 
-After submitting a turn, open **AI settings** in the same window, select the checked tab and expand **Last turn diagnostics**. Do this before starting a new chat or changing the preview settings. The panel shows the provider, phase, outcome, elapsed milliseconds, model attempts, local reads and context bytes.
+After submitting a turn, open **AI settings** in the same window, select the checked tab and choose **Last turn diagnostics**. Do this before starting a new chat or changing the preview settings. The panel shows the provider, phase, outcome, elapsed milliseconds, model attempts, local reads and context bytes.
 
 For a successful live test, look for **Reply ready**, at least one model attempt, a nonzero context size and a useful answer. Check the content against local evidence. **Reply ready** can also mean a question or a proposal is ready for review. It does not confirm an edit or API run.
 
@@ -207,12 +207,12 @@ Open a new review to repeat a request. For a larger test, use the [native runner
 | What happened? | What to check |
 | --- | --- |
 | The footer says **Inference off** | This is the default on launch. [Enable the preview](#enable-the-chat-preview) or use [Offline Help](#find-instructions-offline) and **Local tools**. |
-| **Enable** is unavailable | Check the selected tab’s setup, key and model ID or Apple device availability. The preview is available in development builds. |
+| **Enable** is unavailable | Check the selected tab’s setup, API key or Apple device availability. The preview is available in development builds. |
 | Diagnostics show `disabled` or `prompt` | Check the English locale and active provider. Shorten the question or start a new chat to reduce context. |
 | Diagnostics show `refused` | The provider declined the turn. Use the local controls to continue. |
 | Diagnostics show `localContext` | Check the selected request and recent workspace changes. Review again before applying an edit. |
 | Diagnostics show `providerSetup` or `unsafeConfiguration` | Verify the selected executable and provider configuration. Use an approved installation with global hooks disabled. |
-| Diagnostics show `authentication`, `modelUnavailable` or `rateLimited` | Check the provider key, model access and quota. Changing connection settings for the active provider requires enabling the preview again. |
+| Diagnostics show `authentication`, `modelUnavailable` or `rateLimited` | Check your API key, access to the displayed model and quota. If the model is unavailable, enable another provider you can use. Rill never switches providers on its own. |
 | Diagnostics show `transport`, `timeout` or `busy` | Check connectivity and let any previous turn finish. The model has an eight-second deadline. A retry requires new consent for external processing. |
 | Bob is unavailable | Check the trusted executable, key and Team ID. Rill refuses global Bob hooks or unreadable Bob settings. |
 | The provider reply failed validation | Try a shorter, single-step question or use **Local tools**. Verify any unexpected suggestion against the editor or recorded results. |

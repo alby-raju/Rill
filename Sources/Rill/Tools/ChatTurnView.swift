@@ -29,20 +29,14 @@ struct ChatAvatar: View {
                     .overlay(RillOutline(shape: Circle()))
             } else {
                 let tile = RoundedRectangle(cornerRadius: size * 0.33, style: .continuous)
-                tile.fill(
-                    LinearGradient(
-                        colors: [
-                            Color(red: 0.63, green: 0.96, blue: 0.82),
-                            Color(red: 0.24, green: 0.79, blue: 0.76),
-                        ],
-                        startPoint: .topLeading, endPoint: .bottomTrailing)
-                )
-                .overlay {
-                    Image(systemName: "water.waves")
-                        .font(.system(size: size * 0.50, weight: .semibold))
-                        .foregroundStyle(Color(red: 0.02, green: 0.22, blue: 0.22))
-                }
-                .overlay(RillOutline(shape: tile))
+                tile.fill(RillPalette.response)
+                    .overlay(tile.fill(RillSpectrum.gradient.opacity(0.16)))
+                    .overlay {
+                        Image(systemName: "water.waves")
+                            .font(.system(size: size * 0.50, weight: .semibold))
+                            .foregroundStyle(RillSpectrum.gradient)
+                    }
+                    .overlay(RillOutline(shape: tile))
             }
         }
         .frame(width: size, height: size)
@@ -138,13 +132,18 @@ struct ChatStarter: View {
     let icon: String
     let color: Color
     let action: () -> Void
+    @ViewState private var hovered = false
+    @SwiftUI.Environment(\.controlSize) private var controlSize
+    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         Button(action: action) {
             HStack(spacing: 11) {
                 Image(systemName: icon).font(.body.weight(.medium))
                     .foregroundStyle(color).frame(width: 31, height: 31)
-                    .background(color.opacity(0.11), in: RoundedRectangle(cornerRadius: 9))
+                    .background(
+                        color.opacity(hovered ? 0.19 : 0.11), in: RoundedRectangle(cornerRadius: 9)
+                    )
                     .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.body.weight(.semibold))
@@ -153,12 +152,15 @@ struct ChatStarter: View {
                 }
                 Spacer(minLength: 0)
                 Image(systemName: "chevron.right").font(.caption.weight(.semibold))
-                    .foregroundStyle(.secondary).accessibilityHidden(true)
+                    .foregroundStyle(hovered ? color : Color.secondary)
+                    .accessibilityHidden(true)
             }
-            .padding(.horizontal, 12).padding(.vertical, 9)
+            .padding(.horizontal, 12).padding(.vertical, controlSize == .small ? 6 : 9)
             .multilineTextAlignment(.leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(RillInlineButtonStyle(radius: 12))
+        .animation(RillMotion.selection(reduceMotion), value: hovered)
+        .onHover { hovered = $0 }
     }
 }

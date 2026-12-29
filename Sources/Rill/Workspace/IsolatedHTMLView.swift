@@ -12,23 +12,29 @@ struct IsolatedHTMLView: View {
     @ViewState private var query = ""
     @ViewState private var search = 0
     @ViewState private var finding = false
-    @FocusState private var focused: Bool
+    @ViewState private var matchCase = false
+    @ViewState private var backwards = false
     var body: some View {
         VStack {
             if finding {
-                HStack(spacing: RillSpacing.controls) {
-                    TextField("Find in rendered HTML", text: $query).focused($focused)
-                        .onSubmit { search &+= 1 }
-                    Button("Next") { search &+= 1 }.disabled(query.isEmpty)
-                    Button("Done") { finding = false }
-                }.padding(.horizontal, 16)
+                RillFindBar(
+                    label: "Find in rendered HTML", query: $query, matchCase: $matchCase,
+                    canNavigate: !query.isEmpty, focusRequest: findTrigger,
+                    advance: { step in
+                        backwards = step < 0
+                        search &+= 1
+                    },
+                    close: {
+                        finding = false
+                        query = ""
+                    }
+                ).padding(.horizontal, RillSpacing.section)
             }
-            WebDocument(html: html, fontSize: fontSize, menu: menu, query: query, search: search)
+            WebDocument(
+                html: html, fontSize: fontSize, menu: menu, query: query, search: search,
+                backwards: backwards, matchCase: matchCase)
         }
-        .onChange(of: findTrigger) {
-            finding = true
-            focused = true
-        }
+        .onChange(of: findTrigger) { finding = true }
     }
 }
 
@@ -38,11 +44,15 @@ private struct WebDocument: NSViewRepresentable {
     let menu: (URL) -> NSMenu
     let query: String
     let search: Int
+    let backwards: Bool
+    let matchCase: Bool
 
     @MainActor final class Coordinator: NSObject, WKNavigationDelegate {
         let html: IsolatedHTML
         var menu: (URL) -> NSMenu
         var search = 0
+        var query = ""
+        var matchCase = false
         var navigation = IsolatedHTML.Navigation()
         init(_ document: WebDocument) {
             html = document.html
@@ -86,10 +96,19 @@ private struct WebDocument: NSViewRepresentable {
     func updateNSView(_ view: WKWebView, context: Context) {
         context.coordinator.menu = menu
         view.pageZoom = min(3, max(0.5, fontSize / 12))
-        if context.coordinator.search != search {
-            context.coordinator.search = search
-            view.find(query) { _ in }
+        let coordinator = context.coordinator
+        let moving = coordinator.search != search
+        guard moving || coordinator.query != query || coordinator.matchCase != matchCase else {
+            return
         }
+        coordinator.search = search
+        coordinator.query = query
+        coordinator.matchCase = matchCase
+        let options = WKFindConfiguration()
+        options.backwards = moving && backwards
+        options.caseSensitive = matchCase
+        options.wraps = true
+        view.find(query, configuration: options) { _ in }
     }
     static func dismantleNSView(_ view: WKWebView, coordinator: Coordinator) {
         view.stopLoading()

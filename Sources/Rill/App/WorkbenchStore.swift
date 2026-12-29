@@ -233,9 +233,11 @@ import UniformTypeIdentifiers
     }
     @Published private(set) var agentChatLaunch = UUID()
     @Published private(set) var agentChatVisible = false
+    @Published private(set) var offersChatResume = false
     @Published var agentChatExpanded = false
 
     func closeAgentChat() {
+        agentChat.cancelDisclosure()
         agentChatVisible = false
         agentChatExpanded = false
     }
@@ -248,20 +250,47 @@ import UniformTypeIdentifiers
         agentChat.reviewRequest(id, in: self)
     }
 
+    /// Ordinary launchers land on Home. Review actions and prompt handoffs target
+    /// the live chat directly, and returning from Settings keeps the current screen.
+    func openAgentHome() {
+        if !agentChatVisible {
+            offersChatResume = agentChat.hasConversation
+        }
+        presentAgentChat()
+    }
+
     func openAgentChat(prompt: String = "") {
+        offersChatResume = false
         // Bringing the single conversation forward must never replace a draft or a pending review.
         if !prompt.isEmpty, agentChat.empty, !agentChat.locked, agentChat.pending == nil,
             agentChat.attachments.collection == nil, agentChat.attachments.environment == nil
         {
             agentChat.prompt = prompt
         }
+        presentAgentChat()
+    }
+
+    private func presentAgentChat() {
         agentChatVisible = true
         agentChatLaunch = UUID()
     }
 
     @Published var showRunner = false
     @Published var showAPITools = false
-    @Published var showMocks = false
+    @Published var showMocks = false {
+        didSet { if !showMocks { mockProjectToReveal = nil } }
+    }
+    var mockProjectToReveal: UUID?
+
+    /// Only the approved handoff from Ask Rill overrides the panel's normal selection.
+    func takeInitialMockProjectID() -> UUID? {
+        defer { mockProjectToReveal = nil }
+        let projects = workspace.mockProjects ?? []
+        return projects.first { $0.id == mockProjectToReveal }?.id
+            ?? projects.first { $0.id == welcomeDemoProjectID }?.id
+            ?? projects.first?.id
+    }
+
     let mockSessions = MockSessions()
     private var welcomeDemo: WelcomeDemo?
     private var welcomeDemoKey: String { "WelcomeDemo/" + directory.path }

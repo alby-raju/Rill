@@ -12,9 +12,11 @@ A request tells a server what to do. Its method selects the operation, its URL p
 
 1. Choose **New request**. If asked, select a collection or Unfiled, then choose **Blank request**.
 2. Pick the method and press ⌘L to enter an authorized URL. For the sample, use the listening mock address followed by `/health`.
-3. Review parameters, **Headers**, Auth and **Body**. Use **Preview** to check the resolved destination.
-4. Choose **Send** or press ⌘Return. Press ⌘. to cancel. Read the status and **Body** on the response side.
-5. For an optional model draft, choose File → Draft from Description… or start a description with a question mark and a space in the URL field. Review the draft before using it.
+3. For a custom method, choose Custom method… in the method menu, enter its name, pick a color and choose Apply. Rill remembers the color for that exact name on this Mac. Gray restores the default.
+4. To change the color, choose Edit custom method…. To remove the method from this request, choose Remove and use GET or pick another method in the menu.
+5. Review parameters, **Headers**, Auth and **Body**. Use **Preview** to check the resolved destination.
+6. **Send** matches the method color. Choose **Send** or press ⌘Return. Press ⌘. to cancel. Read the status and **Body** on the response side.
+7. For an optional model draft, choose File → Draft from Description… or start a description with a question mark and a space in the URL field. Review the draft before using it.
 
 > [!NOTE]
 > Preview masks sensitive fields and defers file reads. GET and HEAD with a body can fail on some servers. Reselect an upload if its file changes.
@@ -52,8 +54,9 @@ A request body carries data to an API. Use a test endpoint that accepts POST and
 
 1. Choose **New request**, then JSON. Check the method and enter the URL of your test endpoint.
 2. In **Body**, choose Raw text and JSON. Replace the example with `{"name":"Sandbox"}`.
-3. Choose **Format JSON**. If it fails, check for missing quotes or braces.
-4. Open **Preview**. Verify the destination, content type and body before choosing **Send**. Read the status and response body.
+3. Use − or + above the editor to change the text size from 70% to 200%. Click the percentage to reset to 100%. Payload editors share this setting. Responses have their own zoom.
+4. Choose **Format JSON**. If it fails, check for missing quotes or braces.
+5. Open **Preview**. Verify the destination, content type and body before choosing **Send**. Read the status and response body.
 
 > [!NOTE]
 > A 415 response means the server rejected the media type. Check which format the endpoint accepts. Formatting verifies JSON syntax. Check the required fields against your API documentation.
@@ -162,9 +165,10 @@ TLS verifies the server’s identity. Mutual TLS also asks your Mac to present a
 A response has an HTTP status, headers and usually a body. A 2xx status can accompany a failed check or a GraphQL error. Run evidence summarizes the checks recorded for the attempt. A missing trace limits what you can conclude.
 
 1. Start on **Body**. For a 404 check the path and method. For a 415 compare `Content-Type` with the body format.
-2. Use ⌥⌘F to search. Search and filter offers regex, JSONPath and XPath for XML or HTML.
-3. Choose Render for a complete HTML body up to 2 MiB. The offline view blocks scripts and external resources.
-4. To compare two replies, open Response History. A new edit can clear the response shown beside a request.
+2. Use − and + above the response to zoom out or in. Click the percentage to reset to 100%. Rill remembers the zoom level for responses, including Response History. The request editor keeps its own text size.
+3. Press ⌥⌘F and type to find text. Use the arrows to move between matches and Aa to match case. Choose Done to close Find. Search and filter offers regex, JSONPath and XPath for XML or HTML.
+4. Choose Render for a complete HTML body up to 2 MiB. The offline view blocks scripts and external resources.
+5. To compare two replies, open Response History. A new edit can clear the response shown beside a request.
 
 > [!NOTE]
 > Open live page makes a separate request. Copies and exported bytes may contain private data.
@@ -191,7 +195,7 @@ Response history records API results separately from chat history. The default k
 
 ## Inspect cookies
 
-Workbench automatically reuses matching cookies during the current session.
+Workbench reuses matching cookies during the current session. Approved Ask Rill runs of saved requests and collections can use and update them on the original HTTPS or loopback destinations.
 
 1. Open Cookie Manager from the tray in the left rail.
 2. Check the domain, path, HTTPS requirement and expiry against the destination URL.

@@ -9,7 +9,12 @@ struct ResponseView: View {
     @ViewState private var findTrigger = 0
     @ViewState<String> private var section = "Body"
     @ViewState<Bool> private var pretty = true
-    @AppStorage("editorFontSize") private var fontSize = 12.0
+    @AppStorage("editorFontSize") private var editorSize = 12.0
+    @AppStorage(PayloadZoom.Scope.response.key) private var zoomPercent = 100
+
+    private var scale: Double { PayloadZoom.scale(zoomPercent) }
+    private var fontSize: Double { editorSize * scale }
+
     var body: some View {
         GeometryReader { viewport in
             pane(
@@ -22,9 +27,9 @@ struct ResponseView: View {
             header(compact: compact, narrow: narrow)
             Divider()
             if running {
-                VStack(spacing: 12) {
-                    RequestFlight().frame(width: 156, height: 40)
-                    Text("Following the request…").font(.callout).foregroundStyle(.secondary)
+                VStack(spacing: 4) {
+                    RequestFlight().frame(maxWidth: 380, maxHeight: 140)
+                    Text("Request in progress…").font(.headline)
                 }.frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if let exchange {
                 if !compact {
@@ -49,7 +54,9 @@ struct ResponseView: View {
                 }
                 GeometryReader { _ in
                     VStack(spacing: 0) {
-                        if !compact && section == "Body" { bodyControls(exchange, compact: false) }
+                        if !compact && section == "Body" {
+                            bodyControls(exchange, compact: false, narrow: narrow)
+                        }
                         if section == "Body" {
                             if exchange.previewIsTruncated {
                                 Text(
@@ -60,11 +67,15 @@ struct ResponseView: View {
                             }
                             ResponseBodyPreview(
                                 exchange: exchange, pretty: pretty, fontSize: fontSize,
+                                scale: scale,
+                                compactZoom: compact ? PayloadZoom(.response) : nil,
                                 findTrigger: findTrigger)
                         } else if section == "Preview" && workbench {
                             LiveRequestPreview(showsOfflineStatus: true)
                         } else if section == "Headers" {
-                            messageTools(exchange.responseHeaderText, exchange, copyHeaders: true)
+                            messageTools(
+                                exchange.responseHeaderText, exchange, copyHeaders: true,
+                                narrow: narrow)
                             List(exchange.headers) { field in
                                 headerRow(field, exchange, narrow: narrow)
                             }
@@ -79,7 +90,7 @@ struct ResponseView: View {
                                         HStack(alignment: .firstTextBaseline, spacing: 10) {
                                             Text(String(format: "%.1f ms", event.elapsed * 1000))
                                                 .foregroundStyle(RillPalette.accent)
-                                                .frame(width: 100, alignment: .trailing)
+                                                .frame(minWidth: 100, alignment: .trailing)
                                             Image(systemName: "circle.fill")
                                                 .font(.system(size: 6)).foregroundStyle(.secondary)
                                                 .accessibilityHidden(true)
@@ -103,8 +114,10 @@ struct ResponseView: View {
                         } else if workbench, store.isWelcomeDemo,
                             exchange.requestID == store.selection
                         {
+                            checksZoom
                             sampleChecks(exchange)
                         } else if exchange.checks.isEmpty {
+                            checksZoom
                             RillScrollView {
                                 RunFindingView(
                                     finding: exchange.finding, evidence: exchange.evidence
@@ -121,14 +134,16 @@ struct ResponseView: View {
                                 exchange.checks.map { $0.title }.joined(separator: "\n"), exchange)
                             List {
                                 RunFindingView(
-                                    finding: exchange.finding, evidence: exchange.evidence)
+                                    finding: exchange.finding, evidence: exchange.evidence,
+                                    scale: scale)
                                 ForEach(exchange.checks) { check in
                                     Label(
                                         check.title,
                                         systemImage: check.passed
                                             ? "checkmark.circle.fill" : "xmark.circle.fill"
                                     ).foregroundStyle(check.passed ? RillPalette.accent : Color.red)
-                                        .font(.callout.weight(.medium)).padding(.vertical, 6)
+                                        .font(.system(size: 12 * scale, weight: .medium)).padding(
+                                            .vertical, 6)
                                 }
                             }.listStyle(.plain).scrollContentBackground(.hidden)
                         }
@@ -165,6 +180,12 @@ struct ResponseView: View {
         #endif
     }
 
+    private var checksZoom: some View {
+        PayloadZoom(.response)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, RillSpacing.section)
+    }
+
     private func sampleHint(for exchange: Exchange) -> String {
         guard let result = exchange.checks.first else {
             return "You can check this reply automatically. Choose Use 200, then Send."
@@ -185,12 +206,12 @@ struct ResponseView: View {
                         result.title,
                         systemImage: passed ? "checkmark.circle.fill" : "xmark.circle.fill"
                     )
-                    .font(.headline)
+                    .font(.system(size: 13 * scale, weight: .semibold))
                     .foregroundStyle(passed ? RillPalette.accent : RillPalette.destructive)
                 }
-                Text(exchange.finding.summary).font(.callout)
+                Text(exchange.finding.summary).font(.system(size: 12 * scale))
                     .fixedSize(horizontal: false, vertical: true)
-                Text(sampleHint(for: exchange))
+                Text(sampleHint(for: exchange)).font(.system(size: 13 * scale))
                     .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: RillSpacing.controls) {
                     Button(passed ? "Try 201" : "Use 200") {
@@ -268,14 +289,15 @@ struct ResponseView: View {
     }
 
     private func headerRow(_ field: Field, _ exchange: Exchange, narrow: Bool) -> some View {
+        let stacked = narrow || scale > 1.25
         let layout =
-            narrow
+            stacked
             ? AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
             : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
         return HStack(alignment: .top, spacing: RillSpacing.controls) {
             layout {
                 Text(field.name).fontWeight(.semibold)
-                    .frame(width: narrow ? nil : 156, alignment: .leading)
+                    .frame(width: stacked ? nil : 156, alignment: .leading)
                 Text(field.value).foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }.textSelection(.enabled)
@@ -290,7 +312,7 @@ struct ResponseView: View {
             .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
             .help("Copy header value").accessibilityLabel("Copy \(field.name) value")
             .rillControlProbe("copy.value")
-        }.font(.system(.callout, design: .monospaced)).padding(.vertical, 5)
+        }.font(.system(size: 12 * scale, design: .monospaced)).padding(.vertical, 5)
     }
 
     private func requestDetails(_ exchange: Exchange) -> some View {
@@ -340,13 +362,18 @@ struct ResponseView: View {
         }
     }
 
-    private func messageTools(_ text: String, _ exchange: Exchange, copyHeaders: Bool = false)
+    private func messageTools(
+        _ text: String, _ exchange: Exchange, copyHeaders: Bool = false, narrow: Bool = false
+    )
         -> some View
     {
         HStack(spacing: RillSpacing.controls) {
+            PayloadZoom(.response)
             Spacer(minLength: 0)
-            MessageToolsButton(readOnly: text, kind: .text, baseURL: exchange.url, showsLabel: true)
-            {
+            MessageToolsButton(
+                readOnly: text, kind: .text, baseURL: exchange.url, showsLabel: !narrow,
+                zoom: .response
+            ) {
                 store.responseLinkMenu($0, for: exchange)
             }
             if copyHeaders {
@@ -409,16 +436,22 @@ struct ResponseView: View {
                 "Copy request or response")
     }
 
-    private func bodyControls(_ exchange: Exchange, compact: Bool) -> some View {
-        HStack(spacing: RillSpacing.controls) {
+    private func bodyControls(_ exchange: Exchange, compact: Bool, narrow: Bool = false)
+        -> some View
+    {
+        HStack(spacing: narrow ? 4 : RillSpacing.controls) {
             Toggle("Pretty JSON", isOn: $pretty)
-            if !compact { Spacer() }
+            if !compact {
+                Spacer(minLength: 0)
+                PayloadZoom(.response)
+            }
             Button {
                 findTrigger += 1
             } label: {
                 Image(systemName: "magnifyingglass")
             }.keyboardShortcut("f", modifiers: [.command, .option]).help("Find in response (⌥⌘F)")
                 .accessibilityLabel("Find in response")
+                .rillControlProbe("response.find")
             CopyButton {
                 copyBody(exchange, formatted: pretty)
             } label: {

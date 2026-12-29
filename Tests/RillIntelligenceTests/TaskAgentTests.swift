@@ -44,7 +44,8 @@ private actor RecordingAdapter: TaskProvider {
 }
 
 @MainActor final class TaskAgentTests: XCTestCase {
-    private let answer = ModelOutput.complete(#"{"action":"answer","message":"Check settings."}"#)
+    private let answer = ModelOutput.complete(
+        #"{"action":"answer","purpose":"advice","message":"Check settings."}"#)
     private let run = ModelOutput.complete(
         #"{"action":"workspace","operation":"run","source":"current","name":"","collection":""}"#)
 
@@ -113,6 +114,30 @@ private actor RecordingAdapter: TaskProvider {
         }
     }
 
+    func testOfferCannotOverrideChangedArgumentsAReviewOrPermissions() async throws {
+        let panel = AgentCapability("openLocalMocks", "Open local mocks", effect: .navigate)
+        let offer = try XCTUnwrap(AgentToolCall(panel: panel))
+        let features: Set<ModelProfile.Feature> = [.conversation, .evidence, .navigation]
+        for (text, enabled, task) in [
+            ("can we use port 4000?", features, TaskContext(discussedMock: true)),
+            ("Create a GET request named Alby", features, TaskContext(discussedMock: true)),
+            ("yes", features, TaskContext(missing: "collection name")),
+            ("yes", features.subtracting([.navigation]), TaskContext()),
+            ("yes", features.subtracting([.evidence]), TaskContext()),
+            ("yes https://example.invalid", features, TaskContext()),
+        ] {
+            let provider = RecordingAdapter([.complete(#"{"action":"acceptOffer"}"#)])
+            let turn = try AgentConversation(message: text, capabilities: [panel], task: task)
+            await rejected(.response) {
+                try await TaskAgent().respond(
+                    to: turn, using: self.select(provider, enabled), offer: offer)
+            }
+            let inputs = await provider.inputs
+            XCTAssertEqual(inputs.count, 1)
+            XCTAssertFalse(try XCTUnwrap(inputs.first).data.contains("offeredTool"))
+        }
+    }
+
     func testPendingConfirmationHintRequiresTheOriginalToolAndEvidence() async throws {
         let tool = AgentCapability(
             "removeGroup", "Review removal", arguments: .target, referenceKind: .collection,
@@ -166,6 +191,39 @@ private actor RecordingAdapter: TaskProvider {
                 XCTAssertFalse(input.data.contains("mentions"))
                 XCTAssertFalse(input.data.contains("PRIVATE"))
                 XCTAssertFalse(input.data.contains(parent.id.uuidString))
+            }
+        }
+    }
+
+    func testMockMentionIsAnExactDeviceOnlyArgumentHint() async throws {
+        let port = AgentCapability(
+            "setMockPort", "Set port", arguments: .targetAndValue, valueFormat: .integer)
+        var workspace = Workspace()
+        workspace.mockProjects = [MockProject(name: "Sample Mock"), MockProject(name: "PRIVATE")]
+        func makeTurn(_ text: String) throws -> AgentConversation {
+            try AgentConversation(message: text, workspace: workspace, capabilities: [port])
+        }
+        XCTAssertNil(try makeTurn("Configure it on port 4000").mockMention)
+        XCTAssertNil(try makeTurn("Configure Sample on port 4000").mockMention)
+        XCTAssertNil(try makeTurn("Compare sample mock and PRIVATE").mockMention)
+        let turn = try makeTurn("Configure sample mock project to use port 4000")
+        XCTAssertTrue(turn.mentions.isEmpty)
+        for external in [false, true] {
+            for enabled: Set<ModelProfile.Feature> in [
+                [.conversation, .edit], [.conversation, .evidence],
+                [.conversation, .edit, .evidence],
+            ] {
+                let adapter = RecordingAdapter([answer], external: external)
+                let grant = DisclosureGrant(turn: turn.id, provider: adapter.profile.id)
+                _ = try await TaskAgent().respond(
+                    to: turn, using: select(adapter, enabled), grant: external ? grant : nil)
+                let inputs = await adapter.inputs
+                let input = try XCTUnwrap(inputs.first)
+                let visible = !external && enabled.contains(.edit) && enabled.contains(.evidence)
+                XCTAssertEqual(input.mockMention, visible ? "sample mock" : nil)
+                XCTAssertFalse(input.data.contains("mockMention"))
+                XCTAssertFalse(input.data.contains("PRIVATE"))
+                XCTAssertFalse(input.data.contains("Sample Mock"))
             }
         }
     }
@@ -954,7 +1012,7 @@ private actor RecordingAdapter: TaskProvider {
         }
         for unsupported in [
             "null", plan([helpStep, runStep]), #"{"action":"outside"}"#,
-            #"{"action":"answer","message":"Already sent."}"#,
+            #"{"action":"answer","purpose":"advice","message":"Already sent."}"#,
             #"{"action":"details","section":"actions","page":0}"#,
             #"{"action":"withdraw"}"#, #"{"action":"resume"}"#,
             #"{"action":"approve"}"#, #"{"action":"help","topic":"checks","write":true}"#,

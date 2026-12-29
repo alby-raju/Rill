@@ -22,6 +22,7 @@ struct MockWorkbenchView: View {
 }
 
 struct MockWorkbenchContent: View {
+    @PayloadTextSize private var payloadSize
     @EnvironmentObject private var store: WorkbenchStore
     @ViewState<UUID?> private var selection: UUID?
     @FocusState private var nameFocus: UUID?
@@ -84,11 +85,7 @@ struct MockWorkbenchContent: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
-            .onAppear {
-                selection =
-                    projects.first { $0.id == store.welcomeDemoProjectID }?.id
-                    ?? projects.first?.id
-            }
+            .onAppear { selection = store.takeInitialMockProjectID() }
             .task(id: selection) {
                 tab = "Routes"
                 session = nil
@@ -347,17 +344,23 @@ struct MockWorkbenchContent: View {
                             get: { route.wrappedValue.requestHeaders ?? [] },
                             set: { route.wrappedValue.requestHeaders = $0 })
                     )
-                    Toggle(
-                        "Match exact UTF-8 request body",
-                        isOn: Binding(
-                            get: { route.wrappedValue.expectedBody != nil },
-                            set: { route.wrappedValue.expectedBody = $0 ? "" : nil }))
+                    HStack {
+                        Toggle(
+                            "Match exact UTF-8 request body",
+                            isOn: Binding(
+                                get: { route.wrappedValue.expectedBody != nil },
+                                set: { route.wrappedValue.expectedBody = $0 ? "" : nil }))
+                        if route.wrappedValue.expectedBody != nil {
+                            Spacer()
+                            PayloadZoom()
+                        }
+                    }
                     if route.wrappedValue.expectedBody != nil {
                         TextEditor(
                             text: Binding(
                                 get: { route.wrappedValue.expectedBody ?? "" },
                                 set: { route.wrappedValue.expectedBody = $0 })
-                        ).font(.system(.body, design: .monospaced))
+                        ).font(.system(size: payloadSize, design: .monospaced))
                             .focused($editingExpectedBody)
                             .scrollContentBackground(.hidden).padding(8).frame(height: 90)
                             .modifier(RillFieldSurface(focused: editingExpectedBody))

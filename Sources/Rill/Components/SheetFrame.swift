@@ -82,15 +82,12 @@ struct RillToolBackdrop: View {
     var body: some View {
         RillPalette.canvas.overlay(alignment: .top) {
             if !opaque && contrast != .increased {
-                LinearGradient(
-                    colors: [RillPalette.info, RillPalette.accent, RillPalette.info],
-                    startPoint: .topLeading, endPoint: .trailing
-                )
-                .opacity(0.09)
-                .mask(
-                    LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
-                )
-                .frame(maxHeight: 210)
+                RillSpectrum.gradient.opacity(0.075)
+                    .mask(
+                        LinearGradient(
+                            colors: [.black, .clear], startPoint: .top, endPoint: .bottom)
+                    )
+                    .frame(maxHeight: 210)
             }
         }
         .accessibilityHidden(true).allowsHitTesting(false)

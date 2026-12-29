@@ -11,9 +11,10 @@
 Use Tab and Shift-Tab to move between controls. Rill follows the system appearance unless you choose a different one in Settings.
 
 1. Press ⌘, to open Settings. In General, choose system, light or dark appearance.
-2. Use ⌘N for a new request, ⌘K to find a saved one and ⌘L to focus the URL.
-3. Use ⌘⇧[ or ⌘⇧] to cycle tabs and ⌘⇧T to reopen a closed tab.
-4. Press ⇧⌘J for Ask Rill. Open Help → Rill Offline Help to browse this guide.
+2. To pause the moving colors and illustrations, turn on Reduce Motion in macOS System Settings → Accessibility → Display.
+3. Use ⌘N for a new request, ⌘K to find a saved one and ⌘L to focus the URL.
+4. Use ⌘⇧[ or ⌘⇧] to cycle tabs and ⌘⇧T to reopen a closed tab.
+5. Press ⇧⌘J for Ask Rill. Open Help → Rill Offline Help to browse this guide.
 
 > [!NOTE]
 > Use Escape to dismiss a picker or cancel a rename. Press ⌘Return to send from the request editor and ⌘. to cancel a send.

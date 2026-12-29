@@ -265,18 +265,20 @@ import RillIntelligence
 
             func ask(
                 _ text: String, _ tool: String, target: String = "", value: String = "",
-                reject: Bool = false, attachment: URL? = nil
+                method: String? = nil, reject: Bool = false, attachment: URL? = nil,
+                followUp: Bool = false, clarify: Bool = false
             ) async throws {
-                chat.reset()
+                if !followUp { chat.reset() }
                 if let attachment {
                     chat.attach([attachment])
                     try await settleChat(chat)
                     guard chat.attachments.collection != nil else { throw fail("Attachment") }
                 }
                 let before = ApplicationState(store)
-                let reply = [
+                var reply = [
                     "action": "application", "tool": tool, "target": target, "value": value,
                 ]
+                reply["method"] = method
                 chat.fixtureReply = String(
                     decoding: try JSONEncoder().encode(reply), as: UTF8.self)
                 chat.prompt = text
@@ -292,6 +294,10 @@ import RillIntelligence
                     else {
                         throw fail("Incorrect local observation for " + tool)
                     }
+                } else if clarify {
+                    guard chat.application == nil, !chat.locked, let answer = chat.messages.last,
+                        !answer.fromUser, !answer.error, answer.text.contains("?")
+                    else { throw fail("Expected clarification for " + text) }
                 } else if reject {
                     guard chat.application == nil, chat.messages.last?.error == true else {
                         throw fail("Expected rejection for " + text)
@@ -428,9 +434,55 @@ import RillIntelligence
                 store.workspace.history.isEmpty,
                 store.workspace.requests == [request, expected], store.failedSave == nil
             else { throw fail("Final application state") }
+
+            try await ask("Create a request in Archive", "createRequest", target: "Archive")
+            guard chat.application?.subject == .collection(archive.id),
+                chat.application?.detail.contains("Archive / New request\nGET · No URL") == true
+            else { throw fail("Unnamed GET lost its collection or default title") }
+            try apply()
+            guard let blank = store.selected, blank.collectionID == archive.id,
+                blank.name == "New request", blank.method == .GET, blank.url.isEmpty
+            else { throw fail("Blank request did not match its review") }
+            try await ask(
+                "Create a PATCH request in Archive at https://api.example.test/items",
+                "createRequest", target: "Archive", method: "PATCH")
+            guard let detail = chat.application?.detail,
+                detail.contains("Archive / New request 2"),
+                detail.contains("PATCH · https://api.example.test/items")
+            else { throw fail("Missing method, local URL or unique request name in review") }
+            try apply()
+            guard let patch = store.selected, patch.name == "New request 2",
+                patch.method == .PATCH, patch.collectionID == archive.id,
+                patch.url == "https://api.example.test/items",
+                store.workspace.requests.contains(blank),
+                chat.messages.allSatisfy({ !$0.text.contains("api.example.test") })
+            else { throw fail("PATCH draft changed its sibling or disclosed its URL") }
+            try await ask(
+                "Create a POST request in Restricted", "createRequest", target: "Restricted")
+            guard chat.application?.detail.contains("Restricted / New request\nPOST") == true,
+                chat.application?.detail.contains("Inherits collection authentication") == true
+            else { throw fail("Missing method or inherited authentication warning") }
+            try apply()
+            guard store.selected?.method == .POST, store.selected?.collectionID == restricted.id,
+                store.selected?.authProfileID == profile.id, store.workspace.history.isEmpty
+            else { throw fail("Request creation lost its parent or sent traffic") }
+            try await ask(
+                "Create a request named NEW REQUEST in Archive", "createRequest",
+                target: "Archive", value: "NEW REQUEST", reject: true)
+            try await ask(
+                "Create a request in Archive", "createRequest",
+                target: "Archive", value: "Invented", reject: true)
+            try await ask(
+                "Create a request in Missing", "createRequest", target: "Missing", reject: true)
+            try await ask("Create a request in Archive", "createRequest", target: "Archive")
+            store.selection = blank.id
+            try apply(stale: true)
             try await ask(
                 "Create a GET named Metrics in Archive at https://api.example.test/metrics",
                 "createRequest", target: "Archive", value: "Metrics")
+            guard chat.application?.detail.contains("Archive / Metrics\nGET") == true else {
+                throw fail("Named GET lost its collection or method in review")
+            }
             try apply()
             guard let createdRequest = store.selected, createdRequest.name == "Metrics",
                 createdRequest.url == "https://api.example.test/metrics",
@@ -438,6 +490,7 @@ import RillIntelligence
                 createdRequest.method == .GET,
                 chat.messages.allSatisfy({ !$0.text.contains("api.example.test") })
             else { throw fail("Create GET draft with private address") }
+            print("RILL_DRAFT_CHAT_OK named defaults GET POST PATCH parent stale no-traffic")
             try await ask(
                 "Set the Metrics timeout to 9 seconds", "setTimeout", target: "Metrics", value: "9")
             try apply()
@@ -450,14 +503,66 @@ import RillIntelligence
             try await ask(
                 "Set the Metrics timeout to 9 seconds", "setTimeout", target: "Metrics",
                 value: "90", reject: true)
+            let selectedBeforeMock = store.selected
+            let listenersBeforeMock = await store.mockSessions.runningIDs()
             try await ask(
                 "Create a mock project called Warehouse", "createMockProject", value: "Warehouse")
             try apply()
-            guard store.workspace.mockProjects?.last?.name == "Warehouse",
-                store.workspace.history.isEmpty
+            guard let warehouse = store.workspace.mockProjects?.last, warehouse.name == "Warehouse",
+                warehouse.port == 0, store.workspace.history.isEmpty
             else {
                 throw fail("Create mock project")
             }
+            try await ask(
+                "Create a local mock named Sample on port 4001", "createMockProjectOnPort",
+                target: "Sample", value: "4001", followUp: true)
+            try apply()
+            guard let mock = store.workspace.mockProjects?.last, mock.id != warehouse.id,
+                mock.name == "Sample", mock.port == 4001
+            else { throw fail("Create a named mock on the requested port") }
+            try await ask("Can we open it?", "openLocalMocks", followUp: true)
+            guard chat.application?.detail.contains(mock.name) == true,
+                !store.showMocks, store.mockProjectToReveal == nil
+            else { throw fail("Opening a mock must wait for approval") }
+            try apply()
+            guard store.showMocks, store.takeInitialMockProjectID() == mock.id,
+                store.takeInitialMockProjectID() == warehouse.id
+            else { throw fail("Local Mocks should reveal the discussed project once") }
+            store.showMocks = false
+            store.openAgentChat()
+            try await ask(
+                "Set Warehouse to port 4002", "setMockPort", target: warehouse.name,
+                value: "4002", followUp: true)
+            try apply()
+            try await ask(
+                "Now can we assign it to 4000 port?", "setMockPort", value: "4000",
+                followUp: true)
+            guard chat.application?.mockProjectID == warehouse.id,
+                chat.application?.detail.contains("4002 → 4000") == true
+            else { throw fail("Port review lost the mock just changed") }
+            try apply()
+            guard store.workspace.mockProjects?.map(\.port) == [4000, 4001],
+                store.selected == selectedBeforeMock, store.workspace.history.isEmpty,
+                await store.mockSessions.runningIDs() == listenersBeforeMock
+            else { throw fail("Mock follow-up changed another project, a request or a listener") }
+            try await ask(
+                "Set \(mock.name) to port 4003", "setMockPort", value: "4003",
+                followUp: true, clarify: true)
+            try await ask("Set it to port 4003", "setMockPort", value: "4003", clarify: true)
+            try await ask(
+                "Set Warehouse to port 4004", "setMockPort", target: warehouse.name,
+                value: "4004")
+            try await ask(
+                "Set Missing to port 4003", "setMockPort", target: "Missing",
+                value: "4003", followUp: true, clarify: true)
+            try await ask(
+                "Set it to port 4003", "setMockPort", value: "4003", followUp: true, clarify: true)
+            try await ask(
+                "Set Warehouse to port 4004", "setMockPort", target: warehouse.name,
+                value: "4004")
+            store.workspace.mockProjects?[0].port = 4005
+            try apply(stale: true)
+            print("RILL_MOCK_CHAT_OK create open port follow-up conflict reset stale no-listener")
             // Bind each step to the actual copy, even though both titles are private.
             chat.reset()
             chat.fixtureReply = """

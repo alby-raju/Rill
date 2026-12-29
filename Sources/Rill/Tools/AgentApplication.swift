@@ -6,9 +6,7 @@ import RillIntelligence
 /// can be sent to a provider. The detail belongs to the review UI, never the transcript.
 @MainActor
 struct AgentApplication {
-    enum Creation: String {
-        case workspace, collection
-    }
+    typealias Creation = AgentCapability.Creation
 
     let title: String
     let detail: String
@@ -16,6 +14,23 @@ struct AgentApplication {
     var impact: ImpactChange? { plan.impact }
     typealias Subject = AgentWorkspaceContext.Target
     let subject: Subject?
+    /// Local identity for a follow-up after Apply. A mock can never become a request target.
+    var mockProjectID: UUID? { plan.mockProjectID }
+    static func offerQuestion(for call: AgentToolCall) -> String {
+        if let destination = destinations.first(where: { $0.capability.id == call.tool }) {
+            return "Would you like me to open \(destination.title)?"
+        }
+        guard let kind = capabilities.first(where: { $0.id == call.tool })?.creation else {
+            return "Would you like to review this change?"
+        }
+        let item =
+            switch kind {
+            case .mock: "local mock project"
+            case .request: (call.draftMethod ?? .GET).rawValue + " request"
+            case .workspace, .collection, .environment: kind.rawValue
+            }
+        return "Would you like to review the new \(item) before creating it?"
+    }
     let createsRequest: Bool
     let createsCollection: Bool
     var createsWorkspace: Bool {
@@ -93,21 +108,24 @@ struct AgentApplication {
         let button: String
         let operation: Operation
         let impact: ImpactChange?
+        let mockProjectID: UUID?
 
         init(
             _ title: String, _ detail: String, button: String = "Apply change",
-            receipt: String, impact: ImpactChange? = nil,
+            receipt: String, impact: ImpactChange? = nil, mockProjectID: UUID? = nil,
             perform: @escaping @MainActor (WorkbenchStore) throws -> Void
         ) {
             self.title = title
             self.detail = detail
             self.button = button
             self.impact = impact
+            self.mockProjectID = mockProjectID
             operation = .apply(receipt, perform)
         }
 
         init(workspace name: String) {
             impact = nil
+            mockProjectID = nil
             title = "Create local workspace"
             detail = """
                 \(name)
@@ -119,6 +137,7 @@ struct AgentApplication {
 
         init(reviewingDeletion group: RequestCollection, members: Int) {
             impact = nil
+            mockProjectID = nil
             title = "Review collection deletion"
             let count = members == 1 ? "1 request" : "\(members) requests"
             detail = """
@@ -133,9 +152,13 @@ struct AgentApplication {
     private final class Approval { var consumed = false }
     private let approval = Approval()
 
-    init(_ call: AgentToolCall, in store: WorkbenchStore, address: AgentTarget? = nil) throws {
+    init(
+        _ call: AgentToolCall, in store: WorkbenchStore, address: AgentTarget? = nil,
+        previousMockID: UUID? = nil, instruction: String? = nil
+    ) throws {
         try Self.checkAvailability(store)
-        guard address == nil || call.tool == "createRequest" else { throw Failure.input }
+        let creation = Self.capabilities.first(where: { $0.id == call.tool })?.creation
+        guard address == nil || creation == .request else { throw Failure.input }
         let subject: Subject?
         do {
             subject = try Self.resolveSubject(
@@ -146,11 +169,13 @@ struct AgentApplication {
         } catch  where call.tool == "reviewDeleteCollection" {
             throw Clarification(question: Self.collectionQuestion)
         }
-        let proposed = try Self.propose(call, in: store, address: address, subject: subject)
+        let proposed = try Self.propose(
+            call, in: store, address: address, subject: subject,
+            previousMockID: previousMockID, instruction: instruction)
         self.init(
             proposed, in: store,
-            createsRequest: ["createRequest", "duplicateRequest"].contains(call.tool),
-            createsCollection: call.tool == "createCollection", subject: subject)
+            createsRequest: creation == .request || call.tool == "duplicateRequest",
+            createsCollection: creation == .collection, subject: subject)
     }
 
     /// The title comes directly from local user input, never an inferred provider response.
@@ -330,11 +355,19 @@ struct AgentApplication {
             .init("listMockProjects", "List mock projects.", effect: .inspect),
             .init("listDefinitions", "List API definitions.", effect: .inspect),
             .init(
-                "createMockProject", "Value new mock project name. No listener starts.",
+                "createMockProject", "Create a local mock. Value optional name. No server starts.",
                 arguments: .value),
             .init(
+                "createMockProjectOnPort",
+                "Create a local mock. Target optional new name, value port. No server starts.",
+                arguments: .targetAndValue, valueFormat: .integer),
+            .init(
+                "setMockPort",
+                "Set a local mock's port. Target project name or empty for the last mock. Value port.",
+                arguments: .targetAndValue, valueFormat: .integer),
+            .init(
                 "createRequest",
-                "Create a GET draft. Value new request name, target optional collection title. Rill supplies any pasted URL.",
+                "Draft only. Value optional name, target optional collection. Requested method or GET. Rill supplies URL.",
                 arguments: .targetAndValue, referenceKind: .collection, draftSource: .blank),
             .init(
                 "setTimeout", "Change a request timeout. Value 1 to 300 whole seconds.",
@@ -390,7 +423,9 @@ struct AgentApplication {
                 "createCollection",
                 "Group requests inside the current workspace. Value new collection name, empty if missing.",
                 arguments: .value),
-            .init("createEnvironment", "Value new local environment name.", arguments: .value),
+            .init(
+                "createEnvironment", "Value new local environment name, empty if missing.",
+                arguments: .value),
             .init(
                 "renameCollection", "Target collection, value new name.",
                 arguments: .targetAndValue, referenceKind: .collection),
@@ -474,6 +509,18 @@ struct AgentApplication {
         return name
     }
 
+    /// A missing title can use a local default. An unverified supplied title cannot.
+    private static func defaultName(_ base: String, among names: [String]) -> String {
+        let reserved = Set(names.map { $0.folding(options: .caseInsensitive, locale: nil) })
+        var name = base
+        var suffix = 2
+        while reserved.contains(name.folding(options: .caseInsensitive, locale: nil)) {
+            name = "\(base) \(suffix)"
+            suffix += 1
+        }
+        return name
+    }
+
     private static func creation(_ kind: Creation, named value: String, in store: WorkbenchStore)
         throws -> Plan
     {
@@ -495,14 +542,32 @@ struct AgentApplication {
                 try store.saveCollection(
                     .init(creating: true, collection: RequestCollection(name: name)))
             }
+        case .environment:
+            guard
+                !store.workspace.environments.contains(where: {
+                    $0.name.caseInsensitiveCompare(name) == .orderedSame
+                })
+            else { throw Failure.duplicate }
+            return change(
+                "Create local environment",
+                "\(name)\nInherits workspace defaults when available. The active environment stays the same.",
+                "Created a local environment."
+            ) {
+                try SharedVariables.createEnvironment(named: name, in: &$0.workspace)
+            }
+        case .request, .mock:
+            // A title alone cannot carry the reviewed method, parent, URL or port.
+            throw Failure.input
         }
     }
 
     private static func change(
         _ title: String, _ detail: String, _ receipt: String, impact: ImpactChange? = nil,
+        mockProjectID: UUID? = nil,
         perform: @escaping @MainActor (WorkbenchStore) throws -> Void
     ) -> Plan {
-        Plan(title, detail, receipt: receipt, impact: impact) { store in
+        Plan(title, detail, receipt: receipt, impact: impact, mockProjectID: mockProjectID) {
+            store in
             guard store.persistenceAvailable, store.failedSave == nil else { throw Failure.saving }
             try perform(store)
         }
@@ -542,7 +607,8 @@ struct AgentApplication {
     }
 
     private static func propose(
-        _ call: AgentToolCall, in store: WorkbenchStore, address: AgentTarget?, subject: Subject?
+        _ call: AgentToolCall, in store: WorkbenchStore, address: AgentTarget?, subject: Subject?,
+        previousMockID: UUID?, instruction: String?
     ) throws -> Plan {
         let target = call.target
         let value = call.value
@@ -559,54 +625,61 @@ struct AgentApplication {
 
         if let destination = destinations.first(where: { $0.capability.id == call.tool }) {
             guard target.isEmpty, value.isEmpty else { throw Failure.input }
+            let reveal = call.tool == "openLocalMocks" ? previousMockID : nil
+            var detail = destination.capability.detail
+            if let reveal {
+                let project = try mockProject(
+                    target, in: workspace.mockProjects ?? [], previous: reveal,
+                    instruction: instruction)
+                detail = "Show “\(project.name)” in Local Mocks."
+            }
             return Plan(
                 "Open " + destination.title,
-                destination.capability.detail + "\nContinue in the app to make changes.",
-                button: "Open", receipt: "Opened the requested controls.", perform: destination.open
-            )
+                detail + "\nContinue in the app to make changes.",
+                button: "Open", receipt: "Opened the requested controls."
+            ) { store in
+                if let reveal { store.mockProjectToReveal = reveal }
+                try destination.open(store)
+            }
         }
         switch call.tool {
-        case "createMockProject":
-            let name = try label(call)
-            var projects = workspace.mockProjects ?? []
-            guard
-                !projects.contains(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame })
-            else {
-                throw Failure.duplicate
-            }
-            projects.append(MockProject(name: name))
-            try MockProject.validateStorage(projects)
-            return change(
-                "Create mock project", "\(name)\nNo server will start.",
-                "Created a local mock project."
-            ) {
-                $0.workspace.mockProjects = projects
-            }
+        case "createMockProject", "createMockProjectOnPort", "setMockPort":
+            return try mockAction(
+                call, projects: workspace.mockProjects ?? [], previous: previousMockID,
+                instruction: instruction)
         case "createRequest":
-            let name = try label(call)
-            let parent =
-                try target.isEmpty ? nil : scopedCollection()
-            guard
-                !requests.contains(where: {
-                    $0.collectionID == parent?.id
-                        && $0.name.caseInsensitiveCompare(name) == .orderedSame
-                })
-            else { throw Failure.duplicate }
+            let parent = try target.isEmpty ? nil : scopedCollection()
+            if let parent {
+                guard !parent.name.isEmpty, RunConsole.label(parent.name, limit: 128) == parent.name
+                else { throw Clarification(question: collectionQuestion) }
+            }
+            let names = [requests, store.editor.drafts].flatMap { items in
+                items.compactMap { $0.collectionID == parent?.id ? $0.name : nil }
+            }
+            let name: String
+            if call.value.isEmpty {
+                name = defaultName("New request", among: names)
+            } else {
+                name = try label(call)
+                guard !names.contains(where: { $0.caseInsensitiveCompare(name) == .orderedSame })
+                else { throw Failure.duplicate }
+            }
             var draft = RequestDraft(collectionID: parent?.id)
             draft.bodyMode = RequestBodyMode.none
             draft.name = name
+            draft.method = call.draftMethod ?? .GET
             draft.url = address?.address ?? ""
             draft.updateInheritedProfile(parent?.authProfileID)
             let detail = [
                 "\(parent?.name ?? "Unfiled") / \(name)",
-                "GET · " + (address?.address ?? "No URL"),
+                draft.method.rawValue + " · " + (address?.address ?? "No URL"),
                 draft.authProfileID == nil
                     ? "Nothing will be sent."
                     : "Inherits collection authentication. Nothing will be sent.",
             ]
             return change(
                 "Create request", detail.joined(separator: "\n"),
-                "Created a GET request. Nothing was sent."
+                "Created the \(draft.method.rawValue) request. Nothing was sent."
             ) {
                 try $0.addRequest(draft)
             }
@@ -632,28 +705,11 @@ struct AgentApplication {
             "setEditorFontSize":
             guard target.isEmpty else { throw Failure.input }
             return try setting(call, in: store)
-        case "createWorkspace", "createCollection":
-            guard target.isEmpty, call.valueIsGrounded else { throw Failure.name }
-            return try creation(
-                call.tool == "createWorkspace" ? .workspace : .collection,
-                named: value, in: store)
-        case "createEnvironment":
-            guard target.isEmpty else { throw Failure.input }
-            let name = try label(call)
-            guard
-                !environments.contains(where: {
-                    $0.name.caseInsensitiveCompare(name) == .orderedSame
-                })
-            else {
-                throw Failure.duplicate
-            }
-            return change(
-                "Create local environment",
-                "\(name)\nInherits workspace defaults when available. The active environment stays the same.",
-                "Created a local environment."
-            ) {
-                try SharedVariables.createEnvironment(named: name, in: &$0.workspace)
-            }
+        case "createWorkspace", "createCollection", "createEnvironment":
+            guard target.isEmpty, call.valueIsGrounded,
+                let kind = capabilities.first(where: { $0.id == call.tool })?.creation
+            else { throw Failure.name }
+            return try creation(kind, named: value, in: store)
         case "clearEnvironment", "selectEnvironment":
             guard value.isEmpty, target.isEmpty == (call.tool == "clearEnvironment") else {
                 throw Failure.input
@@ -707,6 +763,110 @@ struct AgentApplication {
             guard case .request(let id) = subject else { throw Failure.input }
             return try requestAction(call, requestID: id, in: store)
         default: throw Failure.input
+        }
+    }
+
+    /// A named mock must resolve on its own. Never substitute the last discussed project,
+    /// or whichever project happens to be first in Local Mocks.
+    private static func mockProject(
+        _ target: String, in projects: [MockProject], previous: UUID?, instruction: String?
+    ) throws -> MockProject {
+        let question = Clarification(
+            question: "Which local mock project do you mean? Give its exact name.")
+        guard let instruction else { throw question }
+        let name: String
+        if !target.isEmpty {
+            name = target
+        } else if let project = projects.first(where: { $0.id == previous }) {
+            name = project.name
+        } else {
+            throw question
+        }
+        let project: MockProject
+        do {
+            project = try projects[index(name, in: projects, by: \.name)]
+        } catch Failure.missing {
+            throw Clarification(
+                question: "I couldn’t find a local mock with that name. Which project do you mean?")
+        }
+        for other in projects where other.id != project.id {
+            // Reject an omitted or shortened title that would silently switch projects.
+            // A shorter name inside the supplied full title isn't a second mention.
+            let reserve = !target.isEmpty && other.name.count < name.count
+            if AgentWorkspaceAction.maskingTitles(
+                in: instruction, first: other.name, second: reserve ? name : "") != nil
+            {
+                throw question
+            }
+        }
+        return project
+    }
+
+    /// Edit the stored project only. Running servers keep their snapshot until Restart.
+    private static func mockAction(
+        _ call: AgentToolCall, projects: [MockProject], previous: UUID?, instruction: String?
+    ) throws -> Plan {
+        let port: UInt16
+        if call.tool == "createMockProject" {
+            port = 0
+        } else {
+            guard call.valueIsGrounded, let number = UInt16(call.value) else {
+                throw Clarification(
+                    question: "Which port should I use? Choose 1–65535 or 0 for a free port.")
+            }
+            port = number
+        }
+        func portLabel(_ value: UInt16) -> String {
+            value == 0 ? "Automatic (0)" : String(value)
+        }
+        if call.tool == "setMockPort" {
+            let project = try mockProject(
+                call.target, in: projects, previous: previous, instruction: instruction)
+            guard project.port != port else { throw Failure.unchanged }
+            return change(
+                "Set mock port",
+                """
+                \(project.name)
+                Port · \(portLabel(project.port)) → \(portLabel(port))
+                The new port takes effect the next time you start or restart this server.
+                """,
+                "Saved the mock port. Choose Start or Restart in Local Mocks to use it.",
+                mockProjectID: project.id
+            ) { store in
+                guard
+                    let position = store.workspace.mockProjects?.firstIndex(where: {
+                        $0.id == project.id
+                    })
+                else {
+                    throw AgentMessageInput.Failure.changed
+                }
+                store.workspace.mockProjects?[position].port = port
+            }
+        }
+
+        var project = MockProject()
+        if call.tool == "createMockProject", !call.value.isEmpty {
+            project.name = try label(call)
+        } else if !call.target.isEmpty {
+            project.name = try label(call.target)
+        } else {
+            project.name = defaultName(project.name, among: projects.map(\.name))
+        }
+        guard
+            !projects.contains(where: {
+                $0.name.caseInsensitiveCompare(project.name) == .orderedSame
+            })
+        else { throw Failure.duplicate }
+        project.port = port
+        let updated = projects + [project]
+        try MockProject.validateStorage(updated)
+        return change(
+            "Create mock project",
+            "\(project.name)\nPort · \(portLabel(port))\nNo server will start.",
+            "Created a local mock project. Choose Start in Local Mocks to run it.",
+            mockProjectID: project.id
+        ) {
+            $0.workspace.mockProjects = updated
         }
     }
 

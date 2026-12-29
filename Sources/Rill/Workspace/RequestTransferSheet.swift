@@ -51,7 +51,7 @@ struct RequestTransferSheet: View {
                         .focused($naming).onAppear { naming = true }
                         .accessibilityLabel("New collection name")
                 } else {
-                    TextField("Find a collection", text: $search)
+                    RillSearchField("Find a collection", text: $search)
                 }
                 Button(
                     creating ? "Use existing" : "New collection",

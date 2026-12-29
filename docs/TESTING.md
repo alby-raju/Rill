@@ -1,6 +1,6 @@
 # Testing and validation
 
-**Source version** · Rill 1.2.0 (build 16)
+**Source version** · Rill 1.2.0 (build 17)
 
 To compare offline request preparation with a separately installed HTTPie 3.2.4, run
 `python3 scripts/compare-httpie.py --rill "$(swift build --show-bin-path)/RillCLI" --httpie /path/to/http`.
@@ -374,7 +374,35 @@ After `zsh scripts/package.sh`, run `python3 scripts/verify-tab-resizing.py`. It
 
 Use `python3 scripts/verify-tab-resizing.py --width 1050 --height 700` to exercise a compact viewport similar to hosted CI. Divider targets are derived from the actual pane size, since WindowServer can clamp the requested window to its display. All tab-switch stability checks remain enabled. Request/response panes use native hosting views with automatic content sizing disabled; their explicit pane minima remain enforced by AppKit.
 
+In `response-find`, look for `RILL_RESPONSE_FIND_OK`. Check that typing `userId` in the focused field selects the first key and shows **1 of 3**. Test Return, ⌘G, ⇧⌘G, the arrows, **Aa**, missing matches, clearing, closing and reopening. The native system bar must stay hidden and the original response bytes must stay unchanged. In `graphql-zoom`, ⌘F searches only the focused editor and Escape returns to Query.
+
+In both appearances, compare the method in the sidebar, tab, picker, Send button and preview with the selected request section, Wrap checkbox and changed zoom percentage. Expect GET green, POST orange, PUT blue, PATCH violet, DELETE red, HEAD cyan and OPTIONS gold. Custom methods start gray. Pass `--ui-method PATCH` or another method to the `body` preview.
+
+The `method-colors` preview creates a pink PROPFIND, verifies the saved preference, cancels a color change, applies blue, then removes the custom method and checks that only the method changed to GET. It returns to DELETE for the snapshot. Look for `RILL_METHOD_COLORS_OK` and `RILL_DROPDOWN_PLACEMENT_OK`.
+
+In the isolated `response-copy` state, the zoom check clicks **+**, **−**, **−** and the percentage, verifies the native response text size at each step and checks the source bytes before testing Copy. In the workbench, check that zoom carries over to Response History and a new response. Check text wrapping, Find, an image, offline HTML and the 70% and 200% limits. The request editor and divider should stay put.
+
+In `control-clicks`, look for `RILL_PAYLOAD_ZOOM_OK`. The test edits a synthetic request with over 1,000 lines of JSON, selects Unicode text in the middle and checks the text size, selection, reading position, draft bytes and Undo through zoom and reset. The response percentage and base font size must stay unchanged. Check **Body**, **GraphQL**, Find, command import, mock bodies and protocol editors at both limits.
+
+In `graphql-zoom`, look for `RILL_GRAPHQL_ZOOM_OK`. With GraphQL off and both editors visible, click **+** twice above Query, then **−** and the percentage. Both Query and Variables must respond at each step and keep their default text. The GET request must stay unchanged and idle. The preview timeout catches a freeze on the first click.
+
+In `payload-zoom`, look for `RILL_GUTTER_OK`. The check enters three lines of JSON, clicks through the zoom range from 100% to 200% to 70%, resets and finishes at 120%. At each step, the text must stay the same distance from the line numbers. Repeat with `-editorWrap NO` and check that a long line can scroll horizontally behind the gutter.
+
+### Request and illustration motion
+
+In an isolated debug window, use the `request-flight` state with the snapshot command below. It clicks **Send** on a delayed loopback route, captures the pending response, clicks **Cancel** and checks a new fast request. Look for `RILL_REQUEST_FLIGHT_OK`. Check that the URL has a thin moving edge. The method picker, Send and Cancel should have no rainbow border. The address animation speeds up while the plane banks in the response pane. Look for a brief highlight on completion. The flight indicates a pending request. Check **Reduce Motion** with the same actions. The status and Cancel button should remain visible.
+
+Move the pointer over the illustrations in Home, Library, a collection, Ask Rill and Help. Look for a slight change in saturation on entry and exit. The animation should continue on its own path while the pointer moves. Buttons and cards should stay in place. With **Reduce Motion** enabled, the illustrations, URL border and Ask Rill outlines should stay still.
+
 ### Ask Rill
+
+In `agent-thinking`, check that the three colored waves flow into each other beside the status. The text and **Stop** button should stay still. With **Reduce Motion** enabled the waves should also stay still. This preview simulates a pending turn locally.
+
+Close a collection review and reopen Ask Rill from the toolbar or ⇧⌘J. Check that Home offers **New chat** and **Resume review** and shows no approval button. Resume the same review without sending anything. After a completed turn, reopen Home and choose **New chat**. The history entry should remain. Look for the marker \`RILL_CHAT_HOME_OK\` in \`collection-actions-ai\`.
+
+Check both appearances. On a collection page, **Test collection with Ask Rill** should be the primary action and **Test with AI** should sit inline on each row. Check for one gray assistant button with an animated edge on the Library and collection pages. The toolbar’s **Ask Rill** button should be gray with no animated edge, including on hover. Open chat and check that the workbench outlines stop. The chat outline should brighten during a turn while the message field keeps a single, stationary focus ring when focused.
+
+Check **Enable Apple Intelligence** in the Ask Rill welcome panel and **Settings → AI agents**. The available action should have a gray fill and a soft moving rainbow edge. With Reduce Motion the edge stays still. Check the gap from the provider card and privacy text. The `agent-providers` state checks that the status and button centers align and the outer margins match for each provider.
 
 Run the debug app on a Mac with an active display. These states use a synthetic workspace, isolated preferences and simulated model replies. The results check sends approved GET requests only to its own temporary loopback server.
 
@@ -382,12 +410,12 @@ Run the debug app on a Mac with an active display. These states use a synthetic 
 swift build --product Rill
 app="$(swift build --show-bin-path)/Rill"
 out="$(mktemp -d)"
-for state in agent-navigation agent-chat agent-expanded agent-choice agent-select agent-collection agent-named agent-home agent-explain agent-review agent-edit agent-results agent-application agent-app-actions agent-guide agent-history agent-history-expanded agent-history-check settings-agents settings-bob settings-openai settings-gemini agent-providers; do
+for state in agent-navigation agent-chat agent-thinking agent-expanded agent-choice agent-select agent-collection agent-named agent-home agent-explain agent-review agent-edit agent-results agent-application agent-app-actions agent-guide agent-history agent-history-expanded agent-history-check settings-agents settings-usage settings-bob settings-openai settings-gemini agent-providers; do
     "$app" --ui-state "$state" --ui-snapshot "$out/$state.png" --ui-window-preview yes || exit 1
 done
 ```
 
-Inspect `settings-openai` and `settings-gemini` for the correct service, empty API key, default model placeholder and disabled activation until setup. The synthetic Settings states ignore the user’s keys and preferences. In `agent-chat` check the empty state, **Local tools** and composer. Compare **You** and **Rill** labels and avatars in the live conversation and the read-only `agent-history-expanded` transcript.
+Inspect `settings-usage` for a synthetic Apple token count with the full setup visible. Inspect `settings-openai` and `settings-gemini` for the correct service, empty API key, read-only model name and disabled activation until setup. Verify that hovering over the model reveals its identifier. Look for `RILL_SETTINGS_FIT` in the provider check for all four tabs, including the Apple token meter and the external provider diagnostics button. The synthetic Settings states ignore the user’s keys and preferences. In `agent-chat` check the empty state, **Local tools** and composer. Compare **You** and **Rill** labels and avatars in the live conversation and the read-only `agent-history-expanded` transcript.
 
 In `agent-providers`, look for `RILL_PROVIDER_OK` once per provider (`openai.responses`, `google.gemini`, `ibm.bob`), then `RILL_PROVIDERS_OK`. The [fixture](../Sources/Rill/App/ChatProviderPreview.swift) exercises activation, send, **Keep local** and **Share once** through the app controls. It checks that cancelled and reused grants produce no extra calls, each follow-up needs permission, the opted-in turn includes earlier text, the private destination is absent and diagnostics record each reply. OpenAI and Gemini use intercepted HTTPS requests. Bob uses a temporary executable and home directory. For each provider, verify one reviewed loopback GET, a follow-up that returns its receipt without a second send, and no contact with a live service. Look for `RILL_PROVIDER_INTERRUPTION_OK` on the two intercepted HTTPS adapters. Changing settings while the adapter is waiting must restore the draft and revoke the grant.
 

@@ -49,7 +49,7 @@ A collection groups requests inside one workspace. You can run them together or 
 
 Use the sidebar to organize several requests at once, even across collections.
 
-1. Double-click a request name or select one row and press Return. Type the new name. Return saves it and Escape cancels.
+1. Double-click a request or collection name or select one row and press Return. Type the new name. Return saves it and Escape cancels.
 2. Command-click individual requests or Shift-click a range.
 3. Drag a selected row onto a collection or Unfiled to move the group.
 4. Right-click the selection for Move to collection… or Copy to collection… You can create a destination there.

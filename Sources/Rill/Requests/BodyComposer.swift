@@ -142,7 +142,7 @@ struct BodyComposer: View {
             request.bodyMode = .text
             editing = true
         }
-        .font(.callout.weight(.medium)).foregroundStyle(RillPalette.accent)
+        .font(.callout.weight(.medium)).foregroundStyle(.tint)
         .buttonStyle(.plain)
     }
     @ViewBuilder private var textBody: some View {

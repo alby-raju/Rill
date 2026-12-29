@@ -41,7 +41,7 @@ private actor ExampleAdapter: TaskProvider {
         let plan = #"{"action":"plan","steps":[\#(steps.joined(separator: ","))]}"#
         let cases =
             steps + [
-                plan, #"{"action":"answer","message":"Open the Checks tab."}"#,
+                plan, #"{"action":"answer","purpose":"advice","message":"Open the Checks tab."}"#,
                 #"{"action":"workspace","operation":"results","source":"current","name":"","collection":""}"#,
             ]
         for wire in cases {

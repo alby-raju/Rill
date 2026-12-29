@@ -80,7 +80,8 @@ struct RequestSuggestionView: View {
                 .lineLimit(2...4).disabled(generating != nil)
             HStack(spacing: RillSpacing.controls) {
                 if generating != nil {
-                    ProgressView().controlSize(.small)
+                    ThinkingWave()
+                    Text("Generating request…").font(.callout.weight(.medium))
                     Button("Cancel generation") { cancel() }
                 } else {
                     Button(suggestion.isEmpty ? "Generate" : "Regenerate", systemImage: "sparkles")
@@ -103,10 +104,14 @@ struct RequestSuggestionView: View {
             .task(id: suggestion) { await validate() }
             RillToolFooter {
                 if let validated, validated.text == suggestion {
-                    Label(
-                        "\(validated.draft.method.rawValue) · \(URL(string: validated.draft.url)?.host ?? "")",
-                        systemImage: "checkmark.circle"
-                    ).foregroundStyle(RillPalette.accent).lineLimit(1).truncationMode(.middle)
+                    let method = validated.draft.method
+                    let verb = Text(verbatim: method.rawValue).foregroundStyle(methodColor(method))
+                    Label {
+                        Text("\(verb) · \(URL(string: validated.draft.url)?.host ?? "")")
+                    } icon: {
+                        Image(systemName: "checkmark.circle")
+                    }
+                    .foregroundStyle(RillPalette.accent).lineLimit(1).truncationMode(.middle)
                 } else {
                     Text(problem).font(.caption).foregroundStyle(.orange)
                 }
