@@ -20,7 +20,9 @@
 | The API returns 401 or 403 | Review [Mac authentication](docs/DESKTOP-EXCHANGE.md#add-authentication), [CLI secret bindings](docs/CLI.md#bearer-tokens-and-api-keys) or [OAuth](docs/CLI-OAUTH.md). |
 | A certificate or hostname check fails | Follow [TLS diagnostics](docs/CLI-TLS-DIAGNOSTICS.md) with verification enabled. |
 | An edit failed to save | Keep the workspace open, resolve the reported problem and [retry the save](docs/WORKBENCH-TOOLS.md#automatic-saving). |
-| Ask Rill cannot answer or prepare a test | In 1.2.0, conversation is off pending qualification. Use [local reviews](docs/ASK-RILL.md#try-one-request) or [offline Help](docs/ASK-RILL.md#find-instructions-offline). |
+| Ask Rill says **Inference off** | English chat is off by default each launch. [Enable the preview for this session](docs/ASK-RILL.md#enable-the-chat-preview), or use [local reviews](docs/ASK-RILL.md#try-one-request) and [offline Help](docs/ASK-RILL.md#find-instructions-offline). |
+| Rill asks to share every message | Review [what the provider will receive](docs/ASK-RILL.md#choose-what-to-share). Choose **Share for this chat** to skip repeated prompts. **Stop sharing** restores them. |
+| A follow-up repeats an offer or names the wrong item | Cancel any incorrect review. Try the full action and exact name, then [tell us what happened](#if-ask-rill-loses-the-thread). |
 | A test fails or differs from a previous run | [Investigate the report](docs/RUN-INVESTIGATION.md) or reproduce it with the [local kit](verification/README.md). |
 
 ## Ask the community
@@ -42,6 +44,16 @@ For sensitive community matters, [request a private conversation](https://github
 5. Review screenshots and text before submitting. Remove credentials, private addresses, local paths, personal information and real request data.
 
 For example, “I set the expected status to 201 in the local health check and pressed Send. I expected the check to fail because the server returned 200. The result still said ‘1 check passed’.”
+
+### If Ask Rill loses the thread
+
+We’re working on follow-up questions for 1.3.0. If you can reproduce a problem with made-up names in a test workspace, please [report it](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml). A short example helps more than a full transcript.
+
+- Include the provider and model, what was selected, and whether sharing recent turns was on.
+- Show the request, the offer or result, and your follow-up in order. For example, “After I saved port 4000 for Sample Mock, Rill offered to open Local Mocks. I replied ‘Can we open that?’ and got the same offer again.”
+- Say which review you expected, which one appeared, and whether you applied or cancelled it. Include the phase and outcome from [Last turn diagnostics](docs/ASK-RILL.md#read-last-turn-diagnostics) if available.
+
+Leave out provider keys, cookies, private prompts, actual project names and server addresses.
 
 ### If a Terminal command failed
 

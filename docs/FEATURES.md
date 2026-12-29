@@ -12,15 +12,15 @@ After [installing Rill](../README.md#install-rill-on-mac), choose **Rill → Cop
 
 | Task | Where to start |
 | --- | --- |
-| Ask about a request or suggest an edit | In the development build, press **⇧⌘J** and open **AI settings** to [enable the English chat preview](ASK-RILL.md#enable-the-chat-preview). Check the selection and review each proposed change. |
+| Ask about a request or suggest an edit | Press **⇧⌘J** and open **AI settings** to [enable the English chat preview](ASK-RILL.md#enable-the-chat-preview). Check the selection and review each proposed change. |
 | Try a provider | Choose [Apple Intelligence](ASK-RILL.md#use-apple-intelligence), [Google Gemini or OpenAI](ASK-RILL.md#connect-google-gemini-or-openai) or [IBM Bob](ASK-RILL.md#connect-ibm-bob). Rill selects the model for OpenAI and Gemini. [Test a live turn](ASK-RILL.md#test-a-live-provider-on-your-mac) and inspect [diagnostics](ASK-RILL.md#read-last-turn-diagnostics). |
 | Investigate a failed run | [Inspect evidence for the recorded attempt](WORKBENCH-TOOLS.md#read-the-run-evidence) or [read recent results](ASK-RILL.md#repeat-a-test-and-read-the-results). |
 | Test an assertion offline | [Compare a passing and a failing example](WORKBENCH-TOOLS.md#verify-a-check-before-applying-it). |
-| Spot a change of destination or authentication | Check **Local impact** when [moving requests](WORKBENCH-TOOLS.md#rename-and-organize-requests-in-110) or editing an environment. |
+| Spot a change of destination or authentication | Check **Local impact** when [moving requests](WORKBENCH-TOOLS.md#rename-and-organize-requests) or editing an environment. In the CLI, [compare two saved workspaces offline](CLI-REFERENCE.md#compare-two-workspaces-offline). |
 | Review a request without a model | Choose **Test with AI** on a [saved request](ASK-RILL.md#try-one-request), [review a collection](ASK-RILL.md#run-a-saved-collection) or [select an operation from an attached file](ASK-RILL.md#use-your-own-api). |
 | Get instructions offline | Open [Help](ASK-RILL.md#find-instructions-offline) or type a question with inference off and choose **Search Help**. |
 
-The preview starts off each launch. For each external turn, **Keep local** declines sharing and **Share once** permits processing by the named provider. [Earlier chat text is optional](ASK-RILL.md#privacy-and-limits). API runs require separate approval. Live model behavior is still [under evaluation](QUALIFICATION-1.2.0.md).
+Chat is off each time Rill starts. For external providers, [choose what to share](ASK-RILL.md#choose-what-to-share) with **Keep local**, **Share once** or **Share for this chat**. **Stop sharing** restores prompts. Including recent chat text is optional. Review each workspace change or API run separately. Models can still lose track of follow-ups. [Report a missed follow-up](../SUPPORT.md#if-ask-rill-loses-the-thread) to help improve chat in 1.3.0.
 
 ## Everyday API work
 

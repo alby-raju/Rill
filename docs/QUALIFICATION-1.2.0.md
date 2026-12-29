@@ -2,7 +2,7 @@
 
 **29 December 2026 · 1.2.0-dev.1 · Build 16 · Local evaluation**
 
-The released download remains 1.1.0. The app starts with local tools. This development build supports [session-only activation](ASK-RILL.md#enable-the-chat-preview) of Apple Intelligence, Google Gemini, OpenAI or IBM Bob. Each external turn requires explicit sharing. **No production conversation provider has qualified.** Keep using explicit task controls for real work. The separate request drafting tool retains its own provider preferences.
+This record describes development build 16. **No production conversation provider has qualified.** Build 17 offers [English chat as an optional preview](ASK-RILL.md#enable-the-chat-preview). Activation expires on quit. For external providers you can [share one message or the current chat](ASK-RILL.md#choose-what-to-share). Keep using explicit task controls for critical work. The separate request drafting tool retains its own provider preferences.
 
 ## Scope and evidence
 

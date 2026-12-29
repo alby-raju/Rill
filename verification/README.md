@@ -78,12 +78,12 @@ Press **⇧⌘J**. In a clean conversation, type `workspace` and press Return. W
 
 ### Settings and provider choice
 
-These checks use a 1.2.0 development build with an English locale, fresh preferences and no provider keys in the launch environment. No external account is needed. Use only the dummy key below and choose **Keep local** every time.
+These checks use Rill 1.2.0 with an English locale, fresh preferences and no provider keys in the launch environment. No external account is needed. Use only the dummy key below and choose **Keep local** every time.
 
 1. Open **Rill → Settings**. Confirm **General** opens over Workbench. Choose **AI agents** and check that Apple Intelligence is selected. On a compatible Mac running macOS 26 or later, check the device status. If unavailable, confirm Rill explains why.
 2. Inspect **IBM Bob**. Apple Intelligence should still have the checkmark. If Bob Shell is installed, use **Choose…** to select the trusted executable. Enter `kit-dummy-key` and check that **Enable IBM Bob** becomes available. Leave it unpressed. Choose **Clear** beside **Bob Shell**. The path should clear and the masked key should remain. Use **×** in the key field to remove the dummy key.
 3. Choose **Done** and reopen **Rill → Settings** in the same window. Check that it starts on **General**. Press Escape. In Ask Rill, use **AI settings** to open **AI agents** directly.
-4. In **Google Gemini**, check that **Gemini 3.8 Flash** appears with no editable model field. Enter `kit-dummy-key` and choose **Enable Google Gemini**. Verify **AI chat enabled**. Return to chat and check the provider name, **Preview** and **Ask each time**. Type `What is HTTP 404?` and press **Return**. Check the provider and message, then choose **Keep local**. The draft should remain editable and no answer should appear.
+4. In **Google Gemini**, check that **Gemini 3.8 Flash** appears with no editable model field. Enter `kit-dummy-key` and choose **Enable Google Gemini**. Verify **AI chat enabled**. Return to chat and check the provider name, **Preview** and **Ask each time**. Type `What is HTTP 404?` and press **Return**. Check the provider and message. Verify that **Share once** and **Share for this chat** appear, then choose **Keep local**. The draft should remain editable and no answer should appear.
 5. In **AI settings**, turn on **Include up to four recent conversation turns when sharing**. Submit the same draft. Check the new notice about recent turns and choose **Keep local**. Click the power icon in the chat footer. Verify **Local tools · Inference off** and confirm the sharing checkbox resets.
 6. Open **OpenAI** and check for **GPT-5.4 mini**. Enter `kit-dummy-key` and choose **Enable OpenAI**. Choose **Clear** and verify the preview turns off. Enter the dummy key again, enable the preview and quit Rill. After relaunch, verify that the selected provider is remembered, the entered key is gone and inference is off.
 

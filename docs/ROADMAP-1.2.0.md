@@ -1,6 +1,8 @@
 # Rill 1.2.0 implementation roadmap
 
-**Priority 1 · In development · [Build 16 status](QUALIFICATION-1.2.0.md)**
+**Original 1.2.0 plan · [Build 16 evaluation](QUALIFICATION-1.2.0.md) · [Current roadmap](../ROADMAP.md)**
+
+Build 17 includes chat as an opt-in preview. Unchecked criteria below remain open. See the [changelog](../CHANGELOG.md) for what shipped and the current roadmap for the 1.3.0 conversation work.
 
 [Project priorities](../ROADMAP.md) · [All phases](#delivery-order) · [Start M0](#m0-establish-the-baseline) · [Conversation cases](CONVERSATION-CASES-1.2.0.csv) · [Scoring](#how-to-score-a-phase) · [Release decision](#m10-qualify-and-release)
 

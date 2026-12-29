@@ -1,6 +1,6 @@
 # <img src="web/icon.svg" width="36" alt=""> Rill
 
-**An AI-first API workbench for macOS.** Ask Rill to help plan a test, investigate a response or draft a change. Review what will run, then save a check you can repeat from the Mac app or Terminal. [AI conversation is a development preview](#ask-rill).
+**An AI-first API workbench for macOS.** Ask Rill to help plan a test, investigate a response or draft a change. Review what will run, then save a check you can repeat from the Mac app or Terminal. [AI chat is an optional preview](#ask-rill).
 
 <!-- BEGIN published release -->
 
@@ -10,7 +10,7 @@
 
 <!-- END published release -->
 
-This checkout documents **1.2.0**. See [what changed](docs/FEATURES.md#new-in-120) or open the [handbook for the published 1.1.0 build](https://github.com/alby-raju/Rill/blob/v1.1.0/docs/README.md).
+This checkout documents **Rill 1.2.0 · Build 17**. See [what changed](docs/FEATURES.md#new-in-120) or open the [1.1.0 handbook](https://github.com/alby-raju/Rill/blob/v1.1.0/docs/README.md).
 
 [Install](#install-rill-on-mac) · [First request](#send-your-first-request) · [Visual tour](#build-and-organize-requests) · [Ask Rill](#ask-rill) · [Terminal](#use-terminal) · [Support](#feedback-and-support)
 
@@ -94,11 +94,15 @@ Keep the server running for another test or choose **Local Mocks → Stop**.
 
 Press **⇧⌘J** with a request open. Choose **Explain request** to check its method, body type and checks. Use **Local tools** beside the message field to [look up recent results](docs/ASK-RILL.md#repeat-a-test-and-read-the-results) or search **Offline Help**. These controls work without a model.
 
-**Try the 1.2.0 development preview.** Open **AI settings** to [enable English conversation](docs/ASK-RILL.md#enable-the-chat-preview) with Apple Intelligence on your Mac or with Google Gemini, OpenAI or IBM Bob. Check the request shown above the message field, then ask `What should I check if this request returns 401?` The preview starts off each time you launch Rill. For [OpenAI and Gemini](docs/ASK-RILL.md#connect-google-gemini-or-openai), supply your API key and Rill selects the model automatically.
+**Try the chat preview in 1.2.0.** AI chat is off by default. Open **AI settings** beside **History** below the message box to [enable English conversation](docs/ASK-RILL.md#enable-the-chat-preview). Choose Apple Intelligence on a compatible Mac running macOS 26 or later, [OpenAI or Google Gemini](docs/ASK-RILL.md#connect-google-gemini-or-openai) with an API key, or [IBM Bob](docs/ASK-RILL.md#connect-ibm-bob). The preview stays on across windows until you quit, turn it off or change the provider configuration.
+
+Try “Create a local mock called Sample.” Review the name and apply the change, then ask “Can we set it to port 4000?” Check the project and port before applying. If Rill offers to open Local Mocks, “yes please” can bring up that review. The server starts only when you choose **Start** in Local Mocks.
 
 [![Chat history showing a saved sample conversation with distinct You and Rill messages.](docs/images/agent-transcript.png)](docs/images/agent-transcript.png)
 
-For each external turn, review the message and context. Choose **Keep local** to decline or **Share once** to proceed. Earlier chat text stays local by default. Check suggestions against your own results. [Test your provider and read diagnostics](docs/ASK-RILL.md#test-a-live-provider-on-your-mac) or [review what gets shared](docs/ASK-RILL.md#privacy-and-limits).
+**Choose what to share.** For external providers, review the message and [included context](docs/ASK-RILL.md#privacy-and-limits). Choose **Keep local**, **Share once** or **Share for this chat**. The last option covers future messages in this conversation and window. Choose **Stop sharing** to restore the prompt before each message. A new chat resets permission. Including up to four recent turns is optional and separate from saving chat history.
+
+Reopen Ask Rill to **Resume chat** or **Resume review**. Models can still lose track of a follow-up. [Check the last turn’s diagnostics](docs/ASK-RILL.md#read-last-turn-diagnostics) and review each proposal. Sharing a message or typing “yes” never approves a workspace change or API run.
 
 To [try one request](docs/ASK-RILL.md#try-one-request), choose **Test with AI** on the request. For a file, choose **Attach JSON** and [select an operation](docs/ASK-RILL.md#use-your-own-api). Review the destination, credentials and count before **Approve & Run**. **Cancel** sends nothing.
 
@@ -121,6 +125,8 @@ Look for `sendsRequests` set to `false`. To make a real call on your Mac, [start
 [Local mock servers](docs/LOCAL-MOCKS.md) · [GraphQL and live protocols](docs/guide/protocols.md) · [Rill Web](docs/WEB.md) · [Account sync](docs/ACCOUNT-SYNC.md) · [Features and limits](docs/FEATURES.md) · [Roadmap](ROADMAP.md)
 
 ## Feedback and support
+
+**Help improve Ask Rill for [1.3.0](ROADMAP.md#priority-1--rill-130-conversation-continuity).** If a follow-up went wrong, [report it](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml) with your Rill version, provider and a short exchange using made-up names. Include what you expected and what Rill did. We also welcome [ideas for chat](https://github.com/alby-raju/Rill/discussions/categories/ideas).
 
 [Get help](SUPPORT.md) · [Ask a question](https://github.com/alby-raju/Rill/discussions/categories/q-a) · [Report a bug](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml) · [Request a feature](https://github.com/alby-raju/Rill/issues/new?template=feature_request.yml) · [Report a vulnerability privately](https://github.com/alby-raju/Rill/security/advisories/new)
 

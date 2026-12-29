@@ -55,6 +55,8 @@ Press **⌘L** to focus the URL. The method tells the server what to do. The URL
 
 For example, `http://127.0.0.1:8080/health?detail=full` uses the scheme `http`, host `127.0.0.1`, port `8080`, path `/health` and query `detail=full`. Use your mock’s actual port. Long or complex addresses, descriptions and Increase Contrast can turn off color highlighting.
 
+The picker and **Send** use the method’s color. For a custom method, choose **Custom method…**, enter its name, pick a color and choose **Apply**. Rill remembers the color for that exact spelling on this Mac. **Edit custom method…** lets you change the color. Gray clears the saved color. **Remove and use GET** changes only the current request.
+
 Choose **Request and response layout** next to the environment selector. **Automatic** adapts to the window width. Choose **Stacked** to put the response below the request, or **Side by side** to compare them across the window.
 
 [![A sample customer request in Side by side layout. The request expects 200 and the response shows HTTP 200, one passing check and the formatted JSON body.](images/workbench-dark.png)](images/workbench-dark.png)
@@ -71,6 +73,12 @@ Choose **Request and response layout** next to the environment selector. **Autom
 | **Preview** | [What a new send would use](#request-preview). Available in Workbench. |
 
 Switch to another request and back to reopen a retained response on **Body**, except for the guided sample. Editing the request, changing environments or updating credentials clears the current reply. The clock icon opens **Response history**, which keeps earlier results within your [retention settings](FEATURES.md#response-retention-and-headers).
+
+### Find text and adjust zoom
+
+Press **⌘F** with the cursor in a text editor or **⌥⌘F** to search the response. Type a phrase, use the arrows to move between matches and choose **Aa** to match case. Choose **Done** to close Find.
+
+Use **−** and **+** above the text to zoom from 70% to 200% in steps of 10 percentage points. Click the percentage to reset to 100%. Request bodies and GraphQL editors share one zoom setting. Responses and Response History share another.
 
 ### Read the run evidence
 
@@ -125,9 +133,11 @@ Open the `/health` request and choose the flask icon (**Test with AI**). Rill op
 - Open a collection and choose **Test collection with Ask Rill** for a [local collection review](ASK-RILL.md#run-a-saved-collection). Check all destinations, including requests hidden by filters.
 - To [test an attached operation](ASK-RILL.md#use-your-own-api), choose **Attach JSON** and **Review file**. Select an operation if prompted and enter the server separately. A typed filename grants no access.
 
-These controls work without a model. To ask a follow-up in the 1.2.0 development build, open **AI settings** and [enable the chat preview](ASK-RILL.md#enable-the-chat-preview). Check the request above the message field. Try `Which checks failed on the last run?` Compare the answer with **Run evidence**. [Last turn diagnostics](ASK-RILL.md#read-last-turn-diagnostics) describe the model interaction.
+For a saved request or collection, check whether the review includes [Workbench cookies](ASK-RILL.md#check-session-cookies). A login can affect later requests. A failed request or check stops remaining steps in a shared session.
 
-For an external provider, choose **Keep local** to decline sharing or **Share once** for that turn. Review each proposed edit or run separately. If Rill offers several steps, check which request each one affects before choosing **Review next step**.
+These controls work without a model. To ask a follow-up in Rill 1.2.0, open **AI settings** below the message box and [enable the English chat preview for this session](ASK-RILL.md#enable-the-chat-preview). Check the request above the message field. Try `Which checks failed on the last run?` Compare the answer with **Run evidence**. [Last turn diagnostics](ASK-RILL.md#read-last-turn-diagnostics) describe the model interaction.
+
+For an external provider, [choose what to share](ASK-RILL.md#choose-what-to-share). **Keep local** retains your draft. **Share once** sends one message. **Share for this chat** also sends later messages with the listed types of context until you choose **Stop sharing** or end the chat. Review each proposed edit or run separately. If Rill offers several steps, check which request each one affects before choosing **Review next step**.
 
 ## Run a saved collection
 
@@ -176,13 +186,11 @@ Choose **Done** to close help. **Contact & feedback** opens [support options](..
 
 ## Workspace, collection and request tabs
 
-Choose **Request → Tabs → Open Workspace Tab** for collections, autosave status and variables. Click a collection name to open it. The disclosure arrow hides or shows its requests. Right-click the collection to rename, move or edit its authentication.
+Choose **Request → Tabs → Open Workspace Tab** for collections, autosave status and variables. Click a collection or request name once to open it. The disclosure arrow hides or shows a collection’s requests. Right-click a collection to move it or edit its authentication.
 
-In **1.0.0**, Command-click or Shift-click requests to select them, then use the selection menu to copy, move, duplicate or delete.
+### Rename and organize requests
 
-### Rename and organize requests in 1.1.0
-
-Double-click a request in the sidebar or right-click it and choose **Rename request**. With one row selected, you can also press **Return** to start renaming. Type to replace the name, or click within it to edit part of it. Press **Return** or click another row to save. **Escape** cancels. An empty name keeps the previous one.
+Double-click a collection or request name in the sidebar to rename it. You can also select one row and press **Return**, or right-click a request and choose **Rename request**. Type to replace the name, or click within it to edit part of it. Press **Return** or click another row to save. **Escape** cancels. An empty name keeps the previous one.
 
 Use Command-click to select requests across collections or Shift-click for a range. **Select all visible requests** selects the rows currently shown in the sidebar. Drag any selected row onto a collection or **Unfiled** to move the whole selection. Press **Escape** to clear a multi-selection.
 
