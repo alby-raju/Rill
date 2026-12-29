@@ -33,7 +33,7 @@ The [stable workflow](#stable-distribution-for-the-updater) uses Developer ID si
 
 For a licensing change, confirm ownership of the new code, documentation and artwork and have counsel review the [license and branding terms](../LICENSE). Record the first revision that includes them. Preserve existing MIT grants, notices and published downloads.
 
-Check that the [Security workflow](../.github/workflows/security.yml), [default branch requirements](../SECURITY.md#automated-checks-and-maintenance) and [release validator](../scripts/validate-release.py) agree on the Swift and Python scan names. Review the [scanner coverage and limits](TESTING.md#security-scans) and tool licenses when changing a scanner or its rules.
+Check that [Validation](../.github/workflows/validation.yml), [Security](../.github/workflows/security.yml), the [default branch requirements](../SECURITY.md#automated-checks-and-maintenance) and the [release validator](../scripts/validate-release.py) agree on the four required check names. Review the [scanner coverage and limits](TESTING.md#security-scans) and tool licenses when changing a scanner or its rules.
 
 Compare the signed app’s `Contents/Resources/LICENSE` and `THIRD_PARTY_NOTICES.txt` with the source revision. Verify both files at the root and in the resources of the extracted standalone CLI as well. Check the license and notices from **Rill → About Rill** offline.
 
@@ -80,7 +80,7 @@ bash scripts/release-artifacts.sh
 
 The packaging pipeline stages a clean `dist/Rill.app` with the app/CLI, official protobuf compiler/includes, first-party icon/offline help, Rill license with the historical MIT notice, third-party notices/resources and required Swift runtime compatibility libraries. Nested code and the app receive verified ad-hoc signatures. Packaging also launches a relocated optimized app with an isolated workspace, temporarily hides build-tree resource bundles, verifies its window/icon/offline help, and rejects a deliberately missing-help test copy. It creates a compressed arm64 DMG, SHA-256 checksum and provenance record containing source revision/dirty state and dependency/notice hashes. Development source additionally packages a CLI-only ZIP with its required resources/frameworks, completion files, license notices, SHA-256 sidecar and provenance. The CLI tree is checked after relocation using doctor, signature verification, a well-known protobuf import and a loopback HTTP request.
 
-Build from a clean checkout of the reviewed revision on Apple silicon. Verify the arm64 binaries, version, signatures, checksums, resources and bundled CLI. Keep generated output out of Git.
+Build from a clean checkout of the reviewed revision on Apple silicon. Verify the arm64 binaries, version, signatures, checksums, resources and bundled CLI. Follow the [local compatibility checks](TESTING.md#local-native-and-compatibility-checks) for the mounted image, installed CLI and native test coverage. Keep generated output out of Git.
 
 ## Stable distribution for the updater
 
@@ -98,9 +98,10 @@ python3 -m unittest discover -s scripts/tests -v
 For every stable release and development prerelease, finish the source and version changes first. Before selecting `COMMIT`, run the [documentation refresh](TESTING.md#documentation-screenshots) on the maintainer’s Mac. Codex does this during release preparation. For a manual release, use `python3 scripts/refresh_docs.py --prepare-release`. Review the instructions, screenshots and generated record together. Merge any updates before running release checks on the final revision.
 
 1. Use the approved 40-character `COMMIT` at the tip of `main`. Check that `$TAG` is available. An existing tag or draft blocks preparation.
-2. Dispatch **Swift CI** with the **release** tier and **Security** on that revision. The [release tests](TESTING.md#ci-and-distribution) run on Apple silicon with macOS 15 and Xcode 26.2 and 26.3. Both development and stable releases require **PR validation**, **Release compatibility**, **Dependency vulnerability scan**, **Security scan / python** and **Security scan / swift**. For each check, the latest GitHub Actions run on the exact commit must finish with `success`. Missing, skipped, cancelled, pending and failed checks block release.
-3. On the signing Mac, authenticate GitHub CLI to `github.com` with access to checks and the [immutable releases setting](https://docs.github.com/en/rest/repos/repos#check-if-immutable-releases-are-enabled-for-a-repository). Immutability must be enabled. Draft creation requires release write access.
-4. Use a fresh, clean `main` checkout on the Apple silicon signing Mac. Set `TEAM` to the reviewed 10-character Apple team ID. Export `RILL_SIGN_IDENTITY` and `RILL_NOTARY_PROFILE` for the [configured signing identity and Keychain profile](#set-up-developer-id-on-a-mac).
+2. Check [Validation and Security](TESTING.md#ci-and-distribution) from the push to `main`. Both stable and development releases require **PR validation**, **Dependency vulnerability scan**, **Security scan / python** and **Security scan / swift**. For each check, the latest GitHub Actions run on the exact commit must finish with `success`. Missing, skipped, cancelled, pending and failed checks block release.
+3. Record the [local native and compatibility checks](TESTING.md#local-native-and-compatibility-checks) on that commit. Include the actual Mac and toolchain versions, results and coverage gaps. GitHub no longer runs the hosted Swift release matrix. For a development prerelease, continue with [Development release](#github-development-prereleases).
+4. For stable distribution, authenticate GitHub CLI on the signing Mac. The account needs access to checks on `github.com` and the [immutable releases setting](https://docs.github.com/en/rest/repos/repos#check-if-immutable-releases-are-enabled-for-a-repository). Immutability must be enabled. Draft creation requires release write access.
+5. Use a fresh, clean `main` checkout on the Apple silicon signing Mac. Set `TEAM` to the reviewed 10-character Apple team ID. Export `RILL_SIGN_IDENTITY` and `RILL_NOTARY_PROFILE` for the [configured signing identity and Keychain profile](#set-up-developer-id-on-a-mac).
 
 ### Sign the disk image
 
@@ -112,7 +113,7 @@ python3 scripts/stable-release.py build "$TAG" --commit "$COMMIT" --team "$TEAM"
   --sign-and-notarize
 ```
 
-The build runs local tests and audits, embeds the tag and commit, and checks the signed app and disk image, stapled tickets, Gatekeeper assessments and mounted contents. Keep the `.dmg`, `.dmg.sha256` and `.dmg.provenance.json` together in `dist/stable/$TAG/`. Preserve the signing and notarization logs.
+The [local build](../scripts/stable-release.py) checks the release revision and runs `scripts/check-docs.py`, `scripts/refresh_docs.py --check-release`, the dependency audit, `bash scripts/test.sh`, dependency notice verification and app packaging. It rechecks the revision before signing. It embeds the tag and commit and verifies the signed app and disk image, stapled tickets, Gatekeeper assessments and mounted contents. Keep the `.dmg`, `.dmg.sha256` and `.dmg.provenance.json` together in `dist/stable/$TAG/`. Preserve the signing and notarization logs.
 
 ### Prepare the draft
 
@@ -145,7 +146,7 @@ Use the [manual kit](../verification/README.md) and [testing guide](TESTING.md).
 
 ## GitHub development prereleases
 
-For an ad hoc preview, run **Development release** on `main` after the [revision checks](#prepare-the-revision). Supply a new tag matching the source version in the form `vX.Y.Z-dev.N`, with a positive sequence number. The Apple silicon runner verifies the exact development CLI ZIP with the [installed mTLS check](TESTING.md#installed-cli-tls-acceptance) and generates GitHub attestations for the ZIP and DMG.
+For an ad hoc preview, dispatch [Development release](../.github/workflows/release.yml) on `main` after the [revision checks](#prepare-the-revision). Supply a new tag matching the source version in the form `vX.Y.Z-dev.N`, with a positive sequence number. The workflow runs `scripts/refresh_docs.py --check-release` during release preparation. The Apple silicon runner tests the native fixtures, packages the app and CLI, verifies the exact development CLI ZIP with the [installed mTLS check](TESTING.md#installed-cli-tls-acceptance) and generates GitHub attestations for the ZIP and DMG.
 
 Review the draft prerelease, replace the placeholder notes and verify the arm64 DMG, CLI ZIP and verification kit before publication. To check the manifest and attestations for the 1.1.0 development build, put all assets in one folder and run these commands there.
 

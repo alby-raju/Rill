@@ -51,11 +51,11 @@ For exact supported behavior see [features and limits](docs/FEATURES.md). Depend
 
 Use [GitHub Releases](https://github.com/alby-raju/Rill/releases) for published files. Select the app disk image or standalone CLI ZIP for Apple silicon and check its SHA-256 digest. Stop if the digest differs or macOS reports an unexpected publisher. Keep the CLI's adjacent libraries and resources with the executable.
 
-The [stable release process](docs/RELEASE.md#stable-distribution-for-the-updater) uses Developer ID signing and Apple notarization. Keep signing keys and notary credentials out of Git and logs. Verify the Apple silicon build, Gatekeeper and continued Keychain access after upgrades. Ad hoc CI builds provide development test evidence only.
+The [stable release process](docs/RELEASE.md#stable-distribution-for-the-updater) uses Developer ID signing and Apple notarization. Keep signing keys and notary credentials out of Git and logs. Verify the Apple silicon build, Gatekeeper and continued Keychain access after upgrades. The [development workflow](.github/workflows/release.yml) produces ad hoc prerelease builds.
 
 ## Automated checks and maintenance
 
-GitHub secret scanning and push protection are enabled, with private vulnerability reporting and Dependabot alerts/security updates. Actions are required by repository policy to use full-length commit SHAs. Weekly Dependabot PRs cover Swift, GitHub Actions and Python development requirements; updates receive normal review and CI, with refreshed dependency notices when needed.
+GitHub secret scanning and push protection are enabled, with private vulnerability reporting and Dependabot alerts/security updates. Actions are required by repository policy to use full-length commit SHAs. Weekly Dependabot PRs cover Swift, GitHub Actions and Python development requirements. Updates receive normal review and validation, with refreshed dependency notices when needed.
 
 The [Security workflow](.github/workflows/security.yml) runs on every pull request to `main`, every push to `main`, weekly and on manual dispatch. Its read-only jobs scan all tracked Python and Swift code and audit dependencies. Python checks combine Ruff, syntax-tree analysis and Opengrep rules for selected data flows. Swift checks combine SwiftSyntax analysis with Opengrep text rules. See [local commands and limitations](docs/TESTING.md#security-scans).
 
@@ -65,4 +65,6 @@ Review source findings in the workflow logs and dependency or secret alerts in t
 
 Pull requests to `main` require **PR validation**, **Dependency vulnerability scan**, **Security scan / python** and **Security scan / swift**, one approving review and resolved review threads. The owner retains the administrator bypass. Version tags (`v*`) reject updates and deletion with the same bypass. Published immutable releases additionally lock their tags and assets.
 
-Native app compilation and integration tests run nightly. Both development and stable releases require all four checks plus **Release compatibility** from GitHub Actions on the [exact release commit](docs/RELEASE.md#prepare-the-revision). A missing, skipped or failed scan blocks release.
+Both stable and development releases require all four checks from [Validation](.github/workflows/validation.yml) and [Security](.github/workflows/security.yml) on the [exact release commit](docs/RELEASE.md#prepare-the-revision). Each latest result must be a completed GitHub Actions success. Swift syntax and security scans remain active. Run [native tests locally](docs/TESTING.md#local-native-and-compatibility-checks) to verify compilation and integration.
+
+For a stable release, `scripts/stable-release.py build` runs native tests and package checks on the signing Mac before signing and notarization. Use [Verify signed Mac app and CLI](.github/workflows/verify-stable.yml) to check the uploaded draft by digest on a separate Mac. Keep signing credentials on the signing Mac.

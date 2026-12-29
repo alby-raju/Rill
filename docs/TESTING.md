@@ -7,7 +7,7 @@ To compare offline request preparation with a separately installed HTTPie 3.2.4,
 The initial synthetic cases compare method, target, explicit headers and body bytes.
 The harness isolates HTTPie config and uses offline modes with disposable inputs.
 
-Supply the same pinned client to the fixture suite to add live comparisons. The primary macOS CI job installs HTTPie 3.2.4 in a disposable Python 3.13 environment and checks offline request preparation before compiling Swift. HTTPie's accepted TLS names depend on Python's SSL constants. Rill tests `--ssl=tls1.2` directly, including an actual handshake. The loopback servers and Rill tests use the runner's default Python.
+For live comparisons, install HTTPie 3.2.4 in a disposable Python 3.13 environment. Pass the path to its `http` executable to the fixture suite while leaving the Mac’s default Python available for the loopback servers. HTTPie’s accepted TLS names depend on Python’s SSL constants. Rill tests `--ssl=tls1.2` directly, including an actual handshake.
 
 ```sh
 RILL_TEST_HTTPIE_PATH=/path/to/http bash scripts/test.sh
@@ -69,7 +69,7 @@ export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 bash scripts/test.sh
 ```
 
-The wrapper builds the native CLI and selected protobuf compiler, starts loopback HTTP/TLS/live/MQTT/AMQP fixtures, waits for readiness, runs tests and stops its fixtures. It uses ports 18749–18757; stop optional manual TLS fixtures first if they conflict. Required endpoint cases must not be skipped in CI. A bare `swift test` without fixture variables is only a partial run.
+The wrapper builds the native CLI and selected protobuf compiler, starts loopback HTTP/TLS/live/MQTT/AMQP fixtures, waits for readiness, runs tests and stops its fixtures. It uses ports 18749–18757. Stop optional manual TLS fixtures first if they conflict. Check the local test log for skipped endpoint cases before recording a pass. A bare `swift test` without fixture variables is only a partial run.
 
 The wrapper also runs `python3 scripts/verify-cli-team.py --cli "$(swift build --show-bin-path)/RillCLI"`. A local server holds the second response open until the CLI displays the first result. The exercise checks installation conflicts, process secrets, selection and routing, saved HTTP failures, retries, machine output and report privacy. The TLS fixture covers token acquisition and renewal. After packaging, run `bash scripts/demo-cli.sh` to inspect the terminal presentation.
 
@@ -191,7 +191,7 @@ Follow [the kit guide](../verification/README.md) and record results in a copy o
 python3 verification/verify.py --cli /absolute/path/to/rill
 ```
 
-Optional Python gRPC and generated TLS/mTLS need explicit setup. The core kit installs nothing, changes no global trust and uses public dummy credentials. CI runs its default self-check against the newly built CLI on each macOS configuration.
+Optional Python gRPC and generated TLS/mTLS need explicit setup. The core kit installs nothing, changes no global trust and uses public dummy credentials. Run the default self-check locally against the newly built CLI on each Mac configuration you test.
 
 ### Installed CLI TLS acceptance
 
@@ -205,11 +205,11 @@ python3 scripts/verify-installed-cli-tls.py --source-commit "$(git rev-parse HEA
 
 The verifier extracts the signed CLI into a temporary path with spaces. It generates a 600-request Postman collection, environment file and disposable certificates. Two loopback HTTPS servers require different client identities and check request order, four variable overrides and the client certificate on every request. The verifier checks terminal and JSON reports for success and credential redaction, compares input hashes, and checks the default workspace metadata before and after. It prints a JSON evidence record with the source commit, archive hash, OS, architecture and TLS provider.
 
-The verifier also runs the packaged Bash and Zsh completions and tests a staged versioned install with a replaceable symlink. Supply `--fish /path/to/fish` for actual Fish completion candidates. Full Swift CI includes a checksum-pinned Fish 4.10.0 binary in runner temporary storage. No shell profile changes are needed.
+The verifier also runs the packaged Bash and Zsh completions and tests a staged versioned install with a replaceable symlink. Supply `--fish /path/to/fish` for actual Fish completion candidates. Record the Fish version if you use it. The verifier leaves shell profiles untouched.
 
 The second service is the system Apache executable running without privileges, on an ephemeral IPv4 loopback port with a private document root, configuration, trust anchors and access log. No system daemon configuration changes. An ordinary response must fail without a client identity or the custom CA. The access log independently checks the verified peer, variable precedence, request order, Secure cookie rotation, path exclusions, expiry and isolation. Two iteration rows intentionally share one jar. Fresh invocations start empty. Identical seeded JSON and CSV inputs must compare equal before the fixture changes one body. Tests locate that drift, distinguish ordinary and explicit private output, check hostile HTML, enforce deadlines and interrupt native and Postman runs. Process credentials and inputs are synthetic. This exercises a real local web server. It cannot verify an owner's service, Keychain behavior on upgrade or an external proxy.
 
-The manually dispatched Swift CI release matrix verifies the newly built CLI ZIP and retains a JSON evidence artifact for each Xcode version. The development release workflow runs the same check on the candidate ZIP before attestation and staging. Both require the ZIP provenance to match the exact workflow revision via `--source-commit`.
+Keep the JSON evidence with each local build. [Development release](../.github/workflows/release.yml) runs this check on the candidate ZIP before attestation and staging. The [signed release check](#verify-the-standalone-release) tests the ZIP downloaded from the stable draft. In both cases, `--source-commit` binds the archive provenance to the reviewed revision.
 
 ### Verify the standalone release
 
@@ -317,7 +317,7 @@ The plan lists outdated documents and proposed captures without writing or build
 
 Shared desktop changes select all Mac views. Add `--screenshot graphql.png` for an extra view, for example when shared code changes the visible result. Repeat the flag for more views or use `--all-screenshots` for a complete pass. Use `--since` with a full commit ID to inspect a specific range.
 
-The release tier of [Swift CI](../.github/workflows/swift.yml) runs `--check-release` offline. It reports outdated generated text, changed inputs and missing images before the Mac build jobs start. Routine pushes, PRs and scheduled test runs skip this release check.
+The local [stable build](RELEASE.md#sign-the-disk-image) and [Development release](../.github/workflows/release.yml) run `--check-release` offline during release preparation. It reports outdated generated text, changed inputs and missing images without opening the app. Routine pull requests and pushes run `scripts/check-docs.py` and skip the release-only screenshot check.
 
 Mac previews require full Xcode, an active desktop and permission to capture the Debug app’s window. Browser previews use the [web test setup](../web/package.json) with Chromium. Install dependencies with `npm ci --prefix web --ignore-scripts` and run `web/node_modules/.bin/playwright install chromium` if needed. Both use disposable sample data. Never capture a real workspace.
 
@@ -343,36 +343,47 @@ These tests exercise the native libraries on plaintext loopback. Broker TLS and 
 
 ## CI and distribution
 
-| Tier | Trigger | Coverage |
-|---|---|---|
-| Fast | PRs to main and pushes to main | Swift syntax, docs, Python tests and formatting, web formatting and JavaScript tests, Firefox, workflow lint, dependency audit and both [security scans](#security-scans). All jobs use Ubuntu. The target is under five minutes. |
-| Nightly | Monday through Saturday at 03:41 UTC | Apple silicon, Xcode 26.3, Debug desktop and CLI, fixture-backed Swift tests, terminal mTLS, HTTPie comparisons, formatting, notices, project and migration checks, script conformance, manual kit, Chromium and native interoperability |
-| Weekly | Sunday at 03:41 UTC in place of the nightly run | Nightly tests across the compatibility matrix, optimized app packaging and installed app checks, packaged CLI and browser interoperability, both UI resize runs and selector previews, desktop and CLI benchmarks, all 81 executable generated-client cases. Security repeats the dependency audit and both language scans on Sunday at 02:23 UTC. |
-| Before release | Dispatch **Swift CI** with the **release** tier and **Security** on the same revision | Full weekly coverage plus mounted DMG, CLI ZIP, shell and installed mTLS tests on each configuration. Development and stable releases require [all five checks](RELEASE.md#prepare-the-revision) on the exact candidate commit. |
+Pull requests to `main` and pushes to `main` run two GitHub Actions workflows. The same four checks must succeed on the [exact release commit](RELEASE.md#prepare-the-revision) for a stable release or a development prerelease.
 
-All Mac jobs run on Apple silicon. Nightly uses macOS 26 with Xcode 26.3. Weekly tests both Xcode 26.2 and 26.3 on macOS 26. The release matrix tests the same two toolchains on macOS 15, one at a time so the second job can wait for the first to release its runner. Browser integration and the HTTPie reference comparison run on the primary toolchain. Manual **nightly** and **weekly** runs use the same jobs as the matching schedules.
+| Workflow | Required checks | What runs |
+| --- | --- | --- |
+| [Validation](../.github/workflows/validation.yml) | **PR validation** | Documentation checks, Python tests and Ruff. For code changes and all pushes to `main`, Swift syntax parsing, web formatting, JavaScript tests and the Firefox walkthrough. |
+| [Security](../.github/workflows/security.yml) | **Dependency vulnerability scan**, **Security scan / python**, **Security scan / swift** | Workflow lint, dependency audit and both [source scans](#security-scans). Security also runs weekly and on manual dispatch. |
 
-Weekly and release Mac jobs have a three-hour limit, including up to 75 minutes for benchmarks. Each security scan has a ten-minute limit on Ubuntu 24.04. If GitHub reports that no hosted runner acquired the job, retry the affected jobs on the same revision once capacity returns. Check the failing step and its log before retrying a test failure.
+The [planner](../scripts/ci-plan.py) skips the browser job and Swift syntax step only on pull requests limited to its allowlist of documentation, repository forms and validation scripts. It includes both sides of renames. Mixed changes, unknown paths and empty lists get the full checks. The **PR validation** result requires the expected jobs to pass.
 
-The required **PR validation** aggregate checks the planner and expected web results. Fast runs compile the Swift scanner on Linux. The app and CLI build and run separately on macOS. The **Build and test on macOS** aggregate requires the native tests on nightly and weekly runs. Weekly and release runs also require generated-client execution.
+GitHub no longer schedules native Swift builds or runs a release compatibility matrix. A green pull request does not establish that the app compiles or its fixtures pass. [Jenkins is planned for a future release](../ROADMAP.md#next-infrastructure-priority--local-jenkins-builds). Until then, record native results from the Mac you tested.
 
-Only PRs limited to the explicit root-documentation allowlist, `docs/` Markdown/CSV/PNG, direct Discussion/Issue YAML forms, or the CI planner/docs validator and their dedicated regression tests skip browser checks and the planner’s Swift syntax check. These changes still receive repository checks, workflow linting, the dependency audit and both security scans. The planner checks both sides of renamed/deleted paths. Empty lists, unrecognized paths and mixed changes require the full fast checks. The aggregate rejects unexpected skips.
+### Local native and compatibility checks
 
-Only successful scheduled nightly jobs save Debug builds and source repositories. Compiled caches require matching runner image, CPU, Xcode/Swift/SDK fingerprint and package manifests. Cold builds can reuse just the pinned SwiftPM repositories. Release preflight always compiles from source. Cache eviction, queue load and toolchain changes affect timings.
+Use a clean checkout of the reviewed revision on Apple silicon with full Xcode. Record the commit, macOS and Xcode versions, hardware, commands, skips and results. A pass on one configuration covers only that configuration. For a comparison across toolchains, repeat the checks in separate clean checkouts with the appropriate `DEVELOPER_DIR` and keep the results separate.
 
-Generated-client validation uses the stable Ubuntu 24.04 image and selects an installed stable .NET 10 SDK, recording the version and pinning it per temporary C# fixture. Missing SDKs fail clearly; no rolling installer or blob-origin download is used. Python automation formatting runs in the fast planner job even when native work is unnecessary.
+1. Run the [native fixture suite](#native-fixture-suite), `swift build --product Rill`, [repository checks](#repository-checks) and [verification kit](#manual-verification) against the newly built CLI. For HTTPie comparisons, supply the reference client described above.
+2. Exercise [project review, migrations and script conformance](#review-and-replay-checks). Run the [browser walkthroughs](#browser-workbench) with the CLI to check native interoperability.
+3. Build [development artifacts](#installed-cli-tls-acceptance) and verify the ZIP. To check the mounted image, run `python3 scripts/verify-development-image.py --source-commit "$(git rev-parse HEAD)" dist/Rill-*-arm64-development.dmg` with just the candidate DMG in `dist/`.
+4. In a logged-in desktop session, run [both split-pane sizes](#split-pane-regression), `bash scripts/render-ui-previews.sh --selectors` and the [desktop and CLI benchmarks](PERFORMANCE.md#run-the-harness). Keep the package hashes and results with the revision.
 
-During release preflight, `scripts/release-artifacts.sh` builds the development DMG. The verifier checks hashes, architecture and clean provenance, mounts it read-only, verifies the signature and compares the app, CLI and compiler against the packaged tree. CI retains verification JSON and [performance measurements](PERFORMANCE.md).
+For generated clients, run the following with the SDKs for the selected targets installed. The [validator](../scripts/validate-clients.py) compiles or runs synthetic examples against a loopback server. Use a fresh temporary directory and only trusted generated code.
 
-Swift CI publishes no installer. After the release checks pass, build and [sign the disk image](RELEASE.md#sign-the-disk-image) from the reviewed revision on the Apple silicon signing Mac.
+```sh
+fixtures="$(mktemp -d)"
+RILL_SNIPPET_FIXTURES="$fixtures" bash scripts/test.sh --filter ClientSnippetTests
+python3 scripts/validate-clients.py "$fixtures" --targets fetch
+```
 
-Packaging and fresh-machine acceptance are described in [RELEASE.md](RELEASE.md). Record exact commit/artifact hash, OS/CPU and service versions for manual outcomes. MVP does not automatically mark partial capabilities verified.
+The example needs Node. To cover all nine targets, pass `--targets requests,httpx,fetch,axios,java,okhttp,go,rust,csharp`. Configure the Python packages, Node modules, JDK, [OkHttp classpath](../scripts/client-validation-pom.xml), Go, Cargo and .NET 10 SDK first. See the validator’s `RILL_CLIENT_*` settings. Record which targets ran.
+
+### Release verification
+
+[Stable signing](RELEASE.md#sign-the-disk-image) runs `stable-release.py build` on the signing Mac. It runs local fixtures, audits and package checks before signing and notarization. Record the broader compatibility checks separately. The build does not automatically repeat every toolchain, browser, benchmark or generated-client test.
+
+Two separate Mac workflows remain available on manual dispatch. [Verify signed Mac app and CLI](#verify-the-standalone-release) checks the downloaded stable draft. [Development release](RELEASE.md#github-development-prereleases) builds and verifies ad hoc prerelease packages. Keep [fresh-machine acceptance](RELEASE.md#before-a-public-release-claim) separate from both.
 
 ### Split-pane regression
 
 After `zsh scripts/package.sh`, run `python3 scripts/verify-tab-resizing.py`. It builds an isolated debug app using synthetic data and preferences, exercises all 42 request/response tab combinations at two divider positions in each orientation and with empty, failed and passed checks, and rejects layout jumps or constrained resize positions. Look for `RILL_RESPONSE_RESET_OK` in each orientation. The check selects Headers, replaces a response, switches requests and returns. It expects Body and pretty formatting again. The interaction check verifies retained selection on pin changes and invalidation after a credential change. It uses a disposable workspace. Release builds ignore debug controls.
 
-Use `python3 scripts/verify-tab-resizing.py --width 1050 --height 700` to exercise a compact viewport similar to hosted CI. Divider targets are derived from the actual pane size, since WindowServer can clamp the requested window to its display. All tab-switch stability checks remain enabled. Request/response panes use native hosting views with automatic content sizing disabled; their explicit pane minima remain enforced by AppKit.
+Use `python3 scripts/verify-tab-resizing.py --width 1050 --height 700` to exercise a compact window. Divider targets are derived from the actual pane size, since WindowServer can clamp the requested window to its display. All tab-switch stability checks remain enabled. Request/response panes use native hosting views with automatic content sizing disabled; their explicit pane minima remain enforced by AppKit.
 
 In `response-find`, look for `RILL_RESPONSE_FIND_OK`. Check that typing `userId` in the focused field selects the first key and shows **1 of 3**. Test Return, ⌘G, ⇧⌘G, the arrows, **Aa**, missing matches, clearing, closing and reopening. The native system bar must stay hidden and the original response bytes must stay unchanged. In `graphql-zoom`, ⌘F searches only the focused editor and Escape returns to Query.
 
