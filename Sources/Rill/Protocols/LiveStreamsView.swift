@@ -32,111 +32,114 @@ struct LiveStreamsView: View {
                 RillToolHeading(
                     title: "Live protocols",
                     subtitle: "Observe real-time messages and connection events.",
-                    icon: "waveform.path")
+                    icon: "waveform.path", artwork: .live,
+                    guide: mode == "SSE"
+                        ? .sse : mode == "Subscription" ? .subscription : .websocket)
                 Spacer()
+                if sending || (busy && !running) {
+                    ProgressView().controlSize(.small).accessibilityLabel("Waiting for endpoint")
+                }
                 RillToolStatus(title: status, active: running)
-                Button("Done") {
+                RillDialogCloseButton {
                     stop()
                     dismiss()
                 }.keyboardShortcut(.cancelAction)
             }
-            Text(
-                "Connections use the selected request's auth, headers, environment and TLS settings with the explicit endpoint below. Messages may contain secrets; this timeline is transient and never enters saved history/reports. No automatic reconnect or replay. Limits: 1 MiB/message, 1,000 records/8 MiB timeline, five-minute sessions."
-            ).font(.caption).foregroundStyle(.secondary)
-            RillSection(title: "Connection", subtitle: "", icon: "link") {
+            RillSection(
+                title: "Connection",
+                subtitle:
+                    "This endpoint receives the selected request’s authentication and headers. Rill uses that request’s environment and TLS settings.",
+                icon: "link"
+            ) {
+                if store.selected == nil {
+                    RillNotice(text: "Select a request in the workspace before connecting.")
+                } else if mode == "Subscription" && store.selected?.graphql == nil {
+                    RillNotice(text: "Select a GraphQL request to start a subscription.")
+                }
                 HStack(spacing: RillSpacing.controls) {
                     RillSelect(
                         title: "Protocol",
                         value: protocols.first { $0.0 == mode }?.1 ?? mode, selection: $mode,
                         options: protocols
-                    ).frame(width: 240).disabled(busy)
-                    TextField("Explicit ws(s):// or http(s):// endpoint", text: $endpoint).font(
-                        .system(.body, design: .monospaced)
-                    ).disabled(running || busy)
-                    Button("Connect") { connect() }
+                    ).frame(width: 210).disabled(busy || running)
+                    TextField(
+                        mode == "SSE" ? "http(s):// endpoint" : "ws(s):// endpoint", text: $endpoint
+                    ).font(.system(.body, design: .monospaced))
+                        .accessibilityLabel("Live endpoint")
+                        .disabled(running || busy)
+                    Button("Connect", systemImage: "link", action: connect)
                         .buttonStyle(RillButtonStyle(emphasis: .primary))
-                        .disabled(running || busy || endpoint.isEmpty || store.selected == nil)
-                    Button("Disconnect") { stop() }.disabled(!running && !busy)
+                        .disabled(
+                            running || busy || endpoint.isEmpty || store.selected == nil
+                                || (mode == "Subscription" && store.selected?.graphql == nil))
+                    Button("Disconnect", systemImage: "stop.fill", action: stop)
+                        .disabled(!running && !busy)
                 }
                 if mode == "Subscription" {
                     Text(
-                        "Uses the selected request's GraphQL query/variables with graphql-transport-ws. connection_init JSON is optional and may contain credentials; use named-secret templates where practical. Its expanded payload is omitted from the timeline."
+                        "Rill sends the request’s GraphQL query and variables over graphql-transport-ws. Use named secrets for credentials in the optional JSON payload. Rill omits the expanded payload from the timeline."
                     ).font(.caption).foregroundStyle(.secondary)
-                    TextField("connection_init payload (JSON object)", text: $initPayload)
-                        .font(.system(size: payloadSize, design: .monospaced))
-                        .disabled(running || busy)
+                    HStack(spacing: RillSpacing.controls) {
+                        Text("connection_init").font(.callout.monospaced())
+                            .rillExplain("connection_init")
+                        TextField("Optional JSON object", text: $initPayload)
+                            .accessibilityLabel("connection_init payload (JSON object)")
+                            .font(.system(size: payloadSize, design: .monospaced))
+                            .disabled(running || busy)
+                    }
                 }
             }
             if mode == "WebSocket" {
                 RillSection(
                     title: "Message composer",
-                    subtitle: "Send a text or binary frame, or check the connection with Ping.",
+                    subtitle: "",
                     icon: "paperplane"
                 ) {
                     HStack(spacing: RillSpacing.controls) {
                         RillSegments(
                             title: "Send as", selection: $encoding,
                             options: [("Text", "Text"), ("Binary", "Base64 binary")]
-                        ).frame(width: 240)
-                        TextField("Message", text: $outgoing)
+                        ).frame(width: 210)
+                        TextField(encoding == "Text" ? "Message" : "Base64 data", text: $outgoing)
                             .font(.system(size: payloadSize, design: .monospaced))
-                        Button("Send") { send() }
+                            .accessibilityLabel("WebSocket message")
+                        Button("Send", systemImage: "paperplane", action: send)
                             .buttonStyle(RillButtonStyle(emphasis: .primary))
                             .disabled(!running || sending || busy)
-                        Button("Ping") { ping() }.disabled(!running || sending || busy)
+                        Button("Ping", systemImage: "waveform.path", action: ping)
+                            .disabled(!running || sending || busy)
+                            .rillExplain("Ping")
                     }
                 }
             }
-            if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
-            HStack(spacing: RillSpacing.controls) {
-                Label("Session timeline", systemImage: "clock").font(.headline)
-                PayloadZoom()
-                Spacer()
-                Text("\(records.count) records · \(retainedBytes) retained bytes").font(.caption)
-                    .foregroundStyle(.secondary)
-                Button("Clear timeline", systemImage: "trash", role: .destructive) {
+            if let error { ToolProblem(message: error) }
+            ProtocolTimeline(
+                records: records, retainedBytes: retainedBytes,
+                emptyTitle: running ? "Waiting for events" : "No events yet",
+                emptyDetail: running
+                    ? "Messages and connection events will appear here."
+                    : "Connect to an endpoint to start the session timeline.",
+                clear: {
                     records = []
                     retainedBytes = 0
-                }.disabled(running || busy || records.isEmpty)
-            }.rillControls(size: .compact)
+                }, canClear: !running && !busy)
             if !running && !records.isEmpty {
                 Text(StreamObservation.disconnected.summary).font(.caption).foregroundStyle(
                     .secondary)
             }
-            RillScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    if records.isEmpty {
-                        RillToolEmpty(
-                            title: "Waiting for events",
-                            detail: "Connect to an endpoint to start the session timeline.",
-                            icon: "waveform.path")
-                    }
-                    ForEach(records) { record in
-                        VStack(alignment: .leading, spacing: 4) {
-                            Text(record.direction.rawValue + " · " + record.kind.rawValue).font(
-                                .caption
-                            ).foregroundStyle(record.kind == .error ? .red : .secondary)
-                            if let fact = record.observation {
-                                Text(fact.summary).font(.callout.weight(.medium)).textSelection(
-                                    .enabled)
-                            }
-                            Text(preview(record))
-                                .font(.system(size: payloadSize, design: .monospaced))
-                                .textSelection(.enabled)
-                        }.frame(maxWidth: .infinity, alignment: .leading)
-                        Divider()
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
-            }.defaultScrollAnchor(records.isEmpty ? .center : .topLeading, for: .alignment)
-                .rillToolPanel()
+            Label(
+                "Messages can contain secrets. Rill excludes them from history and reports. No replay or reconnect. Limits apply at 5 minutes, 1 MiB per message and 1,000 records or 8 MiB.",
+                systemImage: "lock"
+            )
+            .font(.caption).foregroundStyle(.secondary)
         }.padding(RillSpacing.sheet).rillSheetFrame(width: 1050, height: 720).rillToolControls()
             .onChange(of: mode) { _, value in
                 resetSession()
                 if value != "SSE" {
                     endpoint = websocketURL(endpoint)
                 } else {
-                    endpoint = endpoint.replacingOccurrences(of: "wss://", with: "https://")
-                        .replacingOccurrences(of: "ws://", with: "http://")
+                    endpoint = changingScheme(
+                        endpoint, replacements: ["wss": "https", "ws": "http"])
                 }
             }
             .onChange(of: store.selection, initial: true) { previous, next in
@@ -145,7 +148,7 @@ struct LiveStreamsView: View {
                 if previous != next && mode == newMode { resetSession() }
                 mode = newMode
                 let url = store.selected?.url ?? ""
-                endpoint = newMode == "Subscription" ? websocketURL(url) : url
+                endpoint = websocketURL(url)
                 initPayload = "{}"
                 outgoing = ""
                 encoding = "Text"
@@ -159,16 +162,14 @@ struct LiveStreamsView: View {
         error = nil
     }
     private func websocketURL(_ value: String) -> String {
-        value.replacingOccurrences(of: "https://", with: "wss://").replacingOccurrences(
-            of: "http://", with: "ws://")
+        changingScheme(value, replacements: ["https": "wss", "http": "ws"])
     }
-    private func preview(_ record: StreamRecord) -> String {
-        if record.kind == .binary {
-            return record.data.prefix(8192).base64EncodedString()
-                + (record.data.count > 8192 ? "\n(binary preview limited to 8 KiB)" : "")
-        }
-        let text = String(decoding: record.data.prefix(65536), as: UTF8.self)
-        return text + (record.data.count > 65536 ? "\n(text preview limited to 64 KiB)" : "")
+    // Leave nested URLs in paths, query values and templates intact.
+    private func changingScheme(_ value: String, replacements: [String: String]) -> String {
+        guard let separator = value.range(of: "://"),
+            let scheme = replacements[value[..<separator.lowerBound].lowercased()]
+        else { return value }
+        return scheme + value[separator.lowerBound...]
     }
     private func add(_ record: StreamRecord, id: UUID) {
         guard generation == id else { return }
@@ -189,10 +190,13 @@ struct LiveStreamsView: View {
         }
     }
     private func connect() {
-        guard var request = store.selected else { return }
+        guard !running, !busy, let original = store.selected else { return }
+        var request = original
         request.url = endpoint
         let tls = store.workspace.tlsProfiles ?? []
-        guard confirmStreamTLS(request, profiles: tls) else { return }
+        let revision = store.syncGeneration
+        let secretRevision = store.secretRevision
+        let owner = NSApp.keyWindow
         task?.cancel()
         generation = UUID()
         let id = generation
@@ -202,13 +206,7 @@ struct LiveStreamsView: View {
         let secrets = NamedSecretResolver(catalog: store.workspace.namedSecrets ?? [])
         let initValue = initPayload
         let snapshot = request
-        records = []
-        retainedBytes = 0
-        running = true
         busy = true
-        terminal = false
-        error = nil
-        status = "Connecting…"
         task = Task {
             defer {
                 if generation == id {
@@ -216,6 +214,18 @@ struct LiveStreamsView: View {
                     task = nil
                 }
             }
+            guard !Task.isCancelled, generation == id,
+                await confirmStreamTLS(snapshot, profiles: tls, in: owner),
+                !Task.isCancelled, generation == id, revision == store.syncGeneration,
+                secretRevision == store.secretRevision, store.selected == original,
+                snapshot.url == endpoint, initPayload == initValue, mode == selectedMode
+            else { return }
+            records = []
+            retainedBytes = 0
+            running = true
+            terminal = false
+            error = nil
+            status = "Connecting…"
             do {
                 if selectedMode == "SSE" {
                     try await ServerSentEvents.run(
@@ -286,6 +296,7 @@ struct LiveStreamsView: View {
             error = "Message exceeds its embedding limit."
             return
         }
+        error = nil
         sending = true
         Task {
             defer { if generation == id { sending = false } }
@@ -303,6 +314,7 @@ struct LiveStreamsView: View {
     }
     private func ping() {
         let id = generation
+        error = nil
         sending = true
         Task {
             defer { if generation == id { sending = false } }

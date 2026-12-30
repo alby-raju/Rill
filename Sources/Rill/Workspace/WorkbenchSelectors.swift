@@ -8,6 +8,7 @@ struct SelectionRow: View {
     var icon = "folder"
     var selected = false
     var focusOnAppear = false
+    var tint = RillPalette.accent
     var action: () -> Void
     @FocusState private var focused: Bool
     @ViewState private var hovered = false
@@ -33,18 +34,21 @@ struct SelectionRow: View {
 
     var body: some View {
         Button(action: action) {
-            HStack(spacing: 12) {
-                Image(systemName: icon).foregroundStyle(RillPalette.accent).frame(width: 22)
+            HStack(spacing: 9) {
+                Image(systemName: icon).font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(tint).frame(width: 30, height: 30)
+                    .background(tint.opacity(0.09), in: RoundedRectangle(cornerRadius: 9))
+                    .accessibilityHidden(true)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(title).font(.system(size: 14, weight: .medium)).lineLimit(2)
                     if !detail.isEmpty {
-                        Text(detail).font(.callout).foregroundStyle(.primary.opacity(0.86))
+                        Text(detail).font(.callout).foregroundStyle(.secondary).lineLimit(2)
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
                 if selected {
                     Image(systemName: "checkmark.circle.fill").foregroundStyle(RillPalette.accent)
                 }
-            }.padding(.horizontal, RillControlSize.row.inset).padding(.vertical, 4)
+            }.padding(.horizontal, 8).padding(.vertical, 7)
                 .frame(
                     maxWidth: .infinity, minHeight: RillControlSize.row.height, alignment: .leading
                 )
@@ -104,9 +108,7 @@ struct EnvironmentSelectionPanel: View {
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Request environment").font(.headline)
-            Text("Choose the variable set used by your requests.").font(.caption)
-                .foregroundStyle(.secondary)
+            Text("Environment").font(.headline).padding(.trailing, 34)
             if store.workspace.environments.count > 5 {
                 RillSearchField("Find environment", text: $search, focus: $searchFocused)
                     .onAppear { searchFocused = true }
@@ -147,10 +149,10 @@ struct EnvironmentSelectionPanel: View {
                     76 + (matches.isEmpty && !search.isEmpty ? 40 : CGFloat(matches.count) * 62),
                     270))
             Divider()
-            Button("Manage environments…", systemImage: "slider.horizontal.3") {
+            Button("Manage Environments", systemImage: "slider.horizontal.3") {
                 dismiss()
                 store.showEnvironments = true
-            }.buttonStyle(RillButtonStyle()).frame(maxWidth: .infinity, alignment: .leading)
+            }.buttonStyle(RillButtonStyle()).frame(maxWidth: .infinity, alignment: .trailing)
         }.padding(16)
     }
     private func choose(_ id: UUID?) {
@@ -178,7 +180,7 @@ struct RequestLayoutSelectionPanel: View {
     var dismiss: () -> Void
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text("Workbench layout").font(.headline).padding(10)
+            Text("Response layout").font(.headline).padding(10).padding(.trailing, 34)
             choice("automatic", "Automatic", "Adapts to your window width", "rectangle.3.group")
             choice(
                 "horizontal", "Side by side", "Request on the left, response on the right",
@@ -212,7 +214,7 @@ struct ContainedWorkbenchSelector<Content: View>: View {
             // The top bar uses a standard control with nine points above and below.
             let top = RillControlSize.icon.height + 18 + 6
             let inset: CGFloat = 20
-            let width = min(360, max(0, viewport.size.width - 2 * inset))
+            let width = min(354, max(0, viewport.size.width - 2 * inset))
             let height = min(contentHeight, max(0, viewport.size.height - top - inset))
             ZStack(alignment: .topTrailing) {
                 SelectorDismissBackdrop(
@@ -232,19 +234,19 @@ struct ContainedWorkbenchSelector<Content: View>: View {
                 }
                 .frame(width: width, height: height)
                 .onPreferenceChange(SelectorHeightKey.self) { contentHeight = $0 }
-                .modifier(RillGlassSurface(role: .menu))
+                .background(RillPalette.dialog, in: RoundedRectangle(cornerRadius: 15))
+                .overlay { RillOutline(shape: RoundedRectangle(cornerRadius: 15)) }
                 .overlay(alignment: .topTrailing) {
-                    Button(action: dismiss) { Image(systemName: "xmark") }
-                        .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .icon))
+                    RillDialogCloseButton(action: dismiss)
                         .keyboardShortcut(.cancelAction)
                         .accessibilityLabel("Close selector")
-                        .padding(6)
+                        .padding(10)
                 }
                 .shadow(color: .black.opacity(0.14), radius: 14, y: 5)
                 #if DEBUG
                     .background(SelectorBoundsProbe())
                 #endif
-                .onExitCommand(perform: dismiss)
+                .rillOverlayEscape(dismiss)
                 .padding(.top, top).padding(.trailing, inset)
             }
         }

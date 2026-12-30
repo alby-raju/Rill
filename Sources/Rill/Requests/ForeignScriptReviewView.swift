@@ -11,11 +11,10 @@ struct ForeignScriptReviewView: View {
                 RillToolHeading(
                     title: "Imported scripts",
                     subtitle: "Scripts are disabled. Rill keeps their source for review only.",
-                    icon: "doc.text")
+                    icon: "doc.text", guide: .importReview)
                 Spacer()
                 PayloadZoom()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
-            }
+            }.padding(.trailing, 34)
             RillNotice(
                 text:
                     "Scripts may contain secrets and remain plain text in workspace exports and backups.",
@@ -34,6 +33,10 @@ struct ForeignScriptReviewView: View {
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
-        }.padding(RillSpacing.sheet).frame(width: 850, height: 600).rillToolControls()
+            RillToolFooter {
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+        }.rillDialogFrame(.review, scrolling: true)
     }
 }

@@ -10,6 +10,7 @@ import SwiftUI
         let id: UUID
         var name: String
     }
+    private static let defaultTitle = "Default workspace"
     private static let catalogKey = "RillLocalSpaces"
     private static let activeKey = "RillActiveSpace"
     private static var base: URL {
@@ -20,6 +21,9 @@ import SwiftUI
         LocalSpaceStorage(root: base, id: id).directory
     }
     private static let hosts = NSHashTable<LocalSpaces>.weakObjects()
+    private var catalogHosts: [LocalSpaces] {
+        Self.hosts.allObjects.filter { $0.root == root && $0.preferences === preferences }
+    }
     private static func catalog(in preferences: UserDefaults) -> [Entry] {
         guard let data = preferences.data(forKey: catalogKey),
             let entries = try? JSONDecoder().decode([Entry].self, from: data),
@@ -41,8 +45,16 @@ import SwiftUI
             store.leaveWorkspace()
         }
     }
-    @Published private(set) var entries: [Entry] = []
+    @Published private(set) var entries: [Entry] = [] {
+        didSet { updateMenuEntries() }
+    }
     @Published private(set) var activeID: UUID?
+    @Published private var defaultName: String? {
+        didSet { updateMenuEntries() }
+    }
+    private(set) var menuEntries: [Entry] = []
+    private var creatingName: String?
+    private var nameObservation: AnyCancellable?
     private var observation: AnyCancellable?
     private let root: URL
     private let preferences: UserDefaults
@@ -50,11 +62,11 @@ import SwiftUI
         root = Self.base
         preferences = .standard
         store = RillPreview.makeStore()
+        if store.allowsLocalSpaces {
+            activeID = Self.last
+            register()
+        }
         observe()
-        guard store.allowsLocalSpaces else { return }
-        entries = Self.catalog(in: preferences)
-        activeID = Self.last
-        Self.hosts.add(self)
     }
     #if DEBUG
         /// Exercise real save and switch behavior without using the user's catalog or files.
@@ -63,23 +75,75 @@ import SwiftUI
             root = disposableRoot
             self.preferences = preferences
             store = WorkbenchStore(storageDirectory: root, preferences: preferences)
-            entries = Self.catalog(in: preferences)
-            Self.hosts.add(self)
+            register()
             observe()
         }
     #endif
+    private func register() {
+        defaultName = catalogHosts.first?.defaultName
+        entries = Self.catalog(in: preferences)
+        Self.hosts.add(self)
+    }
     private func observe() {
         store.localSpaces = self
         observation = store.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        // Remember the default's name only once it has opened. Never read another document
+        // just to populate the menu or check for duplicates.
+        nameObservation = nil
+        guard activeID == nil, store.allowsLocalSpaces else { return }
+        nameObservation = store.$workspace.map(\.name).combineLatest(store.$loading)
+            .filter { !$0.1 }.map { $0.0 }.removeDuplicates()
+            .sink { [weak self] name in
+                guard let self else { return }
+                for host in self.catalogHosts where host.defaultName != name {
+                    host.defaultName = name
+                }
+            }
     }
     var title: String {
         activeID.flatMap { id in entries.first { $0.id == id }?.name } ?? store.workspace.name
-            ?? "Default workspace"
+            ?? Self.defaultTitle
     }
-    func hasWorkspace(named name: String) -> Bool {
-        name.caseInsensitiveCompare("Default workspace") == .orderedSame
-            || name.caseInsensitiveCompare(title) == .orderedSame
-            || entries.contains { $0.name.caseInsensitiveCompare(name) == .orderedSame }
+    private nonisolated static func nameKey(_ name: String) -> String {
+        name.trimmingCharacters(in: .whitespacesAndNewlines)
+            .folding(options: .caseInsensitive, locale: nil)
+    }
+    func hasWorkspace(named name: String, excludingCurrent: Bool = false) -> Bool {
+        let key = Self.nameKey(name)
+        if !excludingCurrent || activeID != nil {
+            if key == Self.nameKey(Self.defaultTitle) || key == defaultName.map(Self.nameKey) {
+                return true
+            }
+        }
+        return catalogHosts.contains { $0.creatingName == key }
+            || entries.contains {
+                (!excludingCurrent || $0.id != activeID) && Self.nameKey($0.name) == key
+            }
+    }
+    var defaultMenuTitle: String {
+        guard store.allowsLocalSpaces else { return title }
+        guard let defaultName, Self.nameKey(defaultName) != Self.nameKey(Self.defaultTitle)
+        else { return Self.defaultTitle }
+        return "\(defaultName) · \(Self.defaultTitle)"
+    }
+    // Disambiguate legacy or imported duplicates without changing saved names or identities.
+    private func updateMenuEntries() {
+        let counts = Dictionary(grouping: entries) { Self.nameKey($0.name) }
+        let reserved = [Self.defaultTitle, defaultMenuTitle, defaultName].compactMap { $0 }
+            .map(Self.nameKey)
+        var used = Set(counts.keys).union(reserved)
+        var ordinal = 0
+        menuEntries = entries.map { entry in
+            let key = Self.nameKey(entry.name)
+            guard reserved.contains(key) || counts[key]?.count != 1 else { return entry }
+            // An imported name may already be exactly the label we'd generate.
+            var label: String
+            repeat {
+                ordinal += 1
+                label = "Workspace \(ordinal) · \(entry.name)"
+            } while !used.insert(Self.nameKey(label)).inserted
+            return Entry(id: entry.id, name: label)
+        }
     }
     func refreshImportedName(_ name: String?) {
         guard let name, let activeID, entries.first(where: { $0.id == activeID })?.name != name
@@ -109,19 +173,30 @@ import SwiftUI
         observe()
     }
 
-    func editName(create: Bool) {
+    func editName(create: Bool) async {
         guard store.canEdit, store.allowsLocalSpaces else { return }
+        let original = store
         guard
-            let input = promptRillName(
+            let input = await promptRillName(
                 create ? "New local workspace" : "Rename workspace",
                 detail: create
                     ? "Start a separate workspace for requests, cookies and history on this Mac."
                     : "Only the workspace name will change.",
-                initial: create ? "" : title, action: create ? "Create" : "Rename")
+                initial: create ? "" : title,
+                action: create ? "Create Workspace" : "Rename Workspace"),
+            original === store, store.canEdit
         else { return }
+        applyName(input, create: create)
+    }
+    func applyName(_ input: String, create: Bool) {
+        guard store.canEdit, store.allowsLocalSpaces else { return }
         let name = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, name.utf8.count <= 256 else {
+        guard !name.isEmpty, name.utf8.count <= 256, !name.contains("\0") else {
             store.error = "Choose a workspace name up to 256 UTF-8 bytes."
+            return
+        }
+        guard !hasWorkspace(named: name, excludingCurrent: !create) else {
+            store.error = "A workspace with that name already exists. Choose a different name."
             return
         }
         if create {
@@ -142,8 +217,7 @@ import SwiftUI
         }
         guard let data = try? JSONEncoder().encode(catalog) else { return }
         preferences.set(data, forKey: Self.catalogKey)
-        for host in Self.hosts.allObjects
-        where host.root == root && host.preferences === preferences {
+        for host in catalogHosts {
             host.entries = catalog
         }
     }
@@ -166,7 +240,6 @@ import SwiftUI
     func createAndSwitch(to name: String, from current: WorkbenchStore, validate: () throws -> Void)
         async throws
     {
-        guard !hasWorkspace(named: name) else { throw EditingError.invalidName }
         try await switchSpace(UUID(), creating: name, from: current, validate: validate)
     }
 
@@ -175,6 +248,13 @@ import SwiftUI
         validate: () throws -> Void
     ) async throws {
         try Task.checkCancellation()
+        if let name {
+            guard creatingName == nil, !hasWorkspace(named: name) else {
+                throw EditingError.invalidName
+            }
+            creatingName = Self.nameKey(name)
+        }
+        defer { if name != nil { creatingName = nil } }
         guard store === current, id != activeID, await current.prepareForSpaceSwitch()
         else { throw EditingError.unsavedChanges }
         defer { if store === current { current.importing = false } }
@@ -252,29 +332,35 @@ struct LocalSpacesMenu: View {
     @EnvironmentObject private var spaces: LocalSpaces
     @EnvironmentObject private var store: WorkbenchStore
     var body: some View {
+        let entries = spaces.menuEntries
+        let current = entries.first { $0.id == spaces.activeID }?.name ?? spaces.defaultMenuTitle
         RillMenu {
             Button("Open workspace tab") { store.openSpaceTab() }
-            Button("New workspace…") { spaces.editName(create: true) }
-            Button("Rename workspace…") { spaces.editName(create: false) }
+            Button("New workspace…") { Task { await spaces.editName(create: true) } }
+            Button("Rename workspace…") { Task { await spaces.editName(create: false) } }
             IconMenus(icon: store.workspace.icon) { store.workspace.icon = $0 }
             Divider()
             Button(
-                "Default workspace", systemImage: spaces.activeID == nil ? "checkmark" : "folder"
+                spaces.defaultMenuTitle,
+                systemImage: spaces.activeID == nil ? "checkmark" : "folder"
             ) { spaces.activate(nil) }
-            ForEach(spaces.entries) { item in
+            .accessibilityAddTraits(spaces.activeID == nil ? .isSelected : [])
+            ForEach(entries) { item in
                 Button(item.name, systemImage: spaces.activeID == item.id ? "checkmark" : "folder")
                 { spaces.activate(item.id) }
+                .accessibilityAddTraits(spaces.activeID == item.id ? .isSelected : [])
             }
         } label: {
             HStack {
                 WorkspaceIconView(icon: store.workspace.icon)
-                Text(spaces.title).font(.body.weight(.medium)).lineLimit(1)
+                Text(current).font(.body.weight(.medium)).lineLimit(1)
                 Spacer(minLength: 0)
             }
         }
         .rillMenu()
         .disabled(!store.canEdit || store.running)
         .accessibilityLabel("Switch local workspace")
+        .accessibilityValue(current)
         .help("Each workspace has separate requests, tabs, cookies and response history.")
     }
 }

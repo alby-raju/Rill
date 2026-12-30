@@ -37,6 +37,12 @@ LABELS = {
     "apple": "Apple Intelligence",
     "bob": "IBM Bob",
     "chat-history": "Chat history",
+    "mcp": "Connect a client",
+    "mcp-bob": "IBM Bob Shell",
+    "mcp-desktop": "ChatGPT desktop",
+    "mcp-approvals": "Approvals",
+    "mcp-workflows": "Use cases",
+    "mcp-troubleshooting": "Troubleshooting",
     "runner": "Run a collection",
     "reports": "Export results",
     "mocks": "Local mocks",
@@ -168,6 +174,7 @@ MORE = {
     "Organize work": "[Import formats and limits](../DESKTOP-EXCHANGE.md) · [Workbench](../WORKBENCH-TOOLS.md)",
     "Send and inspect": "[Request editor](../WORKBENCH-TOOLS.md) · [Authentication and certificates](../DESKTOP-EXCHANGE.md)",
     "Ask Rill": "[Conversation examples and privacy](../ASK-RILL.md)",
+    "MCP": "[Configuration and integration](../CLI-AGENTS.md#connect-a-local-mcp-client) · [More examples](../CLI-AGENTS.md#mcp-use-cases)",
     "Test and automate": "[Local Mocks](../LOCAL-MOCKS.md) · [Investigate a run](../RUN-INVESTIGATION.md)",
     "Protocols": "[Protocol support and limits](../FEATURES.md)",
     "Share and connect": "[Terminal](../CLI.md) · [Account Sync](../ACCOUNT-SYNC.md) · [Web](../WEB.md)",
@@ -208,6 +215,8 @@ def render():
         "The Mac and Terminal examples run locally without an API account.",
         "**Already have requests?** [Preview an import](DESKTOP-EXCHANGE.md#commands-and-archive-imports), "
         "[set up a server](DESKTOP-EXCHANGE.md#variables-and-paths) or [run a saved collection](WORKBENCH-TOOLS.md#run-a-saved-collection).",
+        "**Working from a coding agent?** [Connect Rill over MCP](guide/mcp.md), "
+        "[check the connection offline](CLI-AGENTS.md#verify-the-connection-offline) or [try a workflow](CLI-AGENTS.md#mcp-use-cases).",
         f"## All {len(topics)} Help topics",
         "Choose a chapter for the full walkthrough or jump straight to a topic. "
         "On your Mac, open **Help → Rill Offline Help** to search the guide without a connection.",
@@ -235,9 +244,17 @@ def render():
                 )
             steps = []
             for index, step in enumerate(row["steps"], 1):
+                # Keep the selectable client settings in Help intact when rendering Markdown.
+                if row["id"] in ("mcp-bob", "mcp-desktop") and "\n\n" in step:
+                    instruction, config = step.split("\n\n", 1)
+                    language = "json" if row["id"] == "mcp-bob" else "toml"
+                    block = "\n".join("   " + line for line in config.splitlines())
+                    steps.append(f"{index}. {instruction}\n\n   ```{language}\n{block}\n   ```\n")
+                    continue
                 step = CONTROL_PATTERN.sub(r"**\g<0>**", step)
                 for example in [
                     '{"name":"Sandbox"}',
+                    '{"name":"Ada"}',
                     '{"ok":true}',
                     "application/json",
                     "Content-Type",
@@ -278,6 +295,7 @@ def render():
             "| --- | --- |\n"
             "| Work in the Mac app | [Request editor and runner](WORKBENCH-TOOLS.md) · [Imports and credentials](DESKTOP-EXCHANGE.md) · [Local mock servers](LOCAL-MOCKS.md) · [Ask Rill](ASK-RILL.md) |\n"
             "| Work in Terminal | [Walkthrough](CLI.md) · [All commands](CLI-REFERENCE.md) · [HTTP requests](CLI-REQUESTS.md) · [HTTPie integration](TERMINAL-INTEGRATION.md) |\n"
+            "| Connect an MCP client | [IBM Bob Shell](CLI-AGENTS.md#ibm-bob-shell) · [ChatGPT desktop](CLI-AGENTS.md#chatgpt-desktop-with-a-local-codex-project) · [Review an action](CLI-AGENTS.md#review-an-action) |\n"
             "| Automate tests | [Collection files](CLI-COLLECTIONS.md) · [Select requests](CLI-SELECTION.md) · [Compare reports](RUN-INVESTIGATION.md) · [Verify locally](../verification/README.md) |\n"
             "| Configure secure connections | [Mac authentication](DESKTOP-EXCHANGE.md#add-authentication) · [CLI OAuth](CLI-OAUTH.md) · [TLS diagnostics](CLI-TLS-DIAGNOSTICS.md) |\n"
             "| Move an existing project | [Review a migration](PROJECT-REVIEW.md) · [Postman scripts](COMPATIBILITY.md) · [Supported operations](SCRIPT-SUBSET.md) · [HTTPie coverage](HTTPIE-COVERAGE.md) |\n"

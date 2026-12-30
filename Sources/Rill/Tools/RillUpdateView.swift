@@ -150,11 +150,9 @@ import SwiftUI
             // A user choosing an older version should not be silently upgraded again.
             if transaction.backupID == recoveryID { automaticInstall = false }
         } catch {
-            let alert = NSAlert()
-            alert.messageText = "Rill could not finish switching versions"
-            alert.informativeText =
-                error.localizedDescription + "\n" + transaction.backupFolder.path
-            alert.runModal()
+            await showRillNotice(
+                "Couldn’t switch versions",
+                message: error.localizedDescription + "\n" + transaction.backupFolder.path)
         }
     }
 }
@@ -169,85 +167,113 @@ struct RillUpdateView: View {
                 title: "Rill updates",
                 subtitle: "Installed \(RillUpdates.currentTag) · build \(RillVersion.build)",
                 icon: "arrow.triangle.2.circlepath")
-            if discovery.syncRequired {
-                Label(
-                    "Your server requires a newer build for sync. You can continue working locally.",
-                    systemImage: "arrow.down.circle"
-                )
-                .foregroundStyle(.orange)
-            }
-            if discovery.checking {
-                ProgressView("Checking public GitHub releases…")
-            } else {
-                Text(discovery.status).font(.headline)
-                if let release = discovery.release {
-                    Text("Latest \(release.isPreview ? "preview" : "release") · \(release.tag)")
-                        .textSelection(.enabled)
-                }
-            }
-            CopyButton("Copy installed version", systemImage: "doc.on.doc") {
-                MessageClipboard.copy(RillUpdates.currentTag + " (" + RillVersion.build + ")")
-            }
-            Toggle("Check automatically once a day", isOn: $discovery.automatic)
-            Text(
-                "Checks contact GitHub for public release metadata. No workspace or credentials are shared."
-            )
-            .font(.caption).foregroundStyle(.secondary)
-            Divider()
-            Label("Install and recover", systemImage: "arrow.down.circle").font(.headline)
-            if discovery.canUpgrade {
-                Toggle(
-                    "Download verified stable upgrades and install at quit",
-                    isOn: $discovery.automaticInstall
-                ).disabled(!discovery.automatic)
-                Text(
-                    "Only immutable releases from the same Developer ID qualify. Keep a workspace backup before switching versions. The previous app stays in a recovery folder."
-                )
-                .font(.caption).foregroundStyle(.secondary)
-                if let transaction = discovery.staged {
-                    Text("Pending \(transaction.version) · \(transaction.backupFolder.path)")
-                        .font(.caption).textSelection(.enabled)
-                    Button("Cancel switch") { discovery.cancel() }
-                } else if discovery.worker != nil {
-                    Button("Cancel preparation") { discovery.cancel() }
-                } else {
-                    HStack(spacing: RillSpacing.controls) {
-                        if let release = discovery.release,
-                            release.isNewer && release.hasSignedImageCandidate
-                        {
-                            Button("Verify and install at quit") {
-                                discovery.prepare(release: release)
-                            }
+            RillScrollView {
+                VStack(alignment: .leading, spacing: RillSpacing.controls) {
+                    if discovery.syncRequired {
+                        Label(
+                            "Your server requires a newer build for sync. You can continue working locally.",
+                            systemImage: "arrow.down.circle"
+                        )
+                        .foregroundStyle(.orange)
+                    }
+                    if RillPreview.isRendering || InstallationCheck.enabled {
+                        RillNotice(
+                            text: "Update checks and installation are disabled in this preview.",
+                            icon: "info.circle")
+                    } else if discovery.checking {
+                        ProgressView("Checking public GitHub releases…")
+                    } else {
+                        if !discovery.status.isEmpty {
+                            Text(discovery.status).font(.headline).textSelection(.enabled)
                         }
-                        if discovery.recoveryID != nil {
-                            Button("Restore previous app…") { confirmRecovery = true }
-                                .rillConfirmationDialog(
-                                    "Switch back at the next clean quit?",
-                                    message: "Your workspace will not be rolled back.",
-                                    icon: "arrow.uturn.backward", isPresented: $confirmRecovery,
-                                    actionTitle: "Verify previous app"
-                                ) { discovery.prepare() }
+                        if let release = discovery.release {
+                            Text(
+                                "Latest \(release.isPreview ? "preview" : "release") · \(release.tag)"
+                            )
+                            .textSelection(.enabled)
                         }
                     }
-                }
-            } else {
-                Text(
-                    "Use the project’s release page to review provenance and checksums before installing a matching Mac build. Keep your current app and a workspace backup for rollback. Automatic installation requires a signed build in a writable Applications folder."
-                )
-                .font(.callout).foregroundStyle(.secondary)
+                    HStack(spacing: RillSpacing.controls) {
+                        CopyButton("Copy installed version", systemImage: "doc.on.doc") {
+                            MessageClipboard.copy(
+                                RillUpdates.currentTag + " (" + RillVersion.build + ")")
+                        }
+                        Link(
+                            "View releases on GitHub",
+                            destination: discovery.release?.url ?? RillUpdates.releases)
+                    }
+                    Toggle("Check automatically once a day", isOn: $discovery.automatic)
+                        .disabled(RillPreview.isRendering || InstallationCheck.enabled)
+                    Text(
+                        "Checks contact GitHub for public release metadata. No workspace or credentials are shared."
+                    )
+                    .font(.caption).foregroundStyle(.secondary)
+                    Divider()
+                    Label("Install and recover", systemImage: "arrow.down.circle").font(.headline)
+                    if discovery.canUpgrade {
+                        Toggle(
+                            "Download verified stable upgrades and install at quit",
+                            isOn: $discovery.automaticInstall
+                        ).disabled(!discovery.automatic)
+                        Text(
+                            "Only immutable releases from the same Developer ID qualify. Keep a workspace backup before switching versions. The previous app stays in a recovery folder."
+                        )
+                        .font(.caption).foregroundStyle(.secondary)
+                        if let transaction = discovery.staged {
+                            Text(
+                                "Pending \(transaction.version) · \(transaction.backupFolder.path)"
+                            )
+                            .font(.caption).textSelection(.enabled)
+                            HStack {
+                                Spacer()
+                                Button("Cancel switch") { discovery.cancel() }
+                            }
+                        } else if discovery.worker != nil {
+                            HStack {
+                                ProgressView().controlSize(.small)
+                                Spacer()
+                                Button("Cancel preparation") { discovery.cancel() }
+                            }
+                        } else {
+                            HStack(spacing: RillSpacing.controls) {
+                                if let release = discovery.release,
+                                    release.isNewer && release.hasSignedImageCandidate
+                                {
+                                    Button("Verify and install at quit") {
+                                        discovery.prepare(release: release)
+                                    }
+                                }
+                                if discovery.recoveryID != nil {
+                                    Button("Restore previous app…") { confirmRecovery = true }
+                                        .rillConfirmationDialog(
+                                            "Switch back at the next clean quit?",
+                                            message: "Your workspace will not be rolled back.",
+                                            icon: "arrow.uturn.backward",
+                                            isPresented: $confirmRecovery,
+                                            actionTitle: "Verify previous app"
+                                        ) { discovery.prepare() }
+                                }
+                            }
+                        }
+                    } else {
+                        Text(
+                            "Use the project’s release page to review provenance and checksums before installing a matching Mac build. Keep your current app and a workspace backup for rollback. Automatic installation requires a signed build in a writable Applications folder."
+                        )
+                        .font(.callout).foregroundStyle(.secondary)
+                    }
+                }.frame(maxWidth: .infinity, alignment: .leading).padding(3)
             }
-            Link(
-                "View releases at github.com/alby-raju/Rill",
-                destination: discovery.release?.url ?? RillUpdates.releases)
             RillToolFooter {
-                Button("Check again", systemImage: "arrow.clockwise") {
+                Spacer()
+                Button("Check for Updates") {
                     Task { await discovery.check() }
                 }
+                .buttonStyle(RillButtonStyle(emphasis: .primary))
                 .disabled(
-                    discovery.checking || discovery.worker != nil || discovery.staged != nil)
-                Spacer()
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                    RillPreview.isRendering || InstallationCheck.enabled || discovery.checking
+                        || discovery.worker != nil || discovery.staged != nil)
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-        }.rillDialogFrame(.form).disabled(discovery.installing)
+        }.rillDialogFrame(.form, scrolling: true).disabled(discovery.installing)
     }
 }

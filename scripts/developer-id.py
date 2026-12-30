@@ -15,6 +15,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 DIST = ROOT / "dist"
+DEVELOPMENT = ROOT / ".build/development"
 XCRUN = "/usr/bin/xcrun"
 CODESIGN = "/usr/bin/codesign"
 HDIUTIL = "/usr/bin/hdiutil"
@@ -209,7 +210,7 @@ def sign_package(mode, identity, team, profile):
         if output("git", "rev-parse", "HEAD") != commit:
             raise ValueError("Source commit changed during packaging. Rebuild before signing.")
         dirty = dirty or bool(output("git", "status", "--porcelain"))
-    source = DIST / "Rill.app"
+    source = (DEVELOPMENT if preview else DIST) / "Rill.app"
     if not source.is_dir() or source.is_symlink():
         raise ValueError("Expected the packaged Rill.app.")
     info = plistlib.loads((source / "Contents/Info.plist").read_bytes())
@@ -228,6 +229,7 @@ def sign_package(mode, identity, team, profile):
     target = DIST / "developer-id" / commit[:12] if preview else DIST
     if (preview and target.exists()) or os.path.lexists(target / name):
         raise ValueError(f"Output already exists in {target}. Preserve it before rebuilding.")
+    DIST.mkdir(exist_ok=True)
     with tempfile.TemporaryDirectory(dir=DIST, prefix=".rill-signed-") as temp:
         stage = Path(temp)
         payload = stage / "payload"

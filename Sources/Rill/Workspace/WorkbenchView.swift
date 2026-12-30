@@ -26,6 +26,10 @@ struct WorkbenchView: View {
     }
 
     @ViewState private var requestTransfer: RequestTransfer?
+    private enum SidebarLayout {
+        case empty, unfiled, grouped
+    }
+    @ViewState private var sidebarLayout = SidebarLayout.empty
     private var selectedRows: Set<UUID> {
         get { store.selectedRequestRows }
         nonmutating set {
@@ -49,7 +53,8 @@ struct WorkbenchView: View {
         #endif
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .rillControls()
-        .disabled(store.loading || store.importing || store.closing)
+        .disabled(store.loading || store.importing || store.closing || store.agentChatExpanded)
+        .accessibilityHidden(store.agentChatExpanded)
         .overlay {
             if store.loading { LaunchView(status: store.startupStatus) }
         }
@@ -59,6 +64,25 @@ struct WorkbenchView: View {
         .sheet(item: $store.collectionEdit) {
             CollectionEditor(edit: $0).environmentObject(store)
         }
+        .sheet(
+            isPresented: Binding(
+                get: { store.recoveryPending },
+                set: { if !$0 { store.finishRecovery(.cancel) } }
+            )
+        ) {
+            RillConfirmation(
+                title: "Recover previous request edits?",
+                message:
+                    "Recovered changes save automatically. If the workspace changed, Rill keeps both versions. Choose Decide Later to keep the recovery copy for next launch.",
+                icon: "clock.arrow.circlepath", onClose: { store.finishRecovery(.cancel) }
+            ) {
+                Button("Remove Recovery Copy", role: .destructive) { store.finishRecovery(.second) }
+                Button("Recover Requests") { store.finishRecovery(.first) }
+                    .buttonStyle(RillButtonStyle(emphasis: .primary))
+                Button("Decide Later") { store.finishRecovery(.cancel) }.keyboardShortcut(
+                    .cancelAction)
+            }
+        }
         .sheet(isPresented: $store.showSaveFailure) {
             if let failure = store.failedSave {
                 RillConfirmation(
@@ -66,14 +90,14 @@ struct WorkbenchView: View {
                     message: "Your edits are still in memory. " + failure.message,
                     icon: "exclamationmark.triangle"
                 ) {
-                    RillConfirmationButton(title: "Keep Editing", kind: .cancel) {
-                        store.showSaveFailure = false
-                    }.rillControlProbe("save.cancel")
                     RillConfirmationButton(title: "Retry Saving", kind: .save) {
                         store.retrySaving()
                     }
                     .disabled(!store.canEdit || store.persistenceHealth != .failed)
                     .rillControlProbe("save.retry")
+                    RillConfirmationButton(title: "Keep Editing", kind: .cancel) {
+                        store.showSaveFailure = false
+                    }.rillControlProbe("save.cancel")
                 }
             }
         }
@@ -126,7 +150,8 @@ struct WorkbenchView: View {
             CertificateRetryView(
                 origin: retry.target.displayOrigin,
                 cancel: { store.certificateRetry = nil },
-                sendOnce: { store.sendOnce(retry) })
+                sendOnce: { store.sendOnce(retry) },
+                saveProfile: { try store.applyTrustProfile($0, to: retry) })
         }
         .sheet(isPresented: $store.showAuthentication) {
             AuthenticationManager().environmentObject(store)
@@ -146,13 +171,14 @@ struct WorkbenchView: View {
         }
         .sheet(isPresented: $store.showHistory) { HistoryView().environmentObject(store) }
         .sheet(isPresented: $store.showPalette) { RequestSearch().environmentObject(store) }
-        .alert(
-            "Rill needs your attention",
-            isPresented: Binding(get: { store.error != nil }, set: { if !$0 { store.error = nil } })
+        .sheet(
+            isPresented: Binding(
+                get: { store.error != nil }, set: { if !$0 { store.error = nil } }
+            )
         ) {
-            Button("OK") { store.error = nil }
-        } message: {
-            Text(store.error ?? "")
+            RillNoticeDialog(title: "Rill needs your attention", message: store.error ?? "") {
+                store.error = nil
+            }
         }
     }
     private var columns: some View {
@@ -170,11 +196,21 @@ struct WorkbenchView: View {
                 .navigationSplitViewColumnWidth(min: 220, ideal: 242, max: 360)
                 .background(SplitAutosave(name: "rill.sidebar", vertical: true))
         } detail: {
-            GeometryReader { viewport in
-                detail(
-                    inlineRequestTabs: viewport.size.width >= 875 && store.selected != nil)
-            }
-            .frame(minWidth: 730)
+            // Only the flexible canvas participates in NavigationSplitView sizing. A tab's
+            // intrinsic size must never expand or shrink the sidebar during a response update.
+            RillPalette.canvas
+                .frame(minWidth: 730, maxWidth: .infinity, maxHeight: .infinity)
+                .overlay {
+                    GeometryReader { viewport in
+                        detail(
+                            inlineRequestTabs: viewport.size.width >= 875 && store.selected != nil
+                        )
+                        .frame(
+                            width: viewport.size.width, height: viewport.size.height,
+                            alignment: .topLeading
+                        ).clipped()
+                    }
+                }
         }
     }
     private var sidebar: some View {
@@ -218,26 +254,39 @@ struct WorkbenchView: View {
             .padding(.horizontal, 14).padding(.top, RillSpacing.section).padding(.bottom, 4)
             let selectedIDs = visibleRequestIDs.filter(selectedRows.contains)
             let drag = SidebarRequestDrag(ids: selectedIDs, generation: store.syncGeneration)
+            let groups = store.workspace.collections
+            // AppKit can reenter row measurement if it must establish the top row
+            // and measure a batch of new rows in the same update. Install the first
+            // collection or Unfiled first. Keep the list intact for search and reorder.
+            let layout: SidebarLayout =
+                !groups.isEmpty
+                ? .grouped : (store.workspace.requests.isEmpty ? .empty : .unfiled)
+            let ready = layout == sidebarLayout
             List(selection: sidebarSelection) {
-                ForEach(store.workspace.collections) { collection in
+                ForEach(groups.prefix(ready ? groups.count : 1)) { collection in
                     let expanded = collectionExpansion(collection.id)
                     let item = WorkspaceRowItem.collection(collection.id)
                     SidebarCollectionRow(
                         collection: collection, expanded: expanded, editing: renaming == item,
                         rename: { beginRename(item) }, finish: { finishRename(item, name: $0) }
                     ).tag(item)
-                    if expanded.wrappedValue {
-                        ForEach(filtered(collection.id)) { request in
-                            requestRow(request, drag: drag)
+                    if ready && expanded.wrappedValue {
+                        let members = filtered(collection.id)
+                        ForEach(members) { request in
+                            requestRow(
+                                request, drag: drag, lastChild: request.id == members.last?.id)
                         }
                     }
                 }
-                if !store.workspace.requests.isEmpty {
+                if !store.workspace.requests.isEmpty && (ready || groups.isEmpty) {
                     UnfiledDropTarget(empty: filtered(nil).isEmpty)
                         .selectionDisabled()
-                    ForEach(filtered(nil)) { request in requestRow(request, drag: drag) }
+                    if ready {
+                        ForEach(filtered(nil)) { request in requestRow(request, drag: drag) }
+                    }
                 }
             }.listStyle(.sidebar).scrollContentBackground(.hidden)
+                .onChange(of: layout, initial: true) { _, value in sidebarLayout = value }
                 .contextMenu(forSelectionType: WorkspaceRowItem.self) { items in
                     if items.count == 1, case .collection(let id) = items.first,
                         let collection = store.workspace.collections.first(where: { $0.id == id })
@@ -384,23 +433,37 @@ struct WorkbenchView: View {
             },
             set: { items in
                 if renaming != nil && items.isEmpty { return }
-                if items.count == 1, case .collection(let id) = items.first {
-                    store.openCollectionTab(id)
-                    return
-                }
-                // Shift-select across a collection boundary only selects requests.
-                let ordered = visibleRequestIDs.filter { items.contains(.request($0)) }
-                selectedRows = Set(ordered)
-                if let first = ordered.first,
-                    store.selection.map({ !selectedRows.contains($0) }) ?? true
-                {
-                    store.selection = first
+                // AppKit can deliver selection during a SwiftUI list update. Publish the
+                // editor changes afterwards, only if the same workspace and tab remain.
+                let generation = store.syncGeneration
+                let previous = store.selection
+                DispatchQueue.main.async {
+                    guard store.syncGeneration == generation, store.selection == previous else {
+                        return
+                    }
+                    applySidebarSelection(items)
                 }
             })
     }
 
+    private func applySidebarSelection(_ items: Set<WorkspaceRowItem>) {
+        if items.count == 1, case .collection(let id) = items.first {
+            guard selectedCollection?.id != id,
+                store.workspace.collections.contains(where: { $0.id == id })
+            else { return }
+            store.openCollectionTab(id)
+            return
+        }
+        // Shift-select across a collection boundary only selects requests.
+        let ordered = visibleRequestIDs.filter { items.contains(.request($0)) }
+        selectedRows = Set(ordered)
+        if let first = ordered.first, store.selection.map({ !selectedRows.contains($0) }) ?? true {
+            store.selection = first
+        }
+    }
+
     private func selectAllVisibleRequests() {
-        sidebarSelection.wrappedValue = Set(visibleRequestIDs.map(WorkspaceRowItem.request))
+        applySidebarSelection(Set(visibleRequestIDs.map(WorkspaceRowItem.request)))
     }
 
     private func clearBulkSelection() {
@@ -462,7 +525,9 @@ struct WorkbenchView: View {
     private func filtered(_ collection: UUID?) -> [RequestDraft] {
         store.sidebarGroups[collection] ?? []
     }
-    @ViewBuilder private func requestRow(_ request: RequestDraft, drag: SidebarRequestDrag)
+    @ViewBuilder private func requestRow(
+        _ request: RequestDraft, drag: SidebarRequestDrag, lastChild: Bool = false
+    )
         -> some View
     {
         let item = WorkspaceRowItem.request(request.id)
@@ -473,6 +538,7 @@ struct WorkbenchView: View {
                 .foregroundStyle(methodColor(request.method)).lineLimit(1)
                 .minimumScaleFactor(0.9).truncationMode(.middle)
                 .frame(width: 42, alignment: .leading).help(request.method.rawValue)
+                .rillControlProbe("sidebar.method." + request.id.uuidString)
             if editing {
                 WorkspaceRowName(item: item, name: request.name) { newName in
                     finishRename(item, name: newName)
@@ -493,8 +559,17 @@ struct WorkbenchView: View {
                         .foregroundStyle(RillPalette.accent).accessibilityHidden(true)
                 }
             }
-        }.frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
-            .padding(.vertical, 5).contentShape(Rectangle())
+        }
+        // Align methods with the folder and keep the whole row selectable and draggable.
+        .padding(.leading, request.collectionID == nil ? 0 : 24)
+        .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
+        .padding(.vertical, 5)
+        .overlay(alignment: .leading) {
+            if request.collectionID != nil {
+                SidebarBranch(last: lastChild)
+            }
+        }
+        .contentShape(Rectangle())
         // Keep a single draggable List row per request so only visible rows need
         // rendering. Its field editor owns the text selection during a rename.
         row.draggable(drag.value(for: request.id))
@@ -562,7 +637,11 @@ struct WorkbenchView: View {
                 .frame(width: 6, height: 6)
                 Text("LOCAL WORKSPACE").font(
                     .system(size: 10, weight: .semibold, design: .monospaced))
-                Spacer()
+                Spacer(minLength: 0)
+                if store.failedSave == nil && store.persistenceAvailable {
+                    ExplanationShortcut()
+                    Spacer(minLength: 0)
+                }
                 if store.failedSave != nil, store.persistenceAvailable {
                     Button("Save failed", systemImage: "exclamationmark.triangle") {
                         store.showSaveFailure = true
@@ -571,10 +650,10 @@ struct WorkbenchView: View {
                     .foregroundStyle(RillPalette.destructive)
                     .rillControlProbe("save.review")
                 } else {
-                    Text(store.saveStatus)
+                    Text(store.saveStatus).layoutPriority(1)
                 }
                 Text("·").foregroundStyle(.tertiary)
-                Text("⌘ K  Find request")
+                Text("⌘ K  Find request").fixedSize()
             }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 20).padding(
                 .vertical, 9
             )
@@ -681,6 +760,15 @@ struct WorkbenchView: View {
         .contentShape(Rectangle())
     }
 
+    private func closeTabLabel(_ id: UUID) -> String {
+        if id == store.editor.spaceTabID { return "Close workspace tab" }
+        if let group = store.editor.collectionTab(id, in: store.workspace) {
+            return "Close collection tab \(group.name)"
+        }
+        let name = store.editor.request(id, in: store.workspace)?.name ?? ""
+        return name.isEmpty ? "Close untitled request tab" : "Close request tab \(name)"
+    }
+
     private var tabbar: some View {
         ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
@@ -703,7 +791,7 @@ struct WorkbenchView: View {
                                     Image(systemName: "xmark").font(.system(size: 9))
                                 }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
                                     .help("Close tab")
-                                    .accessibilityLabel("Close tab")
+                                    .accessibilityLabel(closeTabLabel(id))
                             }
                         }.font(.callout.weight(.medium))
                             .padding(.trailing, store.editor.pinnedTabs.contains(id) ? 0 : 4)
@@ -1154,17 +1242,22 @@ struct RequestEditor: View {
     }
     private var composition: some View {
         VStack(alignment: .leading, spacing: 0) {
-            RillTabs(
-                titles: ["Parameters", "Headers", "Body", "GraphQL", "Auth", "Checks", "Workflow"],
-                selection: $section,
-                badges: [
-                    "Parameters": request.parameters.filter(\.enabled).count
-                        + (request.pathParameters?.filter(\.enabled).count ?? 0),
-                    "Headers": request.headers.filter(\.enabled).count,
-                    "Checks": (request.expectedStatus.isEmpty ? 0 : 1)
-                        + (request.bodyContains.isEmpty ? 0 : 1),
-                ]
-            ).padding(.horizontal, RillSpacing.section).padding(.vertical, 2)
+            HStack(spacing: 4) {
+                RillTabs(
+                    titles: [
+                        "Parameters", "Headers", "Body", "GraphQL", "Auth", "Checks", "Workflow",
+                    ],
+                    selection: $section,
+                    badges: [
+                        "Parameters": request.parameters.filter(\.enabled).count
+                            + (request.pathParameters?.filter(\.enabled).count ?? 0),
+                        "Headers": request.headers.filter(\.enabled).count,
+                        "Checks": (request.expectedStatus.isEmpty ? 0 : 1)
+                            + (request.bodyContains.isEmpty ? 0 : 1),
+                    ]
+                )
+                RillGuideButton(.requestSection(section))
+            }.padding(.horizontal, RillSpacing.section).padding(.vertical, 2)
             Divider()
             GeometryReader { _ in
                 Group {
@@ -1191,34 +1284,6 @@ struct RequestEditor: View {
         }
     }
 }
-/// Workspaces can contain thousands of variable references. Build the lazy
-/// choice list only for the open field, keeping the other rows inexpensive.
-struct FieldSuggestions: View {
-    let title: String
-    let icon: String
-    @Binding var selection: String
-    let items: [String]
-    var variables: [String] = []
-    @ViewState private var showing = false
-
-    var body: some View {
-        Button {
-            showing = true
-        } label: {
-            Image(systemName: icon)
-        }
-        .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
-        .disabled(items.isEmpty && variables.isEmpty)
-        .accessibilityLabel(title)
-        .rillDropdown(isPresented: $showing) { limit, close in
-            RillChoiceList(
-                title: title, selection: $selection,
-                options: (items + variables).map { ($0, $0) },
-                maxHeight: limit, close: close)
-        }
-    }
-}
-
 struct FieldEditor: View {
     @EnvironmentObject private var store: WorkbenchStore
     @SwiftUI.Environment(\.rillControlAccent) private var controlAccent
@@ -1260,7 +1325,8 @@ struct FieldEditor: View {
             ? SharedVariables.maskedNames(in: store.workspace.environments) : []
         let names = InputSuggestions.keys(
             prefix: "", headers: headers, workspace: store.workspace,
-            drafts: headers ? store.editor.drafts.filter { $0.id != store.selection } : [])
+            drafts: headers ? store.editor.drafts : [],
+            excludingRequest: requestHeaders || pathRequest != nil ? store.selection : nil)
         let variables = InputSuggestions.variables(in: store.environment)
         let baseURL = store.editorLinkBase
         return ScrollViewReader { proxy in
@@ -1301,34 +1367,35 @@ struct FieldEditor: View {
                         }.font(.caption.weight(.medium)).foregroundStyle(.secondary)
                             .padding(.leading, 26 + RillControlSize.standard.inset)
                     }
-                    ForEach(fields) { field in
+                    ForEach(Array(fields.enumerated()), id: \.element.id) { index, field in
                         let binding = $fields.element(field)
                         let hidden = field.isMasked == true || protected.contains(field.name)
-                        let prefix = field.name.lowercased()
-                        let keys = names.filter {
-                            prefix.isEmpty || $0.lowercased().hasPrefix(prefix)
-                        }
+                        // A key can be blank, duplicated or private. Use the same row
+                        // number for the editable fields and their immediate actions.
+                        let row = "\(noun) \(index + 1)"
                         let values =
                             headers
-                            ? InputSuggestions.headerValues(for: field.name, prefix: field.value)
-                            : []
+                            ? InputSuggestions.headerValues(for: field.name, prefix: "") : []
                         layout {
                             HStack(spacing: 4) {
                                 Toggle("Enable \(noun)", isOn: binding.enabled)
                                     .toggleStyle(RillCheckboxStyle(iconOnly: true))
-                                TextField("Key", text: binding.name)
-                                    .focused($editingKey, equals: field.id)
-                                    .frame(width: narrow ? nil : keyWidth)
-                                    .textInputSuggestions(keys.prefix(headers ? 20 : 0), id: \.self)
-                                {
-                                    key in
-                                    Text(key).textInputCompletion(key)
-                                }
-                                FieldSuggestions(
-                                    title: "Key suggestions", icon: "chevron.down",
-                                    selection: binding.name, items: keys
+                                    .accessibilityLabel("Enable \(row)")
+                                SuggestedField(
+                                    placeholder: "Key", text: binding.name, items: names,
+                                    headers: headers, grouped: requestRow
                                 )
-                                .help("Key suggestions")
+                                .focused($editingKey, equals: field.id)
+                                .accessibilityLabel("Key for \(row)")
+                                .frame(width: narrow ? nil : keyWidth)
+                                .rillControlProbe("suggest.key")
+                                FieldSuggestions(
+                                    title: headers ? "Header names" : "Key suggestions",
+                                    icon: "chevron.down", selection: binding.name, items: names,
+                                    headerNames: headers
+                                )
+                                .help(headers ? "Browse headers and their uses" : "Key suggestions")
+                                .rillControlProbe("suggest.keys")
                                 if noun == "form field" {
                                     TextFileControl(
                                         name: binding.fileTextName, value: binding.value
@@ -1342,22 +1409,15 @@ struct FieldEditor: View {
                                 }
                                 if hidden {
                                     SecureField("Masked value", text: binding.value)
+                                        .accessibilityLabel("Masked value for \(row)")
                                 } else {
-                                    TextField("Value or {{variable}}", text: binding.value)
-                                        .textInputSuggestions {
-                                            ForEach(values, id: \.self) { value in
-                                                Text(value).textInputCompletion(value)
-                                            }
-                                            ForEach(
-                                                variables.filter {
-                                                    headers && $0.hasPrefix(field.value)
-                                                },
-                                                id: \.self
-                                            ) {
-                                                variable in
-                                                Text(variable).textInputCompletion(variable)
-                                            }
-                                        }
+                                    SuggestedField(
+                                        placeholder: "Value or {{variable}}", text: binding.value,
+                                        items: values, variables: variables, headers: headers,
+                                        grouped: requestRow
+                                    )
+                                    .accessibilityLabel("Value for \(row)")
+                                    .rillControlProbe("suggest.value")
                                     FieldSuggestions(
                                         title: "Value suggestions", icon: "curlybraces",
                                         selection: binding.value, items: values,
@@ -1376,7 +1436,9 @@ struct FieldEditor: View {
                                     .buttonStyle(
                                         RillButtonStyle(emphasis: .quiet, size: .compactIcon)
                                     )
-                                    .accessibilityLabel(hidden ? "Reveal value" : "Mask value")
+                                    .accessibilityLabel(
+                                        hidden ? "Reveal value for \(row)" : "Mask value for \(row)"
+                                    )
                                     .help(
                                         hidden
                                             ? "Reveal value"
@@ -1403,7 +1465,7 @@ struct FieldEditor: View {
                                             : "Mask this variable in all environments. Workspace values remain plain text."
                                     )
                                     .accessibilityLabel(
-                                        hidden ? "Reveal variable" : "Mask variable")
+                                        hidden ? "Reveal \(row)" : "Mask \(row)")
                                 }
                                 Button {
                                     fields.removeAll { $0.id == field.id }
@@ -1411,7 +1473,7 @@ struct FieldEditor: View {
                                     Image(systemName: requestRow ? "xmark" : "minus.circle")
                                 }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
                                     .foregroundStyle(.secondary)
-                                    .help("Remove \(noun)").accessibilityLabel("Remove \(noun)")
+                                    .help("Remove \(noun)").accessibilityLabel("Remove \(row)")
                             }.padding(.leading, narrow ? 26 : 0)
                         }
                         .modifier(RequestFieldRow(grouped: requestRow, enabled: field.enabled))

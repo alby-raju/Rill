@@ -22,9 +22,10 @@ fi
 swift build --package-path "$RILL_ROOT" -c release
 swift build --package-path "$RILL_ROOT" -c release --product protoc
 RILL_BIN="$(swift build --package-path "$RILL_ROOT" -c release --show-bin-path)"
-mkdir -p "$RILL_ROOT/dist"
-RILL_OUTPUT="$RILL_ROOT/dist/Rill.app"
-RILL_STAGE="$(mktemp -d "$RILL_ROOT/dist/.rill-package.XXXXXX")"
+RILL_PACKAGES="$(python3 "$RILL_ROOT/scripts/package_paths.py")"
+mkdir -p "$RILL_PACKAGES"
+RILL_OUTPUT="$RILL_PACKAGES/Rill.app"
+RILL_STAGE="$(mktemp -d "$RILL_PACKAGES/.rill-package.XXXXXX")"
 RILL_APP="$RILL_STAGE/Rill.app"
 mkdir -p "$RILL_APP/Contents/MacOS" "$RILL_APP/Contents/Resources" "$RILL_APP/Contents/Helpers"
 cp "$RILL_BIN/Rill" "$RILL_APP/Contents/MacOS/Rill"

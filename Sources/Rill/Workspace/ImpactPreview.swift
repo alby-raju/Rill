@@ -108,6 +108,8 @@ enum ImpactChange: Equatable, Sendable {
 struct ImpactPreview<Controls: View>: View {
     @EnvironmentObject private var store: WorkbenchStore
     let change: ImpactChange?
+    /// Bound long reports inside a fixed-size sheet without moving its decision buttons.
+    var summaryHeight: CGFloat? = nil
     @ViewBuilder var controls: (Bool) -> Controls
     @ViewState private var revision = 0
     @ViewState private var result: (Input, String)?
@@ -129,14 +131,24 @@ struct ImpactPreview<Controls: View>: View {
                 if let result, result.0 == input {
                     Label("Local impact", systemImage: "arrow.triangle.branch")
                         .font(.caption.weight(.semibold)).foregroundStyle(RillPalette.info)
-                    Text(verbatim: result.1).font(.caption)
+                    let summary = Text(verbatim: result.1).font(.caption)
                         .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    if let summaryHeight {
+                        RillScrollView {
+                            summary.frame(maxWidth: .infinity, alignment: .leading)
+                                .padding(12)
+                        }
+                        .frame(height: summaryHeight).rillToolPanel()
+                    } else {
+                        summary
+                    }
                 } else if failed == input {
                     Text("Impact unavailable. Check your selection and try again.").font(.caption)
                         .foregroundStyle(RillPalette.destructive)
                 } else {
                     Text("Comparing local settings…").font(.caption).foregroundStyle(.secondary)
                 }
+                if summaryHeight != nil, case .environment = change { Spacer(minLength: 0) }
                 controls(result?.0 == input)
             }
             .onReceive(store.$editor.dropFirst()) { _ in revision &+= 1 }

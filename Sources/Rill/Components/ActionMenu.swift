@@ -63,8 +63,9 @@ extension RillMenu where Label == Text {
     }
 }
 
-private struct ActionList<Content: View>: View {
+struct ActionList<Content: View>: View {
     let limit: CGFloat
+    var width: CGFloat = 296
     let close: () -> Void
     @ViewBuilder var content: () -> Content
     @ViewState private var pages: [AnyView] = []
@@ -75,7 +76,7 @@ private struct ActionList<Content: View>: View {
     var body: some View {
         ScrollViewReader { reader in
             RillScrollView {
-                VStack(alignment: .leading, spacing: 2) {
+                VStack(alignment: .leading, spacing: 0) {
                     if let page = pages.last {
                         Button("Back", systemImage: "chevron.left") { pages.removeLast() }
                             .buttonStyle(MenuRowStyle())
@@ -85,7 +86,7 @@ private struct ActionList<Content: View>: View {
                         content()
                     }
                 }
-                .padding(.trailing, 6)
+                .padding(.trailing, 3)
                 .environment(\.menuPages, $pages)
                 .buttonStyle(MenuRowStyle(close: close))
                 .environment(\.menuCursor, cursor)
@@ -95,8 +96,8 @@ private struct ActionList<Content: View>: View {
             .onChange(of: cursor) { _, next in if let next { reader.scrollTo(next) } }
             .onChange(of: pages.count) { _, _ in cursor = nil }
         }
-        .padding(8)
-        .frame(width: 296)
+        .padding(5)
+        .frame(width: width)
         .frame(maxHeight: limit)
         .fixedSize(horizontal: false, vertical: pages.isEmpty)
         .focusable().focusEffectDisabled().focused($focused)
@@ -115,14 +116,25 @@ private struct ActionList<Content: View>: View {
             case .end: cursor = actions.last?.id
             case .rightArrow:
                 if let current, actions[current].submenu { actions[current].perform() }
-            case .return, .space: if let current { actions[current].perform() }
+            case .return, .space:
+                // SwiftUI delivers key presses inside a view update. Run a command
+                // once afterwards, while the same menu item still has focus.
+                if press.phase == .down, let current {
+                    let id = actions[current].id
+                    DispatchQueue.main.async {
+                        guard focused, cursor == id else { return }
+                        actions.first { $0.id == id }?.perform()
+                    }
+                }
             default: return .ignored
             }
             return .handled
         }
         #if DEBUG
             .background {
-                if RillPreview.checkingControls { ControlProbe(name: "actions") }
+                if RillPreview.checkingControls || RillPreview.checkingTools {
+                    ControlProbe(name: "actions")
+                }
             }
         #endif
     }
@@ -165,10 +177,10 @@ private struct MenuRowStyle: PrimitiveButtonStyle {
         let highlighted = enabled && (hovered || cursor == id)
         return Button(action: action.perform) {
             configuration.label
-                .font(.body.weight(.medium)).lineLimit(2).multilineTextAlignment(.leading)
+                .font(.body.weight(.medium)).lineLimit(nil).multilineTextAlignment(.leading)
                 .rillActionLabel(destructive: configuration.role == .destructive)
                 .foregroundStyle(Color.primary)
-                .padding(.horizontal, 10).padding(.vertical, 5)
+                .padding(.horizontal, 9).padding(.vertical, 4)
                 .frame(
                     maxWidth: .infinity, minHeight: RillControlSize.standard.height,
                     alignment: .leading

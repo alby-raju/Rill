@@ -47,6 +47,31 @@ final class TestCredentials: CredentialStore, @unchecked Sendable {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         return directory.appendingPathComponent("workspace.json")
     }
+    func testRunCredentialsRequireTheReviewedRevision() async throws {
+        let file = try temporary()
+        defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
+        var workspace = Workspace()
+        var selected = RequestDraft()
+        selected.auth = .bearer
+        selected.url = "https://example.invalid/one"
+        workspace.requests = [selected, RequestDraft()]
+        try WorkspaceFile.save(workspace, to: file)
+        let bytes = try Data(contentsOf: file)
+        let credentials = TestCredentials()
+        try credentials.write("sample", id: selected.id)
+        let session = WorkspaceSession(url: file, credentials: credentials)
+        let result = try await session.credentialsForRun([selected], matching: bytes)
+        XCTAssertEqual(result.map(\.credential), ["sample"])
+        credentials.failures(read: true)
+        _ = try await session.credentialsForRun([workspace.requests[1]], matching: bytes)
+        workspace.requests[0].url = "https://example.invalid/two"
+        try WorkspaceFile.save(workspace, to: file)
+        do {
+            _ = try await session.credentialsForRun([selected], matching: bytes)
+            XCTFail("Changed snapshot must fail before any credential read")
+        } catch WorkspaceError.conflict {}
+    }
+
     func testReadFailureCannotBecomeAnEmptySavedCredential() async throws {
         let file = try temporary()
         defer { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }

@@ -28,13 +28,17 @@ struct AgentSettingsView: View {
     }
 
     private var controls: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             HStack {
                 VStack(alignment: .leading, spacing: 4) {
                     Text("Ask Rill").font(.title2.weight(.semibold)).accessibilityAddTraits(
                         .isHeader)
-                    Text("Chat preview · Review suggestions before using them.")
-                        .font(.callout).foregroundStyle(.secondary)
+                    Text(
+                        settings.evaluationEnabled
+                            ? "Chat preview · \(settings.provider.displayName) enabled"
+                            : "Chat preview · Choose a provider to enable Ask Rill."
+                    )
+                    .font(.callout).foregroundStyle(.secondary)
                 }
                 Spacer()
                 AgentWave().frame(width: 138, height: 44)
@@ -44,10 +48,12 @@ struct AgentSettingsView: View {
                     let provider = entry.identity
                     let api = ChatAPI.supported.first { $0.identity == provider }
                     if provider == .device {
-                        choice(provider, title: "Apple", icon: "apple.logo")
-                            .rillControlProbe("device.tab")
+                        choice(provider, title: "Apple", icon: "apple.logo").rillExplain(
+                            "Apple Intelligence"
+                        )
+                        .rillControlProbe("device.tab")
                     } else if provider == .bob {
-                        choice(provider, title: "IBM Bob", icon: "terminal")
+                        choice(provider, title: "IBM Bob", icon: "terminal").rillExplain("IBM Bob")
                             .rillControlProbe("bob.tab")
                     } else {
                         choice(provider, title: provider.displayName, icon: api?.icon ?? "network")
@@ -76,7 +82,8 @@ struct AgentSettingsView: View {
                         "Include up to four recent conversation turns when sharing",
                         isOn: $settings.includeExternalHistory
                     )
-                    .toggleStyle(.checkbox).font(.callout)
+                    .toggleStyle(RillCheckboxStyle()).font(.callout)
+                    .rillExplain("Include up to four recent conversation turns when sharing")
                     .rillControlProbe("agent.includeHistory")
                 }
                 privacy(
@@ -90,7 +97,7 @@ struct AgentSettingsView: View {
                     "Apple Intelligence works on this Mac. Approved API requests still go to the server you review."
                 )
             }
-            activation.padding(.vertical, compact ? 6 : 12)
+            activation.padding(.vertical, compact ? 6 : 10)
         }
         .padding(.horizontal, RillSpacing.section)
     }
@@ -101,7 +108,7 @@ struct AgentSettingsView: View {
         let active = selected && settings.evaluationEnabled
         return HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(active ? "AI chat enabled" : "AI chat preview")
+                Text(active ? "AI chat enabled" : ready ? "Ready to enable" : "Setup needed")
                     .font(.headline)
                 Text(
                     active
@@ -109,7 +116,9 @@ struct AgentSettingsView: View {
                         : settings.language != "en"
                             ? "Chat requires English as the app language."
                             : ready
-                                ? "English · All windows until you quit."
+                                ? settings.evaluationEnabled
+                                    ? "Switch providers in all windows."
+                                    : "English · All windows until you quit."
                                 : "Finish setup to enable this provider."
                 )
                 .font(.callout).foregroundStyle(.secondary)
@@ -140,7 +149,7 @@ struct AgentSettingsView: View {
     }
 
     private func choice(_ agent: AgentPlanner.Provider, title: String, icon: String) -> some View {
-        let active = settings.provider == agent
+        let active = settings.provider == agent && settings.evaluationEnabled
         return Button {
             shown = agent
         } label: {
@@ -171,7 +180,11 @@ struct AgentSettingsView: View {
         }
         .buttonStyle(RillInlineButtonStyle())
         .accessibilityLabel(agent.displayName)
-        .accessibilityValue(active ? "Selected provider" : "Show setup")
+        .accessibilityValue(active ? "Enabled for all windows" : "Show setup")
+        .help(
+            active
+                ? "This provider is enabled." : "Review setup without changing the active provider."
+        )
         .accessibilityAddTraits(shown == agent ? .isSelected : [])
     }
 
@@ -240,8 +253,12 @@ struct AgentSettingsView: View {
                 Text("Choose an executable file named bob.")
                     .foregroundStyle(RillPalette.destructive)
             } else {
-                Text("Rill clears the key you enter when you quit.")
-                    .font(.callout).foregroundStyle(.secondary)
+                Text(
+                    settings.hasEnvironmentKey && settings.key.isEmpty
+                        ? "Using BOB_API_KEY. Enter a key here to override it until you quit."
+                        : "Rill clears the key you enter when you quit."
+                )
+                .font(.callout).foregroundStyle(.secondary)
             }
         }
         .rillControls(size: .compact)

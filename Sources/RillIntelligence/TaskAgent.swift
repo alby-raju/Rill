@@ -41,7 +41,7 @@ public enum ProposalFailure: String, LocalizedError, Equatable {
             "This model is unavailable. Check access with your provider or choose another provider in AI agents."
         case .response: "The proposal was incomplete or couldn’t be verified. No action was taken."
         case .limit:
-            "This exceeds a tool or lookup limit. Try a smaller task. Load tests allow 1–500 samples and up to 10 at once."
+            "This exceeds a tool or lookup limit. Try a smaller task. Load tests allow \(AgentCapabilityCatalog.reviewedCount.lowerBound)–\(AgentCapabilityCatalog.reviewedCount.upperBound) samples and up to \(AgentCapabilityCatalog.reviewedConcurrency.upperBound) at once."
         case .prompt: "This turn exceeds the model’s context. Try a shorter question."
         case .disabled:
             "Conversation is unavailable for this configuration. Use Help or the workbench controls."
@@ -441,7 +441,9 @@ public actor TaskAgent {
             if case .application(let call) = reply, let read,
                 offered.contains(where: { $0.id == call.tool && $0.effect == .inspect })
             {
-                if reply.needsSubjectClarification(mentions: localMentions, tools: offered) {
+                if turn.conflictsWithImplicitSubject(reply, mentions: localMentions)
+                    || reply.needsSubjectClarification(mentions: localMentions, tools: offered)
+                {
                     if continuing { return .observed }
                     diagnostics?.selected(.clarifySubject, tools: offered)
                     return .clarifySubject
@@ -468,18 +470,27 @@ public actor TaskAgent {
             // A tool result is authoritative. Never replace a local result with generated
             // inventory, or let an inspection silently turn into a send or mutation.
             if !observations.isEmpty { return .observed }
-            if case .plan(let steps) = reply {
-                for step in steps {
-                    try validate(step, enabled: enabled, tools: tools, topics: topics)
-                }
-                try turn.validateRunQuantities(steps)
-                if let first = steps.first { try validateMethod(first, in: turn) }
-            } else {
-                try validate(reply, enabled: enabled, tools: tools, topics: topics)
-                try turn.validateRunQuantities([reply])
-                try validateMethod(reply, in: turn)
+            let steps: [AgentReply]
+            if case .plan(let plan) = reply { steps = plan } else { steps = [reply] }
+            for step in steps {
+                try validate(step, enabled: enabled, tools: tools, topics: topics)
             }
-            if turn.conflictsWithImplicitRun(reply, mentions: localMentions)
+            // Replacing a pending change with a run would test the unchanged
+            // request, or even a different tab if the draft does not yet exist.
+            // Preserve the review. Never queue that test for automatic execution.
+            if turn.task.review?.affectsExecution == true,
+                steps.contains(where: {
+                    if case .workspace(let action) = $0 { return action.intent != nil }
+                    return false
+                })
+            {
+                guard canWithdraw else { throw ProposalFailure.disabled }
+                diagnostics?.selected(.reviewPending, tools: tools)
+                return .reviewPending
+            }
+            try turn.validateRunQuantities(steps)
+            if let first = steps.first { try validateMethod(first, in: turn) }
+            if turn.conflictsWithImplicitSubject(reply, mentions: localMentions)
                 || reply.needsSubjectClarification(
                     mentions: localMentions, tools: tools,
                     discussedAllCollections: turn.task.discussedAllCollections)

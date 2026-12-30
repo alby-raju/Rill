@@ -1,6 +1,6 @@
 # Testing and validation
 
-**Source version** · Rill 1.2.0 (build 17)
+**Source version** · Rill 1.3.0 (build 18)
 
 To compare offline request preparation with a separately installed HTTPie 3.2.4, run
 `python3 scripts/compare-httpie.py --rill "$(swift build --show-bin-path)/RillCLI" --httpie /path/to/http`.
@@ -21,6 +21,10 @@ Authorization but forwards the synthetic custom API-key header. Rill stops the r
 in `rill request` and prints the hop number and decision without printing the destination or header values.
 
 The [read payload tests](../Tests/RillCoreTests/HTTP/PayloadReadTests.swift) exercise GET and HEAD through the shared engine, including length and digest observations, transfer limits, redirects, custom trust, client identity and safe download resume. [Account sync tests](../Tests/RillCoreTests/Integrations/AccountSyncTests.swift) launch the Python service on a random loopback port with a disposable database. The provider fixtures use synthetic prompt and model responses.
+
+The [MCP controls](../scripts/verify-mcp.py) count requests independently of reported attempts. They cover an early disconnect on GET and HEAD, cancellation during a pending reply, edits during confirmation and reuse of a consumed review. Run the [five-minute expiry check and live client trials](CLI-AGENTS.md#test-review-cancellation-changes-expiry-and-reuse) separately.
+
+The [authentication controls](../scripts/verify-mcp-auth.py) compare the same HTTP 401 with different credential inputs and a GET received without a reply. [Live diagnostic trials](CLI-AGENTS.md#check-diagnostic-accuracy) compare the agents’ answers with those counts. The [two-minute form deadline and interactive Mac checks](CLI-AGENTS.md#check-form-refusal-and-the-mac-dialog) run separately from the default suite. Record which dialogs the operator saw, the server’s decision and the independent traffic count.
 
 The separate [terminal suite](../scripts/test-http-terminal.py) drives `rill http` against
 two loopback origins and the local TLS fixtures. It checks request bytes, Digest negotiation,
@@ -102,9 +106,29 @@ After packaging, run `python3 scripts/verify-tab-resizing.py` at the default siz
 
 ## Home and About
 
-Run the DEBUG preview states `welcome-demo` (1050 × 700, light) and `welcome-failure` (1440 × 920, dark) with a WindowServer. Each clicks **Send sample request**, checks both **Checks** panes, changes the expectation to 201, sends again and verifies both status values. The first also restores the passing check. Look for `RILL_WELCOME_OK HTTP=200`. The `request-autosave` state tests a missing workspace, cancellation, repeat clicks, saving, shutdown and restart using disposable storage.
+### First-use and accessibility checks
+
+Use a separate DEBUG app with the bundle identifier `app.rill.workbench.preview.welcome`. It opens empty with temporary preferences and a sample workspace. Quit and relaunch between participants. Use only the built-in example. Do not enter credentials, contact a provider or import personal data. Run automated captures separately so they cannot take keyboard focus.
+
+1. Invite a first-time user to find out whether the built-in example works. Let them choose their own route. Record their first action, how they interpreted the result, any hesitation and where they stopped. Keep the control names and expected codes out of the prompt.
+2. Ask a VoiceOver user to do the same with the keyboard. Record the heading, action and result they heard, any missing or duplicate labels and where focus moved after the action. Check whether they can tell an HTTP response from a failed expectation and find the way back.
+3. In a separate recovery exercise, change the expected status, send once and restore the passing check. Verify that changing the expectation alone sends nothing. Check Tab and Shift-Tab around the editor, arrows in pickers, Return to confirm and Escape to back out. Repeat with Reduce Motion and check focus after closing a nested sheet.
+
+Record the build, window size and appearance for each session in the [workbench review](QUALIFICATION-1.3.0.md#workbench-review-checklist). Separate participant observations from fixture results. A screenshot cannot establish spoken output or keyboard reachability.
+
+### Native regression checks
+
+Run the DEBUG preview states `welcome-demo` (1050 × 700, light) and `welcome-failure` (1440 × 920, dark) with a WindowServer. Both check the Home rail's accessibility order, click **Send sample request** and verify the formatted JSON in **Body**. The request editor shows the expected status. Open **Checks** in the response pane to compare it with the actual status. **Try 201** alone must send nothing. After **Send**, the response must open on **Body** again with HTTP 200 and a failed check. The first fixture also restores the passing check and returns to the same reply after switching tabs. Look for `RILL_HOME_RAIL_AX_OK`, `RILL_SAMPLE_BODY_OK` and `RILL_WELCOME_OK HTTP=200`.
+
+Run `response-spacing` and `response-spacing-request` in both split layouts. Each sends three GETs to its own disposable loopback server so the response includes the live attempt details. Check the gap between the tab strip and the zoom row in **Body**, **Headers**, **Request**, **Timeline** and **Checks** with passing, failing and absent checks. With no checks configured, run evidence and the prompt to add checks must occupy separate rows. Look for `RILL_RESPONSE_SPACING_OK sections=5 outcomes=3`.
+
+The `request-autosave` state tests a missing workspace, cancellation, repeat clicks, saving, shutdown and restart using disposable storage. Look for `RILL_DEFERRED_RECOVERY_OK` after a window handoff, a blocked restore and successful draft recovery with simulated credentials.
 
 Run `welcome-returning` at both sizes with two saved requests. It checks that the sample action is visible, opens **Ask Rill** with an empty prompt, visits the Library and returns to Home with the same saved requests. Look for `RILL_RETURNING_HOME_OK`.
+
+Use `request-autosave` to exercise two stores sharing a disposable workspace. Look for `RILL_WELCOME_WINDOWS_OK` after a second store rebinds the sample, closes and leaves a renamed request pointing to a stopped address. Check `rail-actions` for `RILL_HOME_TABS_OK` when moving from Home to the first and last retained tabs. The `agent-app-actions` fixture verifies duplicate workspace names, case-only renames and distinguishable menu entries for imported duplicates.
+
+Run `header-hint` and `header-choice` to check Tab completion and its accessibility hint with fitting and clipped suggestions. Use `payload-zoom` to check a focused request body during a simulated import. It must reject edits, display the incoming model and resume editing afterward.
 
 The `library-actions` state opens **Ask Rill** and both suggested prompts. It checks that no message is sent, an existing draft survives and the saved requests remain intact. It also opens both row menus, clicks near the edge of a request and uses **Test with AI** on an unfiled request. The clicked identity must open a review or a missing-server prompt with no model call and an empty composer. Look for `RILL_LIBRARY_OK`.
 
@@ -138,7 +162,7 @@ Test the ordinary build separately from synthetic provider previews. Use disposa
 5. Follow [Verify a check…](WORKBENCH-TOOLS.md#verify-a-check-before-applying-it). Require a passing and a failing example. Two passing examples must block application. Confirm **Cancel** leaves the draft unchanged, **Apply to draft** adds only the reviewed rule and any displayed status, and neither sends a request. Check that switching environment or editing a reviewed target invalidates the review.
 6. Follow the [offline provider checks](../verification/README.md#settings-and-provider-choice) with a dummy key. With a pending review in another window, toggle the recent-turn preference or turn off the preview. Reopen the hidden panel and check that the review cannot be approved. Confirm the transcript stays visible, the request counter is unchanged and the preview is off after relaunch.
 
-Use `--ui-state help-actions` with the synthetic DEBUG app to exercise search, related topics, Back, contact destinations and an unsent Ask Rill draft. Look for `RILL_HELP_OK`. The fixture opens no external links. The `agent-guide` state opens a workspace topic directly. In `agent-app-actions`, `RILL_AGENT_GUIDE_OK` covers explicit Help links, supplied follow-up proposals, a pending name and a single-use creation. `RILL_AGENT_SPACE_OK` covers creation, cancellation, stale approval, storage failure and workspace switching. These cases use disposable preferences and files. [Live DEBUG checks](#ask-rill) require separate evidence.
+Use `--ui-state help-actions` with the synthetic DEBUG app to exercise search, related topics, Back, contact destinations and an unsent Ask Rill draft. Look for `RILL_HELP_OK` and `RILL_MCP_HELP_OK`. The latter opens the MCP chapter, follows both client links and scrolls each configuration into view. The fixture opens no external links. The `agent-guide` state opens a workspace topic directly. In `agent-app-actions`, `RILL_AGENT_GUIDE_OK` covers explicit Help links, supplied follow-up proposals, a pending name and a single-use creation. `RILL_AGENT_SPACE_OK` covers creation, cancellation, stale approval, storage failure and workspace switching. These cases use disposable preferences and files. [Live DEBUG checks](#ask-rill) require separate evidence.
 
 ## Repository checks
 
@@ -147,7 +171,7 @@ bash scripts/format.sh --check
 python3 scripts/check-docs.py
 python3 scripts/collect-dependency-notices.py --check
 python3 -m unittest discover -s scripts/tests -v
-python3 scripts/stable-release.py plan v1.2.0
+python3 scripts/stable-release.py plan v1.3.0
 ```
 
 Formatting tools and setup are in [CONTRIBUTING.md](../CONTRIBUTING.md). The docs check validates local links/screenshots, the Rill license and preserved MIT notice and the preserved capability checklist. Dependency notices are generated from exact pinned clean checkouts; do not hand-edit the collected license text.
@@ -168,7 +192,7 @@ python3 scripts/security-scan.py swift
 
 The runner downloads the pinned Opengrep executable for the host. To use a copy you’ve already downloaded, set `RILL_OPENGREP` to its executable path. The runner checks the SHA-256 digest in either case.
 
-Both scans exercise positive and negative examples and check all Git-tracked files for their language, including tests. Stage new files so Git includes them. Inspect the job logs for the rule, file and line when a scan reports a finding.
+Both scans exercise positive and negative examples and check all Git-tracked files for their language, including tests. Stage new files so Git includes them. Inspect the job logs for the rule, file and line when a scan reports a finding. The [Python control](../scripts/security-rules/python/sources.txt) passes a synthetic input through four functions before the sink in a second file. Opengrep runs without its default three-call cutoff. A timeout, incomplete analysis or warning still fails the check.
 
 | Required check | What it checks |
 | --- | --- |
@@ -200,7 +224,7 @@ Build the development artifacts from a clean checkout, then quit Rill and pass t
 ```sh
 bash scripts/release-artifacts.sh
 python3 scripts/verify-installed-cli-tls.py --source-commit "$(git rev-parse HEAD)" \
-  "dist/RillCLI-1.2.0-arm64-development.zip"
+  ".build/development/RillCLI-1.3.0-arm64-development.zip"
 ```
 
 The verifier extracts the signed CLI into a temporary path with spaces. It generates a 600-request Postman collection, environment file and disposable certificates. Two loopback HTTPS servers require different client identities and check request order, four variable overrides and the client certificate on every request. The verifier checks terminal and JSON reports for success and credential redaction, compares input hashes, and checks the default workspace metadata before and after. It prints a JSON evidence record with the source commit, archive hash, OS, architecture and TLS provider.
@@ -287,7 +311,7 @@ use disposable data and do not start connections or send requests.
 
 After packaging, run `bash scripts/render-ui-previews.sh --selectors` to check keyboard focus and dismissal. The selector and tab checks launch a disposable Debug app through Launch Services. Each case has 90 seconds to produce a new snapshot and the expected interaction log. A previous capture cannot satisfy a new check.
 
-Run `bash scripts/render-ui-previews.sh --services` to refresh the chat, settings, account, suggestion and environment screenshots using only the synthetic app window. A local WindowServer is required. The actual app renders isolated synthetic light/dark, compact/wide, welcome/loading/body/auth/workflow/response states into ignored `dist/ui-review`. The 100-tab diagnostics check bulk-close stability and one native menu build while 30 store updates occur during active menu tracking. Debug arguments are excluded from release builds. The expanded/collapsed collection captures also check the sidebar disclosure presentation. Layout/environment selector captures use compact and wide windows at minimum requested height, assert the panel stays inside the window with bounded height, and verify native Escape and click-away dismissal. The layout test selects each persisted value. The environment test checks initial search focus, ambiguous Return and unique-match Return. Additional DEBUG-only opaque/reduced-motion selector states exercise the accessibility fallback without changing system preferences; animated dismissal waits are bounded until the panel is removed. View-only bitmap captures cannot reproduce WindowServer glass/material compositing and may contain transparent regions or omit composited content. Use the opaque accessibility states for raster contrast/layout inspection and the live native states for interaction/containment checks; inspect glass appearance in the running app. These captures are not a substitute for VoiceOver, input/focus or owner acceptance. Run `bash scripts/render-ui-previews.sh --screenshots` to refresh the Workbench and light Home images. See [the documentation screenshots](#documentation-screenshots) for the other views.
+Run `bash scripts/render-ui-previews.sh --services` to refresh the chat, settings, account, suggestion and environment screenshots using only the synthetic app window. A local WindowServer is required. The actual app renders isolated synthetic light/dark, compact/wide, welcome/loading/body/auth/workflow/response states into ignored `.build/ui-review`. The 100-tab diagnostics check bulk-close stability and one native menu build while 30 store updates occur during active menu tracking. Debug arguments are excluded from release builds. The expanded/collapsed collection captures also check the sidebar disclosure presentation. Layout/environment selector captures use compact and wide windows at minimum requested height, assert the panel stays inside the window with bounded height, and verify native Escape and click-away dismissal. The layout test selects each persisted value. The environment test checks initial search focus, ambiguous Return and unique-match Return. Additional DEBUG-only opaque/reduced-motion selector states exercise the accessibility fallback without changing system preferences; animated dismissal waits are bounded until the panel is removed. View-only bitmap captures cannot reproduce WindowServer glass/material compositing and may contain transparent regions or omit composited content. Use the opaque accessibility states for raster contrast/layout inspection and the live native states for interaction/containment checks; inspect glass appearance in the running app. These captures are not a substitute for VoiceOver, input/focus or owner acceptance. Run `bash scripts/render-ui-previews.sh --screenshots` to refresh the Workbench and light Home images. See [the documentation screenshots](#documentation-screenshots) for the other views.
 
 The Close All interaction fix was retested successfully by the owner in installed 0.3.3. Its live sample traced the stall to repeated active context-menu rebuilding, not the ~1–2 ms tab-state operation. Raw process samples remain private and are not release assets. Detailed historical evidence is linked from the performance PR and capability checklist.
 
@@ -360,7 +384,7 @@ Use a clean checkout of the reviewed revision on Apple silicon with full Xcode. 
 
 1. Run the [native fixture suite](#native-fixture-suite), `swift build --product Rill`, [repository checks](#repository-checks) and [verification kit](#manual-verification) against the newly built CLI. For HTTPie comparisons, supply the reference client described above.
 2. Exercise [project review, migrations and script conformance](#review-and-replay-checks). Run the [browser walkthroughs](#browser-workbench) with the CLI to check native interoperability.
-3. Build [development artifacts](#installed-cli-tls-acceptance) and verify the ZIP. To check the mounted image, run `python3 scripts/verify-development-image.py --source-commit "$(git rev-parse HEAD)" dist/Rill-*-arm64-development.dmg` with just the candidate DMG in `dist/`.
+3. Build [development artifacts](#installed-cli-tls-acceptance) and verify the ZIP. To check the mounted image, run `python3 scripts/verify-development-image.py --source-commit "$(git rev-parse HEAD)" .build/development/Rill-*-arm64-development.dmg` with just the candidate DMG in `.build/development/`.
 4. In a logged-in desktop session, run [both split-pane sizes](#split-pane-regression), `bash scripts/render-ui-previews.sh --selectors` and the [desktop and CLI benchmarks](PERFORMANCE.md#run-the-harness). Keep the package hashes and results with the revision.
 
 For generated clients, run the following with the SDKs for the selected targets installed. The [validator](../scripts/validate-clients.py) compiles or runs synthetic examples against a loopback server. Use a fresh temporary directory and only trusted generated code.
@@ -380,6 +404,10 @@ The example needs Node. To cover all nine targets, pass `--targets requests,http
 Two separate Mac workflows remain available on manual dispatch. [Verify signed Mac app and CLI](#verify-the-standalone-release) checks the downloaded stable draft. [Development release](RELEASE.md#github-development-prereleases) builds and verifies ad hoc prerelease packages. Keep [fresh-machine acceptance](RELEASE.md#before-a-public-release-claim) separate from both.
 
 ### Split-pane regression
+
+The relocated installation check loads 600 saved requests. The debug check below moves an active unfiled request into the first collection and verifies that its highlight survives. It also checks disclosure, keyboard navigation, rename, row alignment, bulk selection and drops. Look for `RILL_COLLECTION_ACTIONS_OK` before the tab results.
+
+Both launch checks reject reentrant table measurement, reentrant hosting layout and publishing during view updates when reported on standard error, even if the app produced every success marker. For a warning seen only in the debugger, run the debug app with `--ui-state collection-actions --ui-button-audit yes` and a temporary `--ui-snapshot` path. Check the debugger console during startup and row changes as well.
 
 After `zsh scripts/package.sh`, run `python3 scripts/verify-tab-resizing.py`. It builds an isolated debug app using synthetic data and preferences, exercises all 42 request/response tab combinations at two divider positions in each orientation and with empty, failed and passed checks, and rejects layout jumps or constrained resize positions. Look for `RILL_RESPONSE_RESET_OK` in each orientation. The check selects Headers, replaces a response, switches requests and returns. It expects Body and pretty formatting again. The interaction check verifies retained selection on pin changes and invalidation after a credential change. It uses a disposable workspace. Release builds ignore debug controls.
 

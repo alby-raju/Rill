@@ -98,20 +98,26 @@ public enum AgentSessionError: LocalizedError {
 
 private enum AgentRunError: LocalizedError {
     case limit, target, unsupported, credentials, insecure, loadMethod, invalidInput, consumed
-    case emptyCollection, invalidAttachment, missingVariable
+    case emptyCollection, invalidAttachment, missingVariable, readTransport, missingInput, contract
 
     var errorDescription: String? {
         switch self {
         case .limit:
-            "Choose at most 500 requests in total and up to 10 concurrent samples. Use a smaller input if necessary."
+            "Choose at most \(AgentCapabilityCatalog.reviewedCount.upperBound) requests in total and up to \(AgentCapabilityCatalog.reviewedConcurrency.upperBound) concurrent samples. Use a smaller input if necessary."
         case .target:
-            "Enter one HTTP or HTTPS origin without a path, credentials or query. Remove Host overrides and keep HTTPS requests on HTTPS."
+            "Enter one HTTP or HTTPS origin without a path, credentials or query. Remove Host and method overrides and keep HTTPS requests on HTTPS."
+        case .readTransport:
+            "For GET or HEAD with a body, use identity encoding, Connection close and matching Content-Length. Omit Transfer-Encoding and Proxy-Authorization."
         case .unsupported:
             "Use self-contained requests without scripts, hooks, extractions, file uploads, client identities or insecure TLS."
         case .credentials:
             "A credential or profile is missing, empty or expired. Check the selected environment, or use Workbench for Keychain and shell secrets."
         case .missingVariable:
             "A required variable is missing. Check the selected environment before running."
+        case .missingInput:
+            MissingReviewedInput.guidance
+        case .contract:
+            ReviewedSessionError.contract.guidance
         case .insecure:
             "Requests with credentials need an HTTPS server or a local loopback address."
         case .loadMethod:
@@ -145,10 +151,7 @@ public struct AgentRun: Sendable {
 
     private let targets: [RunServer]
     private let inputs: Inputs
-    private final class Permit: Sendable {
-        let consumed = Mutex(false)
-    }
-    private let permit = Permit()
+    private let permit = AgentExecutionPermit()
 
     private struct Destination {
         let origin: String
@@ -182,11 +185,11 @@ public struct AgentRun: Sendable {
                     source, override: override, intent: intent, jar: cookieJar)
                 var sessionSteps = [Bool]()
                 var sendsStoredCookies = false
+                let limit = AgentCapabilityCatalog.reviewedCount.upperBound / intent.count
                 let inputs = try RunServer.$current.withValue(override?.server) {
-                    try Inputs.load(source, origin: override?.origin, limit: 500 / intent.count)
+                    try Inputs.load(source, origin: override?.origin, limit: limit)
                 }
-                guard !inputs.requests.isEmpty, inputs.requests.count <= 500 / intent.count
-                else {
+                guard !inputs.requests.isEmpty, inputs.requests.count <= limit else {
                     throw AgentRunError.limit
                 }
                 var steps = [String]()
@@ -248,6 +251,16 @@ public struct AgentRun: Sendable {
             throw failure
         } catch let failure as AgentSessionError {
             throw failure
+        } catch is MissingReviewedInput {
+            throw AgentRunError.missingInput
+        } catch is ContractError {
+            throw AgentRunError.contract
+        } catch ReviewedSessionError.credentials {
+            throw AgentRunError.credentials
+        } catch ReviewedSessionError.readTransport {
+            throw AgentRunError.readTransport
+        } catch ReviewedSessionError.unsupported {
+            throw AgentRunError.target
         } catch RillError.missingVariable {
             throw AgentRunError.missingVariable
         } catch let failure as AgentRunError {
@@ -303,10 +316,7 @@ public struct AgentRun: Sendable {
     public func execute(progress: @escaping @Sendable (Int, Int) async -> Void) async throws
         -> AgentReceipt
     {
-        try permit.consumed.withLock { consumed in
-            guard !consumed else { throw AgentRunError.consumed }
-            consumed = true
-        }
+        guard permit.claim() else { throw AgentRunError.consumed }
         guard session?.isCurrent() != false else { throw AgentSessionError.changed }
         let started = ProcessInfo.processInfo.systemUptime
         let budget = try ResponseBudget(
@@ -508,7 +518,8 @@ extension AgentRun {
             case .json(let data, let environment, let operation):
                 if let operation {
                     let all = try load(
-                        .json(data, environment: environment), origin: origin, limit: 500)
+                        .json(data, environment: environment), origin: origin,
+                        limit: AgentCapabilityCatalog.reviewedCount.upperBound)
                     guard all.requests.indices.contains(operation) else {
                         throw AgentRunError.invalidAttachment
                     }
@@ -518,7 +529,8 @@ extension AgentRun {
                         definitions: all.definitions)
                 }
                 guard let origin else { throw AgentTarget.Failure.missing }
-                guard data.count <= 8 * 1024 * 1024, (environment?.count ?? 0) <= 4 * 1024 * 1024
+                guard data.count <= AgentCapabilityCatalog.discovery.maximumBytes,
+                    (environment?.count ?? 0) <= 4 * 1024 * 1024
                 else { throw AgentRunError.limit }
                 try WorkspaceFile.checkJSONBounds(data)
                 guard let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
@@ -565,11 +577,9 @@ extension AgentRun {
         }
 
         func validate(_ draft: RequestDraft, intent: AgentIntent) throws -> URLRequest {
-            guard draft.preHook == nil, draft.postHook == nil, (draft.extractions ?? []).isEmpty,
-                (draft.foreignScripts ?? []).isEmpty, draft.binaryFile == nil,
-                (draft.multipartParts ?? []).isEmpty, draft.bodyMode != .binary,
-                draft.bodyMode != .multipart
-            else { throw AgentRunError.unsupported }
+            guard AgentCapabilityCatalog.supportsReview(draft) else {
+                throw AgentRunError.unsupported
+            }
             try ResponseRules.validate(draft.assertions ?? [], [])
             if let profile = try TLSProfiles.selected(draft.tlsProfileID, from: tlsProfiles),
                 profile.mode == .insecure || profile.requiresClientIdentity
@@ -577,82 +587,30 @@ extension AgentRun {
             {
                 throw AgentRunError.unsupported
             }
-            let resolved = try AuthenticationProfiles.applying(to: draft, profiles: profiles)
-            if resolved.auth != .none {
-                let credential = try VariableExpansion.resolve(
-                    resolved.credential, values: WorkflowEngine.variables(in: environment),
-                    secretLookup: { name in
-                        guard let secrets else { throw AuthenticationError.missingSecret }
-                        return try secrets.resolve(name)
-                    })
-                guard !credential.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                    throw AgentRunError.credentials
-                }
-            }
-            let prepared = try RequestEngine.prepare(
-                draft, environment: environment, profiles: profiles, secrets: secrets)
-            // Manual headers bypass the auth profile. An explicitly empty cookie
-            // suppresses jar injection, so catch that configuration before approval.
-            for (name, value) in prepared.allHTTPHeaderFields ?? [:] {
-                let content = value.trimmingCharacters(in: .whitespacesAndNewlines)
-                if HTTPEncoding.isSensitiveField(name), content.isEmpty {
-                    throw AgentRunError.credentials
-                }
-                if name.caseInsensitiveCompare("Authorization") == .orderedSame,
-                    content.caseInsensitiveCompare("Bearer") == .orderedSame
-                {
-                    throw AgentRunError.credentials
-                }
+            let prepared = try ReviewedInput.prepare(
+                draft, environment: environment, profiles: profiles, policy: .desktop
+            ) { name in
+                guard let secrets else { throw AuthenticationError.missingSecret }
+                return try secrets.resolve(name)
             }
             if case .load = intent.kind {
-                guard draft.method == .GET || draft.method == .HEAD,
-                    ["X-HTTP-Method-Override", "X-Method-Override", "X-HTTP-Method"].allSatisfy({
-                        prepared.value(forHTTPHeaderField: $0) == nil
-                    })
-                else { throw AgentRunError.loadMethod }
+                guard draft.method == .GET || draft.method == .HEAD else {
+                    throw AgentRunError.loadMethod
+                }
             }
-            if let contract = try APIContractContext(draft.apiLink, definitions: definitions),
-                try !contract.requestChecks(prepared).allSatisfy(\.passed)
-            {
-                throw AgentRunError.invalidInput
+            if let contract = try APIContractContext(draft.apiLink, definitions: definitions) {
+                let review = APIContractContext.Review(
+                    requestID: draft.id, deferredCookies: false, deferredAuthorization: false)
+                guard try contract.requestChecks(prepared, review: review).allSatisfy(\.passed)
+                else { throw AgentRunError.contract }
             }
             return prepared
         }
 
         func hasCredentials(_ request: RequestDraft, prepared: URLRequest) -> Bool {
-            func sensitive(_ name: String) -> Bool {
-                HTTPEncoding.isSensitiveField(name)
-                    || ["auth", "key", "sig", "signature", "x-key"].contains(name.lowercased())
-            }
-            // Login credentials can also be literal JSON fields. Inspect keys only
-            // using the same bounded parser and redaction rules as local diagnostics.
-            func sensitiveJSON(_ value: JSONValue) -> Bool {
-                switch value {
-                case .object(let fields):
-                    return fields.contains { sensitive($0.key.text) || sensitiveJSON($0.value) }
-                case .array(let values): return values.contains(where: sensitiveJSON)
-                default: return false
-                }
-            }
-            if let body = prepared.httpBody, !body.isEmpty, request.bodyMode != .form,
-                let json = try? JSONValueParser(body).parse(), sensitiveJSON(json)
-            {
-                return true
-            }
-            let supplied =
-                request.headers + request.parameters + (request.formFields ?? [])
-                + (request.pathParameters ?? []) + environment.variables
-            if request.auth != .none || request.authProfileID != nil
-                || secrets?.catalog.isEmpty == false
-                || supplied.contains(where: {
-                    $0.enabled && ($0.isMasked == true || sensitive($0.name))
-                })
-                || (prepared.allHTTPHeaderFields ?? [:]).keys.contains(where: sensitive)
-            {
-                return true
-            }
-            return prepared.url.flatMap { URLComponents(url: $0, resolvingAgainstBaseURL: false) }?
-                .queryItems?.contains(where: { sensitive($0.name) }) ?? false
+            secrets?.catalog.isEmpty == false
+                || ReviewedInput.hasCredentials(
+                    request, prepared: prepared, environment: environment)
         }
 
         func sample(
@@ -677,14 +635,11 @@ extension AgentRun {
                         }) == true {
                             onCookie()
                         }
-                        // A passing content assertion alone cannot establish that authentication
-                        // succeeded. Respect an explicit status rule, including negative tests.
-                        let statusChecked =
-                            request.expectedStatus.isEmpty == false
-                            || request.assertions?.contains { $0.enabled && $0.kind == .status }
-                                == true
-                        result.requireSuccessWhenUnchecked(
-                            requireStatus: sharedSession && !statusChecked)
+                        if sharedSession {
+                            result.requireReviewedStatus(request)
+                        } else {
+                            result.requireSuccessWhenUnchecked()
+                        }
                         return result
                     })
             }

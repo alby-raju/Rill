@@ -2,6 +2,8 @@ import Foundation
 
 /// Structural discovery only. Never open a workspace session or evaluate request data.
 public enum ProjectAudit {
+    public static let maximumBytes = JSONValueParser.maximumBytes
+
     public struct Location: Encodable, Sendable {
         public let pointer: String
         public let line: Int
@@ -351,5 +353,115 @@ public enum ProjectAudit {
         return Report(
             format: first.format, changed: candidate != nil && !findings.isEmpty,
             requests: second.entries.filter { $0.kind == "request" }.count, findings: findings)
+    }
+}
+
+extension ProjectAudit {
+    /// Explicit local discovery includes untrusted display names. Keep this separate from
+    /// the shareable structural report. IDs and pointers are selectors, never permission.
+    public struct TargetInventory: Encodable, Sendable {
+        public struct Group: Encodable, Sendable {
+            public let name: String
+            public let id: UUID?
+            public let pointer: String?
+        }
+
+        public struct Request: Encodable, Sendable {
+            public let name: String
+            public let method: String?
+            public let id: UUID?
+            public let collectionID: UUID?
+            public let pointer: String?
+            public let folderPointer: String?
+        }
+
+        static let resultKind = "rill.project-targets"
+        public let kind = Self.resultKind
+        public let schemaVersion = 1
+        public let sendsRequests = false
+        public let format: String
+        public let collections: [Group]
+        public let requests: [Request]
+        public let environments: [Group]
+        public let selectedEnvironmentID: UUID?
+    }
+
+    public static func targets(_ data: Data) throws -> TargetInventory {
+        let project = try parse(data, file: 1)
+        let native = project.format == "native"
+        guard native || project.format == "postman", let root = project.entries.first?.fields
+        else { throw ComparisonError.unsupported }
+
+        func name(_ row: Object) throws -> String {
+            if !native && row[JSONKey("name")] == nil { return "" }
+            guard case .string(let bytes) = row[JSONKey("name")], bytes.count <= 4096
+            else { throw ComparisonError.unsupported }
+            return String(decoding: bytes, as: UTF8.self)
+        }
+        func id(_ value: JSONValue?) throws -> UUID? {
+            guard let value, value != .null else { return nil }
+            guard case .string(let bytes) = value, bytes.count == 36,
+                let uuid = UUID(uuidString: String(decoding: bytes, as: UTF8.self))
+            else { throw ComparisonError.unsupported }
+            return uuid
+        }
+        func groups(_ key: String) throws -> [TargetInventory.Group] {
+            guard native else { return [] }
+            guard case .array(let rows) = root[JSONKey(key)], rows.count <= 10_000
+            else { throw ComparisonError.unsupported }
+            var seen = Set<UUID>()
+            return try rows.map { row in
+                try Task.checkCancellation()
+                guard case .object(let fields) = row, let uuid = try id(fields[JSONKey("id")]),
+                    seen.insert(uuid).inserted
+                else { throw ComparisonError.unsupported }
+                return TargetInventory.Group(name: try name(fields), id: uuid, pointer: nil)
+            }
+        }
+        func method(_ fields: Object) -> String? {
+            let value = fields[JSONKey(native ? "method" : "request.method")]
+            if !native && value == nil { return "GET" }
+            guard case .string(let bytes) = value, bytes.count <= 7 else { return nil }
+            let verb = String(decoding: bytes, as: UTF8.self)
+            return ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"].contains(verb)
+                ? verb : nil
+        }
+
+        var collections = try groups("collections")
+        let collectionIDs = Set(collections.compactMap(\.id))
+        let environments = try groups("environments")
+        let selected = native ? try id(root[JSONKey("selectedEnvironmentID")]) : nil
+        if let selected, !environments.contains(where: { $0.id == selected }) {
+            throw ComparisonError.unsupported
+        }
+        var requests = [TargetInventory.Request]()
+        for entry in project.entries.dropFirst() {
+            try Task.checkCancellation()
+            let fields = entry.fields
+            let pointer = entry.location.pointer
+            if entry.kind == "folder" {
+                // The file runner accepts 32 nested folders and one final request.
+                guard pointer.components(separatedBy: "/item/").count <= 33 else {
+                    throw ComparisonError.limit
+                }
+                collections.append(.init(name: try name(fields), id: nil, pointer: pointer))
+                continue
+            }
+            let collection = native ? try id(fields[JSONKey("collectionID")]) : nil
+            if let collection, !collectionIDs.contains(collection) {
+                throw ComparisonError.unsupported
+            }
+            let folder = pointer.range(of: "/item/", options: .backwards).map {
+                String(pointer[..<$0.lowerBound])
+            }
+            requests.append(
+                .init(
+                    name: try name(fields), method: method(fields),
+                    id: native ? UUID(uuidString: entry.id) : nil, collectionID: collection,
+                    pointer: native ? nil : pointer, folderPointer: folder == "" ? nil : folder))
+        }
+        return TargetInventory(
+            format: project.format, collections: collections, requests: requests,
+            environments: environments, selectedEnvironmentID: selected)
     }
 }

@@ -137,7 +137,7 @@ public enum WorkspaceOperations {
         workspace.environments.removeAll { $0.id == id }
         for index in workspace.environments.indices
         where workspace.environments[index].parentID == id {
-            workspace.environments[index].parentID = nil
+            workspace.environments[index].detachParent()
         }
         if workspace.selectedEnvironmentID == id { workspace.selectedEnvironmentID = nil }
     }
@@ -169,6 +169,7 @@ public enum EnvironmentResolver {
         }
         var effective = selected
         effective.parentID = nil
+        effective.followsWorkspaceDefault = nil
         effective.variables = fields.values.sorted { $0.name < $1.name }
         return effective
     }
@@ -176,6 +177,15 @@ public enum EnvironmentResolver {
         let indexed = Dictionary(
             environments.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         guard indexed.count == environments.count else { throw EditingError.invalidParent }
+        let defaults = environments.filter { $0.isDefault == true }
+        guard defaults.count <= 1, defaults.first?.parentID == nil else {
+            throw EditingError.invalidParent
+        }
+        for item in environments where item.followsWorkspaceDefault == true {
+            guard let parent = item.parentID, parent == defaults.first?.id else {
+                throw EditingError.invalidParent
+            }
+        }
         var depths: [UUID: Int] = [:]
         for environment in environments where depths[environment.id] == nil {
             var chain: [UUID] = []
@@ -205,7 +215,9 @@ public enum EnvironmentResolver {
         _ = try hierarchyDepths(environments)
     }
     public static func validParents(for id: UUID, in environments: [Environment]) -> [Environment] {
-        guard let depths = try? hierarchyDepths(environments), depths[id] != nil else { return [] }
+        guard let depths = try? hierarchyDepths(environments), depths[id] != nil,
+            !environments.contains(where: { $0.id == id && $0.isDefault == true })
+        else { return [] }
         var children: [UUID: [UUID]] = [:]
         for environment in environments {
             if let parent = environment.parentID {
@@ -230,6 +242,7 @@ public enum EnvironmentResolver {
         var copy = environments
         guard let index = copy.firstIndex(where: { $0.id == id }) else { return false }
         copy[index].parentID = parent
+        copy[index].followsWorkspaceDefault = false
         return (try? validateHierarchy(copy)) != nil
     }
 }

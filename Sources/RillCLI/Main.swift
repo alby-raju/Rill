@@ -17,7 +17,26 @@ import RillCore
                 if let command = raw.first, ["http", "https", "httpie"].contains(command) {
                     return try await TerminalCommand.run(command, Array(raw.dropFirst()))
                 }
+                if raw.first == "mcp" {
+                    try await MCPProject.serve(Array(raw.dropFirst()))
+                    return 0
+                }
                 let arguments = try Arguments(raw)
+                if arguments.value("expect-plan") != nil {
+                    let selection = try RunServer.$current.withValue(arguments.serverOverride()) {
+                        try arguments.reviewedSelection()
+                    }
+                    let result = try await selection.execute(confirm: LocalRunConsent.terminal)
+                    let (data, _) = try result.output()
+                    try FileHandle.standardOutput.write(contentsOf: data + Data([10]))
+                    switch result {
+                    case .run(let report): try requireSuccessfulRun(report)
+                    case .load(let report):
+                        if report.cancelled { throw CancellationError() }
+                        if !report.passed { throw CLIError.assertion }
+                    }
+                    return 0
+                }
                 let server = try arguments.serverOverride()
                 try await RunServer.$current.withValue(server) {
                     try await OAuthOptions.withAuthorization(arguments) { @Sendable in
@@ -31,9 +50,23 @@ import RillCore
                 return Task.isCancelled ? 130 : 0
             } catch is CancellationError { return 130 } catch CLIError.assertion {
                 return 4
+            } catch let error as ReviewError {
+                let hint =
+                    error == .denied
+                    ? " Run --expect-plan in an interactive terminal or use rill mcp." : ""
+                try? FileHandle.standardError.write(
+                    contentsOf: Data((error.message + hint + "\n").utf8))
+                return 2
             } catch CLIError.usage(let text) {
                 try? FileHandle.standardError.write(contentsOf: Data((text + "\n").utf8))
                 return 2
+            } catch let identity as ReviewedIdentityUnavailable {
+                try? FileHandle.standardError.write(
+                    contentsOf: Data((identity.message + "\n").utf8))
+                return 3
+            } catch let issue as ReviewedSessionError {
+                try? FileHandle.standardError.write(contentsOf: Data((issue.guidance + "\n").utf8))
+                return 3
             } catch CLIError.runtime {
                 if Task.isCancelled { return 130 }
                 try? FileHandle.standardError.write(

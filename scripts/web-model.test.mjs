@@ -11,6 +11,9 @@ import {
     copiedRequest,
     editorBase,
     expand,
+    check,
+    environmentParent,
+    setEnvironmentParent,
     field,
     freshPage,
     independentForm,
@@ -31,6 +34,49 @@ const part = (kind, value) => ({
     kind,
     filename: "",
     contentType: "text/plain",
+});
+
+test("environment choices distinguish default, pin and standalone across backups", () => {
+    const d = space("Local").document;
+    const base = {
+        id: uuid(),
+        name: "Base",
+        isDefault: true,
+        variables: [field("region", "west")],
+    };
+    const env = {
+        id: uuid(),
+        name: "Dev",
+        parentID: base.id,
+        variables: [field("host", "local")],
+    };
+    const child = {
+        id: uuid(),
+        name: "Nested",
+        parentID: env.id,
+        variables: [],
+    };
+    d.environments.push(base, env, child);
+    assert.equal(environmentParent(d, env), "default");
+    setEnvironmentParent(d, env, base.id);
+    const restored = check(JSON.parse(JSON.stringify(d)));
+    assert.equal(
+        environmentParent(restored, restored.environments[1]),
+        base.id,
+    );
+    assert.equal(values(d, child.id).get("region").value, "west");
+    setEnvironmentParent(d, env, "");
+    assert.equal(environmentParent(d, env), "");
+    assert.equal(values(d, child.id).has("region"), false);
+    assert.equal(values(d, child.id).get("host").value, "local");
+    setEnvironmentParent(d, env, "default");
+    const before = structuredClone(d);
+    for (const invalid of [child.id, env.id, uuid()])
+        assert.throws(() => setEnvironmentParent(d, env, invalid));
+    assert.throws(() => setEnvironmentParent(d, base, env.id));
+    assert.deepEqual(d, before);
+    env.parentID = child.id;
+    assert.throws(() => check(d), /Invalid environment/);
 });
 
 test("masked overrides stay masked in nested expansions, preview, links and sync", () => {

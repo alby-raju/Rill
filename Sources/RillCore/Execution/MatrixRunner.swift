@@ -18,11 +18,14 @@ public struct MatrixReport: Sendable {
     public var passed: Bool { !runs.isEmpty && runs.allSatisfy { $0.report.passed } }
 }
 public enum MatrixRunner {
+    /// Each environment reports attempts independently, potentially concurrently.
+    /// RunProgress.completed belongs to that environment, not the entire matrix.
     public static func run(
         requests: [RequestDraft], environments: [Environment], concurrency: Int,
         configuration: RunConfiguration,
         profiles: [AuthenticationProfile] = [], secrets: NamedSecretResolver? = nil,
-        tlsProfiles: [TLSProfile] = [], definitions: [APIDefinitionSource] = []
+        tlsProfiles: [TLSProfile] = [], definitions: [APIDefinitionSource] = [],
+        progress: (@Sendable (RunProgress) async -> Void)? = nil
     ) async throws -> MatrixReport {
         guard (1...16).contains(environments.count), (1...4).contains(concurrency),
             Set(environments.map(\.id)).count == environments.count
@@ -39,7 +42,7 @@ public enum MatrixRunner {
                     let report = try await CollectionRunner.run(
                         requests: requests, environment: environment, configuration: settings,
                         profiles: profiles, secrets: secrets, tlsProfiles: tlsProfiles,
-                        definitions: definitions)
+                        definitions: definitions, progress: progress)
                     return (index, MatrixRun(environmentID: environment.id, report: report))
                 }
             }

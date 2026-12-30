@@ -24,8 +24,9 @@ extension RillCLI {
         }
         guard args.operands.count == 1,
             Set(args.values.keys).isSubset(
-                of: FileRunOptions.values.union(["config", "secret-env", "server"]).union(
-                    OAuthOptions.values)),
+                of: FileRunOptions.values.union(["config", "secret-env", "server", "expect-plan"])
+                    .union(
+                        OAuthOptions.values)),
             args.flags.isSubset(of: FileRunOptions.flags.union(["show-origins", "evidence"])),
             args.value("report-format") == nil || args.value("report") != nil
         else {
@@ -127,9 +128,11 @@ extension RillCLI {
         let planningTLS = dryRun ? try tlsOptions.planningTLS(args) : nil
         let fileTLS = dryRun ? nil : try tlsOptions.load(args)
         let plan: FileRunPlan
+        let planID: String?
         do {
             let data = try BoundedFileInput.read(
                 URL(fileURLWithPath: args.operands[0]), limit: ResourceLimits.workspaceBytes)
+            planID = try args.checkedPlanID(for: data)
             if format == "native" {
                 plan = .native(
                     try NativeFileRun.prepare(
@@ -158,7 +161,8 @@ extension RillCLI {
                         }, translateScripts: args.flags.contains("translate-scripts"),
                         planningOnly: dryRun, attachmentFiles: attachments.files,
                         boundSecrets: args.secretBindings(readValues: !dryRun),
-                        showOrigins: args.flags.contains("show-origins")))
+                        showOrigins: (dryRun && planID != nil)
+                            || args.flags.contains("show-origins")))
             }
         } catch is OAuthAuthorization.Failure {
             throw CLIError.usage(
@@ -168,7 +172,7 @@ extension RillCLI {
             throw CLIError.usage(
                 "Invalid --server override. HTTPS cannot be downgraded and explicit Host headers conflict. No requests sent."
             )
-        } catch let error as PostmanScriptPlanError {
+        } catch let error as ReviewError { throw error } catch let error as PostmanScriptPlanError {
             throw CLIError.usage(
                 "Bounded script translation blocked: \(error.code) at \(error.location), source line \(error.line), UTF-8 column \(error.byteColumn). No requests sent; source omitted."
             )
@@ -235,10 +239,26 @@ extension RillCLI {
             throw CLIError.usage("Requested run exceeds the execution limit; no requests sent.")
         }
         if dryRun {
-            let output = plan.preview(
+            var output = plan.preview(
                 args, format: format, configuration: config,
                 tlsInputsDeferred: planningTLS?.identityDeclared == true
                     || args.value("ca-cert") != nil || args.value("oauth-ca-cert") != nil)
+            let validation = try args.validateReview(planID) { id in
+                guard !output.dynamicOrder, output.attachments == nil, !output.tlsInputsDeferred
+                else { throw ReviewError.unsupported }
+                return try AgentReview(
+                    planID: id,
+                    postmanPointer: args.value("request-pointer") ?? args.value("folder-pointer"),
+                    isFolder: args.folderSelected, requests: requests,
+                    origins: output.steps.map { $0.origins?.count == 1 ? $0.origins?.first : nil },
+                    environment: nil, attempts: output.baseSteps,
+                    stopOnFailure: output.stopOnFailure)
+            }
+            if !args.flags.contains("show-origins") {
+                for index in output.steps.indices { output.steps[index].origins = nil }
+            }
+            output.planID = validation.id
+            output.planCheckUnavailable = validation.reason
             if args.flags.contains("json") {
                 try args.json(output)
             } else {
@@ -526,7 +546,8 @@ private enum FileRunPlan {
                 "folder"
             } else if args.value("collection") != nil { "collection" } else { "entireFile" }
         return OfflineRunPlan(
-            passed: attachments.allSatisfy(\.bound), inputFormat: format,
+            stopOnFailure: configuration.stopOnFailure, passed: attachments.allSatisfy(\.bound),
+            inputFormat: format,
             selection: selection,
             environmentSource: environment, iterations: configuration.iterations,
             baseSteps: steps.count * configuration.iterations, retries: configuration.retries,

@@ -13,9 +13,9 @@ from pathlib import Path
 
 from cli_layout import assemble
 from package_notices import verify_app_notices, verify_cli_notices
+from package_paths import ROOT, package_directory
 
-ROOT = Path(__file__).resolve().parent.parent
-DIST = ROOT / "dist"
+DIST = package_directory()
 APP = DIST / "Rill.app" / "Contents"
 
 

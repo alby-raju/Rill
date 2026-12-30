@@ -57,7 +57,7 @@ private struct CustomMethodEditor: View {
             RillToolHeading(
                 title: "Custom HTTP method",
                 subtitle: "Enter an HTTP token of up to 64 ASCII characters. Case is preserved.",
-                icon: "textformat")
+                icon: "textformat", guide: .method)
             TextField("PROPFIND", text: $token).accessibilityLabel("HTTP method")
                 .environment(\.rillRequestAccent, selected.color)
                 .tint(selected.color)
@@ -83,7 +83,9 @@ private struct CustomMethodEditor: View {
                 )
                 .font(.callout).foregroundStyle(.secondary)
             }
+            Spacer(minLength: 0)
             RillToolFooter {
+                Spacer()
                 if !HTTPMethod.allCases.contains(method) {
                     Button("Remove and use GET", systemImage: "arrow.uturn.backward") {
                         method = .GET
@@ -93,10 +95,7 @@ private struct CustomMethodEditor: View {
                     .help("Replace the custom method on this request only")
                     .rillControlProbe("method.remove")
                 }
-                Spacer()
-                Button("Cancel", role: .cancel) { dismiss() }
-                    .keyboardShortcut(.cancelAction)
-                Button("Apply", systemImage: "checkmark") {
+                Button("Apply Method") {
                     guard let value else { return }
                     if let choice { MethodColors.shared.set(choice, for: value) }
                     if method != value { method = value }
@@ -106,6 +105,8 @@ private struct CustomMethodEditor: View {
                 .buttonStyle(RillButtonStyle(emphasis: .primary, primaryFill: selected.color))
                 .keyboardShortcut(.defaultAction)
                 .rillControlProbe("method.apply")
+                Button("Cancel", role: .cancel) { dismiss() }
+                    .keyboardShortcut(.cancelAction)
             }
         }.rillDialogFrame()
     }

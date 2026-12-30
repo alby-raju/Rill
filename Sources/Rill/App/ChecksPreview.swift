@@ -3,6 +3,69 @@
     import SwiftUI
 
     extension RillPreview {
+        static func verifyResponseSpacing(
+            in window: NSWindow, store: WorkbenchStore, showRequest: Bool
+        ) async throws {
+            guard capturing, !store.allowsLocalSpaces, let id = store.selected?.id else {
+                throw fail("spacing checks require an isolated workspace")
+            }
+            // A live reply includes the Attempt disclosure that is omitted from saved history.
+            let server = MockServer()
+            defer { Task { await server.stop() } }
+            var route = MockRoute()
+            route.path = "/health"
+            route.body = #"{"status":"ok","message":"Hello from Rill!"}"#
+            let base = try await server.start(routes: [route])
+            guard base.host == "127.0.0.1" else { throw fail("non-loopback spacing fixture") }
+            var request = RequestDraft()
+            request.id = id
+            request.name = "Local health check"
+            request.url = base.appendingPathComponent("health").absoluteString
+            func frame(_ name: String) throws -> NSRect {
+                guard let item = find(name, in: window.contentView) else {
+                    throw fail("missing response control \(name)")
+                }
+                return item.convert(item.bounds, to: nil)
+            }
+            func checkGap(_ top: String, _ bottom: String, tab: String) throws {
+                let gap = try frame(top).minY - frame(bottom).maxY
+                guard gap >= RillSpacing.controls - 1 else {
+                    throw fail("\(tab) gap between \(top) and \(bottom) was \(gap)")
+                }
+            }
+            for expected in ["200", "201", ""] {
+                request.expectedStatus = expected
+                store.update(request)
+                guard store.selected == request, !store.running else {
+                    throw fail("spacing target")
+                }
+                let previousID = store.response?.id
+                store.send()
+                for _ in 0..<100 where store.running {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                guard !store.running, let reply = store.response, reply.id != previousID,
+                    reply.requestID == id, reply.status == 200, reply.evidence != nil,
+                    reply.checks.map(\.passed) == (expected.isEmpty ? [] : [expected == "200"])
+                else { throw fail("missing response or check evidence for \(expected)") }
+                try await Task.sleep(for: .milliseconds(180))
+                for tab in ["Body", "Headers", "Request", "Timeline", "Checks"] {
+                    responseSections.send(tab)
+                    try await Task.sleep(for: .milliseconds(180))
+                    window.contentView?.layoutSubtreeIfNeeded()
+                    try checkGap("response.tabs", "response.zoom.reset", tab: tab)
+                    if tab == "Checks", expected.isEmpty {
+                        try checkGap("response.evidence", "response.noChecks", tab: tab)
+                    }
+                }
+            }
+            if showRequest {
+                responseSections.send("Request")
+                try await Task.sleep(for: .milliseconds(200))
+            }
+            print("RILL_RESPONSE_SPACING_OK sections=5 outcomes=3")
+        }
+
         /// Drive the same editors and masked preview as the workbench with disposable data.
         static func verifyChecksAndPreview(in window: NSWindow, store: WorkbenchStore) async throws
         {

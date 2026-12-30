@@ -23,6 +23,7 @@ import SwiftUI
             case library = "app.rill.workbench.preview.library"
             case collection = "app.rill.workbench.preview.collection"
             case agent = "app.rill.workbench.preview.agent"
+            case workbench = "app.rill.workbench.preview.workbench"
         }
         private static let workspaceReview =
             capturing ? nil : WorkspaceReview(rawValue: Bundle.main.bundleIdentifier ?? "")
@@ -91,22 +92,33 @@ import SwiftUI
             capturing && argument("--ui-state") == "agent-navigation"
         static weak var chatAnchor: NSView?
         static var toggleChatScreen: (() -> Void)?
+        static let checkingWelcome =
+            capturing && ["welcome-demo", "welcome-failure"].contains(argument("--ui-state") ?? "")
         static let checkingButtons = capturing && argument("--ui-button-audit") == "yes"
         static var checkingTools: Bool {
             capturing
                 && [
                     "preview-save", "save-retry", "save-notice", "delete-request",
                     "delete-saved", "delete-long", "delete-selection", "delete-collection",
-                    "import-destination", "import-review", "dialog-actions", "help-actions",
+                    "import-destination", "import-review", "dialog-actions", "escape-layers",
+                    "variable-list", "help-actions", "guide-tls", "guide-sse", "guide-mqtt",
+                    "guide-settings", "settings-numbers", "explain-label", "explain-search",
+                    "explain-terms", "explain-tool",
+                    "runner-results", "runner-previous", "matrix-results", "load-results",
+                    "header-hint", "header-browser", "header-choice", "guide-headers",
+                    "local-checks",
+                    "runner-flight", "matrix-flight", "load-flight", "runner-cancel",
                     "close-drafts", "request-autosave", "settings-bob", "settings-openai",
                     "settings-gemini", "agent-providers",
                     "workflow", "agent-history", "agent-history-expanded", "agent-history-check",
-                    "environment-first", "tls-retry-local", "runner-matrix",
+                    "environment-first", "environment-compare", "workbench-review",
+                    "tls-retry-local", "tls-saved-local", "tls-http-local", "runner-matrix",
                     "runner-load", "tls-first", "mock-first",
                     "mock-json", "mock-calls", "mock-project", "mock-routes",
                     "environment-editor", "tls-profiles", "authentication-profiles",
                     "authentication-secrets",
-                    "api-mocks", "api-inspection", "folder-sync", "sharing", "extensions",
+                    "api-operations", "api-mocks", "api-inspection", "folder-sync", "sharing",
+                    "extensions",
                 ].contains(argument("--ui-state") ?? "")
         }
         static var checkingLayout: Bool {
@@ -128,6 +140,10 @@ import SwiftUI
             if let workspaceReview {
                 let store = WorkbenchStore(preview: "empty", preferences: preferences)
                 switch workspaceReview {
+                case .workbench:
+                    openAgentSample(in: store)
+                    store.workspace.name = "Rill preview"
+                    previewStore = store
                 case .welcome: break
                 case .returning: addSavedRequests(to: store)
                 case .library: openSampleLibrary(in: store)
@@ -237,6 +253,12 @@ import SwiftUI
                     request.parameters = [Field(name: "details", value: "full")]
                     store.update(request)
                 }
+                if state.hasPrefix("header-") || state == "guide-headers",
+                    var request = store.selected
+                {
+                    request.headers = [Field(name: "", value: "")]
+                    store.update(request)
+                }
                 if state == "checks-preview", var request = store.selected {
                     request.name = "List customers"
                     request.method = .GET
@@ -286,6 +308,9 @@ import SwiftUI
                     store.workspace.requests[0].collectionID = group.id
                     request.collectionID = group.id
                     request.inheritsCollectionAuth = true
+                    if state == "tls-dropdown" {
+                        store.workspace.tlsProfiles = reviewTLSProfiles
+                    }
                     store.update(request)
                 }
                 if state == "form", var request = store.selected {
@@ -327,10 +352,11 @@ import SwiftUI
                 case "response-failed", "response-passed", "response-unchecked", "checks-preview":
                     return "Checks"
                 case "body", "payload-zoom", "blank", "form", "multipart", "binary": return "Body"
-                case "graphql", "graphql-zoom": return "GraphQL"
+                case "graphql", "graphql-zoom", "local-checks": return "GraphQL"
                 case "auth", "auth-collection", "tls-dropdown": return "Auth"
                 case "workflow": return "Workflow"
-                case "headers": return "Headers"
+                case "headers", "header-hint", "header-browser", "header-choice", "guide-headers":
+                    return "Headers"
                 default: break
                 }
             }
@@ -348,6 +374,19 @@ import SwiftUI
     }
     static func captureIfRequested() async {
         #if DEBUG
+            if workspaceReview == .workbench, let store = previewStore {
+                guard store.workspace.requests.first?.url == "https://api.example.test/v1/customers"
+                else { return }
+                // Finder can recreate this single-window preview without quitting the app.
+                // Release the previous sample listener before seeding the new store.
+                await chatServer.stop()
+                do { try await prepareWorkbenchReview(store, server: chatServer) } catch {
+                    store.error =
+                        "Could not prepare the local review workspace. "
+                        + error.localizedDescription
+                }
+                return
+            }
             if workspaceReview == .collection || workspaceReview == .agent, let store = previewStore
             {
                 if store.workspace.requests.first?.url == "https://api.example.test/v1/customers" {
@@ -826,17 +865,20 @@ import SwiftUI
                                 .environmentObject(store).preferredColorScheme(scheme))
                         showSurface(host, size: NSSize(width: 650, height: 575))
                         view = host
-                    } else if state == "environment-empty" || state == "environment-editor" {
-                        if state == "environment-editor" {
-                            var local = RillCore.Environment(name: "Local development")
-                            local.variables = [
-                                Field(name: "base_url", value: "http://localhost:8080"),
-                                Field(name: "api_version", value: "v1"),
-                            ]
-                            store.workspace.environments = [
-                                local, RillCore.Environment(name: "Staging"),
-                            ]
-                            store.workspace.selectedEnvironmentID = local.id
+                    } else if state == "environment-create" {
+                        try seedReviewEnvironments(store, base: "http://127.0.0.1:8080")
+                        let host = NSHostingView(
+                            rootView: EnvironmentForm(
+                                creation: EnvironmentCreation(), created: { _ in }
+                            ).environmentObject(store).preferredColorScheme(scheme))
+                        showSurface(host, size: host.fittingSize)
+                        view = host
+                    } else if [
+                        "environment-empty", "environment-editor", "environment-overview",
+                        "environment-compare",
+                    ].contains(state) {
+                        if state != "environment-empty" {
+                            try seedReviewEnvironments(store, base: "http://127.0.0.1:8080")
                         }
                         let host = NSHostingView(
                             rootView: EnvironmentEditor().environmentObject(store)
@@ -965,6 +1007,10 @@ import SwiftUI
                         try await startRequestFlight(in: window, store: store, server: chatServer)
                     case "response-find":
                         try await verifyResponseFind(in: window, store: store)
+                    case "response-spacing", "response-spacing-request":
+                        try await verifyResponseSpacing(
+                            in: window, store: store,
+                            showRequest: argument("--ui-state") == "response-spacing-request")
                     case "library-actions":
                         try await verifyLibrary(in: window, store: store)
                     case "welcome-returning":
@@ -987,6 +1033,10 @@ import SwiftUI
                         captureWindow = try await verifyCollectionActions(in: window, store: store)
                     case "request-rename":
                         try await previewRequestRename(in: window, store: store)
+                    case "live-http", "live-curl":
+                        try await verifyLiveFormat(
+                            argument("--ui-state") == "live-http" ? "Raw HTTP" : "cURL",
+                            in: window, store: store)
                     case "preview-format":
                         captureWindow = try await verifyDropdown(
                             "Preview format", in: window, store: store)
@@ -1202,6 +1252,23 @@ import SwiftUI
                     throw CocoaError(.coderInvalidValue)
                 }
                 try verifyChatFooter(in: window, expanded: expanded)
+                if expanded {
+                    guard
+                        let focusURL = NSEvent.keyEvent(
+                            with: .keyDown, location: .zero, modifierFlags: .command,
+                            timestamp: ProcessInfo.processInfo.systemUptime,
+                            windowNumber: window.windowNumber, context: nil,
+                            characters: "l", charactersIgnoringModifiers: "l",
+                            isARepeat: false, keyCode: 37)
+                    else { throw fail("Focus URL key event") }
+                    let focused = window.firstResponder
+                    _ = window.performKeyEquivalent(with: focusURL)
+                    try await Task.sleep(for: .milliseconds(180))
+                    guard window.firstResponder === focused, store.agentChatExpanded,
+                        session.plan?.total == 1
+                    else { throw fail("Focus URL reached behind expanded Ask Rill") }
+                    print("RILL_CHAT_FOCUS_OK")
+                }
             }
             try await clickReviewButton("chat.settings", in: window)
             try await Task.sleep(for: .milliseconds(500))
@@ -2333,6 +2400,12 @@ import SwiftUI
                 measure(
                     Toggle("Enabled", isOn: .constant(true))
                         .toggleStyle(RillCheckboxStyle(iconOnly: true))), height: 22, width: 22)
+            try check(
+                "switch",
+                measure(
+                    Toggle("Enabled", isOn: .constant(false))
+                        .toggleStyle(RillSwitchStyle(iconOnly: true))), height: 22, width: 34)
+            try check("zoom", measure(PayloadZoom()), height: 28, width: 100)
             try check(
                 "stepper",
                 measure(

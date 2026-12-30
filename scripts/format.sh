@@ -33,12 +33,12 @@ RILL_SHFMT_VERSION="$("$RILL_SHFMT" --version)"
   exit 2
 }
 if [[ "$RILL_MODE" == '--check' ]]; then
-  swift format lint --strict --recursive --configuration .swift-format Sources Tests Package.swift scripts/make-icon.swift scripts/swift-security.swift
+  swift format lint --strict --recursive --configuration .swift-format Sources Tests Package.swift scripts/agent-tls-keychain.swift scripts/make-icon.swift scripts/swift-security.swift
   "$RILL_RUFF" format --check scripts verification
   "$RILL_RUFF" check scripts verification
   xcrun clang-format --dry-run --Werror Sources/RillTransfer/Transfer.c Sources/RillTransfer/include/RillTransfer.h Tests/BrokerSupport/KafkaFixture.c Tests/BrokerSupport/include/RillBrokerTestSupport.h verification/materials/echo.proto
 else
-  swift format format --in-place --recursive --configuration .swift-format Sources Tests Package.swift scripts/make-icon.swift scripts/swift-security.swift
+  swift format format --in-place --recursive --configuration .swift-format Sources Tests Package.swift scripts/agent-tls-keychain.swift scripts/make-icon.swift scripts/swift-security.swift
   "$RILL_RUFF" format scripts verification
   "$RILL_RUFF" check --fix scripts verification
   xcrun clang-format -i Sources/RillTransfer/Transfer.c Sources/RillTransfer/include/RillTransfer.h Tests/BrokerSupport/KafkaFixture.c Tests/BrokerSupport/include/RillBrokerTestSupport.h verification/materials/echo.proto

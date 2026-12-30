@@ -35,16 +35,12 @@ struct RequestTransferSheet: View {
                 ? !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 : destinationChosen && (transfer.copy || !sameCollection || destination != source))
         VStack(alignment: .leading, spacing: 16) {
-            Label(
-                transfer.copy ? "Copy to collection" : "Move to collection",
-                systemImage: transfer.copy ? "doc.on.doc" : "folder"
-            )
-            .font(.title2.weight(.semibold))
-            Text(
-                requests.count == 1
-                    ? requests[0].name : "\(requests.count) requests selected"
-            ).foregroundStyle(.secondary)
-                .lineLimit(2)
+            RillToolHeading(
+                title: transfer.copy ? "Copy to collection" : "Move to collection",
+                subtitle: requests.count == 1
+                    ? RunConsole.label(requests[0].name) : "\(requests.count) requests selected",
+                icon: transfer.copy ? "doc.on.doc" : "folder", guide: .collection
+            ).lineLimit(2)
             HStack {
                 if creating {
                     TextField("New collection name", text: $name)
@@ -95,11 +91,11 @@ struct RequestTransferSheet: View {
             if let failure { Text(failure).font(.caption).foregroundStyle(.red) }
             ImpactPreview(
                 change: ready
-                    ? .transfer(transfer.requestIDs, to: destination, creating: creating) : nil
+                    ? .transfer(transfer.requestIDs, to: destination, creating: creating) : nil,
+                summaryHeight: 92
             ) { reviewed in
                 RillToolFooter {
                     Spacer()
-                    Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                     Button(actionTitle) {
                         do {
                             if creating {
@@ -123,17 +119,19 @@ struct RequestTransferSheet: View {
                             }
                         }
                     #endif
+                    Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 }
             }
-        }.rillDialogFrame(.form, scrolling: true)
+        }.rillDialogFrame(.review, scrolling: true)
             .onAppear {
                 if sameCollection { choose(source) }
             }
     }
 
     private var actionTitle: String {
-        if creating { return transfer.copy ? "Create and copy" : "Create and move" }
-        return transfer.copy ? "Copy here" : "Move here"
+        if creating { return transfer.copy ? "Create and Copy" : "Create and Move" }
+        let noun = transfer.requestIDs.count == 1 ? "Request" : "Requests"
+        return transfer.copy ? "Copy \(noun)" : "Move \(noun)"
     }
 
     private var destinationTitle: String {

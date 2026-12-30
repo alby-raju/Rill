@@ -673,6 +673,30 @@ final class HostedModelTests: XCTestCase, @unchecked Sendable {
         let rejected = try await externalTurn(
             status, replies: [stale], expected: nil, enabled: enabled)
         XCTAssertEqual(rejected.first?.data, accepted.first?.data)
+
+        history.record(status, reply: revised)
+        let test =
+            #"{"action":"workspace","operation":"run","source":"previous","name":"","collection":""}"#
+        let waiting = try AgentConversation(
+            message: "Test that version", history: history, current: active,
+            workspace: workspace, previousRequest: original, previousTarget: .request,
+            capabilities: requestTools,
+            task: .init(
+                focus: .request(active.id), discussed: discussed,
+                review: .application(requestTools[0], .request(original.id))))
+        _ = try await externalTurn(
+            waiting, replies: [test], expected: .reviewPending, enabled: enabled.union([.traffic]))
+        history.recordAppliedTool(requestTools[0], for: status.id)
+        original.expectedStatus = "204"
+        workspace.requests[0] = original
+        let ready = try AgentConversation(
+            message: "Test that version", history: history, current: active,
+            workspace: workspace, previousRequest: original, previousTarget: .request,
+            capabilities: requestTools, task: context)
+        let sent = try await externalTurn(
+            ready, replies: [test], expected: ready.interpret(test),
+            enabled: enabled.union([.traffic]))
+        XCTAssertTrue(sent.first?.data["context"]?.string?.contains("Expected HTTP 204") == true)
     }
 
     func testExternalAdaptersSeparateTheCurrentMethodFromProposedChanges() async throws {

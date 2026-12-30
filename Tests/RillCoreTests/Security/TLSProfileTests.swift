@@ -1,4 +1,5 @@
 import Security
+import Synchronization
 import XCTest
 
 @testable import RillCore
@@ -7,6 +8,11 @@ private struct FixtureTLSIdentity: TLSIdentityProvider, @unchecked Sendable {
     let value: SecIdentity
     func identity(for reference: Data) throws -> SecIdentity { value }
 }
+
+private struct MissingTLSIdentity: TLSIdentityProvider {
+    func identity(for reference: Data) throws -> SecIdentity { throw TLSError.unavailableIdentity }
+}
+
 @MainActor final class TLSProfileTests: XCTestCase {
     private func directory() throws -> URL {
         URL(
@@ -25,6 +31,133 @@ private struct FixtureTLSIdentity: TLSIdentityProvider, @unchecked Sendable {
         var draft = RequestDraft()
         draft.url = try XCTUnwrap(ProcessInfo.processInfo.environment[key]) + "/json"
         return draft
+    }
+
+    func testWorkbenchSendIgnoresInsecureProfileOnlyForEffectiveHTTP() async throws {
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["RILL_TEST_BASE_URL"])
+        var profile = TLSProfile()
+        profile.mode = .insecure
+        var request = RequestDraft()
+        request.method = .POST
+        request.tlsProfileID = profile.id
+        for address in [base + "/health", "{{base}}/health"] {
+            request.url = address
+            let result = try await WorkflowEngine.execute(
+                request, variables: ["base": base], tlsProfiles: [profile], recordEvidence: true,
+                approveInsecureTLS: { _, _ in
+                    XCTFail("Plain HTTP must never ask for a TLS exception")
+                    return false
+                })
+            XCTAssertEqual(result.exchange.status, 200)
+            XCTAssertEqual(result.exchange.preparedRequest?.tlsPolicy, TLSMode.system.rawValue)
+            let echo = try XCTUnwrap(
+                JSONSerialization.jsonObject(with: result.exchange.body) as? [String: Any])
+            XCTAssertEqual(echo["method"] as? String, "POST")
+            XCTAssertEqual(echo["path"] as? String, "/health")
+        }
+    }
+
+    func testNoninteractiveIdentityFailurePrecedesCredentialExpansion() async throws {
+        var profile = TLSProfile()
+        profile.requiresClientIdentity = true
+        profile.identityReference = Data([1])
+        var request = RequestDraft()
+        request.tlsProfileID = profile.id
+        request.url = "https://example.invalid/{{secret:unavailable}}"
+        for mode in [TLSMode.system, .insecure] {
+            profile.mode = mode
+            do {
+                _ = try await RequestEngine.execute(
+                    request, environment: nil, tlsProfiles: [profile],
+                    identities: MissingTLSIdentity())
+                XCTFail("An unavailable client identity must stop the request")
+            } catch TLSError.unavailableIdentity {}
+        }
+    }
+
+    func testWorkbenchSendReviewsFrozenHTTPSOriginBeforeEachDispatch() async throws {
+        let base = try XCTUnwrap(ProcessInfo.processInfo.environment["RILL_TEST_TLS_URL"])
+        var profile = TLSProfile()
+        profile.name = "Test"
+        profile.mode = .insecure
+        var request = try draft("RILL_TEST_BASE_URL")
+        request.tlsProfileID = profile.id
+        var hook = RequestHook()
+        hook.enabled = true
+        hook.source = #"[{"op":"url","value":"{{base}}/private?token=private"}]"#
+        request.preHook = hook
+        let events = Mutex([String]())
+        for allow in [false, true, false] {
+            do {
+                let result = try await HTTPDispatch.$observer.withValue({ _ in
+                    events.withLock { $0.append("sent") }
+                }) {
+                    try await WorkflowEngine.execute(
+                        request, variables: ["base": base], tlsProfiles: [profile],
+                        recordEvidence: true,
+                        approveInsecureTLS: { name, origin in
+                            events.withLock { $0.append(name + " " + origin) }
+                            return allow
+                        })
+                }
+                XCTAssertTrue(allow)
+                XCTAssertEqual(result.exchange.status, 200)
+                XCTAssertEqual(
+                    result.exchange.preparedRequest?.tlsPolicy, TLSMode.insecure.rawValue)
+            } catch is CancellationError {
+                XCTAssertFalse(allow)
+            }
+        }
+        let prompt = "Test " + base
+        XCTAssertEqual(events.withLock { $0 }, [prompt, prompt, "sent", prompt])
+    }
+
+    func testWorkbenchSendRejectsApprovalAfterCancellation() async throws {
+        var profile = TLSProfile()
+        profile.mode = .insecure
+        var request = try draft()
+        request.tlsProfileID = profile.id
+        let prompts = Mutex(0)
+        let task = Task {
+            try await HTTPDispatch.$observer.withValue({ _ in
+                XCTFail("A cancelled confirmation reached transport dispatch")
+            }) {
+                try await WorkflowEngine.execute(
+                    request, variables: [:], tlsProfiles: [profile],
+                    approveInsecureTLS: { _, _ in
+                        prompts.withLock { $0 += 1 }
+                        withUnsafeCurrentTask { $0?.cancel() }
+                        return true
+                    })
+            }
+        }
+        do {
+            _ = try await task.value
+            XCTFail("A late approval resumed a cancelled request")
+        } catch is CancellationError {}
+        XCTAssertEqual(prompts.withLock { $0 }, 1)
+    }
+
+    func testPlainHTTPRedirectCannotAdoptHTTPSOnTheSameHostAndPort() throws {
+        let start = try XCTUnwrap(URL(string: "http://localhost:18749/health"))
+        let target = try XCTUnwrap(URL(string: "https://localhost:18749/health"))
+        let redirect = try XCTUnwrap(
+            HTTPURLResponse(
+                url: start, statusCode: 307, httpVersion: nil,
+                headerFields: ["Location": target.absoluteString]))
+        let delegate = HTTPTransportDelegate(
+            prepared: PreparedHTTPRequest(request: URLRequest(url: start)), profile: nil,
+            identity: nil)
+        let task = URLSession.shared.dataTask(with: start)
+        defer { task.cancel() }
+        let refused = Mutex(false)
+        delegate.urlSession(
+            .shared, task: task, willPerformHTTPRedirection: redirect,
+            newRequest: URLRequest(url: target)
+        ) { next in
+            refused.withLock { $0 = next == nil }
+        }
+        XCTAssertTrue(refused.withLock { $0 })
     }
     func testRetryTargetOnlyExposesTheHTTPSOriginOfACertificateFailure() throws {
         func failure(_ code: URLError.Code, _ address: String) throws -> URLError {
@@ -177,9 +310,15 @@ private struct FixtureTLSIdentity: TLSIdentityProvider, @unchecked Sendable {
         } catch {}
         let trust = try profile()
         request.tlsProfileID = trust.id
-        let exchange = try await RequestEngine.execute(
-            request, environment: nil, tlsProfiles: [trust])
-        XCTAssertEqual(exchange.status, 200)
+        for _ in 0..<2 {
+            let result = try await WorkflowEngine.execute(
+                request, variables: [:], tlsProfiles: [trust],
+                approveInsecureTLS: { _, _ in
+                    XCTFail("A custom CA is not an insecure exception")
+                    return false
+                })
+            XCTAssertEqual(result.exchange.status, 200)
+        }
         request.tlsProfileID = nil
         do {
             _ = try await RequestEngine.execute(request, environment: nil)

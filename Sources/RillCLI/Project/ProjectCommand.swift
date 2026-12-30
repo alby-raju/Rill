@@ -9,13 +9,13 @@ private enum ProjectCommand {
         func read(_ path: String) throws -> Data {
             let url = URL(fileURLWithPath: path)
             #if os(macOS) && !RILL_PORTABLE
-                return try BoundedFileInput.read(url, limit: 8 * 1024 * 1024)
+                return try BoundedFileInput.read(url, limit: ProjectAudit.maximumBytes)
             #else
                 guard try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
                 else { throw ComparisonError.unsupported }
                 let file = try FileHandle(forReadingFrom: url)
                 defer { try? file.close() }
-                let limit = 8 * 1024 * 1024
+                let limit = ProjectAudit.maximumBytes
                 var data = Data()
                 while let part = try file.read(upToCount: min(65536, limit + 1 - data.count)),
                     !part.isEmpty
@@ -51,6 +51,23 @@ private enum ProjectCommand {
 #if os(macOS) && !RILL_PORTABLE
     extension RillCLI {
         static func project(_ args: Arguments) throws {
+            if args.flags.contains("targets") {
+                guard args.command == AgentCapabilityCatalog.discovery.id, args.operands.count == 1,
+                    args.values.isEmpty, args.flags == ["targets", "json"]
+                else { throw CLIError.usage("Use project-inspect FILE --targets --json.") }
+                let inventory: ProjectAudit.TargetInventory
+                do {
+                    let data = try BoundedFileInput.read(
+                        URL(fileURLWithPath: args.operands[0]),
+                        limit: AgentCapabilityCatalog.discovery.maximumBytes)
+                    inventory = try ProjectAudit.targets(data)
+                } catch is CancellationError { throw CancellationError() } catch {
+                    throw CLIError.usage(
+                        "Select one local Rill workspace or Postman v2 collection JSON file up to 8 MiB. For structural inspection of other formats omit --targets."
+                    )
+                }
+                return try args.json(inventory)
+            }
             guard args.values.isEmpty, args.flags.isSubset(of: ["json", "quiet"]) else {
                 throw CLIError.usage("Project discovery accepts --json or --quiet.")
             }

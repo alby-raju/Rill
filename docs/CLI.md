@@ -1,12 +1,13 @@
 # Get started with the Rill CLI on Mac
 
-[Handbook](https://github.com/alby-raju/Rill/blob/main/docs/README.md) · [Command reference](CLI-REFERENCE.md) · [Troubleshooting](#troubleshooting)
+[Handbook](https://github.com/alby-raju/Rill/blob/main/docs/README.md) · [Command reference](CLI-REFERENCE.md) · [MCP setup and use cases](CLI-AGENTS.md#connect-a-local-mcp-client) · [Troubleshooting](#troubleshooting)
 
 Use Terminal to send a request, run a collection and open a test report. The practice API runs entirely on your Mac. You need no account, credentials or external server.
 
 | I want to… | Start here |
 | --- | --- |
 | Try Rill from the Mac app or standalone ZIP | [Preview a request](#preview-a-request-with-the-bundled-cli) or [install the command](#installation-and-discovery) |
+| Run a project from a coding agent | [Connect a local MCP client and preview a run with Rill 1.3.0](CLI-AGENTS.md) |
 | Practice with sample data | [Start a local server](#start-a-local-practice-server) → [Send a request](#send-one-http-request) → [Run a collection](#run-your-first-collection) |
 | Build a request from a URL | [Request options](CLI-REQUESTS.md) · [HTTPie-style commands](#httpie-style-terminal-commands) |
 | Test my own API | [Set the server](#use-your-own-server) · [Tokens and keys](#bearer-tokens-and-api-keys) · [Certificates](#ca-trust-and-mutual-tls-from-files) |

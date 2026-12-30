@@ -106,6 +106,35 @@ import XCTest
         try await restored.checkEditedDestination(edited, using: sessions)
     }
 
+    func testRebindBeforeAutosaveCannotTurnPreviousHealthCheckIntoAnOrdinarySend() async throws {
+        let sessions = MockSessions()
+        var demo = WelcomeDemo()
+        let current = try await sessions.startIfNeeded(demo.project, token: UUID())
+        let oldPort = current.port == 12345 ? 12346 : 12345
+        var saved = try demo.bind(
+            to: XCTUnwrap(URL(string: "http://127.0.0.1:\(oldPort)")), expectedStatus: "201")
+        var document = Workspace()
+        document.requests = [saved]
+        document.mockProjects = [demo.project]
+        _ = try demo.bind(to: current, expectedStatus: saved.expectedStatus)
+        let restored = try JSONDecoder().decode(
+            WelcomeDemo.self, from: JSONEncoder().encode(demo))
+        XCTAssertFalse(restored.matches(saved))
+        let next = try WelcomeDemo.prepare(
+            previous: restored, in: document, editor: EditorSessionState())
+        for state in [restored, next.demo] {
+            do {
+                try await state.checkEditedDestination(saved, using: sessions)
+                XCTFail("The current listener must not authorize the previous sample address.")
+            } catch WelcomeDemo.Failure.editedSampleStopped {}
+        }
+        let snapshot = await sessions.snapshot(demo.project.id)
+        await sessions.stopAll()
+        XCTAssertEqual(snapshot?.requestCount, 0)
+        saved.url = "http://127.0.0.1:\(oldPort)/my-own-service"
+        try await restored.checkEditedDestination(saved, using: sessions)
+    }
+
     func testRepeatPreservesStatusWithoutAdoptingEditedRequestsOrProjects() throws {
         let base = try XCTUnwrap(URL(string: "http://127.0.0.1:12345"))
         var demo = WelcomeDemo()

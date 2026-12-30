@@ -8,13 +8,19 @@ struct AgentReviewView: View {
     let hasEditablePrompt: Bool
     let edit: () -> Void
     let approve: () -> Void
+    private var operation: AgentCapabilityCatalog.Operation {
+        run.intent.operation(isCollection: collection != nil)
+    }
     private var heading: String {
-        if run.intent.kind == .load { return "Review load test" }
-        if let collection {
-            let label = collection.allCollections ? "Review collections" : "Review collection"
+        switch operation {
+        case .load: return "Review load test"
+        case .collection:
+            let label =
+                collection?.allCollections == true ? "Review collections" : "Review collection"
             return label + (run.total == 1 ? " · 1 request" : " · \(run.total) requests")
+        case .request:
+            return run.total == 1 ? "Review request" : "Review \(run.total) requests"
         }
-        return run.total == 1 ? "Review request" : "Review \(run.total) requests"
     }
 
     private var caution: String {
@@ -56,7 +62,7 @@ struct AgentReviewView: View {
             VStack(alignment: .leading, spacing: 5) {
                 Label(heading, systemImage: "checkmark.shield")
                     .font(.headline).foregroundStyle(RillPalette.accent)
-                if run.intent.kind == .load {
+                if operation == .load {
                     Text(
                         "\(run.total) total · \(run.intent.count) per step · up to \(run.intent.concurrency) at once"
                     )
@@ -123,15 +129,15 @@ struct AgentReviewView: View {
                     run.usesCredentials ? RillPalette.destructive : Color.secondary)
             HStack(spacing: 10) {
                 Spacer()
+                Button("Approve & Run", systemImage: "play.fill", action: approve)
+                    .buttonStyle(RillButtonStyle(emphasis: .primary))
+                    .rillControlProbe("chat.approve")
                 Button(
                     hasEditablePrompt ? "Edit" : "Cancel",
                     systemImage: hasEditablePrompt ? "pencil" : "xmark", action: edit
                 )
                 .buttonStyle(RillButtonStyle())
                 .rillControlProbe("chat.cancelRun")
-                Button("Approve & Run", systemImage: "play.fill", action: approve)
-                    .buttonStyle(RillButtonStyle(emphasis: .primary))
-                    .rillControlProbe("chat.approve")
             }
         }.padding(19)
             .background(RillPalette.accent.opacity(0.045), in: RoundedRectangle(cornerRadius: 19))

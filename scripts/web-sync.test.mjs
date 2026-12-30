@@ -67,6 +67,31 @@ test("portable selection keeps unfiled structure without local values, file name
     assert.throws(() => portable(local), /credentials/);
 });
 
+test("sync detaches omitted private parents and preserves selected public links", async () => {
+    const { local } = fixture();
+    const [base, child] = local.document.environments;
+    base.isDefault = true;
+    child.parentID = base.id;
+    child.followsWorkspaceDefault = true;
+    const isolated = portable(local);
+    assert.equal(isolated.environments[0].parentID, undefined);
+    assert.equal(isolated.environments[0].followsWorkspaceDefault, false);
+    assert.equal(child.parentID, base.id);
+    assert.equal(child.followsWorkspaceDefault, true);
+    base.isLocalOnly = false;
+    for (const follow of [true, false]) {
+        child.followsWorkspaceDefault = follow;
+        const doc = portable(local);
+        const bytes = await (
+            await envelope(key, name, doc, true)
+        ).arrayBuffer();
+        const decoded = await envelope(key, name, bytes, false);
+        assert.equal(decoded.environments[1].parentID, base.id);
+        assert.equal(decoded.environments[1].followsWorkspaceDefault, follow);
+        assert.equal(JSON.stringify(decoded).includes("private"), false);
+    }
+});
+
 test("conflicting edits pause live transfer until another review", async () => {
     const { local, client, messages } = fixture();
     const doc = portable(local);

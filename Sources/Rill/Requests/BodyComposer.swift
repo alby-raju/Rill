@@ -6,6 +6,7 @@ struct BodyComposer: View {
     @Binding var request: RequestDraft
     @ViewState private var editing = false
     @ViewState private var confirmingClear = false
+    @ViewState private var fieldDecision: Task<Void, Never>?
     private static let types = [
         ("application/json", "JSON"), ("text/plain", "Text"),
         ("application/xml", "XML"), ("text/yaml", "YAML"),
@@ -19,25 +20,36 @@ struct BodyComposer: View {
         Binding(
             get: { request.bodyMode ?? .text },
             set: { next in
-                var edited = request
-                var replace = false
-                if edited.hasIndependentForm(for: next) {
-                    switch chooseRillAction(
+                guard fieldDecision == nil else { return }
+                let snapshot = request
+                guard snapshot.hasIndependentForm(for: next) else {
+                    selectBody(next, replace: false)
+                    return
+                }
+                fieldDecision = Task {
+                    defer { fieldDecision = nil }
+                    let choice = await chooseRillAction(
                         "This form already has different fields",
                         detail:
                             "You can switch to the saved alternative or replace its text fields with the current ones. File parts stay with multipart.",
                         icon: "list.bullet.rectangle", first: "Use Saved Fields",
                         second: "Replace Fields")
-                    {
-                    case .first: break
-                    case .second: replace = true
-                    default: return
+                    guard !Task.isCancelled, store.canEdit, snapshot == request,
+                        store.selection == snapshot.id
+                    else { return }
+                    switch choice {
+                    case .first: selectBody(next, replace: false)
+                    case .second: selectBody(next, replace: true)
+                    case .cancel: break
                     }
                 }
-                edited.selectBody(next, replaceAlternative: replace)
-                editing = false
-                request = edited
             })
+    }
+    private func selectBody(_ mode: RequestBodyMode, replace: Bool) {
+        var edited = request
+        edited.selectBody(mode, replaceAlternative: replace)
+        editing = false
+        request = edited
     }
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -107,6 +119,7 @@ struct BodyComposer: View {
                 textBody
             }
         }.padding(.vertical, RillSpacing.section)
+            .onDisappear { fieldDecision?.cancel() }
     }
 
     private func emptyBody<Footer: View>(
@@ -192,7 +205,7 @@ struct BodyComposer: View {
         .onAppear { editing = true }
         .rillConfirmationDialog(
             "Clear request body?", message: "This removes the raw text from this request.",
-            icon: "trash", isPresented: $confirmingClear, actionTitle: "Clear body",
+            icon: "trash", isPresented: $confirmingClear, actionTitle: "Clear Request Body",
             role: .destructive
         ) {
             var edited = request
@@ -231,7 +244,12 @@ struct BodyComposer: View {
 private struct MultipartComposer: View {
     @EnvironmentObject private var store: WorkbenchStore
     @Binding var parts: [MultipartPart]
-    @ViewState<MultipartPart?> private var editing: MultipartPart?
+    private struct Edit: Identifiable {
+        let part: MultipartPart
+        let creating: Bool
+        var id: UUID { part.id }
+    }
+    @ViewState private var editing: Edit?
     var body: some View {
         RillScrollView {
             VStack(alignment: .leading, spacing: 10) {
@@ -243,7 +261,9 @@ private struct MultipartComposer: View {
                         TextField("Name", text: binding.name)
                         Text(binding.wrappedValue.kind.rawValue).font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
-                        Button("Edit…") { editing = binding.wrappedValue }
+                        Button("Edit…") {
+                            editing = Edit(part: binding.wrappedValue, creating: false)
+                        }
                         Button {
                             move(partID, by: -1)
                         } label: {
@@ -269,21 +289,23 @@ private struct MultipartComposer: View {
                 Button("Add part", systemImage: "plus") {
                     var part = MultipartPart()
                     part.name = "field"
-                    parts.append(part)
-                    editing = part
+                    editing = Edit(part: part, creating: true)
                 }.buttonStyle(RillButtonStyle(size: .compact))
                 Text(
                     "The generated boundary and content type always match the body. Exports include file paths and metadata, not attached files. Total upload limit: 256 MiB."
                 ).font(.caption).foregroundStyle(.secondary)
             }
-        }.sheet(item: $editing) { part in
-            MultipartPartEditor(original: part) { updated in
-                if let index = parts.firstIndex(where: { $0.id == updated.id }) {
+        }.sheet(item: $editing) { edit in
+            MultipartPartEditor(original: edit.part, creating: edit.creating) { updated in
+                defer { editing = nil }
+                guard store.canEdit, editing?.id == edit.id else { return }
+                if edit.creating {
+                    parts.append(updated)
+                } else if let index = parts.firstIndex(of: edit.part) {
                     parts[index] = updated
                 }
-                editing = nil
             }
-        }
+        }.onChange(of: store.selection) { _, _ in editing = nil }
     }
     private func move(_ id: UUID, by offset: Int) {
         guard let index = parts.firstIndex(where: { $0.id == id }),
@@ -296,24 +318,27 @@ private struct MultipartPartEditor: View {
     @EnvironmentObject private var store: WorkbenchStore
     @SwiftUI.Environment(\.dismiss) private var dismiss
     @ViewState<MultipartPart> private var draft: MultipartPart
+    let creating: Bool
     let apply: (MultipartPart) -> Void
-    init(original: MultipartPart, apply: @escaping (MultipartPart) -> Void) {
+    init(original: MultipartPart, creating: Bool, apply: @escaping (MultipartPart) -> Void) {
         _draft = ViewState(wrappedValue: original)
+        self.creating = creating
         self.apply = apply
     }
     @ViewState<String?> private var error: String?
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
+            RillToolHeading(
+                title: creating ? "Add a multipart field" : "Edit multipart field",
+                subtitle: "Request body", icon: "list.bullet.rectangle", guide: .multipart)
             HStack {
-                Text("Edit multipart part").font(.title2.weight(.semibold))
-                Spacer()
+                TextField("Name", text: $draft.name)
                 RillSegments(
                     title: "Kind", selection: $draft.kind,
                     options: MultipartPartKind.allCases.map { ($0, $0.rawValue) }
                 )
                 .frame(maxWidth: 260)
             }
-            TextField("Name", text: $draft.name)
             if draft.kind == .file {
                 Button("Select file…", systemImage: "paperclip") {
                     let panel = NSOpenPanel()
@@ -328,6 +353,7 @@ private struct MultipartPartEditor: View {
                 }
                 Text(draft.file?.path ?? "No file selected").textSelection(.enabled)
                 TextField("Filename", text: $draft.filename)
+                Spacer(minLength: 0)
             } else {
                 if draft.kind == .text {
                     TextFileControl(name: $draft.fileTextName, value: $draft.value)
@@ -335,18 +361,20 @@ private struct MultipartPartEditor: View {
                 CodeEditor(
                     text: $draft.value,
                     contentType: draft.kind == .json ? "application/json" : draft.contentType,
-                    completions: [], baseURL: store.editorLinkBase)
+                    completions: [], baseURL: store.editorLinkBase
+                )
+                .frame(minHeight: 76)
             }
             if draft.kind != .json { TextField("Content type", text: $draft.contentType) }
             if let error { Text(error).foregroundStyle(.red) }
             RillToolFooter {
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Apply", systemImage: "checkmark") { apply(draft) }.buttonStyle(
+                Button(creating ? "Add Field" : "Apply Changes") { apply(draft) }.buttonStyle(
                     RillButtonStyle(emphasis: .primary)
                 )
                 .keyboardShortcut(.defaultAction)
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-        }.padding(RillSpacing.sheet).frame(width: 650, height: 450).rillToolControls()
+        }.rillDialogFrame(.form)
     }
 }

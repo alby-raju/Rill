@@ -71,18 +71,41 @@
                 url: root.appendingPathComponent("editor-session.json"))
             let restored = try await checkpoint.open(in: first.workspace)
             guard restored.activeID == group.id else { throw fail("Competing tab checkpoints") }
+            left.applyName("  Home office  ", create: false)
+            right.applyName("HOME OFFICE", create: true)
+            guard right.defaultMenuTitle == "Home office · Default workspace",
+                second.error != nil, right.entries.isEmpty, right.activeID == nil
+            else { throw fail("The renamed default must be visible and reserved in both windows") }
+            second.error = nil
             try await left.createAndSwitch(to: "One", from: first) {}
             guard second.isPrimaryWindow, second.canEdit, right.activeID == nil,
                 right.entries.map(\.name) == ["One"], left.store.workspace.collections.isEmpty
             else { throw fail("Switch must preserve the other window") }
             try await right.createAndSwitch(to: "Two", from: second) {}
-            left.store.workspace.name = "Renamed"
-            left.refreshImportedName("Renamed")
+            left.applyName("  two ", create: false)
+            guard left.store.error != nil, left.title == "One", left.store.workspace.name == "One",
+                left.hasWorkspace(named: "Default workspace"),
+                left.hasWorkspace(named: "home office")
+            else { throw fail("Duplicate rename or loss of the default workspace name") }
+            left.store.error = nil
+            left.applyName("ONE", create: false)
+            guard left.title == "ONE" else { throw fail("Case-only rename") }
+            left.applyName("Renamed", create: false)
             guard left.activeID != right.activeID, right.title == "Two",
                 right.entries.map(\.name) == ["Renamed", "Two"],
                 left.entries.map(\.id) == right.entries.map(\.id),
                 await left.store.flushPendingChanges(), await right.store.flushPendingChanges()
             else { throw fail("Stale catalog replaced another window’s workspace") }
+            try await right.createAndSwitch(to: "Workspace 1 · Two", from: right.store) {}
+            left.store.workspace.name = "TWO"
+            left.refreshImportedName("TWO")
+            guard right.entries.map(\.name) == ["TWO", "Two", "Workspace 1 · Two"],
+                right.menuEntries.map(\.id) == right.entries.map(\.id),
+                Set(right.menuEntries.map { $0.name.lowercased() }).count == 3,
+                right.menuEntries.last?.name == "Workspace 1 · Two",
+                left.menuEntries.map(\.name) == right.menuEntries.map(\.name),
+                await left.store.flushPendingChanges()
+            else { throw fail("Imported duplicate names must be distinguishable in the menu") }
             print(
                 "RILL_WORKSPACE_WINDOWS_OK focus review history pause save checkpoint switch catalog"
             )

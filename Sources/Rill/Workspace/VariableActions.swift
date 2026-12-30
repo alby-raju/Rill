@@ -46,7 +46,7 @@ struct VariableActions: View {
         .font(.caption).foregroundStyle(.secondary)
         if let pending, context == captured {
             Text("\(pending.definitions) definitions · \(pending.references) references")
-            Button("Apply rename", systemImage: "checkmark") {
+            Button("Apply Rename", systemImage: "checkmark") {
                 guard store.canEdit, captured?.workspace == store.workspace,
                     captured?.editor == store.editor
                 else { return }
@@ -55,6 +55,7 @@ struct VariableActions: View {
                 done()
             }.buttonStyle(RillButtonStyle(emphasis: .primary, size: .compact))
                 .disabled(!store.canEdit)
+                .frame(maxWidth: .infinity, alignment: .trailing)
         } else if busy {
             ProgressView().controlSize(.small)
         }
@@ -73,6 +74,7 @@ struct VariableActions: View {
             )
             .font(.caption).foregroundStyle(.secondary)
             HStack(spacing: RillSpacing.controls) {
+                Spacer()
                 Button("Inline value") { edit(escape: false) }
                 Button("Escape reference") { edit(escape: true) }
             }.disabled(!store.canEdit)

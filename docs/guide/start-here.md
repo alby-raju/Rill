@@ -11,9 +11,9 @@
 Run a local API on your Mac. A check compares the HTTP status you expect with the one the server returns.
 
 1. Go Home with the wave icon. Choose **Send sample request**. If you have saved requests, look beside **Quick actions**.
-2. Rill sends `GET /health`. In **Checks**, expected 200 matches actual 200. Choose **View reply** for the JSON, then return to **Checks**.
-3. Choose **Try 201**, then **Send**. The server still returns 200. Only the check fails.
-4. Choose **Use 200**, then **Send**. The check passes again.
+2. Rill sends `GET /health`. The response opens on **Body** with the JSON reply. Choose **Checks** in the response pane to see that the server returned the expected status of 200.
+3. Choose **Try 201**, then **Send**. In the response pane, open **Checks** to see why the check failed. The server still returned 200.
+4. Choose **Use 200**, then **Send**. Open **Checks** in the response pane to see the passing result.
 
 > [!NOTE]
 > Stop the server in Local Mocks. Quitting or switching workspaces also stops it. To try again, open Local health check and choose Restart sample.

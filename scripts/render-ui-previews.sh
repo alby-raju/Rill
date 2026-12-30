@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 executable, root, mode = sys.argv[1], Path(sys.argv[2]), sys.argv[3]
-destination = root / ("docs/images" if mode in ("--screenshots","--services") else "dist/ui-review")
+destination = root / ("docs/images" if mode in ("--screenshots","--services") else ".build/ui-review")
 destination.mkdir(parents=True, exist_ok=True)
 states = [
     ("selector-layout-accessible", "dark", 1050),

@@ -58,7 +58,7 @@ public enum TLSFailure: String, Error, Codable, Sendable {
             }
         }
         if case NWError.tls(let status) = error {
-            return serverFailure(status) ?? .handshake
+            return certificateFailure(status) ?? .handshake
         }
         guard let urlError = error as? URLError else { return nil }
         switch urlError.code {
@@ -84,6 +84,19 @@ public enum TLSFailure: String, Error, Codable, Sendable {
             }
             return urlError.code == .secureConnectionFailed ? .handshake : .serverTrust
         default: return nil
+        }
+    }
+
+    /// Network.framework reports both local trust failures and alerts from the peer.
+    /// Only explicit certificate alerts tell us whether the service required
+    /// or rejected an identity.
+    static func certificateFailure(_ status: OSStatus) -> TLSFailure? {
+        switch status {
+        case errSSLCertificateRequired: .clientCertificateRequired
+        case errSSLPeerBadCert, errSSLPeerUnsupportedCert, errSSLPeerCertRevoked,
+            errSSLPeerCertExpired, errSSLPeerCertUnknown, errSSLPeerUnknownCA:
+            .clientCertificateRejected
+        default: serverFailure(status)
         }
     }
 

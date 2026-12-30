@@ -74,7 +74,7 @@ struct CodeEditor: View {
                         Button(format.title, systemImage: "text.alignleft", action: format.action)
                             .labelStyle(.iconOnly).help(format.title)
                     } else {
-                        Toggle("Wrap", isOn: $wrap).font(.callout)
+                        Toggle("Wrap", isOn: $wrap).rillExplain("Wrap").font(.callout)
                     }
                     findButton
                     editButton(header)
@@ -86,7 +86,7 @@ struct CodeEditor: View {
                             Button(
                                 format.title, systemImage: "text.alignleft", action: format.action)
                         }
-                        Toggle("Wrap", isOn: $wrap)
+                        Toggle("Wrap", isOn: $wrap).rillExplain("Wrap")
                         Button("Edit \(header.title)", systemImage: "pencil") { editStep += 1 }
                     } label: {
                         Image(systemName: "ellipsis")
@@ -143,7 +143,7 @@ struct CodeEditor: View {
                 baseURL: baseURL)
             PayloadZoom()
             RillMenu {
-                Toggle("Wrap", isOn: $wrap)
+                Toggle("Wrap", isOn: $wrap).rillExplain("Wrap")
                 Divider()
                 Button("Decrease base text size") { baseSize = max(10, baseSize - 1) }
                     .disabled(baseSize <= 10)
@@ -195,7 +195,10 @@ private struct NativeCodeEditor: NSViewRepresentable {
         view.isAutomaticSpellingCorrectionEnabled = false
         view.attachFinder(finder)
         view.drawsBackground = false
-        view.textContainerInset = NSSize(width: 10, height: 10)
+        // With the ruler and TextKit's line padding, text starts under the toolbar title.
+        view.textContainerInset = NSSize(width: 3, height: 10)
+        view.textContainer?.lineFragmentPadding = 5
+        view.insertionPointColor = NSColor(RillPalette.accent)
         view.minSize = NSSize(width: 0, height: 0)
         view.maxSize = NSSize(
             width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
@@ -204,6 +207,8 @@ private struct NativeCodeEditor: NSViewRepresentable {
         view.delegate = context.coordinator
         scroll.documentView = view
         let ruler = LineNumberRuler(scrollView: scroll, orientation: .verticalRuler)
+        ruler.reservedThicknessForMarkers = 0
+        ruler.ruleThickness = LineNumberRuler.minimumWidth
         ruler.clipsToBounds = true
         ruler.clientView = view
         scroll.verticalRulerView = ruler
@@ -221,9 +226,13 @@ private struct NativeCodeEditor: NSViewRepresentable {
             || coordinator.parent.baseURL != baseURL
         coordinator.parent = self
         guard let view = coordinator.view else { return }
+        if view.isEditable != context.environment.isEnabled {
+            view.isEditable = context.environment.isEnabled
+            if !view.isEditable { coordinator.suggestionTask?.cancel() }
+        }
         if focus {
             Task { @MainActor [weak view] in
-                guard let view else { return }
+                guard let view, view.isEditable else { return }
                 view.window?.makeFirstResponder(view)
             }
         }
@@ -231,8 +240,13 @@ private struct NativeCodeEditor: NSViewRepresentable {
         let replaced = !view.string.utf8.elementsEqual(text.utf8)
         if replaced {
             coordinator.applying = true
-            let range = NSRange(location: 0, length: (view.string as NSString).length)
-            view.insertText(text, replacementRange: range)
+            if view.isEditable {
+                let range = NSRange(location: 0, length: (view.string as NSString).length)
+                view.insertText(text, replacementRange: range)
+            } else {
+                // A pending operation can replace the model while user edits are disabled.
+                view.string = text
+            }
             coordinator.applying = false
         }
         let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
@@ -318,8 +332,14 @@ private struct NativeCodeEditor: NSViewRepresentable {
         var applying = false
         var suggestionTask: Task<Void, Never>?
         init(_ parent: NativeCodeEditor) { self.parent = parent }
+        func textView(
+            _ textView: NSTextView, shouldChangeTextIn affectedCharRange: NSRange,
+            replacementString: String?
+        ) -> Bool {
+            applying || textView.isEditable
+        }
         func textDidChange(_ notification: Notification) {
-            guard !applying, let view else { return }
+            guard !applying, let view, view.isEditable else { return }
             parent.text = view.string
             highlight()
             suggest(in: view)
@@ -364,7 +384,8 @@ private struct NativeCodeEditor: NSViewRepresentable {
                 else { return }
                 parent.hint = GraphQLHint(source: text, candidates: candidates) {
                     [weak self, weak view] item in
-                    guard let self, let view, view.string.utf8.elementsEqual(text.utf8),
+                    guard let self, let view, view.isEditable,
+                        view.string.utf8.elementsEqual(text.utf8),
                         view.selectedRange() == selection
                     else { return }
                     self.parent.hint = nil
@@ -421,7 +442,8 @@ private struct NativeCodeEditor: NSViewRepresentable {
                 }
             }
             storage.endEditing()
-            view.enclosingScrollView?.verticalRulerView?.needsDisplay = true
+            (view.enclosingScrollView?.verticalRulerView as? LineNumberRuler)?.updateWidth(
+                for: view)
         }
         func textView(
             _ textView: NSTextView, completions words: [String],
@@ -458,7 +480,7 @@ private struct NativeCodeEditor: NSViewRepresentable {
 
 private final class CompletionTextView: MessageTextView {
     override func keyDown(with event: NSEvent) {
-        if event.keyCode == 49
+        if isEditable && event.keyCode == 49
             && event.modifierFlags.intersection(.deviceIndependentFlagsMask) == .control
         {
             complete(nil)
@@ -469,8 +491,18 @@ private final class CompletionTextView: MessageTextView {
 }
 
 private final class LineNumberRuler: NSRulerView {
-    override var requiredThickness: CGFloat { 44 }
+    static let minimumWidth: CGFloat = 23
     override var isOpaque: Bool { true }
+
+    // Reserve two digits from the first keystroke. The ruler font stays at or below 12 pt
+    // regardless of zoom. Bound the work for large, unhighlighted payloads.
+    func updateWidth(for view: NSTextView) {
+        let length = view.textStorage?.length ?? 0
+        let lines = length > 1024 * 1024 ? length + 1 : view.string.utf8.count { $0 == 10 } + 1
+        let width = Self.minimumWidth + CGFloat(max(0, String(lines).count - 2)) * 8
+        if ruleThickness != width { ruleThickness = width }
+        needsDisplay = true
+    }
 
     // The default NSRulerView drawing pass adds a vertical baseline that can
     // extend into the search bar. Keep native ruler positioning and draw only numbers.
@@ -485,6 +517,28 @@ private final class LineNumberRuler: NSRulerView {
         let string = view.string as NSString
         let font = NSFont.monospacedSystemFont(
             ofSize: min(12, view.font?.pointSize ?? 12), weight: .regular)
+        let attributes: [NSAttributedString.Key: Any] = [
+            .font: font, .foregroundColor: NSColor.secondaryLabelColor,
+        ]
+        let right = bounds.maxX - 3
+        let top =
+            view.textContainerOrigin.y - (view.enclosingScrollView?.contentView.bounds.minY ?? 0)
+        func drawNumber(_ line: Int, in frame: NSRect) {
+            let number = String(line) as NSString
+            let size = number.size(withAttributes: attributes)
+            number.draw(
+                at: NSPoint(x: right - size.width, y: top + frame.midY - size.height / 2),
+                withAttributes: attributes)
+        }
+        // The insertion line of an empty document has no glyphs to enumerate.
+        if string.length == 0 {
+            var firstLine = layout.extraLineFragmentRect
+            if firstLine.height == 0 {
+                firstLine.size.height = layout.defaultLineHeight(for: view.font ?? font)
+            }
+            drawNumber(1, in: firstLine)
+            return
+        }
         // Count the off-screen prefix once per draw, not once per visible row.
         var previous = 0
         var line = 1
@@ -494,17 +548,7 @@ private final class LineNumberRuler: NSRulerView {
             let gap = NSRange(location: previous, length: index - previous)
             line += string.substring(with: gap).utf8.count { $0 == 10 }
             previous = index
-            let number = String(line) as NSString
-            let attributes: [NSAttributedString.Key: Any] = [
-                .font: font, .foregroundColor: NSColor.secondaryLabelColor,
-            ]
-            let size = number.size(withAttributes: attributes)
-            let y =
-                frame.minY + view.textContainerOrigin.y
-                - (view.enclosingScrollView?.contentView.bounds.minY ?? 0)
-            number.draw(
-                at: NSPoint(x: 40 - size.width, y: y + (frame.height - size.height) / 2),
-                withAttributes: attributes)
+            drawNumber(line, in: frame)
         }
     }
 }

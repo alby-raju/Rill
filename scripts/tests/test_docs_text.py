@@ -46,7 +46,7 @@ class DocsTextTests(unittest.TestCase):
             self.assertEqual(text.splitlines()[0], before[path].splitlines()[0])
             path.write_text(text)
         self.assertIn("python3 scripts/stable-release.py plan v4.5.6\n", result[testing])
-        self.assertIn('"dist/RillCLI-4.5.6-arm64-development.zip"', result[testing])
+        self.assertIn('".build/development/RillCLI-4.5.6-arm64-development.zip"', result[testing])
         self.assertTrue(result[testing].endswith(history))
         self.assertEqual(docs_text.render(self.root), result)
 

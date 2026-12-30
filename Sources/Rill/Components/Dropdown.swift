@@ -25,13 +25,16 @@ struct DropdownHighlight: View {
 /// top of the list below its trigger even inside a clipped native split pane.
 extension View {
     func rillDropdown<Panel: View>(
-        isPresented: Binding<Bool>,
+        isPresented: Binding<Bool>, trailing: Bool = false, allowsAbove: Bool = false,
         @ViewBuilder panel: @escaping (CGFloat, @escaping () -> Void) -> Panel
     ) -> some View {
         background {
             if isPresented.wrappedValue {
-                DropdownAnchor(isPresented: isPresented, panel: panel)
-                    .allowsHitTesting(false).accessibilityHidden(true)
+                DropdownAnchor(
+                    isPresented: isPresented, trailing: trailing, allowsAbove: allowsAbove,
+                    panel: panel
+                )
+                .allowsHitTesting(false).accessibilityHidden(true)
             }
         }
     }
@@ -39,6 +42,8 @@ extension View {
 
 private struct DropdownAnchor<Panel: View>: NSViewRepresentable {
     @Binding var isPresented: Bool
+    let trailing: Bool
+    let allowsAbove: Bool
     var panel: (CGFloat, @escaping () -> Void) -> Panel
 
     func makeNSView(context: Context) -> Anchor { Anchor() }
@@ -57,14 +62,28 @@ private struct DropdownAnchor<Panel: View>: NSViewRepresentable {
                     ?? owner.screen
             else { return }
             let visible = screen.visibleFrame.insetBy(dx: 8, dy: 8)
+            // A sheet can sit well inside the screen. Keep even a trailing field's
+            // menu inside its content edges while still opening below the field.
+            let bounds = owner.convertToScreen(owner.contentLayoutRect).insetBy(dx: 12, dy: 8)
+            let available = visible.intersection(bounds)
             let top = min(visible.maxY, trigger.minY - 6)
-            let space = floor(top - visible.minY)
+            let bottom = max(visible.minY, trigger.maxY + 6)
+            let below = floor(top - visible.minY)
+            let above = floor(visible.maxY - bottom)
+            // A definition beside a low control needs room for a complete sentence.
+            // Ordinary choice menus keep their existing placement.
+            let opensAbove = allowsAbove && below < 350 && above > below
+            let space = opensAbove ? above : below
             // At the physical screen edge there may not even be room for one item.
             // Let a sheet descend from the window instead of reversing the menu.
             let useSheet = space < 56
-            let maxHeight = useSheet ? min(360, visible.height) : min(380, space)
+            let roomInSheet = floor(top - available.minY)
+            let limit =
+                !allowsAbove && owner.isSheet && roomInSheet >= 80 ? min(space, roomInSheet) : space
+            let maxHeight = useSheet ? min(360, visible.height) : min(380, limit)
             let surface = DropdownWindow()
             let close: () -> Void = { [weak anchor] in anchor?.dismiss() }
+            surface.dismissMenu = close
             let content = panel(maxHeight, close)
                 .environment(\.menuOrigin, CopyFeedback(anchor))
                 .environment(\.rillRequestAccent, requestAccent)
@@ -80,12 +99,15 @@ private struct DropdownAnchor<Panel: View>: NSViewRepresentable {
             let size = host.sizeThatFits(in: NSSize(width: visible.width, height: maxHeight))
             let width = min(visible.width, ceil(size.width))
             let height = min(maxHeight, ceil(size.height))
+            let horizontal = available.width >= width ? available : visible
             let origin = NSPoint(
-                x: max(visible.minX, min(trigger.minX, visible.maxX - width)),
-                y: max(visible.minY, top - height))
+                x: max(
+                    horizontal.minX,
+                    min(trailing ? trigger.maxX - width : trigger.minX, horizontal.maxX - width)),
+                y: opensAbove ? bottom : max(visible.minY, top - height))
             // The right edge of the screen can push the list left of the button.
             surface.motion.pivot = UnitPoint(
-                x: min(1, max(0, (trigger.midX - origin.x) / max(width, 1))), y: 0)
+                x: min(1, max(0, (trigger.midX - origin.x) / max(width, 1))), y: opensAbove ? 1 : 0)
             surface.contentViewController = host
             surface.setFrame(
                 NSRect(origin: origin, size: NSSize(width: width, height: height)), display: false)
@@ -203,6 +225,7 @@ private struct DropdownReveal: ViewModifier {
 
 private final class DropdownWindow: NSPanel {
     let motion = DropdownMotion()
+    var dismissMenu: (() -> Void)?
 
     init() {
         super.init(contentRect: .zero, styleMask: [.borderless], backing: .buffered, defer: false)
@@ -215,6 +238,16 @@ private final class DropdownWindow: NSPanel {
         worksWhenModal = true
     }
     override var canBecomeKey: Bool { true }
+
+    override func cancelOperation(_ sender: Any?) { dismissMenu?() }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        if event.isRillEscape, attachedSheet == nil {
+            dismissMenu?()
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 
     func reveal() {
         // Commit the collapsed state before animating the first visible frame.

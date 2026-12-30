@@ -15,6 +15,7 @@ struct WorkspaceOverview: View {
                     Text(store.workspace.name ?? "Default workspace")
                         .font(.headline).lineLimit(1)
                 }
+                RillGuideButton(showVariables ? .environments : .collection)
                 Spacer(minLength: 0)
                 RillSegments(
                     title: "Show", selection: $showVariables,
@@ -93,6 +94,7 @@ struct WorkspaceOverview: View {
             RillMenu("Settings") {
                 CollectionSettingsMenu(store: store, collection: group)
             }.rillMenu(size: .compact).fixedSize().disabled(!store.canEdit)
+                .accessibilityLabel("Settings for \(group.name)")
                 .rillControlProbe("row.settings")
         }
         .rillControlProbe("library.collection." + group.id.uuidString)
@@ -322,6 +324,7 @@ struct CollectionOverview: View {
                         .font(.system(size: 29, weight: .bold, design: .rounded))
                         .lineLimit(1).truncationMode(.middle)
                         .accessibilityAddTraits(.isHeader).help(collection.name)
+                    RillGuideButton(.collection)
                 }
                 .font(.title2)
                 Text(summary(count: count))
@@ -442,7 +445,7 @@ private struct OverviewRequestRow: View {
                 }
             } label: {
                 Image(systemName: "ellipsis")
-            }.rillMenu(size: .compactIcon).accessibilityLabel("Request actions")
+            }.rillMenu(size: .compactIcon).accessibilityLabel("Actions for \(request.name)")
                 .rillControlProbe("row.actions")
         }
         .rillControlProbe("collection.item." + request.id.uuidString)

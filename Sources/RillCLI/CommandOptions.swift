@@ -5,7 +5,7 @@ extension Arguments {
     static let postmanSelectors: Set<String> = [
         "folder", "folder-pointer", "request", "request-pointer",
     ]
-    private static let savedCommands: Set<String> = [
+    static let savedCommands: Set<String> = [
         "run-request", "run-collection", "run-folder", "contract-check",
     ]
 
@@ -13,8 +13,9 @@ extension Arguments {
     func validateCommandOptions() throws {
         let saved = Self.savedCommands.contains(command)
         let run = command == "run"
-        if flags.contains("show-origins") && !(run && flags.contains("dry-run")) {
-            throw CLIError.usage("--show-origins requires run --dry-run.")
+        let plannable = run || saved || command == "perf" || command == "contract-run"
+        if flags.contains("show-origins") && !(plannable && flags.contains("dry-run")) {
+            throw CLIError.usage("--show-origins requires a file or saved run with --dry-run.")
         }
         if value("server") != nil && !(saved || run || command == "contract-run") {
             throw CLIError.usage("--server requires a file or saved run.")
@@ -58,11 +59,13 @@ extension Arguments {
             try allow(
                 flags.contains("all-saved") ? 0 : 1,
                 transport.union([
-                    "iterations", "delay", "retries", "retry-delay", "execution-limit", "report",
+                    "iterations", "delay", "retries", "retry-delay", "execution-limit",
+                    "expect-plan", "report",
                     "report-format", "allure", "output", "color", "progress", "server",
                 ]),
                 display.union([
                     "continue-on-failure", "cookies", "overwrite", "all-saved", "evidence",
+                    "dry-run", "show-origins",
                 ]))
             guard value("report-format") == nil || value("report") != nil,
                 !flags.contains("overwrite")
@@ -96,7 +99,9 @@ extension Arguments {
         case "list", "openapi-list": try allow(0, [], ["json"])
         case "search": try allow(1, [], ["json"])
         case "perf":
-            try allow(1, transport.union(["count", "concurrency", "ramp", "color"]), display)
+            try allow(
+                1, transport.union(["count", "concurrency", "ramp", "color", "expect-plan"]),
+                display.union(["dry-run", "show-origins"]))
         case "backup", "diagnostics": try allow(0, ["output"], ["overwrite"])
         case "restore": try allow(1, [], ["apply"])
         case "collection-import":

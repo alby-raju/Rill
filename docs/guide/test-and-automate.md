@@ -12,8 +12,11 @@ The runner sends saved requests in sequence and reports checks. A run can reach 
 
 1. Resolve save errors. Open **Workspace tools** → **Sessions and testing** → **Collection Runner**.
 2. In the Collection tab, use the Collection menu to select a group by name. Check your environment, targets and request count.
-3. Choose **Run selected targets**. Review failures by step or choose **Export results**.
-4. Use Environment matrix to compare environments or Load test to repeat requests against an authorized server.
+3. Use run-local cookies if a login sets a cookie the next request needs. Each environment starts with no cookies and discards them when the run ends.
+4. Stop on failure skips the remaining steps and iterations in that environment if a request still fails after its retries.
+5. Choose Run collection. In Results, expand a row to inspect an attempt. Choose Failed only to narrow down failures. **Export results** applies to the current report.
+6. When you reopen the runner, Previous run shows evidence from this session. Run again to test the current settings.
+7. Use Environment matrix to compare environments or Load test to repeat requests against an authorized server.
 
 > [!NOTE]
 > All requests can include Unfiled. The local review for a saved collection includes all its members, even hidden rows. An unchecked load sample needs HTTP 2xx to pass.
@@ -51,7 +54,7 @@ A mock is a server on your Mac that returns a reply you choose. Use it to try re
 
 1. Open **Workspace tools** → **Sessions and testing** → **Local Mocks** → **New project**. Leave Port at 0.
 2. Choose **Add route**. Set `GET /health`, status 200 and response body `{"ok":true}`.
-3. Choose Start → **Copy URL** → Done. In a GET request, paste the address, append `/health` and send.
+3. Choose Start, then **Copy URL**. Close **Local Mocks**. In a GET request, paste the address, append `/health` and send.
 4. Return to **Local Mocks** → Calls to inspect the request. Choose Stop when finished.
 
 > [!NOTE]

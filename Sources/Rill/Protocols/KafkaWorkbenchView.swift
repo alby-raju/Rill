@@ -14,8 +14,12 @@ private extension KafkaSecurity {
 
 struct KafkaWorkbenchView: View {
     @EnvironmentObject private var store: WorkbenchStore
-    @PayloadTextSize private var payloadSize
-    @SwiftUI.Environment(\.dismiss) private var dismiss
+    @Binding var selection: String
+
+    init(selection: Binding<String> = .constant("Kafka")) {
+        _selection = selection
+    }
+    @ViewState private var section = "Connection"
     @ViewState<KafkaConfiguration> private var configuration = KafkaConfiguration()
     @ViewState<KafkaSession> private var session = KafkaSession()
     @ViewState<String> private var partition = ""
@@ -37,123 +41,125 @@ struct KafkaWorkbenchView: View {
     @ViewState<Task<Void, Never>?> private var sendTask: Task<Void, Never>?
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: RillSpacing.controls) {
-                RillToolHeading(
-                    title: "Kafka workbench",
-                    subtitle: "Inspect topic partitions and publish messages.",
-                    icon: "arrow.triangle.branch")
-                Spacer()
-                RillToolStatus(title: status, active: running)
-                Button("Done") {
-                    stop()
-                    dismiss()
-                }.keyboardShortcut(.cancelAction)
+            if selection == "Kafka" {
+                BrokerHeading(
+                    selection: $selection, status: status, running: running,
+                    working: busy || sending, stop: { stop() })
             }
-            Text(
-                "Native librdkafka, no JVM. Connecting discovers advertised brokers and inspects existing partitions from their current end without committing offsets. Manual assignment does not balance a consumer group or give an atomic start across partitions. Native connectivity retries may occur until the five-minute session deadline; publishing has no application retries and waits for broker acknowledgement."
-            ).font(.caption).foregroundStyle(.secondary)
             HSplitView {
-                RillScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Label("Connection", systemImage: "link").font(.headline)
+                BrokerEditor(
+                    section: $section, sections: ["Connection", "Publish"],
+                    running: running, busy: busy, stop: stop
+                ) {
+                    if section == "Publish" {
+                        publishSettings
+                    } else {
                         settings.disabled(running || busy)
-                        HStack(spacing: RillSpacing.controls) {
-                            Button("Connect and inspect latest") { connect() }
-                                .buttonStyle(RillButtonStyle(emphasis: .primary))
-                                .disabled(running || busy)
-                            Button("Disconnect") { stop() }.disabled(!running && !busy)
-                        }
-                        Divider()
-                        Label("Publish message", systemImage: "paperplane").font(.headline)
-                        TextField("Optional UTF-8 message key", text: $key)
-                        Toggle("Structured CloudEvent 1.0", isOn: $cloudEvent)
-                        if cloudEvent {
-                            TextField("Source URI-reference", text: $eventSource)
-                            TextField("Event type", text: $eventType)
-                        } else {
-                            TextField("Content-type header", text: $contentType)
-                        }
-                        CodeEditor(
-                            text: $payload, contentType: "application/json", completions: [],
-                            label: "Kafka publish payload"
-                        ).frame(minHeight: 190)
-                        Button("Publish and wait for acknowledgement") { publish() }.disabled(
-                            !running || busy || sending)
-                        Text(
-                            "Settings/messages stay transient. Selected-environment/named-secret templates resolve for connection credentials. TLS verifies system anchor certificates and broker hostnames. Message bodies cap at 1 MiB; all-partition mode caps at 16 existing partitions (select one for larger topics). Timeline: 1,000 records/8 MiB. No schema registry, administration or topic creation."
-                        ).font(.caption).foregroundStyle(.secondary)
-                    }.padding(.trailing, 12)
+                    }
+                } action: {
+                    if section == "Publish" {
+                        Button(sending ? "Waiting for broker…" : "Publish message", action: publish)
+                            .disabled(!running || busy || sending)
+                    } else {
+                        Button("Connect and inspect", systemImage: "link", action: connect)
+                            .disabled(
+                                running || busy || configuration.bootstrapServers.isEmpty
+                                    || configuration.topic.isEmpty)
+                    }
                 }.frame(minWidth: 400, idealWidth: 460, maxWidth: 500)
                 VStack(alignment: .leading) {
-                    if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
-                    Label("Session timeline", systemImage: "clock").font(.headline)
-                    RillScrollView {
-                        LazyVStack(alignment: .leading, spacing: 10) {
-                            if records.isEmpty {
-                                RillToolEmpty(
-                                    title: "No Kafka activity",
-                                    detail:
-                                        "Connect to inspect existing partitions from their current end.",
-                                    icon: "waveform.path")
-                            }
-                            ForEach(records) { record in
-                                if let fact = record.observation {
-                                    Text(fact.summary).font(.callout.weight(.medium)).textSelection(
-                                        .enabled)
-                                }
-                                Text(record.direction.rawValue + " · " + record.kind.rawValue).font(
-                                    .caption
-                                ).foregroundStyle(.secondary)
-                                Text(
-                                    String(decoding: record.data.prefix(65536), as: UTF8.self)
-                                        + (record.data.count > 65536
-                                            ? "\n(preview limited to 64 KiB)" : "")
-                                ).font(.system(size: payloadSize, design: .monospaced))
-                                    .textSelection(.enabled)
-                                Divider()
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                    }.defaultScrollAnchor(records.isEmpty ? .center : .topLeading, for: .alignment)
-                        .rillToolPanel()
-                    Text("\(records.count) records · \(bytes) bytes retained").font(.caption)
-                        .foregroundStyle(.secondary)
+                    if let error { ToolProblem(message: error) }
+                    ProtocolTimeline(
+                        records: records, retainedBytes: bytes, emptyTitle: "No Kafka activity",
+                        emptyDetail:
+                            "Connect to inspect existing partitions from their current end.")
                 }.padding(.leading, 12).frame(minWidth: 420)
             }
+            Label(
+                "Messages stay in this session. Connections may retry for five minutes. Each message can use 1 MiB. The timeline holds up to 1,000 records or 8 MiB.",
+                systemImage: "lock"
+            ).font(.caption).foregroundStyle(.secondary)
         }.padding(RillSpacing.sheet).frame(
             maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading
         ).rillToolControls()
             .onDisappear { stop() }
+            .onChange(of: selection) { if selection != "Kafka" { stop() } }
     }
     private var settings: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            TextField(
-                "Bootstrap host:port pairs, comma-separated", text: $configuration.bootstrapServers
-            )
-            .font(.system(.body, design: .monospaced))
-            TextField("Existing topic", text: $configuration.topic)
-            TextField("Group ID (offsets never committed)", text: $configuration.groupID)
-            TextField("Partition (blank: all, at most 16)", text: $partition)
-            HStack {
-                Text("Security").foregroundStyle(.secondary)
-                Spacer()
-                RillSelect(
-                    title: "Security", value: configuration.security.title,
-                    selection: $configuration.security,
-                    options: KafkaSecurity.allCases.map { ($0, $0.title) }
-                ).frame(width: RillControlWidth.selector)
+        VStack(alignment: .leading, spacing: 12) {
+            brokerField("Bootstrap servers") {
+                TextField(
+                    "Comma-separated host:port pairs", text: $configuration.bootstrapServers
+                )
+                .font(.system(.body, design: .monospaced))
+                .help("Enter a comma-separated list of host:port pairs.")
+            }
+            HStack(alignment: .bottom, spacing: 12) {
+                brokerField("Topic") {
+                    TextField("Existing topic", text: $configuration.topic)
+                }
+                brokerField("Partition") {
+                    TextField("All (up to 16)", text: $partition)
+                        .accessibilityLabel("Partition, blank for all up to 16")
+                }
+            }
+            brokerField("Group ID") {
+                TextField("Group ID", text: $configuration.groupID)
+            }
+            Text(
+                "Rill discovers advertised brokers and reads from the end of each partition separately. It never commits offsets or balances a consumer group."
+            ).font(.caption).foregroundStyle(.secondary)
+            Divider()
+            HStack(alignment: .bottom, spacing: 12) {
+                brokerField("Security") {
+                    RillSelect(
+                        title: "Security", value: configuration.security.title,
+                        selection: $configuration.security,
+                        options: KafkaSecurity.allCases.map { ($0, $0.title) })
+                }
+                brokerField("Timeout (s)") {
+                    TextField("Timeout", value: $configuration.timeout, format: .number)
+                        .accessibilityLabel("Operation timeout in seconds")
+                }.frame(width: RillControlWidth.number)
             }
             if configuration.security == .saslPlaintext || configuration.security == .saslTLS {
-                TextField("SASL/PLAIN username", text: $configuration.username)
-                SecureField("Password or {{secret:name}}", text: $configuration.password)
-            }
-            HStack {
-                Text("Operation timeout (seconds)").foregroundStyle(.secondary)
-                Spacer()
-                TextField("Timeout", value: $configuration.timeout, format: .number).frame(
-                    width: RillControlWidth.number)
+                if configuration.security == .saslPlaintext {
+                    RillNotice(
+                        text: "SASL over plaintext sends your credentials without TLS.",
+                        icon: "lock.open")
+                }
+                brokerField("SASL/PLAIN username", term: configuration.security.title) {
+                    TextField("Username", text: $configuration.username)
+                }
+                brokerField("Password") {
+                    SecureField("Password or {{secret:name}}", text: $configuration.password)
+                }
             }
         }
     }
+
+    @ViewBuilder private var publishSettings: some View {
+        LabeledContent("Topic") {
+            Text(verbatim: configuration.topic).lineLimit(1).truncationMode(.middle)
+                .font(.system(.body, design: .monospaced))
+                .help(configuration.topic)
+        }
+        brokerField("Message key") {
+            TextField("Optional UTF-8 message key", text: $key)
+        }
+        BrokerMessageMetadata(
+            cloudEvent: $cloudEvent, eventSource: $eventSource, eventType: $eventType,
+            contentType: $contentType)
+        CodeEditor(
+            text: $payload, contentType: "application/json", completions: [],
+            label: "Kafka publish payload",
+            requestHeader: .init(
+                title: cloudEvent ? "Payload · JSON" : "Payload · UTF-8", icon: "curlybraces")
+        ).frame(minHeight: 190)
+        Text("Publishing waits for broker acknowledgement without retrying.")
+            .font(.caption).foregroundStyle(.secondary)
+    }
+
     private func connect() {
         var snapshot = configuration
         if !partition.isEmpty {

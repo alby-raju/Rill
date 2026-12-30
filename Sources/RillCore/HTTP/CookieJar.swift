@@ -9,6 +9,7 @@ public final class CookieJar: Sendable {
     // jar while a login is in flight must prevent it from repopulating the jar.
     private let revision = Mutex(0)
     private let scope: CookieSessionScope?
+    private let requiredLoginCookies = Mutex<Set<String>>([])
 
     public init() { scope = nil }
 
@@ -18,8 +19,38 @@ public final class CookieJar: Sendable {
 
     package func prepare(_ request: inout URLRequest, insecure: Bool) throws {
         try scope?.prepare(&request, insecure: insecure)
-        guard request.value(forHTTPHeaderField: "Cookie") == nil else { return }
-        applyCookies(to: &request)
+        let required = requiredLoginCookies.withLock { $0 }
+        guard request.value(forHTTPHeaderField: "Cookie") == nil else {
+            guard required.isEmpty else { throw AuthenticationError.missingSecret }
+            return
+        }
+        let matches = applyCookies(to: &request)
+        guard
+            required.isEmpty
+                || matches.contains(where: {
+                    required.contains($0.name) && !$0.value.isEmpty
+                })
+        else { throw AuthenticationError.missingSecret }
+    }
+
+    /// Only the private jar of a reviewed login can opt in. Bind names, never
+    /// values, so rotation works but expiry or a path mismatch prevents the send.
+    func requireLoginCookie(named name: String?) throws {
+        let live = Set(
+            cookies.compactMap { cookie -> String? in
+                guard !cookie.value.isEmpty, (cookie.expiresDate ?? .distantFuture) > Date()
+                else { return nil }
+                return cookie.name
+            })
+        guard !live.isEmpty else { throw AuthenticationError.missingSecret }
+        if let name {
+            guard live.contains(name) else { throw AuthenticationError.missingSecret }
+            requiredLoginCookies.withLock { $0 = [name] }
+        } else {
+            requiredLoginCookies.withLock {
+                $0 = live.contains("JSESSIONID") ? ["JSESSIONID"] : live
+            }
+        }
     }
 
     public enum Match {
@@ -49,13 +80,15 @@ public final class CookieJar: Sendable {
 
     /// Prepare a fresh header for this URL. Keep URLSession's private store active
     /// for Set-Cookie, including cookies issued or replaced on redirects.
-    func applyCookies(to request: inout URLRequest) {
-        guard let url = request.url else { return }
+    @discardableResult
+    func applyCookies(to request: inout URLRequest) -> [HTTPCookie] {
+        guard let url = request.url else { return [] }
         let matches = (storage?.cookies(for: url) ?? []).filter {
             scopeMatch($0, url: url) == .eligible
         }
         let header = matches.isEmpty ? nil : HTTPCookie.requestHeaderFields(with: matches)["Cookie"]
         request.setValue(header, forHTTPHeaderField: "Cookie")
+        return matches
     }
 
     package func store(_ cookie: HTTPCookie) {

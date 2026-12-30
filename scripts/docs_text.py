@@ -78,7 +78,7 @@ def render(root: Path) -> dict[Path, str]:
             templates.extend(
                 [
                     "python3 scripts/stable-release.py plan v{version}",
-                    '  "dist/RillCLI-{version}-arm64-development.zip"',
+                    '  ".build/development/RillCLI-{version}-arm64-development.zip"',
                 ]
             )
         for template in templates:

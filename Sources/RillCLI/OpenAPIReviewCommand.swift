@@ -3,6 +3,7 @@ import RillCore
 
 extension RillCLI {
     static func reviewOpenAPI(_ args: Arguments) throws {
+        if args.operands.isEmpty { return try inspectOperations(args) }
         guard args.operands.count == 1, let id = UUID(uuidString: try args.operand()),
             Set(args.values.keys).isSubset(of: ["source", "workspace", "output", "format"]),
             (args.value("output") == nil && args.value("format") == nil)
@@ -92,5 +93,89 @@ extension RillCLI {
             }
             try args.text(lines.joined(separator: "\n"))
         }
+    }
+}
+
+extension RillCLI {
+    /// A local file never falls through to the saved refresh or URL-loading paths.
+    private static func inspectOperations(_ args: Arguments) throws {
+        guard Set(args.values.keys).isSubset(of: ["source", "operation-id", "operation-index"]),
+            args.value("operation-id") == nil || args.value("operation-index") == nil,
+            args.flags.isSubset(of: ["json", "quiet", "show-messages"])
+        else {
+            throw CLIError.usage(
+                "Use openapi-review --source FILE [--operation-id NAME | --operation-index N].")
+        }
+        let file = URL(fileURLWithPath: try args.required("source"))
+        let api: APIDefinition
+        do {
+            api = try APIDefinitionLoader.load(file)
+        } catch is CancellationError { throw CancellationError() } catch {
+            throw CLIError.usage("Supply a supported local OpenAPI or Swagger file up to 8 MiB.")
+        }
+        let position: Int?
+        if let id = args.value("operation-id") {
+            let matches = api.operations.indices.filter { api.operations[$0].operationID == id }
+            guard !id.isEmpty, matches.count == 1 else {
+                throw CLIError.usage(
+                    "Operation ID missing or ambiguous. Select a zero-based index.")
+            }
+            position = matches.first
+        } else if args.value("operation-index") != nil {
+            let index = try args.integer("operation-index", default: -1)
+            guard api.operations.indices.contains(index) else {
+                throw CLIError.usage("Operation index outside the supported selection.")
+            }
+            position = index
+        } else {
+            position = nil
+        }
+
+        struct Row: Encodable {
+            let position: Int
+            let method: String
+            let gaps: Int
+            let operation: String?
+            let operationID: String?
+            let sampleStatus: Int?
+            let checks: Int?
+            let failedChecks: Int?
+            let passed: Bool?
+        }
+        struct Report: Encodable {
+            let kind = "rill.openapi-samples"
+            let schemaVersion = 1
+            let sendsRequests = false
+            let operations: [Row]
+        }
+        let show = args.flags.contains("show-messages")
+        let rows = try (position.map { [$0] } ?? Array(api.operations.indices)).map { index in
+            try Task.checkCancellation()
+            let operation = api.operations[index]
+            let test: APIOperationTest?
+            do {
+                test = position == nil ? nil : try api.checkOperation(operation.key)
+            } catch is CancellationError { throw CancellationError() } catch {
+                throw CLIError.usage("Could not generate a supported sample for this operation.")
+            }
+            return Row(
+                position: index, method: operation.request.method.rawValue,
+                gaps: operation.gaps.count, operation: show ? operation.key : nil,
+                operationID: show ? operation.operationID : nil, sampleStatus: test?.status,
+                checks: test?.checks.count, failedChecks: test?.checks.filter { !$0.passed }.count,
+                passed: test?.passed)
+        }
+        if args.flags.contains("json") {
+            try args.json(Report(operations: rows))
+        } else {
+            try args.text("Offline OpenAPI examples · no requests sent")
+            for row in rows {
+                let name = row.operation.map { RunConsole.label($0, limit: 128) } ?? row.method
+                let id = row.operationID.map { " · " + RunConsole.label($0, limit: 128) } ?? ""
+                let result = row.passed.map { $0 ? " · sample passed" : " · sample failed" } ?? ""
+                try args.text("\(row.position)  \(name)\(id) · \(row.gaps) gaps\(result)")
+            }
+        }
+        if rows.contains(where: { $0.passed == false }) { throw CLIError.assertion }
     }
 }

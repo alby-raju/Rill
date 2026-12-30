@@ -11,6 +11,7 @@ extension RillCLI {
             ]),
             args.flags.isSubset(of: [
                 "quiet", "detail", "json", "continue-on-failure", "allow-insecure", "overwrite",
+                "dry-run", "show-origins",
             ])
         else { throw CLIError.usage("Use contract-run SOURCE_ID [--request-id UUID ...].") }
         try args.validateRunOutputTypes()
@@ -72,6 +73,12 @@ extension RillCLI {
             }
         }
         let environment = try args.environment(workspace)
+        if args.flags.contains("dry-run") {
+            let drafts = try selected.map { try args.transport($0.element, workspace: workspace) }
+            return try previewSavedRun(
+                args, requests: drafts, workspace: workspace,
+                environment: environment, configuration: configuration)
+        }
         let credentials = KeychainCredentialStore()
         let requests = try selected.map { _, draft in
             var request = try args.transport(draft, workspace: workspace)

@@ -2,23 +2,141 @@ import RillCore
 import SwiftUI
 
 struct BrokerWorkbenchView: View {
+    @ViewState private var selection = "MQTT / AMQP"
+
     var body: some View {
-        TabView {
-            MQTTAMQPWorkbenchView().tabItem {
-                Label("MQTT / AMQP", systemImage: "antenna.radiowaves.left.and.right")
-            }
-            KafkaWorkbenchView().tabItem { Label("Kafka", systemImage: "arrow.triangle.branch") }
-        }.rillSheetFrame(width: 1100, height: 810).tint(RillPalette.accent)
+        // Retain unsent messages and form edits when switching workbenches.
+        // Each pane disconnects on deselection and can only interact while visible.
+        ZStack {
+            MQTTAMQPWorkbenchView(selection: $selection)
+                .brokerPane(visible: selection == "MQTT / AMQP")
+            KafkaWorkbenchView(selection: $selection)
+                .brokerPane(visible: selection == "Kafka")
+        }.rillSheetFrame(width: 1100, height: 810)
     }
 }
-struct MQTTAMQPWorkbenchView: View {
-    @EnvironmentObject private var store: WorkbenchStore
-    @PayloadTextSize private var payloadSize
+
+private extension View {
+    func brokerPane(visible: Bool) -> some View {
+        opacity(visible ? 1 : 0).allowsHitTesting(visible).disabled(!visible)
+            .accessibilityHidden(!visible)
+    }
+}
+
+struct BrokerHeading: View {
     @SwiftUI.Environment(\.dismiss) private var dismiss
+    @Binding var selection: String
+    let status: String
+    let running: Bool
+    let working: Bool
+    let stop: () -> Void
+    var guide: RillGuide = .kafka
+
+    var body: some View {
+        HStack(spacing: RillSpacing.controls) {
+            RillToolHeading(
+                title: "Broker workbench",
+                subtitle: selection == "Kafka"
+                    ? "Inspect topic partitions and publish messages."
+                    : "Subscribe and publish on MQTT or AMQP.",
+                icon: "antenna.radiowaves.left.and.right", artwork: .broker, guide: guide)
+            Spacer(minLength: 4)
+            if working {
+                ProgressView().controlSize(.small).accessibilityLabel("Waiting for broker")
+            }
+            RillToolStatus(title: status, active: running)
+            RillTabs(titles: ["MQTT / AMQP", "Kafka"], selection: $selection)
+                .fixedSize(horizontal: true, vertical: false)
+                .help("Switching disconnects the current session and keeps your message draft.")
+            RillDialogCloseButton {
+                stop()
+                dismiss()
+            }.keyboardShortcut(.cancelAction)
+        }
+    }
+}
+
+/// Keep actions in reach even when authentication settings or a long payload need scrolling.
+struct BrokerEditor<Fields: View, Action: View>: View {
+    @Binding var section: String
+    let sections: [String]
+    let running: Bool
+    let busy: Bool
+    let stop: () -> Void
+    @ViewBuilder var fields: () -> Fields
+    @ViewBuilder var action: () -> Action
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: RillSpacing.controls) {
+            RillSegments(
+                title: "Broker controls", selection: $section,
+                options: sections.map { ($0, $0) },
+                icons: [
+                    "Connection": "link", "Subscribe": "tray.and.arrow.down",
+                    "Publish": "paperplane",
+                ])
+            VStack(spacing: 12) {
+                RillScrollView {
+                    VStack(alignment: .leading, spacing: 12, content: fields)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.trailing, 4)
+                }.id(section)
+                RillToolFooter {
+                    action().buttonStyle(RillButtonStyle(emphasis: .primary))
+                    Spacer(minLength: 4)
+                    if !running && !busy && section != "Connection" {
+                        Button("Set up connection") { section = "Connection" }
+                    } else {
+                        Button("Disconnect", systemImage: "stop.fill", action: stop)
+                            .disabled(!running && !busy)
+                    }
+                }
+            }.padding(RillSpacing.section).rillToolPanel()
+        }.padding(.trailing, 12)
+    }
+}
+
+@MainActor func brokerField<Content: View>(
+    _ title: String, term: String? = nil, @ViewBuilder content: () -> Content
+) -> some View {
+    VStack(alignment: .leading, spacing: 6) {
+        Text(title).font(.callout.weight(.medium)).rillExplain(term ?? title)
+        content()
+    }.frame(maxWidth: .infinity, alignment: .leading)
+}
+
+struct BrokerMessageMetadata: View {
+    @Binding var cloudEvent: Bool
+    @Binding var eventSource: String
+    @Binding var eventType: String
+    @Binding var contentType: String
+
+    var body: some View {
+        Toggle("Structured CloudEvent 1.0", isOn: $cloudEvent)
+            .rillExplain("Structured CloudEvent 1.0")
+        if cloudEvent {
+            brokerField("CloudEvent source", term: "Structured CloudEvent 1.0") {
+                TextField("Source URI-reference", text: $eventSource)
+            }
+            brokerField("CloudEvent type", term: "Structured CloudEvent 1.0") {
+                TextField("Event type", text: $eventType)
+            }
+        } else {
+            brokerField("Content type") {
+                TextField("Content type", text: $contentType)
+            }
+        }
+    }
+}
+
+struct MQTTAMQPWorkbenchView: View {
+    @Binding var selection: String
+    @EnvironmentObject private var store: WorkbenchStore
     @ViewState<MQTTConfiguration> private var configuration = MQTTConfiguration()
     @ViewState<MQTTClient> private var mqtt = MQTTClient()
     @ViewState<AMQPClient> private var amqp = AMQPClient()
     @ViewState<String> private var protocolName = "MQTT"
+    @ViewState private var section = "Connection"
     @ViewState<String> private var virtualHost = "/"
     @ViewState<String> private var filter = "events/#"
     @ViewState<String> private var topic = "events/example"
@@ -42,121 +160,53 @@ struct MQTTAMQPWorkbenchView: View {
     @ViewState<Task<Void, Never>?> private var sendTask: Task<Void, Never>?
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: RillSpacing.controls) {
-                RillToolHeading(
-                    title: "Broker workbench", subtitle: "Subscribe and publish on MQTT or AMQP.",
-                    icon: "antenna.radiowaves.left.and.right")
-                Spacer()
-                RillToolStatus(title: status, active: running)
-                Button("Done") {
-                    stop()
-                    dismiss()
-                }.keyboardShortcut(.cancelAction)
+            if selection == "MQTT / AMQP" {
+                BrokerHeading(
+                    selection: $selection, status: status, running: running,
+                    working: busy || sending,
+                    stop: { stop() }, guide: protocolName == "MQTT" ? .mqtt : .amqp)
             }
-            Text(
-                "Explicit broker connections. mqtt/tcp use plaintext; mqtts/ssl and wss verify system TLS trust and hostname. ws/wss negotiate mqtt and preserve path/query. No automatic reconnect or redirects. AMQP uses existing queues only: consumption acknowledges received messages and can remove them from the queue. Default-exchange publishing requires broker confirms. Settings and message timelines are transient; passwords can use selected-environment or named-secret templates."
-            ).font(.caption).foregroundStyle(.secondary)
             HSplitView {
-                RillScrollView {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Label("Connection", systemImage: "link").font(.headline)
-                        RillSegments(
-                            title: "Protocol", selection: $protocolName,
-                            options: [("MQTT", "MQTT"), ("AMQP", "AMQP 0-9-1")]
-                        ).disabled(running || busy)
-                        connectionSettings.disabled(running || busy)
-                        HStack(spacing: RillSpacing.controls) {
-                            Button("Connect") { connect() }
-                                .buttonStyle(RillButtonStyle(emphasis: .primary))
-                                .disabled(running || busy)
-                            Button("Disconnect") { stop() }.disabled(!running && !busy)
-                        }
-                        Divider()
-                        Label("Subscribe", systemImage: "tray.and.arrow.down").font(.headline)
-                        TextField(
-                            protocolName == "MQTT"
-                                ? "Subscription filter (wildcards allowed)"
-                                : "Existing queue to consume", text: $filter)
-                        Button("Subscribe and wait for broker acknowledgement") { subscribe() }
-                            .disabled(!running || busy || sending)
-                        Divider()
-                        Label("Publish message", systemImage: "paperplane").font(.headline)
-                        TextField(
-                            protocolName == "MQTT"
-                                ? "Concrete publish topic" : "Existing destination queue",
-                            text: $topic)
-                        if protocolName == "MQTT" {
-                            HStack {
-                                Text("Quality of service").foregroundStyle(.secondary)
-                                Spacer()
-                                RillSegments(
-                                    title: "QoS", selection: $qos,
-                                    options: MQTTQoS.allCases.map { ($0, String($0.rawValue)) }
-                                ).frame(width: RillControlWidth.selector)
-                            }
-                            Toggle("Retain published message", isOn: $retain)
-                        }
-                        Toggle("Structured CloudEvent 1.0", isOn: $cloudEvent)
-                        if cloudEvent {
-                            TextField("CloudEvent source URI-reference", text: $eventSource)
-                            TextField("CloudEvent type", text: $eventType)
-                        } else {
-                            TextField("Content type (MQTT 5 / AMQP)", text: $contentType)
-                        }
-                        Text("Payload (UTF-8; parsed JSON when CloudEvents is enabled)").font(
-                            .caption)
-                        CodeEditor(
-                            text: $payload, contentType: "application/json", completions: [],
-                            label: "Broker publish payload"
-                        ).frame(minHeight: 180)
-                        Button("Publish") { publish() }.disabled(!running || busy || sending)
-                        if let lastPublish {
-                            Text(lastPublish.summary).font(.caption.weight(.medium))
-                        }
-                        Text(
-                            "QoS 0 confirms a local write; QoS 1/2 wait for broker acknowledgements. Separate subscription/publish destinations prevent accidentally publishing to a wildcard. Payloads cap at 1 MiB; sessions at five minutes, 1,000 events and 8 MiB retained data. MQTT 5 metadata is unavailable in 3.1.1."
-                        ).font(.caption).foregroundStyle(.secondary)
-                    }.padding(.trailing, 12)
+                BrokerEditor(
+                    section: $section, sections: ["Connection", "Subscribe", "Publish"],
+                    running: running, busy: busy, stop: stop
+                ) {
+                    switch section {
+                    case "Subscribe": subscriptionSettings
+                    case "Publish": publishSettings
+                    default: connectionSettings.disabled(running || busy)
+                    }
+                } action: {
+                    switch section {
+                    case "Subscribe":
+                        Button(protocolName == "AMQP" ? "Consume and acknowledge" : "Subscribe") {
+                            subscribe()
+                        }.disabled(!running || busy || sending || filter.isEmpty)
+                    case "Publish":
+                        Button("Publish", systemImage: "paperplane", action: publish)
+                            .disabled(!running || busy || sending || topic.isEmpty)
+                    default:
+                        Button("Connect", systemImage: "link", action: connect)
+                            .disabled(running || busy || configuration.endpoint.isEmpty)
+                    }
                 }.frame(minWidth: 390, idealWidth: 440, maxWidth: 500)
                 VStack(alignment: .leading) {
-                    if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
-                    Label("Session timeline", systemImage: "clock").font(.headline)
-                    RillScrollView {
-                        LazyVStack(alignment: .leading, spacing: 10) {
-                            if timeline.isEmpty {
-                                RillToolEmpty(
-                                    title: "No broker activity",
-                                    detail: "Connect and subscribe to see broker messages here.",
-                                    icon: "waveform.path")
-                            }
-                            ForEach(timeline) { record in
-                                if let fact = record.observation {
-                                    Text(fact.summary).font(.callout.weight(.medium)).textSelection(
-                                        .enabled)
-                                }
-                                Text(record.direction.rawValue + " · " + record.kind.rawValue).font(
-                                    .caption
-                                ).foregroundStyle(.secondary)
-                                Text(
-                                    String(decoding: record.data.prefix(65536), as: UTF8.self)
-                                        + (record.data.count > 65536
-                                            ? "\n(preview limited to 64 KiB)" : "")
-                                ).font(.system(size: payloadSize, design: .monospaced))
-                                    .textSelection(.enabled)
-                                Divider()
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                    }.defaultScrollAnchor(timeline.isEmpty ? .center : .topLeading, for: .alignment)
-                        .rillToolPanel()
-                    Text("\(timeline.count) events · \(retainedBytes) bytes retained").font(
-                        .caption
-                    ).foregroundStyle(.secondary)
+                    if let error { ToolProblem(message: error) }
+                    ProtocolTimeline(
+                        records: timeline, retainedBytes: retainedBytes,
+                        emptyTitle: "No broker activity",
+                        emptyDetail: "Connect and subscribe to see broker messages here.")
                 }.padding(.leading, 12).frame(minWidth: 400)
             }
+            Label(
+                "Messages stay in this session. Sessions last up to five minutes. Each message can use 1 MiB. The timeline holds up to 1,000 events or 8 MiB.",
+                systemImage: "lock"
+            ).font(.caption).foregroundStyle(.secondary)
         }.padding(RillSpacing.sheet).frame(
             maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading
         ).rillToolControls()
             .onDisappear { stop() }
+            .onChange(of: selection) { if selection != "MQTT / AMQP" { stop() } }
             .onChange(of: protocolName) { _, value in
                 stop()
                 timeline = []
@@ -172,34 +222,134 @@ struct MQTTAMQPWorkbenchView: View {
                 topic = value == "AMQP" ? "existing" : "events/example"
             }
     }
+    private var supportsMetadata: Bool {
+        protocolName == "AMQP" || configuration.version == .v5
+    }
     private var connectionSettings: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            TextField("Broker endpoint", text: $configuration.endpoint)
-                .font(.system(.body, design: .monospaced))
-            if protocolName == "MQTT" {
-                HStack {
-                    Text("MQTT version").foregroundStyle(.secondary)
-                    Spacer()
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .bottom, spacing: 12) {
+                brokerField("Protocol", term: protocolName == "MQTT" ? "MQTT" : "AMQP 0-9-1") {
                     RillSelect(
-                        title: "MQTT version", value: configuration.version.rawValue,
-                        selection: $configuration.version,
-                        options: MQTTVersion.allCases.map { ($0, $0.rawValue) }
-                    ).frame(width: RillControlWidth.selector)
+                        title: "Protocol", value: protocolName == "MQTT" ? "MQTT" : "AMQP 0-9-1",
+                        selection: $protocolName,
+                        options: [("MQTT", "MQTT"), ("AMQP", "AMQP 0-9-1")])
                 }
-                TextField("Client identifier", text: $configuration.clientID)
-            } else {
-                TextField("Virtual host", text: $virtualHost)
+                if protocolName == "MQTT" {
+                    brokerField("MQTT version", term: "MQTT") {
+                        RillSelect(
+                            title: "MQTT version", value: configuration.version.rawValue,
+                            selection: $configuration.version,
+                            options: MQTTVersion.allCases.map { ($0, $0.rawValue) })
+                    }
+                } else {
+                    brokerField("Virtual host") {
+                        TextField("Virtual host", text: $virtualHost)
+                    }
+                }
             }
-            TextField("Username", text: $configuration.username)
-            SecureField("Password or {{secret:name}}", text: $configuration.password)
+            brokerField("Broker endpoint") {
+                TextField("Broker endpoint", text: $configuration.endpoint)
+                    .font(.system(.body, design: .monospaced))
+            }
+            Text(
+                protocolName == "MQTT"
+                    ? "mqtt, tcp and ws use plaintext. mqtts, ssl and wss verify system trust and the hostname. Rill does not redirect or reconnect."
+                    : "amqp uses plaintext. Use amqps for TLS. Rill publishes to existing queues through the default exchange and waits for confirmation."
+            ).font(.caption).foregroundStyle(.secondary)
+            if protocolName == "MQTT" {
+                brokerField("Client ID") {
+                    TextField("Client identifier", text: $configuration.clientID)
+                }
+            }
+            Divider()
+            brokerField("Username") {
+                TextField("Username", text: $configuration.username)
+            }
+            brokerField("Password") {
+                SecureField("Password or {{secret:name}}", text: $configuration.password)
+            }
             HStack {
-                Text("Operation timeout (seconds)").foregroundStyle(.secondary)
+                Text("Operation timeout (seconds)").font(.callout.weight(.medium))
                 Spacer()
-                TextField("Timeout", value: $configuration.timeout, format: .number).frame(
-                    width: RillControlWidth.number)
+                TextField("Timeout", value: $configuration.timeout, format: .number)
+                    .frame(width: RillControlWidth.number)
+                    .accessibilityLabel("Operation timeout in seconds")
             }
         }
     }
+
+    private var qualityOfService: some View {
+        HStack {
+            Text("Quality of service").font(.callout.weight(.medium))
+                .rillExplain("Quality of service")
+            Spacer()
+            RillSegments(
+                title: "QoS", selection: $qos,
+                options: MQTTQoS.allCases.map { ($0, String($0.rawValue)) }
+            ).frame(width: RillControlWidth.selector)
+        }.help("The chosen QoS applies to both subscriptions and published messages.")
+    }
+
+    @ViewBuilder private var subscriptionSettings: some View {
+        brokerField(protocolName == "MQTT" ? "Subscription filter" : "Existing queue") {
+            TextField(
+                protocolName == "MQTT" ? "Topic filter" : "Existing queue to consume",
+                text: $filter
+            ).font(.system(.body, design: .monospaced))
+        }
+        if protocolName == "AMQP" {
+            RillNotice(
+                text:
+                    "Consuming acknowledges received messages and can remove them from the queue.",
+                icon: "tray.and.arrow.down")
+        } else {
+            Text("Use + for one topic level or # for all remaining levels.")
+                .font(.caption).foregroundStyle(.secondary)
+            qualityOfService
+            Text("The same QoS applies when you publish.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    @ViewBuilder private var publishSettings: some View {
+        brokerField(
+            protocolName == "MQTT" ? "Publish topic" : "Destination queue",
+            term: protocolName == "MQTT" ? "MQTT" : "AMQP 0-9-1"
+        ) {
+            TextField(
+                protocolName == "MQTT" ? "Topic without wildcards" : "Existing destination queue",
+                text: $topic
+            ).font(.system(.body, design: .monospaced))
+        }
+        if protocolName == "MQTT" {
+            qualityOfService
+            Text(
+                "QoS 0 confirms a local write. QoS 1 and 2 wait for the broker. The same QoS applies when you subscribe."
+            )
+            .font(.caption).foregroundStyle(.secondary)
+            Toggle("Retain published message", isOn: $retain)
+                .rillExplain("Retain published message")
+        }
+        if supportsMetadata {
+            BrokerMessageMetadata(
+                cloudEvent: $cloudEvent, eventSource: $eventSource, eventType: $eventType,
+                contentType: $contentType)
+        } else {
+            Text("MQTT 3.1.1 sends a plain payload. Use MQTT 5 for message metadata.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        CodeEditor(
+            text: $payload, contentType: "application/json", completions: [],
+            label: "Broker publish payload",
+            requestHeader: .init(
+                title: cloudEvent && supportsMetadata ? "Payload · JSON" : "Payload · UTF-8",
+                icon: "curlybraces")
+        ).frame(minHeight: 180)
+        if let lastPublish {
+            Text(lastPublish.summary).font(.caption.weight(.medium))
+        }
+    }
+
     private func connect() {
         let resolver = NamedSecretResolver(catalog: store.workspace.namedSecrets ?? [])
         let values = WorkflowEngine.variables(in: store.environment)
@@ -322,6 +472,7 @@ struct MQTTAMQPWorkbenchView: View {
         retainedBytes += data.count
     }
     private func subscribe() {
+        error = nil
         let filter = filter
         let qos = qos
         let id = generation
@@ -344,6 +495,7 @@ struct MQTTAMQPWorkbenchView: View {
         }
     }
     private func publish() {
+        error = nil
         let topic = topic
         let qos = qos
         let retain = retain
@@ -353,13 +505,13 @@ struct MQTTAMQPWorkbenchView: View {
         let type: String?
         do {
             data =
-                cloudEvent
+                supportsMetadata && cloudEvent
                 ? try CloudEvents.structured(source: eventSource, type: eventType, data: payload)
                 : Data(payload.utf8)
-            type = cloudEvent ? CloudEvents.contentType : (contentType.isEmpty ? nil : contentType)
-            guard isAMQP || configuration.version == .v5 || type == nil else {
-                throw BrokerError.configuration
-            }
+            type =
+                supportsMetadata
+                ? (cloudEvent ? CloudEvents.contentType : (contentType.isEmpty ? nil : contentType))
+                : nil
         } catch {
             self.error = error.localizedDescription
             return

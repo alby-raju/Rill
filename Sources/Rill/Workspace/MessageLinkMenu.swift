@@ -84,7 +84,7 @@ extension WorkbenchStore {
         func add(_ title: String, _ action: ResponseLinkAction) {
             menu.requestActions.append(
                 MessageLinkMenu.Action(title: title) { [weak self] in
-                    self?.openResponseLink(url, source: source, destination: action)
+                    Task { await self?.openResponseLink(url, source: source, destination: action) }
                 })
         }
         add("Create New Request", .newDraft)
@@ -99,20 +99,29 @@ extension WorkbenchStore {
         return menu
     }
 
-    private func openResponseLink(_ url: URL, source: UUID, destination: ResponseLinkAction) {
+    private func openResponseLink(_ url: URL, source: UUID, destination: ResponseLinkAction) async {
         guard canEdit else { return }
         if destination != .newDraft {
+            let generation = syncGeneration
+            let drafts = draftRevision
+            let credentials = secretRevision
             guard
-                confirmRillAction(
-                    "Duplicate the current request for \(url.host ?? "this destination")?",
+                await confirmRillActionAsync(
+                    "Duplicate for a new host?",
                     message:
                         """
                         The copy retains the current headers, body, credentials and TLS settings. Sending it may expose these to a different server. Review the destination before sending.
 
                         \(url.absoluteString.prefix(512))
                         """,
-                    action: "Duplicate", icon: "doc.on.doc")
+                    action: "Duplicate Request", icon: "doc.on.doc", detail: url.host)
             else { return }
+            guard canEdit, generation == syncGeneration, drafts == draftRevision,
+                credentials == secretRevision
+            else {
+                error = "Request settings changed. Review the destination again."
+                return
+            }
         }
         attempt {
             var document = workspace

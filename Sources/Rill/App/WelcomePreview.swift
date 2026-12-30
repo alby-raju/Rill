@@ -45,7 +45,9 @@
         }
 
         static func connectCollectionFixture(
-            _ store: WorkbenchStore, server: MockServer, payments: Bool = false
+            _ store: WorkbenchStore, server: MockServer, payments: Bool = false,
+            delayed: Bool = false,
+            additionalRoutes: [MockRoute] = []
         )
             async throws
         {
@@ -56,10 +58,10 @@
                 route.path = "/" + path
                 route.body = #"{"ok":true}"#
                 // Leave enough time to inspect the in-flight UI on loopback.
-                if interactive && payments { route.delayMilliseconds = 850 }
+                if delayed || (interactive && payments) { route.delayMilliseconds = 850 }
                 return route
             }
-            let base = try await server.start(routes: routes)
+            let base = try await server.start(routes: routes + additionalRoutes)
             guard saved.count == paths.count, store.workspace.requests == saved else {
                 await server.stop()
                 throw fail("sample workspace changed")
@@ -382,6 +384,29 @@
             print("RILL_REQUEST_FLIGHT_OK pending cancelled fast-response")
         }
 
+        private static func verifyHomeRail(in window: NSWindow) throws {
+            let labels = [
+                "Rill Home", "Workspace tools", "Response history", "Collection runner",
+                "Cookie Manager", "Help", "Settings",
+            ]
+            // SwiftUI and AppKit expose the same accessibility selectors on different types.
+            var buttons = [String]()
+            func visit(_ object: Any, depth: Int) {
+                guard depth < 24 else { return }
+                let node = object as AnyObject
+                if node.accessibilityRole?() == .button, node.isAccessibilityEnabled?() == true,
+                    let name = node.accessibilityLabel?() ?? node.accessibilityTitle?(),
+                    labels.contains(name)
+                {
+                    buttons.append(name)
+                }
+                for child in node.accessibilityChildren?() ?? [] { visit(child, depth: depth + 1) }
+            }
+            visit(window, depth: 0)
+            guard buttons == labels else { throw fail("Home navigation labels or order") }
+            print("RILL_HOME_RAIL_AX_OK")
+        }
+
         /// Exercise the real Home, Checks and Send controls in a synthetic workspace.
         static func verifyWelcome(in window: NSWindow, store: WorkbenchStore, leaveFailed: Bool)
             async throws
@@ -394,20 +419,35 @@
                 let action = find("welcome.send", in: window.contentView),
                 action.visibleRect.contains(action.bounds.insetBy(dx: 1, dy: 1))
             else { throw fail("missing Home action") }
+            try verifyHomeRail(in: window)
 
-            func check(passed: Bool, previousID: UUID? = nil) async throws -> UUID {
+            func check(passed: Bool, previousID: UUID? = nil, review: Bool = true) async throws
+                -> UUID
+            {
                 for _ in 0..<100 {
                     if !store.running, let exchange = store.response, exchange.id != previousID,
                         store.isWelcomeDemo, exchange.status == 200, exchange.checks.count == 1,
                         exchange.checks.first?.passed == passed,
                         find("checks.status", in: window.contentView) != nil,
-                        find("sample.change", in: window.contentView) != nil
+                        find("response.reviewChecks", in: window.contentView) != nil,
+                        let body = find(
+                            "rill.response.text", in: window.contentView, as: NSTextView.self),
+                        body.string == exchange.prettyText, body.string.contains("Hello from Rill!")
                     {
+                        guard find("sample.change", in: window.contentView) == nil else {
+                            throw fail("sample opened on Checks instead of Body")
+                        }
+                        if review {
+                            try await click("response.reviewChecks", in: window)
+                            guard find("sample.change", in: window.contentView) != nil else {
+                                throw fail("review sample checks from the result banner")
+                            }
+                        }
                         return exchange.id
                     }
                     try await Task.sleep(for: .milliseconds(50))
                 }
-                throw fail("expected sample Checks with HTTP 200, pass=\(passed)")
+                throw fail("expected sample JSON body with HTTP 200, pass=\(passed)")
             }
 
             try await click("welcome.send", in: window)
@@ -424,12 +464,20 @@
             if !leaveFailed {
                 try await click("sample.change", in: window)
                 try await click("request.send", in: window)
-                _ = try await check(passed: true, previousID: failure)
+                let restored = try await check(passed: true, previousID: failure, review: false)
+                guard let id = store.selection else { throw fail("missing sample tab") }
+                store.openSpaceTab()
+                try await Task.sleep(for: .milliseconds(250))
+                store.selection = id
+                guard try await check(passed: true, review: false) == restored else {
+                    throw fail("returning to the sample lost its response")
+                }
             }
             guard store.workspace.requests.count == 1, store.workspace.mockProjects?.count == 1
             else {
                 throw fail("duplicate samples")
             }
+            print("RILL_SAMPLE_BODY_OK")
             print("RILL_WELCOME_OK HTTP=200 expected=200,201 restored=\(!leaveFailed)")
         }
     }

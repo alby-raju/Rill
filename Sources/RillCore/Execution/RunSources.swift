@@ -33,7 +33,7 @@ public enum RunSources {
         }.joined()
         return UUID(uuidString: text)!
     }
-    static func valid(_ source: String) -> Bool {
+    package static func valid(_ source: String) -> Bool {
         source.utf8.count <= 2048
             && source.range(
                 of: #"\A(?:(?:/item/[0-9]{1,5}){1,33}|/requests/[0-9]{1,5})\z"#,

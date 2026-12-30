@@ -292,18 +292,41 @@ public struct AgentConversation: Sendable {
         return ModelInput.Mention.inputBytes(result) <= 384 ? result : []
     }
 
-    /// When the user names a saved item, an implicit run must agree with it.
-    /// Check locally, without disclosing the tab or the previous title to an adapter.
-    func conflictsWithImplicitRun(_ reply: AgentReply, mentions: [ModelInput.Mention]) -> Bool {
-        guard case .workspace(let action) = reply, action.intent != nil,
-            action.source == .current || action.source == .previous,
-            mentions.count == 1, let mention = mentions.first
+    /// A lookup can establish the subject of a later test. Check implicit
+    /// references before reading, editing or proposing traffic. The model
+    /// never receives a private name to do this comparison itself.
+    func conflictsWithImplicitSubject(_ reply: AgentReply, mentions: [ModelInput.Mention]) -> Bool {
+        guard mentions.count == 1, let mention = mentions.first else { return false }
+        let steps: [AgentReply]
+        if case .plan(let plan) = reply { steps = plan } else { steps = [reply] }
+        // A title may instead be an explicit target, destination or new value.
+        guard
+            !steps.flatMap(\.argumentLiterals).contains(where: {
+                $0.caseInsensitiveCompare(mention.name) == .orderedSame
+            })
         else { return false }
-        return !savedTitles.contains {
-            (action.source == .current ? $0.current : $0.discussed)
-                && $0.kind == mention.kind
-                && $0.name.caseInsensitiveCompare(mention.name) == .orderedSame
+        for step in steps {
+            let current: Bool
+            switch step {
+            case .workspace(let action)
+            where action.source == .current || action.source == .previous:
+                current = action.source == .current
+            case .edit: current = true
+            case .application(let call):
+                guard let reference = call.reference else { continue }
+                current = reference == .current
+            default: continue
+            }
+            // An ambiguous title must not select whichever duplicate is open.
+            let candidates = savedTitles.filter {
+                $0.kind == mention.kind
+                    && $0.name.caseInsensitiveCompare(mention.name) == .orderedSame
+            }
+            guard candidates.count == 1, let match = candidates.first else { return true }
+            // Later references in a plan can point to the result of this step.
+            return !(current ? match.current : match.discussed)
         }
+        return false
     }
 
     let activeItem: AgentWorkspaceContext.Kind?
@@ -715,6 +738,9 @@ public struct AgentConversation: Sendable {
                 return task.review == nil ? .unverifiedAnswer : .reviewPending
             default: throw invalid
             }
+            guard !Self.claimsOutcome(text) else {
+                return task.review == nil ? .unverifiedAnswer : .reviewPending
+            }
             return .answer(text)
         case "outside" where fields.count == 1:
             return .outsideScope
@@ -725,6 +751,46 @@ public struct AgentConversation: Sendable {
             return .edit(change)
         default:
             throw invalid
+        }
+    }
+
+    /// A provider can mislabel its own prose as advice. Veto direct English
+    /// completion claims even when marked social or phrased as a question.
+    /// This inspects only bounded output and can never select a tool or a target.
+    /// General or conditional advice still belongs to the model, not to a receipt.
+    private static func claimsOutcome(_ answer: String) -> Bool {
+        let actions: Set<Substring> = [
+            "added", "applied", "approved", "changed", "configured", "created", "deleted",
+            "duplicated", "executed", "imported", "moved", "opened", "ran", "removed",
+            "renamed", "saved", "sent", "set", "started", "tested", "updated",
+        ]
+        let subjects: Set<Substring> = [
+            "api", "call", "check", "checks", "collection", "draft", "endpoint", "environment",
+            "mock", "request", "requests", "response", "run", "server", "test", "tests",
+        ]
+        return answer.lowercased().split(whereSeparator: {
+            $0.isNewline || ".!?:;,".contains($0)
+        }).contains { sentence in
+            var words = sentence.split { !$0.isLetter && !$0.isNumber }[...]
+            func consume(_ options: Set<Substring>) -> Bool {
+                guard let first = words.first, options.contains(first) else { return false }
+                words.removeFirst()
+                return true
+            }
+            if consume(["i", "we", "rill"]) {
+                _ = consume(["ve", "have", "has"])
+                _ = consume(["just", "successfully", "already"])
+                return consume(actions)
+            }
+            _ = consume(["all", "the", "your", "this"])
+            _ = consume(["new", "last", "latest"])
+            _ = consume(["get", "post", "put", "delete", "patch", "head", "options"])
+            guard consume(subjects) else { return false }
+            _ = consume(["has", "have", "was", "were"])
+            _ = consume(["been"])
+            _ = consume(["successfully", "already"])
+            return consume(actions)
+                || consume(["passed", "failed", "succeeded", "returned", "responded"])
         }
     }
 }

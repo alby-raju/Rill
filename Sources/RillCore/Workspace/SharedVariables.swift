@@ -25,12 +25,14 @@ public enum SharedVariables {
             base.name = "Defaults \(suffix)"
         }
         for index in workspace.environments.indices
-        where workspace.environments[index].parentID == nil {
+        where workspace.environments[index].willFollowDefaultChange(from: nil) {
             workspace.environments[index].parentID = base.id
+            workspace.environments[index].followsWorkspaceDefault = true
         }
         workspace.environments.insert(base, at: 0)
     }
 
+    /// Legacy automatic sharing for clients without a choice of inheritance.
     @discardableResult public static func createEnvironment(
         named name: String, in workspace: inout Workspace
     ) throws -> UUID {
@@ -45,6 +47,25 @@ public enum SharedVariables {
         return item.id
     }
 
+    @discardableResult public static func createEnvironment(
+        named name: String, inheritance: EnvironmentInheritance, in workspace: inout Workspace
+    ) throws -> UUID {
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { throw EditingError.invalidName }
+        guard
+            !workspace.environments.contains(where: {
+                $0.name.localizedCaseInsensitiveCompare(name) == .orderedSame
+            })
+        else { throw VariableEditError.conflict }
+        var result = workspace
+        var item = Environment(name: name)
+        item.isLocalOnly = true
+        result.environments.append(item)
+        try WorkspaceOperations.setInheritance(inheritance, for: item.id, in: &result)
+        workspace = result
+        return item.id
+    }
+
     public static func add(_ name: String, masked: Bool, in workspace: inout Workspace) throws {
         guard ResponseRules.validVariable(name), !name.hasPrefix("request."),
             !name.hasPrefix("response.")
@@ -53,7 +74,7 @@ public enum SharedVariables {
         else { throw VariableEditError.conflict }
         var result = workspace
         ensureDefaults(in: &result)
-        for i in result.environments.indices where result.environments[i].parentID == nil {
+        for i in result.environments.indices where result.environments[i].isDefault == true {
             var field = Field(name: name)
             if masked { field.isMasked = true }
             result.environments[i].variables.append(field)

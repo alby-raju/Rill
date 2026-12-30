@@ -12,17 +12,16 @@ struct InteractivePageView: View {
     @ViewState private var status = ""
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
-            HStack {
-                Label("Live web session", systemImage: "globe").font(.title2.bold())
-                Spacer()
-                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
-            }
+            RillToolHeading(
+                title: "Live web session",
+                subtitle: approved == nil
+                    ? "Review the destination before opening." : "Private session",
+                icon: "globe", guide: .livePage)
             if let approved {
                 HStack {
                     Text(approved.origin).font(.system(.body, design: .monospaced)).lineLimit(1)
                     Spacer()
-                    Text("Private session").foregroundStyle(.secondary)
-                    Button("End session") {
+                    Button("End Session") {
                         self.approved = nil
                         includeQuery = false
                         status = ""
@@ -30,8 +29,11 @@ struct InteractivePageView: View {
                 }
                 LiveWebPage(page: approved, status: $status)
                 Text(status).font(.caption).foregroundStyle(.secondary).lineLimit(2)
+                RillToolFooter {
+                    Spacer()
+                    close
+                }
             } else if let target = InteractivePage(address, includeQuery: includeQuery) {
-                Text("Review the destination before opening").font(.headline)
                 Text(
                     "Rill will make a fresh GET in a temporary browser. The site can run JavaScript, load third-party resources and accept form submissions. Open only a site you trust. The original response stays offline."
                 )
@@ -39,24 +41,35 @@ struct InteractivePageView: View {
                     "The browser uses system TLS verification and has its own cookies. Rill does not supply request headers, files, credentials or body data. The URL itself can contain private values."
                 )
                 if target.hasQuery {
-                    Toggle("Include the original query string", isOn: $includeQuery)
+                    Toggle("Include the original query string", isOn: $includeQuery).rillExplain(
+                        "Include the original query string")
                 }
                 RillScrollView {
                     Text(target.url.absoluteString).font(.system(.body, design: .monospaced))
                         .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                 }.padding(12).rillToolPanel()
                 RillToolFooter {
-                    Text("Main page limited to \(target.origin)").font(.caption).textSelection(
-                        .enabled)
+                    Text("Main page limited to \(target.origin)").font(.caption)
+                        .lineLimit(2).help(target.origin).textSelection(.enabled)
                     Spacer()
-                    Button("Open live page", systemImage: "globe") { approved = target }
+                    Button("Open Live Page", systemImage: "globe") { approved = target }
                         .buttonStyle(RillButtonStyle(emphasis: .primary)).fixedSize()
+                    close
                 }
             } else {
                 Text("A live session requires a valid HTTPS or numeric loopback URL.")
+                Spacer()
+                RillToolFooter {
+                    Spacer()
+                    close
+                }
             }
         }
-        .padding(RillSpacing.sheet).frame(width: 820, height: 560).rillToolControls()
+        .rillDialogFrame(.review, scrolling: true)
+    }
+
+    private var close: some View {
+        Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
     }
 }
 

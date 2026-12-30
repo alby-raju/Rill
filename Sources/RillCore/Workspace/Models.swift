@@ -138,6 +138,9 @@ public struct RequestCollection: Codable, Identifiable, Equatable, Sendable {
 public struct Environment: Codable, Identifiable, Equatable, Sendable {
     public var id = UUID()
     public var parentID: UUID?
+    /// The materialized parent remains the only lookup path, including for older clients.
+    /// Absent on legacy documents, where a link to the default followed its replacement.
+    var followsWorkspaceDefault: Bool?
     public var isDefault: Bool?
     public var isLocalOnly: Bool?
     public var color: String?

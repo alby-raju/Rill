@@ -8,9 +8,15 @@ struct RequestChoice<Value: Hashable>: View {
     var icon: String?
     var size: RillControlSize = .compact
     let options: [(Value, String)]
+    var optionColor: ((Value) -> Color)?
+    var optionDetail: ((Value) -> String)?
+    var extra: (title: String, action: () -> Void)?
 
     var body: some View {
-        RillChoiceButton(title: title, selection: $selection, options: options) {
+        RillChoiceButton(
+            title: title, selection: $selection, options: options,
+            optionColor: optionColor, optionDetail: optionDetail, extra: extra
+        ) {
             HStack(spacing: RillSpacing.controls) {
                 if let icon {
                     Image(systemName: icon).accessibilityHidden(true)
@@ -25,5 +31,6 @@ struct RequestChoice<Value: Hashable>: View {
         .modifier(RillFieldSurface(focused: false, radius: size.height / 2))
         .accessibilityValue(value)
         .help(value)
+        .rillExplain(RillTerm.choice(title, value: value))
     }
 }

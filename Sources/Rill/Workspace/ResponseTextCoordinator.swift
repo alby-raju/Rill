@@ -5,6 +5,7 @@ import RillCore
     private weak var view: NSTextView?
     private var enabled = false
     private var highlight = false
+    private var requestFormat: RequestRepresentation?
     var renderSize: Double?
     private var painted: NSRange?
 
@@ -16,10 +17,12 @@ import RillCore
             object: scroll.contentView)
     }
 
-    func update(text: String, highlight: Bool) {
+    func update(text: String, highlight: Bool, requestFormat: RequestRepresentation?) {
         guard let view else { return }
         let changed = !view.string.utf8.elementsEqual(text.utf8)
-        guard changed || highlight != self.highlight else { return }
+        guard changed || highlight != self.highlight || requestFormat != self.requestFormat else {
+            return
+        }
         enabled = false
         clear()
         if changed {
@@ -28,6 +31,7 @@ import RillCore
             view.scrollToBeginningOfDocument(nil)
         }
         self.highlight = highlight
+        self.requestFormat = requestFormat
         enabled = true
         if !text.isEmpty {
             Task { @MainActor [weak self] in
@@ -85,10 +89,71 @@ import RillCore
                 .underlineStyle, value: NSUnderlineStyle.single.rawValue,
                 forCharacterRange: location)
         }
-        guard highlight else { return }
-        RillSyntax.highlightJSON(string, offset: start, limit: 2400) { color, location in
+        guard highlight || requestFormat != nil else { return }
+        let paint: (NSColor, NSRange) -> Void = { color, location in
             layout.addTemporaryAttribute(
                 .foregroundColor, value: color, forCharacterRange: location)
+        }
+        if let requestFormat, requestFormat != .body {
+            highlightRequest(string, format: requestFormat, offset: start, paint: paint)
+        } else {
+            RillSyntax.highlightJSON(string, offset: start, limit: 2400, paint: paint)
+        }
+    }
+
+    // Only scan the same bounded region as response highlighting. Each expression
+    // captures a keyword, field/option, quoted value or literal, in that order.
+    private static let httpTokens = try! NSRegularExpression(
+        pattern:
+            #"(?m)^([^\s:]{1,64})(?= )|^([^\s:]{1,256})(?=:)|((?<= )/[^ \r\n]*|(?<=: )(?!\[redacted)[^\r\n]+)|(HTTP/1\.1|\[redacted[^\]\r\n]*\]|\[upload deferred\])"#
+    )
+    private static let commandTokens = try! NSRegularExpression(
+        pattern: #"(?m)^(curl|http|printf)\b|(--[a-z][a-z-]*)|('[^'\r\n]*')|(\b\d+(?:\.\d+)?\b)"#)
+    private static let clientTokens = try! NSRegularExpression(
+        pattern:
+            #"\b(import|from|use|using|require|const|let|var|fn|func|class|package|public|private|static|void|async|await|new|return|if|try|throws)\b|(\b[a-zA-Z_]\w*)(?=\()|("(?:[^"\\\r\n]|\\.)*"|'(?:[^'\\\r\n]|\\.)*')|\b(true|false|False|True|null|None|nil|\d+(?:\.\d+)?)\b"#
+    )
+
+    private func highlightRequest(
+        _ string: String, format: RequestRepresentation, offset: Int,
+        paint: @escaping (NSColor, NSRange) -> Void
+    ) {
+        let tokens: NSRegularExpression
+        switch format {
+        case .http: tokens = Self.httpTokens
+        case .command: tokens = Self.commandTokens
+        case .client: tokens = Self.clientTokens
+        case .body: return
+        }
+        let colors = [RillSyntax.violet, RillSyntax.key, RillSyntax.value, RillSyntax.amber]
+        var remaining = 2400
+        let body = format == .http ? string.range(of: "\r\n\r\n")?.upperBound : nil
+        let length = body.map { $0.utf16Offset(in: string) } ?? string.utf16.count
+        tokens.enumerateMatches(
+            in: string, range: NSRange(location: 0, length: length)
+        ) { match, _, stop in
+            guard let match, remaining > 0 else {
+                stop.pointee = true
+                return
+            }
+            remaining -= 1
+            for index in colors.indices where match.range(at: index + 1).location != NSNotFound {
+                var range = match.range
+                range.location += offset
+                paint(colors[index], range)
+                break
+            }
+        }
+        if let body, remaining > 0 {
+            let payload = string[body...]
+            if payload.hasPrefix("[redacted") || payload.hasPrefix("[upload deferred]") {
+                paint(
+                    RillSyntax.amber,
+                    NSRange(location: offset + length, length: payload.utf16.count))
+            } else {
+                RillSyntax.highlightJSON(
+                    String(payload), offset: offset + length, limit: remaining, paint: paint)
+            }
         }
     }
 }

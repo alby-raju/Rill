@@ -10,13 +10,16 @@ struct ChatDisclosureView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            ScrollView {
+            HStack {
+                RillToolHeading(
+                    title: "Share with " + consent.sharing.provider.displayName + "?",
+                    subtitle: "Ask Rill", icon: "sparkles")
+                Spacer(minLength: 0)
+                ChatSettingsButton(open: openSettings).labelStyle(.iconOnly)
+                RillDialogCloseButton(action: cancel).keyboardShortcut(.cancelAction)
+            }
+            RillScrollView {
                 VStack(alignment: .leading, spacing: 14) {
-                    Label(
-                        "Share with " + consent.sharing.provider.displayName + "?",
-                        systemImage: "network"
-                    )
-                    .font(.title3.weight(.semibold)).accessibilityAddTraits(.isHeader)
                     ChatQuestion(text: AgentMessageInput.displayText(consent.message))
                     Divider()
                     Text("Included with this message").font(.callout.weight(.semibold))
@@ -42,23 +45,29 @@ struct ChatDisclosureView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .textSelection(.enabled)
             }
-            Divider()
-            HStack {
-                Button("Keep local", action: cancel)
-                    .buttonStyle(RillButtonStyle())
-                    .rillControlProbe("chat.keepLocal")
-                ChatSettingsButton(open: openSettings).labelStyle(.iconOnly)
-                Spacer(minLength: 0)
-                Button("Share for this chat") { confirm(.chat) }
-                    .buttonStyle(RillButtonStyle())
-                    .rillControlProbe("chat.shareForChat")
-                Button("Share once") { confirm(.once) }
-                    .buttonStyle(RillButtonStyle(emphasis: .primary))
-                    .rillControlProbe("chat.shareOnce")
+            RillToolFooter {
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: RillSpacing.controls) { actions }.fixedSize()
+                    VStack(alignment: .trailing, spacing: RillSpacing.controls) { actions }
+                }
             }
         }
+        .environment(\.rillDialog, true)
         .padding(18)
-        .frame(maxWidth: 600)
-        .onExitCommand(perform: cancel)
+        .frame(maxWidth: RillDialogLayout.form.width, maxHeight: RillDialogLayout.form.height)
+        .background(RillPalette.dialog, in: RoundedRectangle(cornerRadius: 20))
+        .padding(12)
+        .frame(maxHeight: .infinity)
+        .rillOverlayEscape(cancel)
+    }
+
+    @ViewBuilder private var actions: some View {
+        Button("Share for This Chat") { confirm(.chat) }
+            .rillExplain("Share for this chat").rillControlProbe("chat.shareForChat")
+        Button("Share Once") { confirm(.once) }
+            .buttonStyle(RillButtonStyle(emphasis: .primary))
+            .rillExplain("Share once").rillControlProbe("chat.shareOnce")
+        Button("Keep Local", action: cancel).rillExplain("Keep local").rillControlProbe(
+            "chat.keepLocal")
     }
 }

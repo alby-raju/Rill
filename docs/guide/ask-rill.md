@@ -66,7 +66,7 @@ IBM Bob is an optional external provider in the chat preview. A saved selection 
 
 **Example for the chat preview**　“How do I use Apple Intelligence?”
 
-**Related**　[Set up Apple Intelligence](ask-rill.md#set-up-apple-intelligence) · [Get help or ask for an action](ask-rill.md#get-help-or-ask-for-an-action) · [Find or delete a saved chat](ask-rill.md#find-or-delete-a-saved-chat)
+**Related**　[Set up Apple Intelligence](ask-rill.md#set-up-apple-intelligence) · [Get help or ask for an action](ask-rill.md#get-help-or-ask-for-an-action) · [Find or delete a saved chat](ask-rill.md#find-or-delete-a-saved-chat) · [Set up MCP in IBM Bob Shell](mcp.md#set-up-mcp-in-ibm-bob-shell)
 
 ## Find or delete a saved chat
 

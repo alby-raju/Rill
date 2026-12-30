@@ -34,8 +34,8 @@ struct LiveRequestPreview: View {
         GeometryReader { viewport in
             let short = viewport.size.height < 210
             VStack(alignment: .leading, spacing: short ? 4 : 10) {
-                toolbar(input, compact: viewport.size.width < 770)
-                preview(input, expanded: false)
+                toolbar(input, width: viewport.size.width)
+                preview(input, expanded: false, narrow: viewport.size.width < 440)
             }
             .padding(.horizontal, RillSpacing.section)
             .padding(.vertical, short ? 4 : 12)
@@ -45,10 +45,14 @@ struct LiveRequestPreview: View {
         .sheet(isPresented: $expanded) {
             VStack(alignment: .leading, spacing: RillSpacing.section) {
                 HStack {
-                    Text("Live preview").font(.title2.weight(.semibold))
+                    RillToolHeading(
+                        title: "Live preview",
+                        subtitle: representation?.previewTitle ?? "Summary",
+                        icon: representation?.previewIcon ?? "list.bullet.rectangle",
+                        artwork: .preview, guide: .preview)
                     OfflinePreviewStatus()
                     Spacer()
-                    Button("Close") { expanded = false }
+                    RillDialogCloseButton { expanded = false }
                         .keyboardShortcut(.cancelAction)
                         .rillControlProbe("preview.close")
                 }
@@ -123,25 +127,24 @@ struct LiveRequestPreview: View {
         }
     }
 
-    private func toolbar(_ input: Input, compact: Bool) -> some View {
-        HStack(spacing: RillSpacing.controls) {
+    private func toolbar(_ input: Input, width: CGFloat) -> some View {
+        let compact = width < (representation == nil ? 760 : 670)
+        return HStack(spacing: 5) {
             RequestFormatPicker(selection: $representation)
-            if showsOfflineStatus { OfflinePreviewStatus() }
+            if showsOfflineStatus {
+                OfflinePreviewStatus().labelStyle(PreviewLabelStyle(compact: width < 440))
+            }
             Spacer(minLength: 0)
             if let draft = input.request, !draft.url.isEmpty {
-                Group {
+                HStack(spacing: 3) {
+                    Button(
+                        representation == nil ? "Code snippets…" : "Generate code…",
+                        systemImage: "chevron.left.forwardslash.chevron.right"
+                    ) { store.showCommandExport = true }
+                    .help("Generate a command or client with options")
                     if representation == nil {
-                        Button(
-                            "Code snippets…", systemImage: "chevron.left.forwardslash.chevron.right"
-                        ) {
-                            store.showCommandExport = true
-                        }.help("Code snippets")
                         Button("Cookies…", systemImage: "tray.full") { store.showCookies = true }
                             .help("Cookies")
-                    } else {
-                        Button("Export with options…", systemImage: "slider.horizontal.3") {
-                            store.showCommandExport = true
-                        }.help("Export with options")
                     }
                     Button("Complete request…", systemImage: "lock.open") {
                         complete = CompleteRequestPreview.Input(
@@ -153,18 +156,23 @@ struct LiveRequestPreview: View {
                     .help(
                         "Review before reading uploads, cookies, masked values and Keychain secrets"
                     )
-                    Button("Expand…", systemImage: "arrow.up.left.and.arrow.down.right") {
-                        expanded = true
-                    }
-                    .help("Open a larger preview without reading files or credentials")
-                    .accessibilityLabel("Expand preview")
-                    .rillControlProbe("preview.expand")
                 }
-                .buttonStyle(RillButtonStyle(size: compact ? .compactIcon : .compact))
+                .labelStyle(PreviewLabelStyle(compact: compact))
+                .buttonStyle(
+                    RillButtonStyle(emphasis: .quiet, size: compact ? .compactIcon : .compact)
+                )
                 .fixedSize()
+                Divider().frame(height: 16)
+                Button("Expand…", systemImage: "arrow.up.left.and.arrow.down.right") {
+                    expanded = true
+                }
+                .labelStyle(.iconOnly)
+                .buttonStyle(RillButtonStyle(size: .compactIcon))
+                .help("Open a larger preview without reading files or credentials")
+                .accessibilityLabel("Expand preview")
+                .rillControlProbe("preview.expand")
             }
         }
-        .labelStyle(PreviewLabelStyle(compact: compact))
     }
 
     private var revealToggle: some View {
@@ -172,14 +180,16 @@ struct LiveRequestPreview: View {
             .help("Show query, custom header and body data. They may contain secrets.")
     }
 
-    @ViewBuilder private func preview(_ input: Input, expanded: Bool) -> some View {
+    @ViewBuilder private func preview(_ input: Input, expanded: Bool, narrow: Bool = false)
+        -> some View
+    {
         switch state {
         case .empty:
             RillToolHeading(
                 title: "Start with a URL",
                 subtitle:
                     "Press ⌘L to enter an endpoint. Review the request here before sending it with ⌘↵.",
-                icon: "link")
+                icon: "link", guide: .request)
         case .problem(let message, let captured) where captured == input:
             if expanded {
                 RillScrollView {
@@ -202,7 +212,7 @@ struct LiveRequestPreview: View {
             }
         case .rendered(let content, let captured) where captured == input:
             if let source = captured.request?.id {
-                rendered(content, source: source, expanded: expanded)
+                rendered(content, source: source, expanded: expanded, narrow: narrow)
             }
         case .ready(let snapshot, let captured) where captured == input:
             LivePreviewSummary(snapshot: snapshot, expanded: expanded)
@@ -210,39 +220,71 @@ struct LiveRequestPreview: View {
         }
     }
 
-    private func rendered(_ content: LiveRequestRepresentation, source: UUID, expanded: Bool)
+    private func rendered(
+        _ content: LiveRequestRepresentation, source: UUID, expanded: Bool, narrow: Bool
+    )
         -> some View
     {
         let links: (URL) -> NSMenu = { url in
             store.requestLinkMenu(url, source: source)
         }
         return ViewThatFits(in: .vertical) {
-            VStack(alignment: .leading, spacing: RillSpacing.controls) {
-                HStack(spacing: 4) {
-                    if !expanded { revealToggle.font(.callout) }
-                    Spacer(minLength: 0)
-                    PayloadZoom()
-                    MessageToolsButton(
-                        readOnly: content.text, kind: .text,
-                        baseURL: content.snapshot.summary.url, linkMenu: links)
-                    ViewThatFits(in: .horizontal) {
-                        previewActions(content, compact: false).fixedSize()
-                        previewActions(content, compact: true)
+            VStack(alignment: .leading, spacing: 6) {
+                VStack(spacing: 0) {
+                    HStack(spacing: 4) {
+                        if expanded {
+                            RequestMethodBadge(method: content.snapshot.summary.method)
+                                .lineLimit(1)
+                            Text(reveal ? "Values revealed" : "Values masked")
+                                .foregroundStyle(
+                                    reveal ? Color(nsColor: RillSyntax.amber) : RillPalette.info)
+                        } else if narrow {
+                            Toggle("Reveal", isOn: $reveal)
+                                .help(
+                                    "Show query, custom header and body data. They may contain secrets."
+                                )
+                                .accessibilityLabel("Reveal values")
+                        } else {
+                            revealToggle
+                        }
+                        Spacer(minLength: 0)
+                        PayloadZoom()
+                        MessageToolsButton(
+                            readOnly: content.text, kind: .text,
+                            baseURL: content.snapshot.summary.url, linkMenu: links)
+                        if !narrow { Divider().frame(height: 16).padding(.horizontal, 2) }
+                        ViewThatFits(in: .horizontal) {
+                            previewActions(content, compact: false).fixedSize()
+                            previewActions(content, compact: true)
+                        }
                     }
-                }.rillControls(size: .compact)
-                Text(disclosure(content))
-                    .font(.caption).foregroundStyle(reveal ? Color.orange : Color.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if content.text.isEmpty {
-                    Text("No body").foregroundStyle(.secondary)
-                } else {
-                    ResponseTextView(
-                        text: content.text, fontSize: payloadSize, findTrigger: 0, highlight: false,
-                        baseURL: content.snapshot.summary.url, linkMenu: links,
-                        previewLabel: "Prepared request preview"
-                    )
-                    .frame(minHeight: 42, idealHeight: 42, maxHeight: .infinity).rillToolPanel()
+                    .font(.callout.weight(.medium))
+                    .padding(.leading, narrow ? 8 : 12).padding(.trailing, 6).padding(.vertical, 5)
+                    .background(Color.primary.opacity(0.025))
+                    .rillControls(size: .compact)
+                    Divider()
+                    if content.text.isEmpty {
+                        Label("No request body", systemImage: "doc.text")
+                            .font(.callout).foregroundStyle(.secondary)
+                            .frame(
+                                maxWidth: .infinity, minHeight: 42, idealHeight: 42,
+                                maxHeight: .infinity)
+                    } else {
+                        ResponseTextView(
+                            text: content.text, fontSize: payloadSize, findTrigger: 0,
+                            highlight: false,
+                            baseURL: content.snapshot.summary.url, linkMenu: links,
+                            previewLabel: "Prepared request preview", requestFormat: representation
+                        )
+                        .frame(minHeight: 42, idealHeight: 42, maxHeight: .infinity)
+                    }
                 }
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .rillToolPanel()
+                Label(disclosure(content), systemImage: reveal ? "eye" : "lock.shield")
+                    .font(.caption)
+                    .foregroundStyle(reveal ? Color(nsColor: RillSyntax.amber) : Color.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 revealToggle
@@ -257,12 +299,12 @@ struct LiveRequestPreview: View {
 
     private func previewActions(_ content: LiveRequestRepresentation, compact: Bool) -> some View {
         HStack(spacing: 4) {
-            Button("Export…", systemImage: "square.and.arrow.up") {
-                MessageClipboard.export("preview.txt") { Data(content.text.utf8) }
-            }.help("Export preview")
             CopyButton("Copy", systemImage: "doc.on.doc") {
                 MessageClipboard.copy(content.text)
             }.disabled(content.text.isEmpty).help("Copy preview")
+            Button("Export…", systemImage: "square.and.arrow.up") {
+                MessageClipboard.export("preview.txt") { Data(content.text.utf8) }
+            }.help("Export preview")
         }
         .labelStyle(PreviewLabelStyle(compact: compact))
         .buttonStyle(RillButtonStyle(size: compact ? .compactIcon : .compact))
@@ -271,10 +313,13 @@ struct LiveRequestPreview: View {
     private func disclosure(_ content: LiveRequestRepresentation) -> String {
         var text =
             reveal
-            ? "Revealed data can include sensitive fields. Credentials and masked variables stay hidden."
+            ? "Shown values may be sensitive. Credentials and masked variables stay hidden."
             : "Query, custom header and body values are masked. URL paths remain visible."
-        if content.placeholderBody || content.snapshot.deferredSecrets || content.hasTLSProfile {
-            text += " Masked bodies, files and secrets use placeholders. TLS profiles are omitted."
+        if content.placeholderBody || content.snapshot.deferredSecrets {
+            text += " Masked bodies, files and secrets use placeholders."
+        }
+        if content.hasTLSProfile {
+            text += " TLS profiles are omitted."
         }
         if representation == .http {
             text += " HTTP/1.1 illustration before transport headers and cookies."
@@ -325,8 +370,54 @@ struct RequestFormatPicker: View {
         [.http, .body] + CommandTarget.allCases.map(RequestRepresentation.command)
         + ClientTarget.allCases.map(RequestRepresentation.client)
 
-    private func name(_ format: RequestRepresentation) -> String {
+    private func detail(_ format: RequestRepresentation?) -> String {
         switch format {
+        case nil: "Masked URL, headers and body size"
+        case .http: "HTTP/1.1 request line, headers and body"
+        case .body: "Request payload only"
+        case .command(let target): "Shell command for " + target.rawValue
+        case .client(let target):
+            switch target {
+            case .requests: "Python client using the requests package"
+            case .httpx: "Python client using HTTPX"
+            case .fetch: "Node.js client using the Fetch API"
+            case .axios: "Node.js client using Axios"
+            case .java: "Java client using java.net.http"
+            case .okhttp: "Java client using OkHttp"
+            case .go: "Go client using the standard library"
+            case .rust: "Rust client using reqwest"
+            case .csharp: ".NET client using System.Net.Http"
+            }
+        }
+    }
+
+    var body: some View {
+        let name = selection?.previewTitle ?? "Summary"
+        RillChoiceButton(
+            title: "Preview format", selection: $selection,
+            options: (includesSummary ? [(nil, "Summary")] : [])
+                + Self.formats.map { (Optional($0), $0.previewTitle) },
+            optionDetail: detail
+        ) {
+            HStack(spacing: 6) {
+                Image(systemName: selection?.previewIcon ?? "list.bullet.rectangle")
+                    .foregroundStyle(RillPalette.accent).accessibilityHidden(true)
+                Text(name).font(.callout.weight(.semibold)).lineLimit(1)
+                Spacer(minLength: 0)
+                RillChevron().font(.caption.bold()).foregroundStyle(.secondary)
+                    .accessibilityHidden(true)
+            }
+        }
+        .buttonStyle(RillButtonStyle(size: .compact))
+        .frame(maxWidth: RillControlWidth.selector)
+        .accessibilityValue(name)
+        .help(detail(selection))
+    }
+}
+
+private extension RequestRepresentation {
+    var previewTitle: String {
+        switch self {
         case .http: "Raw HTTP"
         case .body: "Body"
         case .command(let target): target.rawValue
@@ -334,13 +425,13 @@ struct RequestFormatPicker: View {
         }
     }
 
-    var body: some View {
-        RillSelect(
-            title: "Preview format", value: selection.map(name) ?? "Summary",
-            selection: $selection, size: .compact,
-            options: (includesSummary ? [(nil, "Summary")] : [])
-                + Self.formats.map { (Optional($0), name($0)) }
-        ).frame(maxWidth: RillControlWidth.selector)
+    var previewIcon: String {
+        switch self {
+        case .http: "doc.plaintext"
+        case .body: "curlybraces"
+        case .command: "terminal"
+        case .client: "chevron.left.forwardslash.chevron.right"
+        }
     }
 }
 
@@ -369,17 +460,15 @@ struct VariableNavigator: View {
         .keyboardShortcut("v", modifiers: [.command, .option])
         .help("Insert a variable or go to its definition (⌥⌘V)")
         .accessibilityLabel("Browse environment variables")
+        .rillControlProbe("variables.browse")
         .sheet(isPresented: $expanded, onDismiss: openDestination) {
-            VStack(alignment: .leading, spacing: RillSpacing.section) {
-                HStack {
-                    RillToolHeading(
-                        title: "Environment variables",
-                        subtitle: store.environment?.name ?? "No environment selected",
-                        icon: "curlybraces"
-                    ).lineLimit(1)
-                    Spacer()
-                    Button("Done") { expanded = false }.keyboardShortcut(.cancelAction)
-                }
+            let environment = store.environment
+            VStack(alignment: .leading, spacing: 10) {
+                RillDialogHeading(
+                    title: "Environment variables",
+                    detail: environment?.name ?? "No environment selected",
+                    icon: "curlybraces", artwork: .variables, guide: .environments
+                ).lineLimit(1)
                 if let editing {
                     RillScrollView {
                         VStack(alignment: .leading, spacing: 10) {
@@ -389,65 +478,95 @@ struct VariableNavigator: View {
                         }.padding(RillSpacing.section).rillToolPanel()
                     }.rillControls(size: .compact)
                 } else {
-                    variables
-                    Button("Manage environments…") {
-                        destination = .environments
-                        expanded = false
+                    variables(in: environment)
+                }
+                RillToolFooter {
+                    Spacer()
+                    if editing == nil {
+                        Button("Manage Environments") {
+                            destination = .environments
+                            expanded = false
+                        }
                     }
+                    Button("Close") { expanded = false }.keyboardShortcut(.cancelAction)
                 }
             }.rillDialogFrame(.form, scrolling: true)
         }
     }
 
-    @ViewBuilder private var variables: some View {
-        let names = WorkflowEngine.variables(in: store.environment).keys.filter {
-            filter.isEmpty || $0.localizedCaseInsensitiveContains(filter)
-        }.sorted()
-        RillSearchField("Find a variable", text: $filter, focus: $searching)
-            .onAppear { searching = true }
-            .onSubmit {
-                if !filter.isEmpty, names.count == 1, let name = names.first { insert(name) }
-            }
-        if names.isEmpty {
+    @ViewBuilder private func variables(in environment: RillCore.Environment?) -> some View {
+        // The resolver supplies one enabled field per key, in name order, with masking applied.
+        let fields = (environment?.variables ?? []).filter {
+            filter.isEmpty || $0.name.localizedCaseInsensitiveContains(filter)
+        }
+        RillSearchField(
+            "Find a variable to append to the URL", text: $filter, focus: $searching,
+            status: fields.count == 1 ? "1 variable" : "\(fields.count) variables"
+        )
+        .onAppear { searching = true }
+        .onSubmit {
+            if !filter.isEmpty, fields.count == 1, let field = fields.first { insert(field.name) }
+        }
+        if fields.isEmpty {
             RillToolEmpty(
                 title: filter.isEmpty ? "No variables available" : "No matching variables",
                 detail: filter.isEmpty
-                    ? "Choose an environment with variables or create one in Manage environments."
+                    ? "Choose an environment with variables or create one in Manage Environments."
                     : "Try another variable name.",
                 icon: "curlybraces"
             ).rillToolPanel()
         } else {
+            let current = store.workspace.environments.first { $0.id == environment?.id }
+            let local = Set((current?.variables ?? []).filter(\.enabled).map(\.name))
             RillScrollView {
-                LazyVStack(spacing: 4) {
-                    ForEach(names, id: \.self) { name in
-                        HStack(spacing: RillSpacing.controls) {
-                            Button {
-                                insert(name)
-                            } label: {
-                                Text("{{" + name + "}}").lineLimit(1).truncationMode(.middle)
-                                    .font(.system(.body, design: .monospaced))
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                            .buttonStyle(RillButtonStyle(emphasis: .quiet))
-                            .help("Append \(name) to the URL")
-                            Button {
-                                editing = name
-                            } label: {
-                                Image(systemName: "pencil")
-                            }.help("Rename, inline or escape \(name)")
-                                .accessibilityLabel("Edit references to \(name)")
-                            Button {
-                                destination = .definition(name)
-                                expanded = false
-                            } label: {
-                                Image(systemName: "arrow.up.forward.square")
-                            }.help("Go to definition").accessibilityLabel(
-                                "Go to definition of \(name)")
-                        }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .icon))
+                LazyVStack(spacing: 0) {
+                    ForEach(fields, id: \.name) { field in
+                        variableRow(
+                            name: field.name, inherited: !local.contains(field.name),
+                            protected: field.isMasked == true || field.value.contains("{{secret:"))
                     }
-                }.padding(12)
+                }.padding(.horizontal, 10).padding(.vertical, 7)
             }.rillToolPanel()
         }
+    }
+
+    private func variableRow(name: String, inherited: Bool, protected: Bool) -> some View {
+        HStack(spacing: 4) {
+            Button {
+                insert(name)
+            } label: {
+                HStack(spacing: 7) {
+                    Text(verbatim: "{{" + name + "}}")
+                        .font(.body.monospaced().weight(.medium)).lineLimit(1)
+                        .truncationMode(.middle)
+                        .padding(.horizontal, 6).padding(.vertical, 3)
+                        .background(
+                            RillPalette.accent.opacity(0.10), in: RoundedRectangle(cornerRadius: 6))
+                    if protected { Image(systemName: "lock.fill").font(.caption) }
+                    Spacer(minLength: 0)
+                    Text(inherited ? "Inherited" : "Local")
+                        .font(.callout).foregroundStyle(Color.secondary)
+                        .frame(width: 65, alignment: .leading)
+                    Label("Insert", systemImage: "plus").fixedSize()
+                }.foregroundStyle(RillPalette.accent)
+            }
+            .help("Append \(name) to the URL")
+            .accessibilityLabel("Append \(name) to the URL")
+            .accessibilityValue(
+                (inherited ? "Inherited" : "Local") + (protected ? ", protected" : ""))
+            Button("Edit", systemImage: "pencil") { editing = name }
+                .help("Rename, inline or escape \(name)")
+                .accessibilityLabel("Edit references to \(name)")
+                .fixedSize()
+            Button("Definition", systemImage: "arrow.up.forward.square") {
+                destination = .definition(name)
+                expanded = false
+            }
+            .help("Go to definition").accessibilityLabel("Go to definition of \(name)")
+            .fixedSize()
+        }
+        .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
+        .frame(minHeight: 38)
     }
 
     private func insert(_ name: String) {

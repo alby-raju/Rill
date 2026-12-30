@@ -17,9 +17,13 @@ struct CollectionEditor: View {
     private var icon: WorkspaceIcon { edit.collection.icon ?? WorkspaceIcon() }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: RillSpacing.section) {
-            Text(edit.creating ? "New collection" : "Edit collection")
-                .font(.title2.bold()).accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 12) {
+            RillToolHeading(
+                title: edit.creating ? "New collection" : "Edit collection",
+                subtitle: store.workspace.name ?? "Local workspace",
+                icon: edit.creating ? "folder.badge.plus" : "folder", guide: .collection
+            )
+            .lineLimit(2)
             HStack(spacing: 12) {
                 WorkspaceIconView(icon: icon).font(.title2).frame(width: 32)
                 TextField("Collection name", text: $edit.collection.name)
@@ -27,30 +31,43 @@ struct CollectionEditor: View {
                     .focused($nameFocused)
                     .onAppear { nameFocused = true }
             }
-            VStack(alignment: .leading, spacing: RillSpacing.controls) {
-                Text("Icon").font(.headline)
-                LazyVGrid(
-                    columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 12),
-                    spacing: 4
-                ) {
-                    ForEach(WorkspaceIcon.names, id: \.self) { name in
-                        let item = WorkspaceIcon(name: name, color: icon.color)
-                        choice(item, selected: name == icon.name, title: name) {
-                            Image(systemName: item.symbol)
+            HStack(alignment: .top, spacing: 24) {
+                VStack(alignment: .leading, spacing: RillSpacing.controls) {
+                    Text("Icon").font(.headline)
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 8),
+                        spacing: 4
+                    ) {
+                        ForEach(WorkspaceIcon.names, id: \.self) { name in
+                            let item = WorkspaceIcon(name: name, color: icon.color)
+                            choice(item, selected: name == icon.name, title: name) {
+                                Image(systemName: item.symbol)
+                            }
                         }
                     }
                 }
-            }
-            VStack(alignment: .leading, spacing: RillSpacing.controls) {
-                Text("Color").font(.headline)
-                HStack(spacing: 4) {
-                    ForEach(WorkspaceIcon.colors, id: \.self) { color in
-                        let item = WorkspaceIcon(name: icon.name, color: color)
-                        choice(item, selected: color == icon.color, title: color) {
-                            Image(systemName: "circle.fill").foregroundStyle(item.tint)
+                VStack(alignment: .leading, spacing: RillSpacing.controls) {
+                    Text("Color").font(.headline)
+                    LazyVGrid(
+                        columns: Array(repeating: GridItem(.flexible(), spacing: 4), count: 5),
+                        spacing: 4
+                    ) {
+                        ForEach(WorkspaceIcon.colors, id: \.self) { color in
+                            let item = WorkspaceIcon(name: icon.name, color: color)
+                            choice(item, selected: color == icon.color, title: color) {
+                                Circle().fill(item.tint).frame(width: 22, height: 22)
+                                    .overlay {
+                                        if color == icon.color {
+                                            Image(systemName: "checkmark")
+                                                .font(.caption.weight(.bold))
+                                                .foregroundStyle(.white)
+                                                .shadow(color: .black.opacity(0.6), radius: 1)
+                                        }
+                                    }
+                            }
                         }
                     }
-                }
+                }.frame(width: 190)
             }
             VStack(alignment: .leading, spacing: RillSpacing.controls) {
                 Text("Inherited authentication").font(.headline)
@@ -70,11 +87,7 @@ struct CollectionEditor: View {
             }
             RillToolFooter {
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button(
-                    edit.creating ? "Create" : "Save",
-                    systemImage: edit.creating ? "plus" : "checkmark"
-                ) {
+                Button(edit.creating ? "Create Collection" : "Save Changes") {
                     do {
                         try store.saveCollection(edit)
                         dismiss()
@@ -94,6 +107,7 @@ struct CollectionEditor: View {
                         }
                     }
                 #endif
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
         .rillDialogFrame(.form)

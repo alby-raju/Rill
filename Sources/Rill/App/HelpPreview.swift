@@ -62,6 +62,18 @@
                 throw fail("Help history")
             }
             try await click("help.clear", in: sheet)
+            try await reveal("help.topic.mcp", in: sheet)
+            try await click("help.topic.mcp", in: sheet)
+            for client in ["mcp-bob", "mcp-desktop"] {
+                try await reveal("help.related." + client, in: sheet)
+                try await click("help.related." + client, in: sheet)
+                try await reveal("help.config." + client, in: sheet)
+                try await click("help.back", in: sheet)
+                guard find("help.article.mcp", in: sheet.contentView) != nil else {
+                    throw fail("MCP Help navigation")
+                }
+            }
+            print("RILL_MCP_HELP_OK bob desktop")
             try await click("help.contact", in: sheet)
             for link in [
                 "public.bug", "public.feature", "public.question", "public.contact", "private",

@@ -1,5 +1,22 @@
 # Changelog
 
+## 1.3.0 · Build 18 · 31 December 2026
+
+### Run API checks from a coding agent
+
+- Connect [IBM Bob Shell](docs/guide/mcp.md#set-up-mcp-in-ibm-bob-shell) or [ChatGPT desktop in a local Codex project](docs/guide/mcp.md#set-up-mcp-in-chatgpt-desktop) to one project with `rill mcp --project FILE`. The Mac app can stay closed. Hosted chats need a separate connection.
+- Ask for an offline preview, then review the environment, destinations, methods and attempt limits before sending. Each review expires after five minutes and works once. Saving a temporary request needs separate approval.
+- In a native workspace, [run a collection with a cookie or JWT login](docs/CLI-AGENTS.md#mcp-use-cases), change an editable input for one run, preview a load test or run checks against a local mock. Postman v2 collections support saved requests and folders.
+- Choose a trusted client. Project names and destinations can be shared with it. Sending requires a client confirmation form or the optional Mac dialog. If you interrupt a run, check what reached the service before repeating it.
+
+### Workbench and offline help
+
+- See which environment is active while editing another. Review the impact before switching. Choose whether an environment follows the default, stays linked to a specific parent or stands alone.
+- Open **Run and compare** to follow a collection, environment matrix or load test. Select a result to inspect redacted evidence without sending another request.
+- Press **Tab** to accept an inline suggestion or **Escape** to keep what you typed. Option-click a supported label for a definition and example. The **?** button opens a short guide for the current task, including links to the offline handbook.
+- The [sample request](docs/guide/start-here.md#send-your-first-request) opens each reply on **Body** with formatted JSON and the check summary. Zoom controls now sit clear of the tabs, and the empty **Checks** prompt no longer overlaps run evidence.
+- Fixed a sidebar layout warning when grouping requests or opening large libraries. Closing a window after choosing **Decide Later** now preserves the recovery copy across windows.
+
 ## 1.2.0 · Build 17 · 29 December 2026
 
 ### Ask Rill
@@ -12,7 +29,7 @@
 - Review a proposed request’s method, collection and inherited authentication before creating the draft. Ask about a recent Workbench response or review a multi-step suggestion one step at a time. Sharing a message or typing “yes” never approves a change or API run.
 - Open [Last turn diagnostics](docs/ASK-RILL.md#read-last-turn-diagnostics) to inspect timing and local lookups. Gemini now distinguishes key, quota and service errors and keeps the draft for you to retry.
 
-Models can still misunderstand corrections or lose track of a follow-up. Improving [conversation continuity in 1.3.0](ROADMAP.md#priority-1--rill-130-conversation-continuity) is a priority. [Send feedback](README.md#feedback-and-support) with a short example using made-up data.
+Models can still misunderstand corrections or lose track of a follow-up. See the [current plan for conversation continuity](ROADMAP.md#4-make-ask-rill-reliable-across-follow-ups). [Send feedback](README.md#feedback-and-support) with a short example using made-up data.
 
 ### Workbench and Terminal
 

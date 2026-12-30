@@ -1,13 +1,16 @@
 import Foundation
 
 public struct LoadConfiguration: Sendable {
+    public static let countRange = 1...10_000
+    public static let concurrencyRange = 1...64
+    public static let rampRange = 0...60_000
     public var count = 10
     public var concurrency = 1
     public var rampMilliseconds = 0
     public init() {}
     public func validate() throws {
-        guard (1...10_000).contains(count), (1...64).contains(concurrency),
-            (0...60_000).contains(rampMilliseconds)
+        guard Self.countRange.contains(count), Self.concurrencyRange.contains(concurrency),
+            Self.rampRange.contains(rampMilliseconds)
         else { throw WorkflowError.invalidConfiguration }
     }
 }
@@ -16,6 +19,8 @@ public struct LatencySample: Codable, Sendable {
     public let state: RunState
     public let duration: Double
     public let status: Int?
+    public internal(set) var failureKind: RunFailureKind? = nil
+    public internal(set) var tlsFailure: TLSFailure? = nil
 }
 public struct LoadReport: Codable, Sendable {
     public let samples: [LatencySample]
@@ -47,10 +52,14 @@ public struct LoadReport: Codable, Sendable {
     }
 }
 public enum LoadRunner {
+    /// Reports settled samples in completion order. Keep the observer synchronous
+    /// and lightweight so recording a count never waits on the UI thread.
     public static func run(
         request: RequestDraft, environment: Environment?, configuration: LoadConfiguration,
         profiles: [AuthenticationProfile] = [], secrets: NamedSecretResolver? = nil,
-        tlsProfiles: [TLSProfile] = [], definitions: [APIDefinitionSource] = [],
+        tlsProfiles: [TLSProfile] = [], identities: any TLSIdentityProvider = SystemTLSIdentities(),
+        definitions: [APIDefinitionSource] = [],
+        progress: (@Sendable (RunProgress) -> Void)? = nil,
         executor: CollectionRunner.Executor? = nil
     ) async throws -> LoadReport {
         try configuration.validate()
@@ -63,7 +72,8 @@ public enum LoadRunner {
             executor ?? { draft, variables in
                 try await WorkflowEngine.execute(
                     draft, variables: variables, budget: budget, profiles: profiles,
-                    secrets: secrets, tlsProfiles: tlsProfiles, definitions: definitions)
+                    secrets: secrets, tlsProfiles: tlsProfiles, identities: identities,
+                    definitions: definitions)
             }
         return await withTaskGroup(of: LatencySample.self) { group in
             func submit(_ index: Int) {
@@ -80,11 +90,16 @@ public enum LoadRunner {
                         before = ProcessInfo.processInfo.systemUptime
                         var result = try await execute(request, values)
                         try Task.checkCancellation()
-                        result.requireSuccessWhenUnchecked()
+                        if ReviewedTraffic.current != nil {
+                            result.requireReviewedStatus(request)
+                        } else {
+                            result.requireSuccessWhenUnchecked()
+                        }
                         return LatencySample(
                             index: index, state: result.passed ? .passed : .failed,
                             duration: ProcessInfo.processInfo.systemUptime - before!,
-                            status: result.exchange.status)
+                            status: result.exchange.status,
+                            failureKind: result.passed ? nil : .assertion)
                     } catch is CancellationError {
                         return LatencySample(
                             index: index, state: .cancelled, duration: 0, status: nil)
@@ -95,7 +110,8 @@ public enum LoadRunner {
                         return LatencySample(
                             index: index, state: .failed,
                             duration: before.map { ProcessInfo.processInfo.systemUptime - $0 } ?? 0,
-                            status: nil)
+                            status: nil, failureKind: RunFailureKind.classify(error),
+                            tlsFailure: TLSFailure.classify(error))
                     }
                 }
             }
@@ -111,6 +127,9 @@ public enum LoadRunner {
                     submit(next)
                     next += 1
                 }
+                progress?(
+                    RunProgress(
+                        completed: samples.count, requestID: request.id, state: sample.state))
             }
             for index in next..<configuration.count {
                 samples.append(

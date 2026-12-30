@@ -10,9 +10,11 @@ struct HelpArticle: View {
 
     var body: some View {
         RillScrollView {
-            VStack(alignment: .leading, spacing: compact ? 18 : 24) {
+            VStack(alignment: .leading, spacing: compact ? 16 : 20) {
                 introduction
-                if topic.id == "contact" { HelpContacts() }
+                if topic.id == "contact" {
+                    HelpContacts().padding(RillSpacing.section).rillToolPanel()
+                }
                 if !topic.steps.isEmpty {
                     Divider()
                     steps
@@ -69,9 +71,11 @@ struct HelpArticle: View {
             HelpMapIllustration()
         case "workspace", "collection", "sidebar", "import", "backup", "history", "reports":
             LibraryIllustration()
-        case "ask-rill", "apple", "bob", "chat-history", "sharing", "contact":
+        case "ask-rill", "apple", "bob", "chat-history", "sharing", "contact", "mcp", "mcp-bob",
+            "mcp-desktop", "mcp-approvals", "mcp-troubleshooting":
             ChatIllustration()
-        case "runner", "mocks", "api", "graphql", "streams", "grpc", "brokers", "cli", "cli-run":
+        case "runner", "mocks", "api", "graphql", "streams", "grpc", "brokers", "cli", "cli-run",
+            "mcp-workflows":
             CollectionIllustration()
         default:
             WelcomeIllustration()
@@ -79,7 +83,7 @@ struct HelpArticle: View {
     }
 
     private var steps: some View {
-        VStack(alignment: .leading, spacing: compact ? 14 : 18) {
+        VStack(alignment: .leading, spacing: compact ? 12 : 15) {
             ForEach(topic.steps.indices, id: \.self) { index in
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
                     Text("\(index + 1)").font(.system(.body, design: .rounded, weight: .bold))
@@ -87,13 +91,32 @@ struct HelpArticle: View {
                         .frame(width: 26, height: 26)
                         .background(RillPalette.accent.opacity(0.12), in: Circle())
                         .accessibilityLabel("Step \(index + 1)")
-                    Text(verbatim: topic.steps[index])
-                        .font(.system(size: 14)).lineSpacing(4).textSelection(.enabled)
-                        .fixedSize(horizontal: false, vertical: true)
+                    let step = topic.steps[index]
+                    if topic.category == "MCP", let separator = step.range(of: "\n\n") {
+                        VStack(alignment: .leading, spacing: 10) {
+                            instruction(String(step[..<separator.lowerBound]))
+                            Text(verbatim: String(step[separator.upperBound...]))
+                                .font(.system(size: 13, design: .monospaced))
+                                .textSelection(.enabled).fixedSize(
+                                    horizontal: false, vertical: true
+                                )
+                                .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+                                .rillToolPanel()
+                                .rillControlProbe("help.config." + topic.id)
+                        }
+                    } else {
+                        instruction(step)
+                    }
                 }
                 .accessibilityElement(children: .combine)
             }
         }
+    }
+
+    private func instruction(_ text: String) -> some View {
+        Text(verbatim: text)
+            .font(.system(size: 14)).lineSpacing(4).textSelection(.enabled)
+            .fixedSize(horizontal: false, vertical: true)
     }
 
     private func suggestion(_ prompt: String, action: @escaping (String) -> Void) -> some View {
@@ -104,7 +127,7 @@ struct HelpArticle: View {
                 Image(systemName: "sparkles").font(.title2)
                     .foregroundStyle(RillPalette.accent)
                 VStack(alignment: .leading, spacing: 5) {
-                    Text("Ask Rill").font(.headline)
+                    Text("Draft a question in Ask Rill").font(.headline)
                     Text(verbatim: prompt).lineSpacing(2)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -126,7 +149,7 @@ struct HelpArticle: View {
     private var relatedTopics: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text("Related topics").font(.headline).accessibilityAddTraits(.isHeader)
-                .padding(.bottom, 6)
+                .padding(.bottom, 4)
             ForEach(related) { item in
                 Button {
                     open(item.id)
@@ -144,7 +167,7 @@ struct HelpArticle: View {
                 .buttonStyle(RillInlineButtonStyle())
                 .rillControlProbe("help.related." + item.id)
             }
-        }
+        }.padding(12).rillToolPanel()
     }
 }
 

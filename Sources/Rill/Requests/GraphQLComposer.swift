@@ -7,8 +7,7 @@ struct GraphQLComposer: View {
     @Binding var request: RequestDraft
     @ViewState<GraphQLSchema?> private var schema = nil
     @ViewState private var revision = UUID()
-    @ViewState private var diagnostics = ""
-    @ViewState private var problem = false
+    @ViewState private var outcome: CheckOutcome = .checking
     @ViewState private var details = false
     @ViewState private var showingSchema = false
     @ViewState private var legacy = false
@@ -20,6 +19,25 @@ struct GraphQLComposer: View {
         var operation: Data
         var endpoint: Data
         var environment: RillCore.Environment?
+    }
+    private enum CheckOutcome {
+        case checking
+        case passed(withSchema: Bool)
+        case problem(String)
+
+        var message: String {
+            switch self {
+            case .checking: "Checking…"
+            case .passed(true): "No local query or schema issues found."
+            case .passed(false): "Query syntax and JSON variables passed local checks."
+            case .problem(let message): message
+            }
+        }
+
+        var hasProblem: Bool {
+            if case .problem = self { return true }
+            return false
+        }
     }
     @ViewState private var loadedFor: GraphQLSchemaContext?
     @ViewState private var mismatch = false
@@ -64,8 +82,9 @@ struct GraphQLComposer: View {
                 .frame(maxWidth: .infinity, minHeight: viewport.size.height, alignment: .topLeading)
             }
         }.rillControls(size: .compact)
-            .sheet(isPresented: $details) { checks }
-            .sheet(isPresented: $showingSchema) { schemaSheet }
+            .sheet(isPresented: $details) {
+                if showingSchema { schemaSheet } else { checks }
+            }
             .onAppear { readSaved(refreshMismatch: true) }
             .onDisappear {
                 cancel()
@@ -107,15 +126,17 @@ struct GraphQLComposer: View {
                         }
                         request = draft
                     })
-            ).toggleStyle(.switch).labelsHidden().help("Use GraphQL JSON POST")
+            ).toggleStyle(RillSwitchStyle(iconOnly: true)).labelsHidden().help(
+                "Use GraphQL JSON POST")
             let post = Text("POST").foregroundStyle(methodColor(.POST))
             ViewThatFits(in: .horizontal) {
-                Text("Use GraphQL JSON \(post)").fixedSize()
+                Text("Use GraphQL JSON \(post)").fixedSize().rillExplain("Use GraphQL JSON POST")
                 post.fixedSize()
                 Color.clear.frame(width: 0, height: 0)
             }.font(.callout).foregroundStyle(.secondary)
             Spacer(minLength: 0)
             Button {
+                showingSchema = false
                 details = true
             } label: {
                 ViewThatFits(in: .horizontal) {
@@ -124,8 +145,12 @@ struct GraphQLComposer: View {
                 }
             }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
                 .accessibilityLabel("GraphQL checks").help("GraphQL checks")
-            Button("Schema", systemImage: "cylinder.split.1x2") { showingSchema = true }
-                .fixedSize()
+                .rillControlProbe("graphql.checks")
+            Button("Schema", systemImage: "cylinder.split.1x2") {
+                showingSchema = true
+                details = true
+            }
+            .fixedSize()
         }
     }
     @ViewBuilder private func document(narrow: Bool) -> some View {
@@ -145,10 +170,10 @@ struct GraphQLComposer: View {
                 )
                 .font(.callout).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-                if request.graphql != nil || problem {
-                    Text(diagnostics).font(.caption)
-                        .foregroundStyle(problem ? Color.orange : Color.secondary)
-                        .lineLimit(2).help(diagnostics).textSelection(.enabled)
+                if request.graphql != nil || outcome.hasProblem {
+                    Text(outcome.message).font(.caption)
+                        .foregroundStyle(outcome.hasProblem ? Color.orange : Color.secondary)
+                        .lineLimit(2).help(outcome.message).textSelection(.enabled)
                 }
                 if configuration.introspectOnEndpointChange {
                     Text(
@@ -200,16 +225,21 @@ struct GraphQLComposer: View {
 
     private var schemaSheet: some View {
         VStack(alignment: .leading, spacing: RillSpacing.section) {
-            HStack {
-                RillToolHeading(
-                    title: "GraphQL schema",
-                    subtitle: "Load a schema for field checks and suggestions.",
-                    icon: "cylinder.split.1x2")
-                Spacer()
-                Button("Done") { showingSchema = false }.keyboardShortcut(.cancelAction)
-            }
+            RillToolHeading(
+                title: "GraphQL schema",
+                subtitle: "Load a schema for field checks and suggestions.",
+                icon: "cylinder.split.1x2", guide: .graphql)
             RillScrollView { schemaTools }
-        }.rillDialogFrame(.form, scrolling: true)
+            RillToolFooter {
+                Button("Local query checks", systemImage: "checklist") { showingSchema = false }
+                    .rillControlProbe("graphql.schema.checks")
+                Spacer()
+                if loading {
+                    Button("Cancel loading") { cancel() }
+                }
+                Button("Done") { details = false }.keyboardShortcut(.cancelAction)
+            }
+        }.rillDialogFrame(.form, scrolling: true, onClose: { details = false })
     }
 
     private var schemaTools: some View {
@@ -220,12 +250,12 @@ struct GraphQLComposer: View {
                 }.disabled(loading || request.graphql == nil)
                 Button("Load JSON…", systemImage: "folder") { loadOffline() }
                     .help("Load schema JSON offline").disabled(loading)
-                if loading { Button("Cancel") { cancel() } }
             }
             Toggle(
                 "Introspect on endpoint changes",
                 isOn: binding(\.introspectOnEndpointChange)
             )
+            .rillExplain("Introspect on endpoint changes")
             .disabled(request.graphql == nil && !configuration.introspectOnEndpointChange)
             if request.graphql == nil {
                 Text("Enable GraphQL JSON POST to introspect this endpoint.")
@@ -273,25 +303,75 @@ struct GraphQLComposer: View {
             } catch {}
         }
     }
+    @ViewBuilder private var outcomeIcon: some View {
+        switch outcome {
+        case .checking: Image(systemName: "clock").foregroundStyle(.secondary)
+        case .passed: Image(systemName: "checkmark.circle.fill").foregroundStyle(RillPalette.accent)
+        case .problem: Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+        }
+    }
+
+    private var schemaHint: String {
+        if loading { return "Loading schema…" }
+        if activeSchema != nil {
+            return "\(typeCount) types available. Press ⌃Space in the query editor for suggestions."
+        }
+        if mismatch || configuration.schemaSnapshot != nil { return status }
+        return "Load schema JSON or query the endpoint to check field names and types."
+    }
+
     private var checks: some View {
         VStack(alignment: .leading, spacing: RillSpacing.section) {
-            HStack {
-                RillToolHeading(
-                    title: "Local query checks", subtitle: "Review diagnostics and scalar rules.",
-                    icon: "checkmark.seal")
-                Spacer()
-                Button("Done") { details = false }.keyboardShortcut(.cancelAction)
-            }
+            RillToolHeading(
+                title: "Local query checks",
+                subtitle: "Check your draft without sending the query.",
+                icon: "checkmark.seal", guide: .graphql)
             RillScrollView {
-                LazyVStack(alignment: .leading, spacing: 10) {
-                    Text(diagnostics).textSelection(.enabled).frame(
-                        maxWidth: .infinity, alignment: .leading)
+                LazyVStack(alignment: .leading, spacing: 14) {
+                    HStack(alignment: .top, spacing: 10) {
+                        outcomeIcon.frame(width: 18).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("Query and variables").font(.headline)
+                            Text(outcome.message).font(.callout).textSelection(.enabled)
+                                .foregroundStyle(
+                                    outcome.hasProblem ? Color.primary : Color.secondary
+                                )
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
                     Divider()
-                    Toggle("Use legacy introspection", isOn: $legacy)
-                    Text(
-                        "Omits scalar URLs, OneOf and directive repeatability on the next schema request."
-                    ).font(.caption)
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "cylinder.split.1x2").frame(width: 18)
+                            .foregroundStyle(RillPalette.info).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("Schema validation").font(.headline)
+                            Text(schemaHint).font(.callout).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 0)
+                        Button("Open schema") { showingSchema = true }
+                            .buttonStyle(RillButtonStyle(size: .compact)).fixedSize()
+                            .rillControlProbe("graphql.checks.schema")
+                    }
+                    Divider()
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "clock.arrow.circlepath").frame(width: 18)
+                            .foregroundStyle(RillPalette.info).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text("Use legacy introspection").font(.headline).rillExplain(
+                                "Use legacy introspection")
+                            Text(
+                                "For older servers, skip scalar URLs, OneOf and directive repeatability when requesting the schema."
+                            ).font(.callout).foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        Spacer(minLength: 0)
+                        Toggle("Use legacy introspection", isOn: $legacy)
+                            .toggleStyle(RillSwitchStyle(iconOnly: true)).labelsHidden()
+                            .rillControlProbe("graphql.checks.legacy")
+                    }
                     if let activeSchema, !activeSchema.customScalars.isEmpty {
+                        Divider()
                         Text("Custom scalar inputs").font(.headline)
                         Text(
                             "Local rules apply to literals and variables until the schema reloads. Specification links are never fetched."
@@ -320,7 +400,11 @@ struct GraphQLComposer: View {
                 }.padding(RillSpacing.section)
             }
             .rillToolPanel()
-        }.rillDialogFrame(.form, scrolling: true)
+            RillToolFooter {
+                Spacer()
+                Button("Done") { details = false }.keyboardShortcut(.cancelAction)
+            }
+        }.rillDialogFrame(.form, scrolling: true, onClose: { details = false })
     }
     private func binding<T>(_ key: WritableKeyPath<GraphQLConfiguration, T>) -> Binding<T> {
         Binding(
@@ -362,8 +446,7 @@ struct GraphQLComposer: View {
                 }
             } catch {
                 if !Task.isCancelled && id == request.id && snapshot == configuration {
-                    problem = true
-                    diagnostics = error.localizedDescription
+                    outcome = .problem(error.localizedDescription)
                 }
             }
         }
@@ -372,7 +455,7 @@ struct GraphQLComposer: View {
         let snapshot = configuration
         let environment = store.environment
         let current = activeSchema
-        diagnostics = "Checking…"
+        outcome = .checking
         do {
             try await Task.sleep(for: .milliseconds(240))
             let worker = Task.detached {
@@ -388,17 +471,13 @@ struct GraphQLComposer: View {
                 worker.cancel()
             }
             try Task.checkCancellation()
-            problem = !issues.isEmpty
-            diagnostics =
+            outcome =
                 issues.isEmpty
-                ? (current == nil
-                    ? "Syntax checked · Load a schema to check field types"
-                    : "No local query or schema issues found")
-                : issues.map(\.localizedDescription).joined(separator: "\n")
+                ? .passed(withSchema: current != nil)
+                : .problem(issues.map(\.localizedDescription).joined(separator: "\n"))
         } catch {
             if !Task.isCancelled {
-                problem = true
-                diagnostics = error.localizedDescription
+                outcome = .problem(error.localizedDescription)
             }
         }
     }
@@ -461,17 +540,17 @@ struct GraphQLComposer: View {
         let profiles = store.workspace.authProfiles ?? []
         let tls = store.workspace.tlsProfiles ?? []
         let secrets = NamedSecretResolver(catalog: store.workspace.namedSecrets ?? [])
-        if let profile = tls.first(where: { $0.id == snapshot.tlsProfileID }),
-            profile.mode == .insecure
+        if automatic,
+            tls.contains(where: { $0.id == snapshot.tlsProfileID && $0.mode == .insecure })
         {
-            if automatic {
-                status = "Automatic introspection skipped for insecure TLS; run manually"
-                return
-            }
-            guard confirmStreamTLS(snapshot, profiles: tls) else { return }
+            status = "Automatic introspection skipped for insecure TLS. Run it manually."
+            return
         }
         cancel()
         let id = generation
+        let revision = store.syncGeneration
+        let useLegacy = legacy
+        let owner = NSApp.keyWindow
         loading = true
         task = Task {
             defer {
@@ -481,9 +560,15 @@ struct GraphQLComposer: View {
                 }
             }
             do {
+                guard !Task.isCancelled, generation == id,
+                    await confirmStreamTLS(snapshot, profiles: tls, in: owner),
+                    !Task.isCancelled, generation == id, request.id == snapshot.id,
+                    request.graphql != nil, identity == context, revision == store.syncGeneration,
+                    useLegacy == legacy
+                else { return }
                 let data = try await GraphQL.introspect(
                     snapshot, environment: environment, profiles: profiles, secrets: secrets,
-                    tlsProfiles: tls, legacy: legacy)
+                    tlsProfiles: tls, legacy: useLegacy)
                 try Task.checkCancellation()
                 let key = try await Task.detached { try identity.tag() }.value
                 guard generation == id, identity == context, request.id == snapshot.id,
@@ -542,13 +627,16 @@ struct GraphQLComposer: View {
         }
     }
 }
-@MainActor func confirmStreamTLS(_ request: RequestDraft, profiles: [TLSProfile]) -> Bool {
+@MainActor func confirmStreamTLS(
+    _ request: RequestDraft, profiles: [TLSProfile], in owner: NSWindow?
+) async -> Bool {
     guard let profile = profiles.first(where: { $0.id == request.tlsProfileID }),
         profile.mode == .insecure
     else { return true }
-    return confirmRillAction(
+    return await confirmRillActionAsync(
         "Connect with insecure TLS?",
         message:
-            "The selected profile disables certificate and hostname verification for this connection.",
-        action: "Connect with Insecure TLS", icon: "exclamationmark.shield", destructive: true)
+            "This profile skips certificate and hostname checks. Rill can’t confirm who will receive this connection.",
+        action: "Connect with Insecure TLS", icon: "certificate", destructive: true,
+        detail: "TLS profile · " + RunConsole.label(profile.name), in: owner)
 }

@@ -196,9 +196,10 @@ public enum RequestEngine {
         return deferred || OAuthAuthorization.current != nil
     }
 
-    private static func prepare(
+    static func prepare(
         _ input: RequestDraft, environment: Environment?, profiles: [AuthenticationProfile],
         headerEdits: [RequestHeaderEdit] = [], includeImplicitHeaders: Bool = true,
+        review: ReviewedInput.Policy? = nil,
         resolveSecret: @escaping (String) throws -> String
     ) throws -> URLRequest {
         let draft = try AuthenticationProfiles.applying(to: input, profiles: profiles)
@@ -216,6 +217,13 @@ public enum RequestEngine {
                 throw EditingError.expansionLimit
             }
             return result
+        }
+        // Include hydrated Postman steps and the final dispatch of every reviewed CLI/MCP run.
+        let policy = ReviewedTraffic.current == nil ? review : .headless
+        func credential() throws -> String {
+            let value = try expand(draft.credential)
+            if policy != nil { try ReviewedInput.credentials(value) }
+            return value
         }
         let address = try RequestPathParameters.resolve(draft, expand: expand).trimmingCharacters(
             in: .whitespacesAndNewlines)
@@ -244,7 +252,7 @@ public enum RequestEngine {
             let value = try expand(field.value)
             if !keyInQuery || name != keyName { appendQuery(name, value) }
         }
-        if keyInQuery { appendQuery(keyName, try expand(draft.credential)) }
+        if keyInQuery { appendQuery(keyName, try credential()) }
         components.percentEncodedQuery = query
         components.fragment = nil
         try RunServer.current?.apply(to: &components)
@@ -348,20 +356,20 @@ public enum RequestEngine {
         switch draft.auth {
         case .none: break
         case .bearer:
-            let token = try expand(draft.credential)
+            let token = try credential()
             guard !hasInvalidHeaderValue(token) else {
                 throw RillError.invalidHeader("Authorization")
             }
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         case .apiKey:
             if !keyInQuery {
-                guard HTTPEncoding.isHeaderName(keyName),
-                    !hasInvalidHeaderValue(try expand(draft.credential))
+                let value = try credential()
+                guard HTTPEncoding.isHeaderName(keyName), !hasInvalidHeaderValue(value)
                 else { throw RillError.invalidHeader(keyName) }
-                request.setValue(try expand(draft.credential), forHTTPHeaderField: keyName)
+                request.setValue(value, forHTTPHeaderField: keyName)
             }
         case .basic:
-            let token = try "\(expand(draft.username)):\(expand(draft.credential))".data(
+            let token = try "\(expand(draft.username)):\(credential())".data(
                 using: .utf8)!.base64EncodedString()
             request.setValue("Basic \(token)", forHTTPHeaderField: "Authorization")
         }
@@ -369,6 +377,7 @@ public enum RequestEngine {
             throw RunServer.Failure.conflictingHost
         }
         try OAuthAuthorization.current?.validate(request, auth: draft.auth)
+        if let policy { try ReviewedInput.validate(request, policy: policy) }
         return request
     }
     public static func freeze(
@@ -474,7 +483,8 @@ public enum RequestEngine {
         definitions: [APIDefinitionSource] = [], followRedirects: Bool = true,
         fileTLS: FileTLSConfiguration? = nil, cookieJar: CookieJar? = nil,
         headerEdits: [RequestHeaderEdit], download: ResponseFileSink? = nil,
-        headersOnly: Bool = false, transport: AdHocHTTPTransport = .init()
+        headersOnly: Bool = false, transport: AdHocHTTPTransport = .init(),
+        approveInsecureTLS: WorkflowEngine.InsecureTLSApproval? = nil
     ) async throws -> Exchange {
         try Task.checkCancellation()
         let retry = fileTLS?.retryTarget
@@ -490,10 +500,14 @@ public enum RequestEngine {
         let selectedProfile = try TLSProfiles.selected(
             draft.tlsProfileID, from: tlsProfiles,
             fileIdentityAvailable: fileTLS?.hasClientIdentity == true)
-        let tlsProfile =
+        var tlsProfile =
             fileTLS?.overridesTrust == true ? fileTLS?.profile : selectedProfile ?? fileTLS?.profile
-        let savedIdentity =
-            fileTLS == nil
+        // Keep mTLS identity validation ahead of secret expansion and upload staging.
+        // Only the interactive insecure profile has to wait for the effective scheme.
+        let approval =
+            fileTLS == nil && selectedProfile?.mode == .insecure ? approveInsecureTLS : nil
+        var savedIdentity =
+            fileTLS == nil && approval == nil
             ? try selectedProfile?.identityReference.map { try identities.identity(for: $0) } : nil
         let scopedSession = cookieJar?.hasSessionScope == true
         func freezeRequest() throws -> PreparedHTTPRequest {
@@ -510,8 +524,29 @@ public enum RequestEngine {
         }
         defer { frozen.removeTemporaryBody() }
         var request = frozen.request
+        try ReviewedTraffic.current?.authorize(request, id: draft.id)
         // Hooks and substitutions can change the destination between attempts.
         try retry?.consume(for: request.url)
+        // Review the exact request we're about to send. Do not expand templates a second
+        // time after consent, or let an HTTP send carry an unapproved trust override.
+        if let approval, let profile = selectedProfile {
+            try Task.checkCancellation()
+            guard let url = request.url else { throw RillError.invalidURL }
+            if url.scheme?.lowercased() == "http" {
+                tlsProfile = nil
+            } else {
+                guard let origin = HTTPSOrigin(url: url)?.displayOrigin else {
+                    throw RillError.invalidURL
+                }
+                guard await approval(profile.name, origin) else {
+                    throw CancellationError()
+                }
+                try Task.checkCancellation()
+                savedIdentity = try profile.identityReference.map {
+                    try identities.identity(for: $0)
+                }
+            }
+        }
         try download?.configure(&request)
         let fileCredential = fileTLS?.credential(for: request.url)
         if fileTLS != nil, let selectedProfile,
@@ -526,26 +561,31 @@ public enum RequestEngine {
                 insecure: tlsProfile?.mode == .insecure, persistentSession: scopedSession)
             request.setValue(header, forHTTPHeaderField: "Authorization")
         }
+        // A linked contract may require a cookie supplied by an earlier login.
+        // Validate the exact outgoing headers after applying the run's private jar.
+        let automaticCookies = request.value(forHTTPHeaderField: "Cookie") == nil ? cookieJar : nil
+        try cookieJar?.prepare(&request, insecure: tlsProfile?.mode == .insecure)
+        if scopedSession { addImplicitHeaders(to: &request) }
         let contract = try APIContractContext(draft.apiLink, definitions: definitions)
         if let contract {
             guard try contract.requestChecks(request).allSatisfy(\.passed) else {
                 throw ContractError.requestRejected
             }
         }
-        let automaticCookies = request.value(forHTTPHeaderField: "Cookie") == nil ? cookieJar : nil
-        try cookieJar?.prepare(&request, insecure: tlsProfile?.mode == .insecure)
-        if scopedSession { addImplicitHeaders(to: &request) }
         let delegate = HTTPTransportDelegate(
             prepared: frozen, profile: tlsProfile, identity: identity,
             retryTarget: retry,
             certificates: fileCredential?.1,
-            identityPersistence: fileTLS == nil ? .forSession : .none,
-            followRedirects: followRedirects, transport: transport,
+            identityPersistence: fileTLS == nil && ReviewedTraffic.current == nil
+                ? .forSession : .none,
+            followRedirects: followRedirects && ReviewedTraffic.current == nil,
+            transport: transport,
             automaticCookies: automaticCookies)
-        // CFNetwork rejects GET payloads and can drop a HEAD payload after
-        // advertising its length. Use the same frozen bytes and origin policy.
+        // CFNetwork may resend a bodyless GET/HEAD if the peer closes before
+        // replying. Keep reviewed reads within the approved dispatch budget
+        // using the same single-write path that preserves GET/HEAD bodies.
         if (draft.method == .GET || draft.method == .HEAD),
-            request.httpBody != nil || frozen.temporaryBody != nil
+            ReviewedTraffic.current != nil || request.httpBody != nil || frozen.temporaryBody != nil
         {
             let start = ProcessInfo.processInfo.systemUptime
             try HTTPDispatch.begin(draft.id)

@@ -142,6 +142,9 @@ def run_engine(tool, rules, directory, paths, language):
             "--max-target-bytes=0",
             "--optimizations=none",
             "--enable-interfile",
+            # Follow helper chains beyond the default three calls. Keep the
+            # timeout and reject partial results instead of suppressing warnings.
+            "--interfile-depth=-1",
             "--project-root",
             directory,
             "-j",

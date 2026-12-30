@@ -46,14 +46,20 @@ struct EnvironmentTable: View {
             problem = ""
         } catch { problem = error.localizedDescription }
     }
-    private func rename(_ name: String) {
+    private func rename(_ name: String) async {
+        let generation = store.syncGeneration
+        let drafts = store.draftRevision
         guard
-            let input = promptRillName(
-                "Rename variable across this workspace",
+            let input = await promptRillName(
+                "Rename variable",
                 detail:
-                    "Updates definitions and references in environments, requests and profiles. History and foreign scripts stay unchanged.",
-                initial: name, action: "Rename")
+                    "Updates environments, requests and profiles in this workspace. History and foreign scripts stay unchanged.",
+                initial: name, action: "Rename Variable")
         else { return }
+        guard generation == store.syncGeneration, drafts == store.draftRevision else {
+            problem = "The workspace changed. Review the variable and try again."
+            return
+        }
         change {
             let result = try VariableRefactoring.rename(
                 name, to: input, in: store.workspace, editor: store.editor)
@@ -74,21 +80,22 @@ struct EnvironmentTable: View {
                 RillToolHeading(
                     title: "All variables",
                     subtitle: "Manage shared values and environment overrides.",
-                    icon: "tablecells")
+                    icon: "tablecells", guide: .environments)
                 Spacer()
                 RillSearchField("Filter variables", text: $query)
                     .frame(width: RillControlWidth.search)
                 if !embedded {
-                    Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                    RillDialogCloseButton { dismiss() }.keyboardShortcut(.cancelAction)
                 }
             }
             HStack(spacing: 12) {
                 TextField("New shared variable", text: $newName)
                 Toggle("Masked", isOn: $masked)
-                    .toggleStyle(.switch).controlSize(.small)
+                    .toggleStyle(RillSwitchStyle()).controlSize(.small)
                     .help(
                         "Mask values in the editor. Use named secrets to store credentials in Keychain."
                     )
+                    .rillExplain("Mask value")
                 Button("Add variable", systemImage: "plus") {
                     change {
                         try SharedVariables.add(newName, masked: masked, in: &store.workspace)
@@ -128,6 +135,7 @@ struct EnvironmentTable: View {
     ) -> some View {
         let nameWidth: CGFloat = 155
         let gap: CGFloat = 12
+        let columns = Array(sets.enumerated())
         let count = CGFloat(max(sets.count, 1))
         // Fill the viewport for small sets, and let wider tables scroll horizontally.
         let columnWidth: @Sendable (CGFloat, Axis) -> CGFloat = { width, _ in
@@ -136,7 +144,7 @@ struct EnvironmentTable: View {
         return ScrollView([.horizontal, .vertical]) {
             LazyVStack(alignment: .leading, pinnedViews: [.sectionHeaders]) {
                 Section {
-                    ForEach(names, id: \.self) { name in
+                    ForEach(Array(names.enumerated()), id: \.element) { row, name in
                         HStack(spacing: gap) {
                             HStack(spacing: RillSpacing.controls) {
                                 Text(name).font(.system(.callout, design: .monospaced))
@@ -144,7 +152,7 @@ struct EnvironmentTable: View {
                                     .help(name)
                                 Spacer()
                                 RillMenu {
-                                    Button("Rename everywhere…") { rename(name) }
+                                    Button("Rename everywhere…") { Task { await rename(name) } }
                                     Button(
                                         protected.contains(name)
                                             ? "Reveal all values" : "Mask all values"
@@ -160,9 +168,10 @@ struct EnvironmentTable: View {
                                 .disabled(!store.canEdit)
                                 .accessibilityLabel("Actions for " + name)
                             }.frame(width: nameWidth, alignment: .leading)
-                            ForEach(sets) { set in
+                            ForEach(columns, id: \.element.id) { column, set in
                                 cell(
-                                    name, environment: set, masked: protected.contains(name),
+                                    name, environment: set, row: row + 1, column: column + 1,
+                                    masked: protected.contains(name),
                                     effective: index.effective(name, in: set.id)
                                 ).containerRelativeFrame(
                                     .horizontal, alignment: .leading, columnWidth)
@@ -195,11 +204,15 @@ struct EnvironmentTable: View {
             .rillToolPanel()
     }
     @ViewBuilder private func cell(
-        _ name: String, environment: RillCore.Environment, masked: Bool, effective: Field?
+        _ name: String, environment: RillCore.Environment, row: Int, column: Int,
+        masked: Bool, effective: Field?
     ) -> some View {
         let field = environment.variables.last { $0.name == name }
         let secret = (field ?? effective)?.value.contains("{{secret:") == true
         let hide = masked || secret
+        let target =
+            hide
+            ? "variable \(row) in environment \(column)" : "\(name) in \(environment.name)"
         let prompt =
             effective == nil
             ? "Not set"
@@ -221,7 +234,7 @@ struct EnvironmentTable: View {
                 } else {
                     TextField(field == nil ? prompt : "Empty override", text: binding)
                 }
-            }.disabled(field?.enabled == false).accessibilityLabel(environment.name + " " + name)
+            }.disabled(field?.enabled == false).accessibilityLabel(target)
             Button {
                 change {
                     try SharedVariables.set(
@@ -231,8 +244,8 @@ struct EnvironmentTable: View {
                 Image(systemName: "minus.circle")
             }
             .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
-            .disabled(field == nil).help("Remove local value").accessibilityLabel(
-                "Remove local value")
+            .disabled(field == nil).help("Remove local value")
+            .accessibilityLabel("Remove local value for \(target)")
         }
     }
 }

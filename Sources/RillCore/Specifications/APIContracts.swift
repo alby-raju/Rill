@@ -64,7 +64,39 @@ struct APIContractContext {
         if type == "array" || type == "object" { throw SchemaError.unsupported }
         return .string(Data(text.utf8))
     }
-    func requestChecks(_ request: URLRequest) throws -> [CheckResult] {
+    /// Reviewed collections know the dependencies supplied by login, but not their values.
+    /// Ordinary and final dispatch checks always validate every input.
+    struct Review {
+        let requestID: UUID
+        let deferredCookies: Bool
+        let deferredAuthorization: Bool
+    }
+
+    private func declaredParameters() throws -> [JSONValue] {
+        var parameters: [JSONValue] = []
+        for raw in (pathItem["parameters"]?.array ?? []) + (operation["parameters"]?.array ?? []) {
+            let parameter = try resolve(raw)
+            guard let name = parameter["name"]?.string, let place = parameter["in"]?.string else {
+                throw SchemaError.invalid
+            }
+            parameters.removeAll { $0["name"]?.string == name && $0["in"]?.string == place }
+            parameters.append(parameter)
+        }
+        return parameters
+    }
+
+    static func declaresQuery(
+        _ name: String, request: RequestDraft, definitions: [APIDefinitionSource]
+    ) throws -> Bool {
+        guard let contract = try Self(request.apiLink, definitions: definitions) else {
+            return false
+        }
+        return try contract.declaredParameters().contains {
+            $0["in"]?.string == "query" && $0["name"]?.string == name
+        }
+    }
+
+    func requestChecks(_ request: URLRequest, review: Review? = nil) throws -> [CheckResult] {
         var checks: [CheckResult] = []
         func check(_ name: String, _ passed: Bool) {
             checks.append(CheckResult(title: "Contract " + name, passed: passed))
@@ -73,6 +105,14 @@ struct APIContractContext {
         guard let url = request.url,
             let components = URLComponents(url: url, resolvingAgainstBaseURL: false)
         else { throw ContractError.requestRejected }
+        func cookie(_ name: String) -> [String] {
+            (request.value(forHTTPHeaderField: "Cookie") ?? "").split(separator: ";")
+                .compactMap { field in
+                    let pair = field.trimmingCharacters(in: .whitespaces).split(
+                        separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+                    return pair.count == 2 && pair[0] == name ? String(pair[1]) : nil
+                }
+        }
         let expected = path.split(separator: "/", omittingEmptySubsequences: false)
         let actual = components.percentEncodedPath.split(
             separator: "/", omittingEmptySubsequences: false)
@@ -86,15 +126,7 @@ struct APIContractContext {
                     return String(value).removingPercentEncoding
                         == String(field).removingPercentEncoding
                 })
-        var parameters: [JSONValue] = []
-        for raw in (pathItem["parameters"]?.array ?? []) + (operation["parameters"]?.array ?? []) {
-            let parameter = try resolve(raw)
-            guard let name = parameter["name"]?.string, let place = parameter["in"]?.string else {
-                throw SchemaError.invalid
-            }
-            parameters.removeAll { $0["name"]?.string == name && $0["in"]?.string == place }
-            parameters.append(parameter)
-        }
+        let parameters = try declaredParameters()
         for parameter in parameters {
             guard let name = parameter["name"]?.string, let place = parameter["in"]?.string else {
                 throw SchemaError.invalid
@@ -122,14 +154,21 @@ struct APIContractContext {
                 values = (components.queryItems ?? []).filter { $0.name == name }.map {
                     $0.value ?? ""
                 }
-            case "header": values = request.value(forHTTPHeaderField: name).map { [$0] } ?? []
+            case "header":
+                if review?.deferredAuthorization == true,
+                    name.caseInsensitiveCompare("Authorization") == .orderedSame
+                {
+                    continue
+                }
+                if review?.deferredCookies == true,
+                    name.caseInsensitiveCompare("Cookie") == .orderedSame
+                {
+                    continue
+                }
+                values = request.value(forHTTPHeaderField: name).map { [$0] } ?? []
             case "cookie":
-                values = (request.value(forHTTPHeaderField: "Cookie") ?? "").split(separator: ";")
-                    .compactMap { field in
-                        let pair = field.trimmingCharacters(in: .whitespaces).split(
-                            separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
-                        return pair.count == 2 && pair[0] == name ? String(pair[1]) : nil
-                    }
+                if review?.deferredCookies == true { continue }
+                values = cookie(name)
             case "path":
                 if let index = pathFields.firstIndex(of: Substring("{" + name + "}")),
                     suffix.count == pathFields.count
@@ -144,6 +183,12 @@ struct APIContractContext {
                     values = []
                 }
             default: throw SchemaError.unsupported
+            }
+            if required, let review, place == "query" || place == "path",
+                values.isEmpty || (place == "path" && values == [""]),
+                MissingReviewedInput.canRequest(name)
+            {
+                throw MissingReviewedInput(requestID: review.requestID, location: place, name: name)
             }
             if values.isEmpty {
                 if required { check("required " + place, false) }
@@ -219,6 +264,11 @@ struct APIContractContext {
                         } else if scheme["in"]?.string == "header" {
                             complete =
                                 complete && !(request.value(forHTTPHeaderField: name) ?? "").isEmpty
+                        } else if scheme["in"]?.string == "cookie" {
+                            complete =
+                                complete
+                                && (review?.deferredCookies == true
+                                    || cookie(name).contains { !$0.isEmpty })
                         } else {
                             complete = false
                         }

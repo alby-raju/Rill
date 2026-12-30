@@ -28,6 +28,32 @@ final class HelpGuideTests: XCTestCase {
         }
     }
 
+    func testMCPHelpSearchDistinguishesClientsFromChatProviders() throws {
+        let guide = try guide()
+        // The sidebar creates a heading whenever the category changes.
+        let rows = guide.sections.indices.filter { guide.sections[$0].category == "MCP" }
+        let first = try XCTUnwrap(rows.first)
+        XCTAssertEqual(rows, Array(first..<(first + rows.count)))
+        let queries = [
+            ("MCP", "mcp"),
+            ("Model Context Protocol", "mcp"),
+            ("IBM Bob MCP", "mcp-bob"),
+            ("Bob MCP", "mcp-bob"),
+            ("ChatGPT desktop", "mcp-desktop"),
+            ("MCP approvals", "mcp-approvals"),
+            ("MCP workflows", "mcp-workflows"),
+            ("MCP troubleshooting", "mcp-troubleshooting"),
+        ]
+        for (query, id) in queries {
+            let result = try XCTUnwrap(guide.search(query).first, query)
+            XCTAssertEqual(result.id, id, query)
+            XCTAssertEqual(result.category, "MCP", query)
+        }
+        for query in ["IBM Bob", "Bob provider"] {
+            XCTAssertEqual(guide.search(query).first?.id, "bob", query)
+        }
+    }
+
     func testRejectBrokenReferencesAndOversizedGuide() throws {
         let topic = try XCTUnwrap(guide().section("welcome"))
         XCTAssertThrowsError(try HelpGuide(data: JSONEncoder().encode([topic])))

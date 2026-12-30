@@ -223,9 +223,11 @@
                     "method-colors",
                     "about", "welcome-demo", "welcome-failure", "welcome-returning",
                     "library-actions", "collection-actions-ai", "collection-review",
-                    "request-flight", "response-find",
+                    "request-flight", "response-find", "response-spacing",
+                    "response-spacing-request",
                     "tls-dropdown",
-                    "dropdown-edge", "checks-preview", "preview-format", "rail-actions",
+                    "dropdown-edge", "checks-preview", "preview-format", "live-http", "live-curl",
+                    "rail-actions",
                 ]
                 .contains)
 
@@ -242,7 +244,8 @@
             guard
                 let panel = NSApp.windows.first(where: { $0.title == "About Rill" && $0.isVisible }
                 ),
-                panel.frame.width < 400, panel.frame.height < 350
+                abs(panel.frame.width - RillDialogLayout.decision.width) <= 1,
+                panel.frame.height < 350
             else { throw fail("compact About window") }
             func reader(in view: NSView) -> NSTextView? {
                 if let text = view as? MessageTextView { return text }
@@ -306,7 +309,26 @@
             guard store.selection == nil, store.editor.openTabs == tabs else {
                 throw fail("Home must keep the open tabs")
             }
-            store.selection = request.id
+            guard !tabs.isEmpty, store.canCycleTabs else {
+                throw fail("Home disabled navigation to an open tab")
+            }
+            store.cycleTab(1)
+            guard store.selection == tabs.first, store.canCycleTabs == (tabs.count > 1) else {
+                throw fail("Next Tab from Home")
+            }
+            store.openSpaceTab()
+            let withLibrary = store.editor.openTabs
+            store.selection = nil
+            store.cycleTab(-1)
+            guard withLibrary.count > 1, store.selection == withLibrary.last else {
+                throw fail("Previous Tab from Home")
+            }
+            store.cycleTab(1)
+            guard store.selection == withLibrary.first, store.editor.openTabs == withLibrary,
+                let library = store.editor.spaceTabID
+            else { throw fail("Next Tab should wrap without changing the tab order") }
+            store.closeTab(library)
+            print("RILL_HOME_TABS_OK")
             try await Task.sleep(for: .milliseconds(300))
             let sheets: [(String, ReferenceWritableKeyPath<WorkbenchStore, Bool>)] = [
                 ("tools", \.showToolBrowser), ("history", \.showHistory), ("runner", \.showRunner),
@@ -336,7 +358,7 @@
             find(name, in: root, as: ControlProbe.Marker.self)
         }
 
-        private static func find<T: NSView>(
+        static func find<T: NSView>(
             _ name: String, in root: NSView?, as type: T.Type, matching: (T) -> Bool = { _ in true }
         ) -> T? {
             guard let root else { return nil }
@@ -398,8 +420,10 @@
             throw fail("Review control did not settle in view: " + name)
         }
 
-        static func click(_ name: String, in target: NSWindow, trailing: Bool = false) async throws
-        {
+        static func click(
+            _ name: String, in target: NSWindow, trailing: Bool = false,
+            modifiers: NSEvent.ModifierFlags = []
+        ) async throws {
             if checkingTools {
                 NSApp.activate(ignoringOtherApps: true)
                 target.makeKeyAndOrderFront(nil)
@@ -426,7 +450,7 @@
                 guard
                     let event = NSEvent.mouseEvent(
                         with: type, location: point,
-                        modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                        modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
                         windowNumber: target.windowNumber, context: nil, eventNumber: 1,
                         clickCount: 1, pressure: 1)
                 else { throw fail("mouse event") }
@@ -463,6 +487,29 @@
             return panel
         }
 
+        static func verifyLiveFormat(_ title: String, in window: NSWindow, store: WorkbenchStore)
+            async throws
+        {
+            guard var draft = store.selected else { throw fail("missing sample") }
+            draft.url = "https://example.test/customers?filter=private-sample"
+            store.update(draft)
+            let menu = try await verifyDropdown("Preview format", in: window, store: store)
+            try await click("choice." + title, in: menu)
+            try await Task.sleep(for: .milliseconds(650))
+            let rendered = try LiveRequestRepresentation(
+                draft, environment: store.environment, profiles: store.workspace.authProfiles ?? [],
+                representation: title == "Raw HTTP" ? .http : .command(.curl),
+                revealValues: false)
+            guard
+                let editor = find("rill.preview.text", in: window.contentView, as: NSTextView.self),
+                !menu.isVisible, !store.running, !editor.string.contains("private-sample"),
+                editor.string.utf8.elementsEqual(rendered.text.utf8),
+                editor.layoutManager?.temporaryAttribute(
+                    .foregroundColor, atCharacterIndex: 0, effectiveRange: nil) != nil
+            else { throw fail("masked, highlighted " + title) }
+            print("RILL_LIVE_FORMAT_OK " + title)
+        }
+
         static func verifyDropdown(_ title: String, in window: NSWindow, store: WorkbenchStore)
             async throws -> NSWindow
         {
@@ -478,6 +525,23 @@
                 return try dropdown(title, in: window)
             }
             var panel = try await openMenu()
+            if title == "TLS profile" {
+                guard let trigger = find("picker." + title, in: window.contentView),
+                    abs(trigger.bounds.height - RillControlSize.standard.height) < 1,
+                    trigger.bounds.width >= 220,
+                    let selected = find("choice.System trust", in: panel.contentView),
+                    selected.selected, abs(selected.bounds.height - 54) < 1,
+                    abs(panel.frame.width - 350) < 1
+                else { throw fail("TLS field or detailed choice dimensions") }
+                let frame = trigger.convert(trigger.bounds, to: nil)
+                try await key("\u{f701}", 125, in: panel)
+                try await key("\u{1b}", 53, in: panel)
+                guard !panel.isVisible, store.selected?.tlsProfileID == nil,
+                    trigger.convert(trigger.bounds, to: nil) == frame
+                else { throw fail("TLS menu dismissal changed the profile or field layout") }
+                print("RILL_TLS_FIELD_OK", frame.size, "escape unchanged")
+                panel = try await openMenu()
+            }
             if title == "HTTP method" {
                 guard let original = store.selected, let custom = HTTPMethod(rawValue: "PROPFIND")
                 else { throw fail("method fixture") }
@@ -689,6 +753,33 @@
             print("RILL_GRAPHQL_ZOOM_OK find=1")
         }
 
+        private static func verifyDisabledPayload(
+            _ text: NSTextView, in window: NSWindow, store: WorkbenchStore
+        ) async throws {
+            guard window.firstResponder === text, text.isEditable, !store.importing,
+                let request = store.selected, request.body == text.string,
+                let index = store.workspace.requests.firstIndex(where: { $0.id == request.id })
+            else { throw fail("editable request body focus") }
+            // Disable the actual pane while its AppKit editor has focus.
+            store.importing = true
+            defer { store.importing = false }
+            try await Task.sleep(for: .milliseconds(150))
+            guard !text.isEditable,
+                !text.shouldChangeText(in: text.selectedRange(), replacementString: "x")
+            else { throw fail("disabled request body still accepts changes") }
+            if window.firstResponder === text { try await key("x", 7, in: window) }
+            guard text.string == request.body, store.selected == request else {
+                throw fail("disabled request body changed")
+            }
+            // Synthetic import result. The read-only view must still follow the model.
+            let result = #"{"imported":true}"#
+            store.workspace.requests[index].body = result
+            try await Task.sleep(for: .milliseconds(150))
+            guard !text.isEditable, text.string == result, store.selected?.body == result else {
+                throw fail("disabled request body lost model update")
+            }
+        }
+
         static func verifyPayloadGutter(in window: NSWindow, store: WorkbenchStore) async throws {
             window.makeKeyAndOrderFront(nil)
             NSApp.activate(ignoringOtherApps: true)
@@ -698,6 +789,11 @@
                 let layout = text.layoutManager, let container = text.textContainer,
                 window.makeFirstResponder(text)
             else { throw fail("missing request body or line numbers") }
+            try await verifyDisabledPayload(text, in: window, store: store)
+            try await Task.sleep(for: .milliseconds(150))
+            guard text.isEditable, window.makeFirstResponder(text) else {
+                throw fail("request body did not resume editing")
+            }
             let sample = "{\n\"name\":\"\"\n}"
             text.insertText(
                 sample, replacementRange: NSRange(location: 0, length: text.string.utf16.count))
@@ -713,6 +809,7 @@
                     to: scroll
                 ).minX
                 guard !glyphs.isEmpty, scroll.rulersVisible, left > right,
+                    (percent != 100 || left <= 33),
                     let size = text.font?.pointSize,
                     abs(size - base * CGFloat(percent) / 100) < 0.01,
                     text.string == sample, store.selected?.body == sample
@@ -733,6 +830,16 @@
                     }
                 }
             }
+            text.insertText(
+                "", replacementRange: NSRange(location: 0, length: text.string.utf16.count))
+            try await Task.sleep(for: .milliseconds(150))
+            let caret = text.convert(
+                NSPoint(x: text.textContainerOrigin.x + container.lineFragmentPadding, y: 0),
+                to: scroll
+            ).x
+            guard text.string.isEmpty, store.selected?.body == "",
+                caret > ruler.convert(ruler.bounds, to: scroll).maxX, caret <= 33
+            else { throw fail("misaligned empty editor at \(caret)") }
             print("RILL_GUTTER_OK margin=\(margin) wrap=\(container.widthTracksTextView)")
         }
 

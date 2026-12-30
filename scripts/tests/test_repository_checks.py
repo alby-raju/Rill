@@ -14,12 +14,21 @@ from pathlib import Path
 from unittest.mock import patch
 
 SCRIPTS = Path(__file__).resolve().parent.parent
+RELEASE_JOBS = {
+    "validation.yml": {"validation": "PR validation"},
+    "security.yml": {
+        "dependencies": "Dependency vulnerability scan",
+        "swift": "Security scan / swift",
+        "python": "Security scan / python",
+    },
+}
 
 
 def load(name):
     spec = importlib.util.spec_from_file_location(name, SCRIPTS / (name + ".py"))
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    with patch.object(sys, "path", [str(SCRIPTS), *sys.path]):
+        spec.loader.exec_module(module)
     return module
 
 
@@ -50,6 +59,30 @@ class RepositoryChecks(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, "Missing interaction"):
                         preview.capture(app, "selector-layout", [], expected)
             self.assertEqual(len(set(captures)), 3)
+
+    def test_window_launch_rejects_layout_warnings_despite_success_markers(self):
+        preview = load("preview_app")
+        with tempfile.TemporaryDirectory() as temporary, patch("sys.stdout", new=io.StringIO()):
+            app = Path(temporary) / "Rill.app"
+
+            def launch(command, check, timeout):
+                command[command.index("--stdout") + 1].write_text("RILL_COLLECTION_ROW_OK")
+                command[command.index("--ui-snapshot") + 1].write_bytes(b"p" * 1200)
+                command[command.index("--stderr") + 1].write_text(diagnostic)
+
+            with patch.object(preview.subprocess, "run", side_effect=launch):
+                for diagnostic in (
+                    "WARNING: Application performed a reentrant operation in its NSTableView delegate.",
+                    "NSHostingView is being laid out reentrantly while rendering its SwiftUI content.",
+                    "Publishing changes from within view updates is not allowed.",
+                ):
+                    with (
+                        self.subTest(diagnostic=diagnostic),
+                        self.assertRaisesRegex(
+                            RuntimeError, "collection-actions reported a layout warning"
+                        ),
+                    ):
+                        preview.capture(app, "collection-actions", [], ["RILL_COLLECTION_ROW_OK"])
 
     def test_license_check_requires_new_terms_and_complete_historical_grant(self):
         checker = load("check-docs")
@@ -236,6 +269,16 @@ class RepositoryChecks(unittest.TestCase):
             ):
                 audit.main()
 
+    def test_required_release_checks_match_workflow_job_names(self):
+        for filename, expected in RELEASE_JOBS.items():
+            workflow = (SCRIPTS.parent / ".github/workflows" / filename).read_text()
+            jobs = workflow.partition("\njobs:\n")[2]
+            # Match static job names at the job field indentation, excluding named steps.
+            for job, name in expected.items():
+                with self.subTest(workflow=filename, job=job):
+                    pattern = rf"^  {job}:\n(?:    .*\n)*?    name: (.+)$"
+                    self.assertEqual(re.findall(pattern, jobs, re.MULTILINE), [name])
+
     def test_release_requires_new_versioned_tag_main_and_successful_checks(self):
         release = load("validate-release")
         version = re.search(
@@ -243,12 +286,7 @@ class RepositoryChecks(unittest.TestCase):
             (SCRIPTS.parent / "Sources/RillCore/Support/RillVersion.swift").read_text(),
         ).group(1)
         tag = "v" + version + "-dev.1"
-        names = [
-            "PR validation",
-            "Dependency vulnerability scan",
-            "Security scan / swift",
-            "Security scan / python",
-        ]
+        names = [name for jobs in RELEASE_JOBS.values() for name in jobs.values()]
         sha = "a" * 40
         checks = {
             "check_runs": [

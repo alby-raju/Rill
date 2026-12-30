@@ -32,7 +32,8 @@ struct WorkflowEditor: View {
                                         "Check linked API contract",
                                         isOn: Binding(
                                             get: { request.apiLink?.checkContract ?? false },
-                                            set: { request.apiLink?.checkContract = $0 }))
+                                            set: { request.apiLink?.checkContract = $0 })
+                                    ).rillExplain("Check linked API contract")
                                     Button("Unlink API source") { request.apiLink = nil }
                                 }
                                 Text(link.operationKey).font(.caption).foregroundStyle(.secondary)
@@ -178,7 +179,7 @@ struct WorkflowEditor: View {
             }
         HStack(spacing: 8) {
             Image(systemName: icon).foregroundStyle(RillPalette.info).accessibilityHidden(true)
-            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader).rillExplain(title)
             Spacer(minLength: 0)
             if count > 0 {
                 Button(action: add) { action }
@@ -297,7 +298,7 @@ struct WorkflowEditor: View {
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 Image(systemName: "curlybraces").foregroundStyle(RillPalette.info)
-                Text("Native hook").font(.headline)
+                Text("Native hook").font(.headline).rillExplain("Native hook")
                 Toggle(
                     "Enable this reviewed native hook",
                     isOn: Binding(
@@ -307,7 +308,7 @@ struct WorkflowEditor: View {
                             hook.enabled = $0
                             setHook(hook)
                         })
-                ).toggleStyle(.switch).labelsHidden()
+                ).toggleStyle(RillSwitchStyle(iconOnly: true)).labelsHidden()
                 Spacer()
                 Text("json-operations-v1").font(.caption.monospaced()).foregroundStyle(.secondary)
             }

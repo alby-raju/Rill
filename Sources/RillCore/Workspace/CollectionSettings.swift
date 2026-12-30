@@ -73,7 +73,7 @@ extension WorkspaceOperations {
         }
         for i in workspace.environments.indices {
             if let parent = workspace.environments[i].parentID, excluded.contains(parent) {
-                workspace.environments[i].parentID = nil
+                workspace.environments[i].detachParent()
             }
         }
     }
@@ -116,7 +116,18 @@ extension WorkspaceOperations {
         }
         copy.id = UUID()
         copy.isDefault = false
-        copy.name += " copy"
+        copy.followsWorkspaceDefault =
+            copy.parentID != nil
+            && copy.willFollowDefaultChange(
+                in: workspace.environments)
+        let base = copy.name + " copy"
+        let names = Set(workspace.environments.map { $0.name.lowercased() })
+        copy.name = base
+        var suffix = 2
+        while names.contains(copy.name.lowercased()) {
+            copy.name = "\(base) \(suffix)"
+            suffix += 1
+        }
         for i in copy.variables.indices { copy.variables[i].id = UUID() }
         workspace.environments.append(copy)
         return copy
@@ -134,12 +145,16 @@ extension WorkspaceOperations {
         var updated = workspace
         for index in updated.environments.indices {
             var item = updated.environments[index]
-            item.isDefault = item.id == id
-            if item.id == id {
-                item.parentID = nil
-            } else if item.parentID == old || item.parentID == nil {
+            if item.id == id || item.isDefault == true {
+                item.detachParent()
+            } else if item.willFollowDefaultChange(from: old) {
                 item.parentID = id
+                item.followsWorkspaceDefault = id != nil
+            } else {
+                // Freeze legacy explicit parents before one can become the default.
+                item.followsWorkspaceDefault = false
             }
+            item.isDefault = item.id == id
             updated.environments[index] = item
         }
         try WorkspaceFile.validate(updated)

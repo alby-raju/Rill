@@ -14,6 +14,9 @@
             store.workspace.requests[0].collectionID = group.id
             let original = store.workspace.requests[0]
             try await Task.sleep(for: .milliseconds(350))
+            guard store.selected == original,
+                find("sidebar." + original.id.uuidString, in: window.contentView)?.selected == true
+            else { throw fail("grouping lost the active request or its sidebar highlight") }
             try await verifyCollectionClicks(group, request: original, in: window, store: store)
 
             // Secondary-click the empty trailing space while a request is selected.
@@ -56,6 +59,13 @@
                 store.workspace.requests == [original]
             else { throw fail("collection rename") }
             try await click("newRequest", in: window)
+            guard let cancelled = window.attachedSheet else { throw fail("request chooser") }
+            try await click("template.JSON POST", in: cancelled)
+            try await click("dialog.close", in: cancelled)
+            guard window.attachedSheet == nil, store.workspace.requests == [original] else {
+                throw fail("closing the request chooser must discard the template selection")
+            }
+            try await click("newRequest", in: window)
             guard let chooser = window.attachedSheet else { throw fail("request chooser") }
             try await click("picker.Collection", in: chooser)
             let destinations = try dropdown("Collection", in: chooser)
@@ -64,6 +74,10 @@
             }
             try await click("choice.Orders", in: destinations)
             try await click("template.JSON POST", in: chooser)
+            guard find("template.JSON POST", in: chooser.contentView)?.selected == true,
+                store.workspace.requests == [original], window.attachedSheet === chooser
+            else { throw fail("template selection must wait for Create Request") }
+            try await click("template.create", in: chooser)
             guard store.selected?.collectionID == other.id,
                 store.selected?.method == .POST, store.selected?.body.isEmpty == false,
                 store.workspace.requests.count == 2
@@ -174,6 +188,34 @@
             try await Task.sleep(for: .milliseconds(320))
         }
 
+        private static func verifySidebarIndentation(
+            in window: NSWindow, collection: String, child: UUID, unfiled: UUID
+        ) async throws {
+            func frame(_ name: String) -> NSRect? {
+                guard let probe = find(name, in: window.contentView) else { return nil }
+                return probe.convert(probe.bounds, to: nil)
+            }
+            func matches(_ id: UUID, inset: CGFloat, parent: NSRect) -> Bool {
+                guard let row = frame("sidebar." + id.uuidString),
+                    let method = frame("sidebar.method." + id.uuidString)
+                else { return false }
+                return abs(row.minX - parent.minX) <= 1 && abs(row.maxX - parent.maxX) <= 1
+                    && abs(method.minX - row.minX - inset) <= 1
+            }
+            // Wait for List to move the originals while the copies stay in their collection.
+            for _ in 0..<30 {
+                if let parent = frame("collection." + collection),
+                    matches(child, inset: 24, parent: parent),
+                    matches(unfiled, inset: 0, parent: parent)
+                {
+                    print("RILL_SIDEBAR_INDENT_OK child=24 unfiled=0 fullWidth=1")
+                    return
+                }
+                try await Task.sleep(for: .milliseconds(40))
+            }
+            throw fail("sidebar indentation or full-width request row")
+        }
+
         private static func verifyBulkRequestActions(
             probe: CollectionMenuProbe, in window: NSWindow, store: WorkbenchStore
         ) async throws {
@@ -222,6 +264,8 @@
                 store.workspace.requests.filter({ $0.collectionID == nil }).map(\.id) == ids,
                 !store.handleCollectionDrop([payload], on: destination.id)
             else { throw fail("bulk unfiled drop or stale drag") }
+            try await verifySidebarIndentation(
+                in: window, collection: created.name, child: copies[0], unfiled: ids[0])
             let fresh = SidebarRequestDrag(ids: ids, generation: store.syncGeneration)
             guard store.handleCollectionDrop(ids.map { fresh.value(for: $0) }, on: created.id),
                 store.workspace.requests.filter({ $0.collectionID == created.id }).map(\.id)

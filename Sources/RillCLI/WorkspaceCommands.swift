@@ -38,12 +38,24 @@ extension RillCLI {
                     "restore", "collection-import", "openapi-import", "openapi-refresh",
                     "plugin-template",
                 ].contains(args.command))
-            || [
-                "run-request", "run-collection", "run-folder", "contract-check", "perf",
-                "oauth-client",
-            ].contains(args.command)
+            || args.command == "oauth-client"
         let workspace: Workspace
-        if needsCredentials {
+        var planID: String?
+        var runData: Data?
+        if Arguments.savedCommands.contains(args.command) || args.command == "perf" {
+            // Select and check the same bounded snapshot before any credential lookup.
+            let data: Data
+            do {
+                data = try BoundedFileInput.read(
+                    args.workspaceURL, limit: ResourceLimits.workspaceBytes)
+            } catch is CancellationError { throw CancellationError() } catch {
+                throw CLIError.usage(
+                    "Could not read the workspace. Check --workspace FILE. No requests sent.")
+            }
+            runData = data
+            planID = try args.checkedPlanID(for: data)
+            workspace = try WorkspaceFile.decode(data)
+        } else if needsCredentials {
             workspace = try await session.open()
         } else if !FileManager.default.fileExists(atPath: args.workspaceURL.path)
             && ["plugins", "plugin-enable", "plugin-disable", "git-init", "git-status"].contains(
@@ -57,7 +69,18 @@ extension RillCLI {
             workspace = try WorkspaceFile.load(from: args.workspaceURL)
         }
         let environment = try args.environment(workspace)
-        let resolver = NamedSecretResolver(catalog: workspace.namedSecrets ?? [])
+        func preparedRequests(_ drafts: [RequestDraft]) async throws -> [RequestDraft] {
+            guard let runData else { throw WorkspaceError.unavailable }
+            do {
+                return try await session.credentialsForRun(drafts, matching: runData)
+            } catch WorkspaceError.conflict {
+                throw CLIError.usage(
+                    "Workspace changed before credential access. Review again. No requests sent.")
+            }
+        }
+        var resolver: NamedSecretResolver {
+            NamedSecretResolver(catalog: workspace.namedSecrets ?? [])
+        }
         switch args.command {
         case "list", "search":
             struct Item: Encodable { let kind: String, id: UUID, name: String }
@@ -107,9 +130,28 @@ extension RillCLI {
                     try args.transport($0, workspace: workspace)
                 }
             }
-            let config = try args.savedRunConfiguration()
+            planID = try args.reviewablePlan(planID, for: requests)
+            var config = try args.savedRunConfiguration()
+            if planID != nil {
+                // A reviewed run defaults to at most one attempt per selected step.
+                // A larger budget for a branching workflow must be explicit in both calls.
+                guard !requests.isEmpty else {
+                    throw CLIError.usage(
+                        "The selection is empty. Choose a nonempty collection. No requests sent.")
+                }
+                if args.value("execution-limit") == nil {
+                    config.executionLimit = min(requests.count, config.executionLimit)
+                }
+            }
+            if args.flags.contains("dry-run") {
+                return try previewSavedRun(
+                    args, requests: requests, workspace: workspace,
+                    environment: environment, configuration: config, planID: planID)
+            }
+            let selected = try await preparedRequests(requests)
             let report = try await CollectionRunner.run(
-                requests: requests, environment: environment, configuration: config,
+                requests: selected, environment: environment,
+                configuration: config,
                 profiles: workspace.authProfiles ?? [], secrets: resolver,
                 tlsProfiles: workspace.tlsProfiles ?? [],
                 definitions: workspace.apiDefinitions ?? [],
@@ -140,12 +182,22 @@ extension RillCLI {
             try requireSuccessfulRun(report)
         case "perf":
             let request = try args.request(args.operand(), in: workspace)
+            planID = try args.reviewablePlan(planID, for: [request])
             var config = LoadConfiguration()
             config.count = try args.integer("count", default: 10)
             config.concurrency = try args.integer("concurrency", default: 1)
             config.rampMilliseconds = try args.integer("ramp", default: 0)
+            if args.flags.contains("dry-run") {
+                return try previewSavedRun(
+                    args, requests: [request], workspace: workspace,
+                    environment: environment, load: config, planID: planID)
+            }
+            guard let selected = try await preparedRequests([request]).first else {
+                throw WorkspaceError.invalidStructure
+            }
             let report = try await LoadRunner.run(
-                request: request, environment: environment, configuration: config,
+                request: selected, environment: environment,
+                configuration: config,
                 profiles: workspace.authProfiles ?? [], secrets: resolver,
                 tlsProfiles: workspace.tlsProfiles ?? [],
                 definitions: workspace.apiDefinitions ?? [])

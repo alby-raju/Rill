@@ -28,7 +28,29 @@
                     store.openCollectionTab(group.id)
                 }
                 return nil
-            case "find-request": return host(RequestSearch())
+            case "workspace-backup": return host(WorkspaceBackupReview(finish: { _ in }))
+            case "find-request":
+                for name in ["List orders", "Get invoice", "Service health", "Order status"] {
+                    var sample = RequestDraft()
+                    sample.name = name
+                    sample.url =
+                        "https://example.test/"
+                        + name.lowercased().replacingOccurrences(of: " ", with: "-")
+                    store.workspace.requests.append(sample)
+                }
+                return host(RequestSearch())
+            case "auth-compact":
+                var profile = AuthenticationProfile()
+                profile.name = "Sample service"
+                profile.credentialVariable = ""
+                store.workspace.authProfiles = [profile]
+                return host(AuthenticationManager())
+            case "tls-compact":
+                var profile = TLSProfile()
+                profile.name = "Test"
+                profile.mode = .insecure
+                store.workspace.tlsProfiles = [profile]
+                return host(TLSManagerView())
             case "command-import": return host(CommandImportView())
             case "command-export": return host(CommandExportView())
             case "foreign-scripts": return host(ForeignScriptReviewView())
@@ -43,6 +65,39 @@
                 local.variables = [Field(name: "base_url", value: "https://example.test")]
                 store.workspace.environments = [local, RillCore.Environment(name: "Staging")]
                 return host(EnvironmentTable().frame(width: 850, height: 530))
+            case "api-operations":
+                let spec = """
+                    openapi: 3.1.0
+                    info: {title: Customer API}
+                    servers: [{url: 'https://example.test'}]
+                    paths:
+                      /customers:
+                        get:
+                          summary: List customers
+                          operationId: listCustomers
+                          tags: [Customers]
+                          responses:
+                            '200':
+                              content:
+                                application/json:
+                                  schema: {type: array, items: {type: string}}
+                        post:
+                          summary: Create a customer
+                          operationId: createCustomer
+                          responses:
+                            '201': {description: Created}
+                      /customers/{id}:
+                        parameters:
+                          - {name: id, in: path, required: true, schema: {type: integer}}
+                        get:
+                          summary: Find a customer
+                          operationId: getCustomer
+                          responses:
+                            '200': {description: Found}
+                    """
+                let api = try? APIDefinitionLoader.parse(Data(spec.utf8), location: "sample.yaml")
+                store.response = response(for: request, state: "response-passed")
+                return host(APIToolsView(definition: api))
             case "api-definitions", "api-mocks", "api-inspection":
                 store.workspace.mockProjects = [MockProject()]
                 return host(APIToolsView())
@@ -67,7 +122,8 @@
                 store.update(sample)
                 return host(
                     CertificateRetryView(
-                        origin: "https://api.apps.sandbox.test", cancel: {}, sendOnce: {}))
+                        origin: "https://api.apps.sandbox.test", cancel: {}, sendOnce: {},
+                        saveProfile: { _ in }))
             case "authentication-empty": return host(AuthenticationManager())
             case "mock-project":
                 store.workspace.mockProjects = [MockProject()]
@@ -129,6 +185,18 @@
 
         private static func verifyFooter(_ prefix: String, in window: NSWindow) throws {
             window.contentView?.layoutSubtreeIfNeeded()
+            if prefix == "environment" {
+                for name in ["new", "close", "actions", "Compare"] {
+                    guard let mark = find("environment." + name, in: window.contentView),
+                        !mark.visibleRect.isEmpty
+                    else { throw fail("Missing environment control " + name) }
+                    let rect = mark.convert(mark.bounds, to: nil)
+                    guard rect.minX >= 0, rect.maxX <= window.frame.width,
+                        name != "close" || rect.midX > window.frame.width * 0.8
+                    else { throw fail("Environment layout " + name) }
+                }
+                return
+            }
             let actions =
                 prefix == "mock" ? ["new", "import", "export", "delete"] : ["new", "delete"]
             var previous: NSRect?
@@ -160,25 +228,22 @@
             let layout = text == nil ? RillDialogLayout.prompt : .decision
             let inset = layout.inset
             guard abs(size.width - layout.width) <= 1, size.height >= layout.height - 1,
-                size.width / size.height <= 1.5
+                find("dialog.close", in: view) != nil
             else { throw fail("unexpected dialog size \(size)") }
             if let text {
                 guard let footer = bounds("footer"), abs(text.minX - footer.minX) <= 1,
                     !text.intersects(footer), view.bounds.contains(text),
-                    abs(max(text.minY - footer.maxY, footer.minY - text.maxY) - 20) <= 1,
+                    abs(size.height - layout.height) <= 1,
                     abs(footer.maxX - (size.width - inset)) <= 1
                 else { throw fail("misaligned confirmation content") }
-                if let message = bounds("message"), text.contains(message) {
-                    let gap = max(message.minY - footer.maxY, footer.minY - message.maxY)
-                    guard abs(gap - 20) <= 1 else { throw fail("confirmation spacing \(gap)") }
-                    print("Confirmation spacing \(gap)")
-                }
+
             }
             if let cancel = bounds("cancel") {
                 guard let accept = bounds("accept"), abs(cancel.midY - accept.midY) <= 1,
                     abs(cancel.height - accept.height) <= 1,
-                    abs(accept.minX - cancel.maxX - RillSpacing.controls) <= 1,
-                    abs(accept.maxX - (size.width - inset)) <= 1
+                    cancel.minX - accept.maxX >= RillSpacing.controls - 1,
+                    abs(cancel.maxX - (size.width - inset)) <= 1,
+                    view.bounds.contains(accept), view.bounds.contains(cancel)
                 else { throw fail("misaligned confirmation actions") }
             }
             print("Dialog size \(size)")
@@ -201,10 +266,32 @@
             }
 
             switch state {
+            case "explain-tool":
+                try await verifyDiscovery(store: store, window: window)
+            case "explain-label", "explain-search", "explain-terms":
+                try await verifyExplanation(state, store: store, window: window)
+            case "settings-numbers":
+                try await verifyNumbers(store: store, window: window)
+            case "runner-results", "runner-previous", "matrix-results", "load-results":
+                try await verifyResults(state, store: store, window: window)
+            case "guide-headers", "guide-tls", "guide-sse", "guide-mqtt", "guide-settings":
+                try await verifyGuide(state, store: store, window: window)
+            case "header-hint", "header-browser", "header-choice":
+                try await verifySuggestions(state, store: store, window: window)
+            case "local-checks":
+                try await verifyQueryChecks(store: store, window: window)
+            case "runner-flight", "matrix-flight", "load-flight", "runner-cancel":
+                try await verifyRunnerActivity(state, store: store, window: window)
             case "help-actions":
                 try await verifyHelp(in: window, store: store)
             case "dialog-actions":
-                try verifyModalActions()
+                try await verifySheetActions(in: window, store: store)
+            case "escape-layers":
+                try await verifyEscapeLayers(in: window, store: store)
+            case "variable-list":
+                try seedReviewEnvironments(store, base: "http://127.0.0.1")
+                try await click("variables.browse", in: window)
+                guard window.attachedSheet != nil else { throw fail("variable browser") }
             case "import-destination", "import-review":
                 try await verifyImport(state, store: store, in: window)
             case "request-autosave":
@@ -212,6 +299,38 @@
             case "preview-save", "save-retry", "save-notice", "delete-request", "delete-selection",
                 "delete-collection", "delete-saved", "delete-long", "close-drafts":
                 try await verifyEdits(state, store: store, in: window)
+            case "workbench-review":
+                let server = MockServer()
+                defer { Task { await server.stop() } }
+                openAgentSample(in: store)
+                try await prepareWorkbenchReview(store, server: server)
+                try await Task.sleep(for: .milliseconds(700))
+                guard window.attachedSheet != nil, store.showToolBrowser,
+                    WorkspaceTool.groups.flatMap(\.tools).allSatisfy({ $0.isAvailable(in: store) }),
+                    store.workspace.environments.count == 4,
+                    store.workspace.apiDefinitions?.count == 1,
+                    store.selected?.url == "{{baseUrl}}/{{apiVersion}}/customers"
+                else { throw fail("workspace review destinations") }
+                // An ordinary click still opens the tool after adding Option-click help.
+                guard let browser = window.attachedSheet else { throw fail("tool browser") }
+                try await click("explain.Environments", in: browser)
+                for _ in 0..<30 where !store.showEnvironments {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                guard store.showEnvironments, !store.showToolBrowser else {
+                    throw fail("opening Environments from the tool browser")
+                }
+                try await Task.sleep(for: .milliseconds(450))
+                store.showEnvironments = false
+                try await Task.sleep(for: .milliseconds(500))
+                store.send()
+                for _ in 0..<120 where store.running || store.response == nil {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                guard store.response?.status == 200 else {
+                    throw fail("preview server did not answer")
+                }
+                print("RILL_WORKBENCH_REVIEW_OK")
             case "environment-first", "tls-first", "mock-first":
                 let button: String
                 switch state {
@@ -230,6 +349,16 @@
                 let size = sheet.frame.size
                 try await click(button, in: sheet)
                 try await Task.sleep(for: .milliseconds(500))
+                if state == "environment-first" {
+                    guard let form = sheet.attachedSheet else { throw fail("new environment form") }
+                    try await click("environment.name", in: form)
+                    guard let editor = form.firstResponder as? NSTextView, editor.isFieldEditor
+                    else { throw fail("environment name focus") }
+                    editor.insertText("Local", replacementRange: editor.selectedRange())
+                    try await Task.sleep(for: .milliseconds(150))
+                    try await click("environment.create", in: form)
+                    try await Task.sleep(for: .milliseconds(750))
+                }
                 guard sheet.frame.width > size.width, sheet.frame.height > size.height else {
                     throw fail(
                         "\(state) failed to expand from \(size) to editor at \(sheet.frame.size)")
@@ -245,11 +374,25 @@
                 }
                 if state == "environment-first" {
                     guard store.workspace.environments.count == 1,
+                        store.workspace.environments.first?.name == "Local",
+                        store.workspace.environments.first?.inheritance(
+                            in: store.workspace.environments) == .standalone,
+                        store.workspace.selectedEnvironmentID == nil,
                         store.workspace.environments.first?.isDefault != true
                     else { throw fail("unexpected default environment") }
                 }
                 // Each manager presents its destructive action over an existing sheet.
-                try await click(prefix + ".delete", in: sheet)
+                if state == "environment-first" {
+                    try await click("environment.actions", in: sheet)
+                    guard
+                        let panel = sheet.childWindows?.first(where: {
+                            find("environment.delete", in: $0.contentView) != nil
+                        })
+                    else { throw fail("environment action menu") }
+                    try await click("environment.delete", in: panel)
+                } else {
+                    try await click(prefix + ".delete", in: sheet)
+                }
                 try await Task.sleep(for: .milliseconds(500))
                 guard let prompt = sheet.attachedSheet else { throw fail("missing deletion sheet") }
                 try verifyDialog(prompt)
@@ -268,10 +411,41 @@
                 try verifyFooter("tls", in: window)
                 let profile = store.workspace.tlsProfiles?.first
                 try await verifyRename(profile?.id, profile?.name)
-            case "environment-editor":
+            case "environment-editor", "environment-compare":
                 try verifyFooter("environment", in: window)
-                let environment = store.workspace.environments.first
-                try await verifyRename(environment?.id, environment?.name)
+                let active = store.workspace.selectedEnvironmentID
+                guard
+                    let other = store.workspace.environments.first(where: { $0.name == "Staging" }),
+                    let shared = store.workspace.environments.first(where: { $0.isDefault == true })
+                else { throw fail("missing environments") }
+                try await click("editable.row." + other.id.uuidString, in: window)
+                try await click("environment.standalone", in: window)
+                guard
+                    store.workspace.environments.first(where: { $0.id == other.id })?.parentID
+                        == nil
+                else { throw fail("detach parent") }
+                try await click("environment.inherit", in: window)
+                guard let trigger = find("environment.inherit", in: window.contentView),
+                    let panel = window.childWindows?.first(where: {
+                        find("actions", in: $0.contentView) != nil
+                    }),
+                    panel.frame.maxY
+                        <= window.convertToScreen(trigger.convert(trigger.bounds, to: nil)).minY
+                else { throw fail("inheritance picker must open down") }
+                try await click("environment.pin." + shared.id.uuidString, in: panel)
+                try await click("environment.Compare", in: window)
+                guard store.workspace.selectedEnvironmentID == active,
+                    store.workspace.environments.first(where: { $0.id == other.id })?.inheritance(
+                        in: store.workspace.environments) == .pinned(shared.id)
+                else { throw fail("pinning changed active environment") }
+                if state == "environment-editor" {
+                    try await click("environment.Editor", in: window)
+                    try await verifyEnvironmentSwitch(
+                        store: store, window: window, target: other.id)
+                    try await verifyRename(other.id, other.name)
+                    try await click("environment.cancelRename", in: window)
+                }
+                print("RILL_ENVIRONMENT_PICKER_OK")
             case "authentication-profiles":
                 try verifyFooter("auth", in: window)
                 let profile = store.workspace.authProfiles?.first
@@ -279,6 +453,24 @@
             case "authentication-secrets":
                 try await click("secret.row", in: window)
                 try verifyFooter("secret", in: window)
+            case "api-operations":
+                let original = store.workspace
+                let captured = store.response?.id
+                try await click("api.response", in: window)
+                guard find("api.failed", in: window.contentView) != nil else {
+                    throw fail("expected array contract to reject the object response")
+                }
+                try await click("api.row.POST /customers", in: window)
+                guard find("api.failed", in: window.contentView) == nil else {
+                    throw fail("previous check survived a change of operation")
+                }
+                try await click("api.row.GET /customers", in: window)
+                try await click("api.example", in: window)
+                guard find("api.passed", in: window.contentView) != nil,
+                    !store.workspace.needsSave(comparedTo: original), !store.running,
+                    store.response?.id == captured
+                else { throw fail("offline operation example") }
+                print("RILL_API_OPERATIONS_OK")
             case "api-mocks":
                 try await click("tab.Mocks", in: window)
                 try verifyFooter("mock", in: window)
@@ -329,6 +521,18 @@
                 try await click(
                     state == "runner-matrix" ? "tab.Environment matrix" : "tab.Load test",
                     in: window)
+            case "tls-saved-local", "tls-http-local":
+                guard var request = store.selected else { throw fail("missing request") }
+                request.url = "https://localhost:18750/json"
+                request.method = .GET
+                request.bodyMode = RequestBodyMode.none
+                request.body = ""
+                store.update(request)
+                if state == "tls-http-local" {
+                    try await verifyInsecureTLSSend(in: window, store: store)
+                } else {
+                    try await verifySavedTrust(in: window, store: store, original: request)
+                }
             case "tls-retry-local":
                 // This state requires scripts/tls-fixture.py. Only send a synthetic loopback request.
                 guard var request = store.selected else { throw fail("missing request") }
@@ -356,104 +560,185 @@
                     }
                     guard store.certificateRetry == nil, store.selected == request,
                         store.response?.status == (action == "confirmation.accept" ? 200 : nil)
-                    else { throw fail(action) }
+                    else {
+                        throw fail(
+                            action + " · running " + String(store.running) + " · sheet "
+                                + String(window.attachedSheet != nil) + " · status "
+                                + String(store.response?.status ?? 0) + " · active "
+                                + String(NSApp.isActive))
+                    }
                 }
+                try await verifyInsecureTLSSend(in: window, store: store)
             default: return
             }
             try await Task.sleep(for: .milliseconds(350))
             print("RILL_TOOLS_OK \(state)")
         }
 
-        /// Exercise AppKit's modal run loop on synthetic decisions only. A timeout
-        /// closes the test panel if keyboard focus or hit testing regresses.
-        private static func verifyModalActions() throws {
-            func exercise<T>(
-                _ layout: RillDialogLayout, _ control: String, _ show: () -> T
-            ) throws -> T {
-                var sent = false
-                var timedOut = false
-                let timeout = Timer(
-                    fire: Date(timeIntervalSinceNow: 4), interval: 0, repeats: false
-                ) { _ in
-                    MainActor.assumeIsolated {
-                        timedOut = true
-                        NSApp.abortModal()
-                    }
+        /// Exercise a menu, a nested destructive decision, a focused text editor and an
+        /// AppKit panel. Escape must cancel only the frontmost presentation.
+        private static func verifyEscapeLayers(in window: NSWindow, store: WorkbenchStore)
+            async throws
+        {
+            func sheet(on owner: NSWindow) async throws -> NSWindow {
+                for _ in 0..<50 where owner.attachedSheet == nil {
+                    try await Task.sleep(for: .milliseconds(50))
                 }
-                let click = Timer(
-                    fire: Date(timeIntervalSinceNow: 0.45), interval: 0, repeats: false
-                ) { _ in
-                    MainActor.assumeIsolated {
-                        print(
-                            "Modal \(control) size \(String(describing: NSApp.modalWindow?.contentView?.bounds))"
-                        )
-                        guard let panel = NSApp.modalWindow, let view = panel.contentView,
-                            abs(view.bounds.width - layout.width) <= 1,
-                            abs(
-                                view.bounds.height
-                                    - (control.hasPrefix("confirmation.") ? 260 : layout.height))
-                                <= 1,
-                            let mark = find(control, in: view)
-                        else {
-                            NSApp.abortModal()
-                            return
-                        }
-                        let rect = mark.convert(mark.bounds, to: nil)
-                        let point = NSPoint(x: rect.midX, y: rect.midY)
-                        for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
-                            guard
-                                let event = NSEvent.mouseEvent(
-                                    with: type, location: point, modifierFlags: [],
-                                    timestamp: ProcessInfo.processInfo.systemUptime,
-                                    windowNumber: panel.windowNumber, context: nil, eventNumber: 1,
-                                    clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)
-                            else {
-                                NSApp.abortModal()
-                                return
-                            }
-                            NSApp.postEvent(event, atStart: false)
-                        }
-                        sent = true
-                    }
-                }
-                RunLoop.main.add(timeout, forMode: .modalPanel)
-                RunLoop.main.add(click, forMode: .modalPanel)
-                defer {
-                    click.invalidate()
-                    timeout.invalidate()
-                }
-                let result = show()
-                guard sent && !timedOut else {
-                    throw fail("modal control \(control), sent \(sent), timeout \(timedOut)")
-                }
-                return result
+                try await Task.sleep(for: .milliseconds(350))
+                guard let sheet = owner.attachedSheet else { throw fail("expected a sheet") }
+                return sheet
             }
-            for accepted in [false, true] {
-                let result = try exercise(
-                    .decision, accepted ? "confirmation.accept" : "confirmation.cancel"
-                ) {
-                    confirmRillAction(
+            func cancel(_ target: NSWindow) async throws {
+                try await key("\u{1b}", 53, in: target)
+                try await Task.sleep(for: .milliseconds(350))
+            }
+            var profile = AuthenticationProfile()
+            profile.name = "Sample service"
+            profile.secretName = "sample_access"
+            store.workspace.authProfiles = [profile]
+            store.workspace.namedSecrets = [NamedSecret(name: profile.secretName)]
+            store.showAuthentication = true
+            let auth = try await sheet(on: window)
+            try await click("auth.chooseSecret", in: auth)
+            guard let trigger = find("auth.chooseSecret", in: auth.contentView),
+                let menu = auth.childWindows?.first(where: {
+                    $0.isVisible && find("actions", in: $0.contentView) != nil
+                }), auth.frame.contains(menu.frame),
+                menu.frame.height >= RillControlSize.standard.height,
+                menu.frame.maxY
+                    <= auth.convertToScreen(trigger.convert(trigger.bounds, to: nil)).minY
+            else { throw fail("secret menu outside auth sheet") }
+            try await cancel(menu)
+            guard !menu.isVisible, window.attachedSheet === auth else { throw fail("menu escape") }
+            try await click("auth.delete", in: auth)
+            let confirm = try await sheet(on: auth)
+            try await cancel(confirm)
+            guard auth.attachedSheet == nil, window.attachedSheet === auth,
+                store.workspace.authProfiles?.first == profile
+            else { throw fail("confirmation escape") }
+            try await cancel(auth)
+            guard !store.showAuthentication, window.attachedSheet == nil else {
+                throw fail("auth escape")
+            }
+
+            for keyPath in [
+                \WorkbenchStore.showCommandImport, \.showPalette, \.showEnvironments,
+                \.showCommandExport, \.showTLS, \.showMocks, \.showRunner, \.showLiveStreams,
+                \.showBrokers,
+            ] {
+                store[keyPath: keyPath] = true
+                let tool = try await sheet(on: window)
+                let focus = String(describing: type(of: tool.firstResponder ?? tool))
+                let editor = (tool.firstResponder as? NSTextView)?.isFieldEditor == true
+                try await cancel(tool)
+                guard window.attachedSheet == nil, !store[keyPath: keyPath] else {
+                    throw fail(
+                        "tool escape \(keyPath) start=\(focus) editor=\(editor) attached=\(window.attachedSheet === tool) active=\(store[keyPath: keyPath])"
+                    )
+                }
+            }
+            store.settingsSection = .snapshots
+            try await Task.sleep(for: .milliseconds(300))
+            guard find("settings.panel", in: window.contentView) != nil,
+                let escape = NSEvent.keyEvent(
+                    with: .keyDown, location: .zero, modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: window.windowNumber,
+                    context: nil, characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}",
+                    isARepeat: false, keyCode: 53)
+            else { throw fail("missing settings overlay") }
+            // Route through the application, including the overlay's scoped key monitor.
+            NSApp.sendEvent(escape)
+            try await Task.sleep(for: .milliseconds(300))
+            guard store.settingsSection == nil else { throw fail("settings escape") }
+            let decision = Task {
+                await presentRillDialog(in: window) { finish in
+                    WorkspaceBackupReview(finish: finish).environmentObject(store)
+                }
+            }
+            defer { decision.cancel() }
+            let backup = try await sheet(on: window)
+            try await cancel(backup)
+            guard window.attachedSheet == nil, await decision.value == .cancel else {
+                throw fail("backup escape")
+            }
+            print("RILL_ESCAPE_LAYERS_OK")
+        }
+
+        /// Click the actual sheet buttons from the normal run loop. Every path must
+        /// return control to the presenting window, including when a task is cancelled.
+        private static func verifySheetActions(in window: NSWindow, store: WorkbenchStore)
+            async throws
+        {
+            func exercise<T: Sendable>(
+                _ layout: RillDialogLayout, _ control: String,
+                _ show: @escaping @MainActor () async -> T
+            ) async throws -> T {
+                let result = Task { @MainActor in await show() }
+                defer { result.cancel() }
+                // AppKit attaches the sheet before completing the key-window transition.
+                // Let it take focus naturally instead of ordering the panel front ourselves.
+                for _ in 0..<60 {
+                    if let sheet = window.attachedSheet, sheet.isVisible, sheet.isKeyWindow,
+                        find(control, in: sheet.contentView) != nil,
+                        find("dialog.close", in: sheet.contentView) != nil
+                    {
+                        break
+                    }
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                guard let panel = window.attachedSheet, panel.isVisible, panel.isKeyWindow else {
+                    throw fail(
+                        "sheet not ready for \(control), attached=\(window.attachedSheet != nil) "
+                            + "active=\(NSApp.isActive)")
+                }
+                panel.contentView?.layoutSubtreeIfNeeded()
+                guard NSApp.modalWindow == nil,
+                    let view = panel.contentView,
+                    abs(view.bounds.width - layout.width) <= 1,
+                    abs(view.bounds.height - layout.height) <= 1,
+                    find(control, in: view) != nil, find("dialog.close", in: view) != nil
+                else { throw fail("missing sheet or control " + control) }
+                try await clickReviewButton(control, in: panel)
+                for _ in 0..<60 where window.attachedSheet != nil || !window.isKeyWindow {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                guard window.attachedSheet == nil else {
+                    throw fail(
+                        "sheet still attached after \(control), same=\(window.attachedSheet === panel) "
+                            + "key=\(panel.isKeyWindow) active=\(NSApp.isActive)")
+                }
+                guard window.isKeyWindow else {
+                    throw fail(
+                        "owner lost focus after \(control), active=\(NSApp.isActive) "
+                            + "otherKeyWindow=\(NSApp.keyWindow != nil)")
+                }
+                return await result.value
+            }
+            for control in ["confirmation.cancel", "dialog.close", "confirmation.accept"] {
+                let result = try await exercise(.decision, control) {
+                    await confirmRillActionAsync(
                         "Delete a sample?",
                         message: String(repeating: "Long sample text. ", count: 80),
-                        action: "Delete sample", icon: "trash", destructive: true)
+                        action: "Delete sample", icon: "trash", destructive: true, in: window)
                 }
-                guard result == accepted else { throw fail("modal confirmation") }
+                guard result == (control == "confirmation.accept") else { throw fail(control) }
             }
-            let choice = try exercise(.form, "dialog.second") {
-                chooseRillAction(
-                    "Backup", detail: "Sample", icon: "archivebox",
-                    first: "Workspace Only", second: "Include Drafts")
+            let choice = try await exercise(.form, "dialog.second") {
+                await presentRillDialog(in: window) { finish in
+                    WorkspaceBackupReview(finish: finish).environmentObject(store)
+                }
             }
-            guard choice == .second else { throw fail("modal option") }
-            let approved = try exercise(.review, "dialog.review") {
-                runRillDialog { finish in
+            guard choice == .alertSecondButtonReturn else { throw fail("backup option") }
+            let approved = try await exercise(.review, "dialog.review") {
+                await presentRillDialog(in: window) { finish in
                     HTTPiePicker(
                         selection: HTTPieSelection(["sample"]),
                         rows: [.init("sample", "Document", "Sample.json")],
                         title: "Choose ZIP documents", subtitle: "Sample", finish: finish)
                 }
             }
-            guard approved == .OK else { throw fail("modal review") }
+            guard approved == .OK else { throw fail("document review") }
         }
 
         private static func verifyImport(
@@ -558,9 +843,7 @@
                 let dialog = try await sheet()
                 guard store.deletion?.requestIDs == [request.id],
                     let content = dialog.contentView,
-                    content.bounds.height <= 261,
-                    (content.bounds.height > RillDialogLayout.decision.height + 1)
-                        == (state == "delete-long"),
+                    abs(content.bounds.height - RillDialogLayout.decision.height) <= 1,
                     let title = find("confirmation.title", in: content),
                     (title.bounds.height > 30) == (state == "delete-long")
                 else { throw fail("dialog did not fit the deletion message") }

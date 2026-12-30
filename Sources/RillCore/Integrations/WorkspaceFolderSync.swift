@@ -393,7 +393,7 @@ public struct WorkspaceFolderSync: Sendable {
         let ids = Set(result.environments.map(\.id))
         for i in result.environments.indices {
             if let parent = result.environments[i].parentID, !ids.contains(parent) {
-                result.environments[i].parentID = nil
+                result.environments[i].detachParent()
             }
             result.environments[i].variables = scrub(result.environments[i].variables)
         }

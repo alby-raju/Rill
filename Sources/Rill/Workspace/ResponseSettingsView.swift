@@ -6,6 +6,15 @@ enum RillSettingsSection: String, CaseIterable {
     case agents = "AI agents"
     case limits = "Response limits"
     case snapshots = "Snapshots"
+    var guide: RillGuide {
+        switch self {
+        case .general: .settings
+        case .agents: .agents
+        case .limits: .limits
+        case .snapshots: .snapshots
+        }
+    }
+
 }
 
 struct RillSettingsView: View {
@@ -24,7 +33,7 @@ struct RillSettingsView: View {
                 .overlay { RillOutline(shape: shape) }
                 .shadow(color: .black.opacity(0.22), radius: 24, y: 12)
                 .accessibilityAddTraits(.isModal)
-                .onExitCommand { store.closeSettings() }
+                .rillOverlayEscape { store.closeSettings() }
                 .onAppear { focused = true }
                 .rillControlProbe("settings.panel")
                 #if DEBUG
@@ -40,9 +49,10 @@ struct RillSettingsView: View {
         return VStack(alignment: .leading, spacing: RillSpacing.section) {
             HStack {
                 RillToolHeading(
-                    title: "Settings", subtitle: "Customize Rill on this Mac.", icon: "gearshape")
+                    title: "Settings", subtitle: "Changes apply automatically on this Mac.",
+                    icon: "gearshape", guide: section.guide)
                 Spacer()
-                Button("Done") { store.closeSettings() }
+                RillDialogCloseButton { store.closeSettings() }
                     .keyboardShortcut(.cancelAction)
                     .focused($focused)
                     .rillControlProbe("settings.done")
@@ -72,7 +82,8 @@ struct RillSettingsView: View {
                                     alignment: .leading, horizontalSpacing: 18, verticalSpacing: 11
                                 ) {
                                     dataRow(
-                                        "key", "Request credentials", "Saved in macOS Keychain.")
+                                        "key", "Named secrets",
+                                        "Values you enter are saved in macOS Keychain.")
                                     dataRow(
                                         "terminal", "AI provider keys",
                                         "Keys entered in AI agents clear when you quit.")
@@ -246,11 +257,14 @@ private struct ResponseSettingsView: View {
                         isOn: $store.responseSettings.recordSnapshots)
                     setting(
                         "Keep response bodies in snapshots", icon: "doc.text",
-                        isOn: $store.responseSettings.retainSnapshotBodies)
+                        isOn: $store.responseSettings.retainSnapshotBodies
+                    )
+                    .disabled(!store.responseSettings.recordSnapshots)
                     RillNotice(
                         text:
                             "Snapshots keep request names, URL paths and response metadata. Rill masks query and header values. Bodies can contain secrets and are off by default. Turning off recording keeps existing snapshots until you clear history.",
-                        icon: store.responseSettings.retainSnapshotBodies
+                        icon: store.responseSettings.recordSnapshots
+                            && store.responseSettings.retainSnapshotBodies
                             ? "exclamationmark.shield" : "lock.shield"
                     )
                     Divider()
@@ -259,7 +273,11 @@ private struct ResponseSettingsView: View {
                         1...500)
                     limit(
                         "doc", "Body per snapshot", bytes(\.snapshotBodyBytes, perUnit: 1024),
-                        0...8192, step: 128, unit: "KiB")
+                        0...8192, step: 128, unit: "KiB"
+                    )
+                    .disabled(
+                        !store.responseSettings.recordSnapshots
+                            || !store.responseSettings.retainSnapshotBodies)
                     limit(
                         "externaldrive", "Total body storage", bytes(\.snapshotTotalBodyBytes),
                         1...16, unit: "MiB")
@@ -289,6 +307,10 @@ private struct ResponseSettingsView: View {
                     limit(
                         "eye", "Preview", bytes(\.previewBytes, perUnit: 1024), 1...8192, step: 128,
                         unit: "KiB")
+                    if store.responseSettings.previewBytes > store.responseSettings.downloadBytes {
+                        RillNotice(
+                            text: "The preview can only show bytes within your download limit.")
+                    }
                 }
             }
             RillSection(
@@ -303,7 +325,15 @@ private struct ResponseSettingsView: View {
                         $store.responseSettings.sessionCount, 0...500)
                     limit(
                         "memorychip", "Total body storage", bytes(\.sessionBytes), 1...256,
-                        unit: "MiB")
+                        unit: "MiB"
+                    )
+                    .disabled(store.responseSettings.sessionCount == 0)
+                    if store.responseSettings.sessionCount == 0 {
+                        RillNotice(
+                            text:
+                                "Session history is off. Increase Exchanges to keep to compare new responses."
+                        )
+                    }
                 }
             }
         }
@@ -324,6 +354,6 @@ private struct ResponseSettingsView: View {
     private func setting(_ title: String, icon: String, isOn: Binding<Bool>) -> some View {
         Toggle(isOn: isOn) {
             SettingsLabel(icon: icon, title: title).frame(maxWidth: .infinity, alignment: .leading)
-        }.toggleStyle(.switch).controlSize(.small)
+        }.toggleStyle(RillSwitchStyle()).rillExplain(title).controlSize(.small)
     }
 }

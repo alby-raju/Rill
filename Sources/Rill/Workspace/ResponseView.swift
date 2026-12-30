@@ -38,20 +38,25 @@ struct ResponseView: View {
                         .padding(.bottom, workbench ? 12 : 4)
                 }
                 HStack(spacing: 0) {
-                    RillTabs(
-                        titles: ["Body", "Headers", "Checks", "Request", "Timeline"]
-                            + (workbench ? ["Preview"] : []),
-                        selection: $section,
-                        badges: [
-                            "Headers": exchange.headers.count, "Checks": exchange.checks.count,
-                        ]
-                    )
+                    HStack(spacing: 4) {
+                        RillTabs(
+                            titles: ["Body", "Headers", "Checks", "Request", "Timeline"]
+                                + (workbench ? ["Preview"] : []),
+                            selection: $section,
+                            badges: [
+                                "Headers": exchange.headers.count, "Checks": exchange.checks.count,
+                            ]
+                        )
+                        RillGuideButton(.responseSection(section))
+                    }
                     .padding(.horizontal, RillSpacing.section).accessibilityLabel(
                         "Response section")
                     if compact && section == "Body" {
                         bodyControls(exchange, compact: true).fixedSize()
                     }
                 }
+                .rillControlProbe("response.tabs")
+                .padding(.bottom, RillSpacing.controls)
                 GeometryReader { _ in
                     VStack(spacing: 0) {
                         if !compact && section == "Body" {
@@ -119,15 +124,21 @@ struct ResponseView: View {
                         } else if exchange.checks.isEmpty {
                             checksZoom
                             RillScrollView {
-                                RunFindingView(
-                                    finding: exchange.finding, evidence: exchange.evidence
-                                )
-                                .padding(.horizontal, RillSpacing.section)
-                                RillToolEmpty(
-                                    title: "Add response checks",
-                                    detail:
-                                        "Set an expected status or body match in the request’s Checks tab.",
-                                    icon: "checkmark.seal")
+                                VStack(alignment: .leading, spacing: RillSpacing.controls) {
+                                    RunFindingView(
+                                        finding: exchange.finding, evidence: exchange.evidence,
+                                        scale: scale
+                                    )
+                                    .rillControlProbe("response.evidence")
+                                    .padding(.horizontal, RillSpacing.section)
+                                    RillToolEmpty(
+                                        title: "Add response checks",
+                                        detail:
+                                            "Set an expected status or body match in the request’s Checks tab.",
+                                        icon: "checkmark.seal"
+                                    )
+                                    .rillControlProbe("response.noChecks")
+                                }
                             }
                         } else {
                             messageTools(
@@ -159,11 +170,6 @@ struct ResponseView: View {
                         detail: "Choose a response from history to inspect it.",
                         icon: "clock")
                 }
-            }
-        }
-        .onChange(of: exchange?.id, initial: true) {
-            if workbench, store.isWelcomeDemo, let exchange, exchange.requestID == store.selection {
-                section = "Checks"
             }
         }
         #if DEBUG
@@ -240,9 +246,12 @@ struct ResponseView: View {
     private func header(compact: Bool, narrow: Bool) -> some View {
         HStack(spacing: narrow || compact ? RillSpacing.controls : 14) {
             if (!narrow && !compact) || exchange == nil {
-                Text(workbench && !running && exchange == nil ? "LIVE PREVIEW" : "RESPONSE")
-                    .font(.system(.caption, design: .monospaced, weight: .semibold))
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 4) {
+                    Text(workbench && !running && exchange == nil ? "LIVE PREVIEW" : "RESPONSE")
+                        .font(.system(.caption, design: .monospaced, weight: .semibold))
+                        .foregroundStyle(.secondary)
+                    if workbench && !running && exchange == nil { RillGuideButton(.preview) }
+                }
             }
             if compact, let exchange {
                 if !exchange.checks.isEmpty && section != "Checks" {
@@ -251,6 +260,7 @@ struct ResponseView: View {
                     } label: {
                         validationBanner(exchange, compact: true)
                     }.buttonStyle(RillInlineButtonStyle()).layoutPriority(1).help("Review checks")
+                        .rillControlProbe("response.reviewChecks")
                 } else {
                     validationBanner(exchange, compact: true).layoutPriority(1)
                 }
@@ -440,7 +450,7 @@ struct ResponseView: View {
         -> some View
     {
         HStack(spacing: narrow ? 4 : RillSpacing.controls) {
-            Toggle("Pretty JSON", isOn: $pretty)
+            Toggle("Pretty JSON", isOn: $pretty).rillExplain("Pretty JSON")
             if !compact {
                 Spacer(minLength: 0)
                 PayloadZoom(.response)
@@ -464,7 +474,7 @@ struct ResponseView: View {
                 Label("Export", systemImage: "square.and.arrow.up")
             }.help("Export response")
         }.font(.callout).buttonStyle(RillButtonStyle(size: .compactIcon)).labelStyle(.iconOnly)
-            .padding(.horizontal, RillSpacing.section).padding(.vertical, compact ? 0 : 6)
+            .padding(.horizontal, RillSpacing.section).padding(.bottom, compact ? 0 : 6)
     }
     private func validationBanner(_ exchange: Exchange, compact: Bool = false) -> some View {
         let failed = exchange.checks.filter { !$0.passed }.count
@@ -493,6 +503,7 @@ struct ResponseView: View {
                 } else {
                     Button("Review checks") { section = "Checks" }
                         .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
+                        .rillControlProbe("response.reviewChecks")
                 }
             }
         }
@@ -513,12 +524,16 @@ struct ResponseView: View {
         }
     }
     private func exportPrepared(_ summary: PreparedRequestSummary) {
+        guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { return }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "prepared-request.json"
-        guard panel.runModal() == .OK, let url = panel.url else { return }
         Task {
+            guard window.isVisible, window.attachedSheet == nil,
+                await panel.beginSheetModal(for: window) == .OK, let url = panel.url
+            else { return }
             do { try await Task.detached { try summary.write(to: url) }.value } catch {
-                NSAlert(error: error).runModal()
+                await showRillNotice(
+                    "Couldn’t export the prepared request", message: error.localizedDescription)
             }
         }
     }

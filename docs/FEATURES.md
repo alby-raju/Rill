@@ -2,11 +2,20 @@
 
 [← Handbook](README.md) · [Mac app](#working-with-requests-and-responses) · [CLI](#ad-hoc-cli-requests) · [Collections](#direct-collection-file-execution) · [Protocols](#live-and-broker-protocols) · [Test coverage](#release-acceptance)
 
-**Source version** · Rill 1.2.0 (build 17)
+**Source version** · Rill 1.3.0 (build 18)
 
 Rill lets you send requests, save working examples and check that an API still behaves as expected. The Mac app and CLI share a request engine. A separate [browser editor](WEB.md) runs on a private server. No account is required for local work.
 
 After [installing Rill](../README.md#install-rill-on-mac), choose **Rill → Copy Rill version** to check your build. See [the changelog](../CHANGELOG.md) for differences between releases.
+
+## New in 1.3.0
+
+| Task | Where to start |
+| --- | --- |
+| Check an API from a coding agent | [Connect IBM Bob Shell or a local Codex project in ChatGPT desktop](guide/mcp.md) to the Mac CLI. Ask for an offline preview and review the destination before sending. |
+| Try a change without editing the saved request | [Override an editable field for one run or use a local mock](CLI-AGENTS.md#mcp-use-cases) in a native workspace. |
+| Check where a request will go | Compare the environment you’re editing with the active one. Choose **Review Switch** to see the impact before switching. |
+| Find your way around the workbench | Run the [built-in example](guide/start-here.md#send-your-first-request) to see the JSON reply on **Body**. Click **?** for an offline guide or Option-click a supported label for an explanation. |
 
 ## New in 1.2.0
 
@@ -20,7 +29,7 @@ After [installing Rill](../README.md#install-rill-on-mac), choose **Rill → Cop
 | Review a request without a model | Choose **Test with AI** on a [saved request](ASK-RILL.md#try-one-request), [review a collection](ASK-RILL.md#run-a-saved-collection) or [select an operation from an attached file](ASK-RILL.md#use-your-own-api). |
 | Get instructions offline | Open [Help](ASK-RILL.md#find-instructions-offline) or type a question with inference off and choose **Search Help**. |
 
-Chat is off each time Rill starts. For external providers, [choose what to share](ASK-RILL.md#choose-what-to-share) with **Keep local**, **Share once** or **Share for this chat**. **Stop sharing** restores prompts. Including recent chat text is optional. Review each workspace change or API run separately. Models can still lose track of follow-ups. [Report a missed follow-up](../SUPPORT.md#if-ask-rill-loses-the-thread) to help improve chat in 1.3.0.
+Chat is off each time Rill starts. For external providers, [choose what to share](ASK-RILL.md#choose-what-to-share) with **Keep local**, **Share once** or **Share for this chat**. **Stop sharing** restores prompts. Including recent chat text is optional. Review each workspace change or API run separately. Models can still lose track of follow-ups. [Report a missed follow-up](../SUPPORT.md#if-ask-rill-loses-the-thread) to help improve chat.
 
 ## Everyday API work
 

@@ -2,6 +2,19 @@ import Foundation
 import RillIntelligence
 
 extension AgentPlanner {
+    /// The same decision order applies to hosted chat, Bob and the device's
+    /// shorter selection prompts. Only the host can perform or report an action.
+    static let apiTask = """
+        Stay within API work and Rill. Resolve each turn in this order.
+        1. Identify the latest goal and any correction, refusal or change of topic.
+        2. Bind the exact request or collection. Keep the discussed item for a follow-up
+        even if the open tab changed. Ask one focused question if the target is unclear.
+        3. Separate configuration, an unapproved proposal and an observed result. Use a
+        receipt for actual outcomes. Never invent values, causes, approvals or test results.
+        4. Propose only the requested action. Editing and testing need separate reviews.
+        A test of a pending change must wait for Apply. Chat itself grants no permission.
+        """
+
     static let mockIntent = """
         A local mock is a mock project. Creating one with a port uses createMockProjectOnPort
         (target is the new name or empty, value is the port). Without a port use createMockProject.
@@ -83,8 +96,9 @@ extension AgentPlanner {
         """
 
     static let interpretation = """
-        You are the tool selector for Rill, an HTTP API client. Identify the goal of the latest user
-        message, including fragments and indirect requests. Use prior turns as context only. A correction
+        You are the tool selector for Rill, an HTTP API client.
+        \(apiTask)
+        Interpret fragments and indirect requests. Use prior turns as context only. A correction
         replaces the requested field on the pending task. Cancelling a proposal withdraws it.
         Distinguish a request to act from a tutorial, a hypothetical, a prohibition or a question about
         past results. Never infer execution from an edit, a copy, an inspection or a request for advice.

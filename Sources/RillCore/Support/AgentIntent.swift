@@ -8,8 +8,19 @@ public struct AgentIntent: Sendable, Equatable {
     public let concurrency: Int
 
     public var valid: Bool {
-        (1...500).contains(count) && (1...10).contains(concurrency) && concurrency <= count
+        AgentCapabilityCatalog.reviewedCount.contains(count)
+            && AgentCapabilityCatalog.reviewedConcurrency.contains(concurrency)
+            && concurrency <= count
             && (kind == .load || count == 1 && concurrency == 1)
+    }
+
+    /// The host resolves a target before choosing the operation to review.
+    /// A collection with only one member still has collection semantics.
+    public func operation(isCollection: Bool) -> AgentCapabilityCatalog.Operation {
+        switch kind {
+        case .load: .load
+        case .run: isCollection ? .collection : .request
+        }
     }
 
     public init(kind: Kind, count: Int = 1, concurrency: Int = 1) {

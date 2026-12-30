@@ -12,6 +12,8 @@ struct OfflineHelpView: View {
     @SwiftUI.Environment(\.dismiss) private var dismiss
     @ViewState private var page: Page
     @ViewState private var history = [Page]()
+    @ViewState private var forward = [Page]()
+    @ViewState private var showTerms = false
     @FocusState private var searching: Bool
     @FocusState private var focusedTopic: String?
 
@@ -73,19 +75,37 @@ struct OfflineHelpView: View {
 
     private func toolbar(_ topic: HelpSection?) -> some View {
         HStack(spacing: 12) {
-            if !history.isEmpty {
+            HStack(spacing: 4) {
                 Button("Back", systemImage: "chevron.left") {
-                    if let previous = history.popLast() { display(previous) }
-                }
-                .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
-                .keyboardShortcut("[")
-                .rillControlProbe("help.back")
-                Divider().frame(height: 16)
+                    guard let previous = history.popLast() else { return }
+                    forward.append(page)
+                    display(previous)
+                }.disabled(history.isEmpty).keyboardShortcut("[")
+                    .help("Back (⌘[)").rillControlProbe("help.back")
+                Button("Forward", systemImage: "chevron.right") {
+                    guard let next = forward.popLast() else { return }
+                    history.append(page)
+                    display(next)
+                }.disabled(forward.isEmpty).keyboardShortcut("]")
+                    .help("Forward (⌘])")
             }
+            .labelStyle(.iconOnly)
+            .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
+            Divider().frame(height: 16)
             Text(topic?.category ?? "Rill Help")
                 .font(.callout.weight(.semibold)).foregroundStyle(.secondary)
             Spacer()
-            Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+            Button("Explain a term", systemImage: "text.magnifyingglass") {
+                showTerms.toggle()
+            }
+            .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
+            .rillControlProbe("help.terms")
+            .rillDropdown(isPresented: $showTerms, trailing: true, allowsAbove: true) {
+                room, close in
+                RillGlossary(article: topic?.id ?? "basics", close: close)
+                    .frame(width: 364, height: min(room, 350))
+            }
+            RillDialogCloseButton { dismiss() }.keyboardShortcut(.cancelAction)
                 .rillControlProbe("help.done")
         }
         .padding(.horizontal, 22).frame(height: 62)
@@ -96,7 +116,7 @@ struct OfflineHelpView: View {
         let rows = filtering ? matches : matches.filter { $0.id != "contact" }
         return VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 10) {
-                Image(systemName: "book.pages").foregroundStyle(RillPalette.accent)
+                RillToolIcon(icon: "book.pages", side: 32, tint: RillPalette.accent)
                     .accessibilityHidden(true)
                 Text("Rill Help").accessibilityAddTraits(.isHeader)
             }
@@ -176,7 +196,7 @@ struct OfflineHelpView: View {
                     .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 10).padding(.vertical, 8)
+            .padding(.horizontal, 10).padding(.vertical, 7)
             .background(
                 RillPalette.accent.opacity(selected ? 0.13 : 0),
                 in: RoundedRectangle(cornerRadius: 9)
@@ -245,11 +265,13 @@ struct OfflineHelpView: View {
         let next = Page(id: id, query: query)
         guard page != next else { return }
         history.append(page)
+        forward.removeAll()
         if history.count > 50 { history.removeFirst() }
         display(next)
     }
 
     private func display(_ target: Page) {
+        searching = false
         page = target
         // A history entry can be a live search with its first match implicitly selected.
         if let topic = target.id.flatMap({ guide.section($0) }) ?? guide.search(target.query).first

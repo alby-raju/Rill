@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 let root = URL(fileURLWithPath: CommandLine.arguments[1])
-let folder = root.appendingPathComponent("dist/Rill.iconset")
+let folder = root.appendingPathComponent(".build/development/Rill.iconset")
 try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
 for size in [16, 32, 64, 128, 256, 512, 1024] {
     let image = NSImage(size: NSSize(width: size, height: size))

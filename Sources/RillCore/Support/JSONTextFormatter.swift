@@ -162,7 +162,8 @@ public enum InputSuggestions {
     ]
 
     public static func keys(
-        prefix: String, headers: Bool, workspace: Workspace, drafts: [RequestDraft] = []
+        prefix: String, headers: Bool, workspace: Workspace, drafts: [RequestDraft] = [],
+        excludingRequest: UUID? = nil
     ) -> [String] {
         var seen = Set<String>()
         var names: [String] = []
@@ -174,7 +175,9 @@ public enum InputSuggestions {
         }
         if headers { headerNames.forEach(add) }
         for requests in [workspace.requests, drafts] {
-            for request in requests {
+            // The editor writes every keystroke into the active request. Including it
+            // would make each partial key an exact match for itself.
+            for request in requests where request.id != excludingRequest {
                 for field in headers ? request.headers : request.parameters { add(field.name) }
             }
         }
@@ -207,6 +210,25 @@ public enum InputSuggestions {
     }
     public static func variables(in environment: Environment?) -> [String] {
         environment?.variables.filter(\.enabled).map { "{{\($0.name)}}" }.sorted() ?? []
+    }
+
+    /// Finish a single field only when the user has started a name or literal.
+    /// Exact matches win over longer variants, even when they sort later.
+    public static func inlineCompletion(
+        for prefix: String, choices: [String], ignoringCase: Bool = false
+    ) -> String? {
+        guard !prefix.isEmpty, prefix.utf8.count < 128 else { return nil }
+        let match = ignoringCase ? prefix.lowercased() : prefix
+        var first: String?
+        for choice in choices where choice.utf8.count <= 128 {
+            let candidate = ignoringCase ? choice.lowercased() : choice
+            if candidate == match { return nil }
+            guard first == nil, candidate.hasPrefix(match), choice.count > prefix.count,
+                choice.rangeOfCharacter(from: .controlCharacters) == nil
+            else { continue }
+            first = choice
+        }
+        return first
     }
 }
 private extension String {
