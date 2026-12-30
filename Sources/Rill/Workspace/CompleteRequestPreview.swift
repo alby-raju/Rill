@@ -12,7 +12,6 @@ struct CompleteRequestPreview: View {
         let cookies: CookieJar
     }
     let input: Input
-    @EnvironmentObject private var store: WorkbenchStore
     @SwiftUI.Environment(\.dismiss) private var dismiss
     @ViewState private var capture: Task<Void, Never>?
     @ViewState private var snapshot: CompleteRequestSnapshot?
@@ -20,67 +19,144 @@ struct CompleteRequestPreview: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                RillToolHeading(
-                    title: "Complete request",
-                    subtitle: "Prepare a local snapshot without sending a request.",
-                    icon: "lock.open")
-                Spacer()
-                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+            RillDialogHeading(
+                title: "Complete request",
+                detail: "Prepare one local snapshot without sending the request.",
+                icon: "lock.open", artwork: .snapshot, guide: .preview)
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(Color(nsColor: RillSyntax.amber)).accessibilityHidden(true)
+                Text(
+                    "The snapshot includes upload contents, masked variables, credentials, cookies and resolved Keychain secrets. Copying or saving it can expose this data."
+                )
+                .font(.callout.weight(.medium))
+                .fixedSize(horizontal: false, vertical: true)
             }
-            Label(
-                "Includes upload contents, masked variables, credentials, cookies and resolved Keychain secrets. Copying or saving can expose this data.",
-                systemImage: "exclamationmark.triangle.fill"
-            )
-            .font(.callout.weight(.medium)).foregroundStyle(.orange)
-            .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(12).background(.orange.opacity(0.08), in: RoundedRectangle(cornerRadius: 12))
             if let snapshot {
                 FrozenMessageViewer(snapshot: snapshot, source: input.request.id)
             } else {
-                Text(
-                    "Prepare one snapshot of “\(input.request.name)” using the current request and environment. It stays open until you close this window or the request changes."
-                )
-                RillScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
-                        RequestMethodBadge(method: input.request.method.rawValue)
-                        Text(input.request.url).textSelection(.enabled)
-                        if input.request.graphql == nil {
-                            if input.request.bodyMode == .binary,
-                                let file = input.request.binaryFile
-                            {
-                                Text(file.path)
-                            }
-                            if input.request.bodyMode == .multipart {
-                                ForEach(input.request.multipartParts ?? []) { part in
-                                    if part.enabled && part.kind == .file, let file = part.file {
-                                        Text(file.path)
-                                    }
-                                }
-                            }
-                        }
-                    }.font(.system(.body, design: .monospaced))
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(RillSpacing.section)
-                }.rillToolPanel()
-                if let problem { Text(problem).foregroundStyle(.orange) }
-                if capture != nil {
-                    ProgressView("Preparing…")
+                draftOverview
+            }
+            RillToolFooter {
+                if snapshot != nil {
+                    Label("Snapshot revealed", systemImage: "eye")
+                        .font(.callout.weight(.medium)).foregroundStyle(
+                            Color(nsColor: RillSyntax.amber))
                 } else {
+                    Label(
+                        "Review the request before revealing sensitive values.",
+                        systemImage: "lock.fill"
+                    )
+                    .font(.callout).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if capture != nil {
+                    ProgressView("Preparing…").controlSize(.small)
+                } else if snapshot == nil {
                     Button("Read files and credentials, then reveal", systemImage: "eye") {
                         prepare()
-                    }
+                    }.fixedSize()
                 }
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
-        .padding(RillSpacing.sheet).frame(width: 760, height: 510).rillToolControls()
+        .rillDialogFrame(.review, scrolling: true)
         .onDisappear {
             capture?.cancel()
             capture = nil
             snapshot = nil
         }
     }
+
+    // Inspect only the draft and its saved file references before explicit approval.
+    private var draftOverview: some View {
+        let request = input.request
+        return RillScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let problem {
+                    Label(problem, systemImage: "exclamationmark.circle.fill")
+                        .foregroundStyle(RillPalette.destructive).textSelection(.enabled)
+                }
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack {
+                        RequestMethodBadge(method: request.method.rawValue)
+                        Text(request.name).font(.headline).textSelection(.enabled)
+                    }
+                    Text(request.url).font(.system(.body, design: .monospaced))
+                        .textSelection(.enabled).foregroundStyle(RillPalette.accent)
+                }
+                Divider()
+                HStack(alignment: .top, spacing: 16) {
+                    detail(
+                        "Environment", input.environment?.name ?? "None", icon: "square.stack.3d.up"
+                    )
+                    detail("Authentication", authentication, icon: "key")
+                    detail("Request body", bodyDescription, icon: "doc.text")
+                }
+                HStack(alignment: .top, spacing: 16) {
+                    detail("Header fields", enabled(request.headers), icon: "list.bullet")
+                    detail("Query fields", enabled(request.parameters), icon: "questionmark.circle")
+                    detail("Timeout", request.timeout.formatted() + " s", icon: "timer")
+                }
+                if request.graphql == nil {
+                    if request.bodyMode == .binary, let file = request.binaryFile {
+                        filePath(file)
+                    }
+                    if request.bodyMode == .multipart {
+                        ForEach(request.multipartParts ?? []) { part in
+                            if part.enabled && part.kind == .file, let file = part.file {
+                                filePath(file)
+                            }
+                        }
+                    }
+                }
+                Divider()
+                Label(
+                    "The snapshot closes when you close this window or edit the request.",
+                    systemImage: "info.circle"
+                )
+                .font(.callout).foregroundStyle(.secondary)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(RillSpacing.section)
+        }.id(problem).rillToolPanel()
+    }
+
+    private func detail(_ label: String, _ value: String, icon: String) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Label(label, systemImage: icon).font(.callout).foregroundStyle(.secondary)
+            Text(value).font(.body.weight(.semibold)).textSelection(.enabled)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func filePath(_ file: UploadFileReference) -> some View {
+        Label(file.path, systemImage: "paperclip").font(.system(.callout, design: .monospaced))
+            .textSelection(.enabled)
+    }
+
+    private func enabled(_ fields: [Field]) -> String {
+        fields.isEmpty ? "None" : "\(fields.count(where: \.enabled)) of \(fields.count) enabled"
+    }
+
+    private var authentication: String {
+        let request = input.request
+        if let id = request.authProfileID {
+            return input.profiles.first(where: { $0.id == id })?.name ?? "Missing profile"
+        }
+        if request.inheritsCollectionAuth == true { return "Collection default" }
+        return request.auth.rawValue
+    }
+
+    private var bodyDescription: String {
+        let request = input.request
+        if request.graphql != nil { return "GraphQL" }
+        let mode = request.bodyMode ?? (request.body.isEmpty ? .none : .text)
+        return mode == .text && request.contentType == "application/json" ? "JSON" : mode.rawValue
+    }
+
     private func prepare() {
         guard capture == nil else { return }
         problem = nil
@@ -136,7 +212,8 @@ private struct FrozenMessageViewer: View {
                         store.requestLinkMenu($0, source: source)
                     }
                 }
-                RillMenu("Copy") {
+                Divider().frame(height: 18)
+                RillMenu {
                     Button("HTTP message") {
                         MessageClipboard.copyBytes { [snapshot] in snapshot.message }
                     }
@@ -149,8 +226,10 @@ private struct FrozenMessageViewer: View {
                     if let page, rendered == selection {
                         Button("Displayed text") { MessageClipboard.copy(page.text) }
                     }
-                }.rillMenu(size: .compact)
-                RillMenu("Export") {
+                } label: {
+                    Label("Copy", systemImage: "doc.on.doc")
+                }
+                RillMenu {
                     Button("HTTP message…") {
                         MessageClipboard.export("request.http") { [snapshot] in snapshot.message }
                     }
@@ -168,7 +247,9 @@ private struct FrozenMessageViewer: View {
                             MessageClipboard.export("preview.txt") { Data(page.text.utf8) }
                         }
                     }
-                }.rillMenu(size: .compact)
+                } label: {
+                    Label("Export", systemImage: "square.and.arrow.up")
+                }
             }
             Text(
                 "Frozen HTTP/1.1 representation · \(snapshot.body?.count ?? 0) body bytes. A new send can change cookies, dynamic values, multipart boundaries, negotiated protocol or transport headers."
@@ -186,17 +267,30 @@ private struct FrozenMessageViewer: View {
                             selection.index + 1 == page.pages)
                     }.font(.caption)
                 }
-                ResponseTextView(
-                    text: page.text, fontSize: payloadSize, findTrigger: 0, highlight: false,
-                    baseURL: snapshot.url, linkMenu: { store.requestLinkMenu($0, source: source) },
-                    previewLabel: "Complete request"
-                ).rillToolPanel()
+                if page.text.isEmpty {
+                    RillToolEmpty(
+                        title: "No request body",
+                        detail: "Choose Raw HTTP to inspect the request line and headers.",
+                        icon: "doc.text"
+                    ).rillToolPanel()
+                } else {
+                    ResponseTextView(
+                        text: page.text, fontSize: payloadSize, findTrigger: 0, highlight: false,
+                        baseURL: snapshot.url,
+                        linkMenu: { store.requestLinkMenu($0, source: source) },
+                        previewLabel: "Complete request",
+                        requestFormat: page.encoded ? nil : selection.representation
+                    ).rillToolPanel()
+                }
             } else if let error {
-                Text(error).foregroundStyle(.orange)
-                Spacer()
+                RillScrollView {
+                    Label(error, systemImage: "exclamationmark.triangle")
+                        .foregroundStyle(RillPalette.destructive).textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(RillSpacing.section)
+                }.rillToolPanel()
             } else {
-                ProgressView()
-                Spacer()
+                ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .rillControls(size: .compact)

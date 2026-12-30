@@ -6,49 +6,105 @@ struct DefinitionReview: View {
     let refreshing: Bool
     let finish: (NSApplication.ModalResponse) -> Void
 
+    private func description(_ state: APIDrift) -> String {
+        switch state {
+        case .locallyEdited: "Local edits"
+        case .configurationOnly: "Configuration only"
+        default: state.rawValue.capitalized
+        }
+    }
+
+    private func tint(_ state: APIDrift) -> Color {
+        switch state {
+        case .added: RillPalette.accent
+        case .changed, .configurationOnly: .blue
+        case .removed: RillPalette.destructive
+        case .locallyEdited: .orange
+        case .unchanged: .secondary
+        }
+    }
+
+    private func operation(_ change: APIDriftItem, use: APIDriftReview?) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(description(change.state)).font(.callout.weight(.semibold))
+                .foregroundStyle(tint(change.state))
+                .frame(width: 120, alignment: .leading)
+            VStack(alignment: .leading, spacing: 5) {
+                Text(verbatim: String(change.key.prefix(300)))
+                    .font(.system(.callout, design: .monospaced))
+                    .fixedSize(horizontal: false, vertical: true)
+                if let use, use.linkedRequestID != nil || !use.mocks.isEmpty {
+                    let checks = "\(use.enabledChecks) checks · \(use.captureIDs.count) captures"
+                    let contract = use.contractEnabled ? " · contract enabled" : ""
+                    let removed = use.definitionState == .removed && !use.mocks.isEmpty
+                    let routes =
+                        removed
+                        ? " · \(use.mocks.count) mock routes lose their operation"
+                        : " · \(use.mocks.count) linked mock routes"
+                    Text(checks + contract + routes)
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(removed ? RillPalette.destructive : .secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
     var body: some View {
         let counts = Dictionary(grouping: plan.changes, by: \.state).map {
-            "\($0.key.rawValue) · \($0.value.count)"
+            "\(description($0.key)) · \($0.value.count)"
         }.sorted().joined(separator: "   ")
         let uses = Dictionary(uniqueKeysWithValues: plan.review.map { ($0.key, $0) })
-        let visible = plan.changes.prefix(300).map { change in
-            let title = "\(change.state.rawValue) · \(String(change.key.prefix(300)))"
-            guard let item = uses[change.key], item.linkedRequestID != nil || !item.mocks.isEmpty
-            else { return title }
-            let contract = item.contractEnabled ? " · contract enabled" : ""
-            let mocks =
-                item.definitionState == .removed && !item.mocks.isEmpty
-                ? " · \(item.mocks.count) mock routes lose their operation"
-                : " · \(item.mocks.count) linked mock routes"
-            return title + "\n    \(item.enabledChecks) checks · \(item.captureIDs.count) captures"
-                + contract + mocks
-        }
-        let changes =
-            visible
-            + (visible.count < plan.changes.count ? ["Showing the first 300 operations."] : [])
+        let changes = plan.changes.prefix(300)
         let warnings = plan.warnings.prefix(30).map { String($0.prefix(500)) }
         VStack(alignment: .leading, spacing: RillSpacing.section) {
             RillToolHeading(
                 title: refreshing ? "Review definition refresh" : "Import API definition",
-                subtitle: counts, icon: "square.and.arrow.down")
+                subtitle: counts, icon: "square.and.arrow.down", guide: .api)
             Text(
                 "Rill keeps your local edits and unlinks edited requests removed from the definition. Source snapshots and examples remain in plain text."
             )
             .fixedSize(horizontal: false, vertical: true)
             RillScrollView {
-                Text(verbatim: (warnings + changes).joined(separator: "\n"))
-                    .lineSpacing(3).textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(RillSpacing.section)
+                LazyVStack(alignment: .leading, spacing: 10) {
+                    if !warnings.isEmpty {
+                        Label(
+                            "Review warnings · \(plan.warnings.count)", systemImage: "info.circle"
+                        )
+                        .font(.headline).accessibilityAddTraits(.isHeader)
+                        ForEach(warnings.indices, id: \.self) { index in
+                            Text(verbatim: warnings[index]).lineSpacing(2)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if warnings.count < plan.warnings.count {
+                            Text("Showing the first \(warnings.count) warnings.")
+                                .font(.callout).foregroundStyle(.secondary)
+                        }
+                        Divider()
+                    }
+                    Label("Operations · \(plan.changes.count)", systemImage: "list.bullet")
+                        .font(.headline).accessibilityAddTraits(.isHeader)
+                    if changes.count < plan.changes.count {
+                        Text(
+                            "Showing the first \(changes.count) operations. Applying this plan includes all operations."
+                        )
+                        .font(.callout).foregroundStyle(.secondary)
+                    }
+                    ForEach(changes, id: \.key) { change in
+                        Divider()
+                        operation(change, use: uses[change.key])
+                    }
+                }.textSelection(.enabled).padding(RillSpacing.section)
             }.rillToolPanel()
             RillToolFooter {
                 Spacer()
-                Button("Cancel") { finish(.cancel) }.keyboardShortcut(.cancelAction)
-                Button("Apply") { finish(.OK) }
+                Button(refreshing ? "Apply Changes" : "Import Definition") { finish(.OK) }
                     .buttonStyle(RillButtonStyle(emphasis: .primary))
+                Button("Cancel") { finish(.cancel) }.keyboardShortcut(.cancelAction)
             }
         }
-        .rillDialogFrame(.review, scrolling: true)
+        .rillDialogFrame(.review, scrolling: true, onClose: { finish(.cancel) })
     }
 }
 
@@ -79,7 +135,8 @@ struct ImportReview: View {
     var body: some View {
         VStack(alignment: .leading, spacing: RillSpacing.section) {
             RillToolHeading(
-                title: "Import \(format)", subtitle: destination, icon: "square.and.arrow.down"
+                title: "Import \(format)", subtitle: destination, icon: "square.and.arrow.down",
+                guide: .importReview
             ).lineLimit(2).help(destination)
             Text(counts).font(.headline.monospacedDigit())
                 .fixedSize(horizontal: false, vertical: true)
@@ -101,20 +158,23 @@ struct ImportReview: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             RillToolFooter {
                 Spacer()
-                Button("Cancel") { finish(false) }.keyboardShortcut(.cancelAction)
-                    .rillControlProbe("import.cancel")
                 Button("Apply Import") { finish(true) }
                     .buttonStyle(RillButtonStyle(emphasis: .primary))
                     .rillControlProbe("import.apply")
+                Button("Cancel") { finish(false) }.keyboardShortcut(.cancelAction)
+                    .rillControlProbe("import.cancel")
             }
         }
-        .rillDialogFrame(preview.requestNames.isEmpty ? .form : .review, scrolling: true)
+        .rillDialogFrame(
+            preview.requestNames.isEmpty ? .form : .review, scrolling: true,
+            onClose: { finish(false) })
     }
 
     private var requests: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Requests").font(.headline).accessibilityAddTraits(.isHeader)
+                Label("Requests", systemImage: "list.bullet").font(.headline)
+                    .accessibilityAddTraits(.isHeader)
                 if preview.requestNames.count < preview.requests {
                     Text("First \(preview.requestNames.count) of \(preview.requests)")
                         .font(.caption).foregroundStyle(.secondary)
@@ -129,36 +189,47 @@ struct ImportReview: View {
                             VStack(alignment: .leading, spacing: 4) {
                                 Text(verbatim: preview.requestNames[index])
                                     .fixedSize(horizontal: false, vertical: true)
-                                Text(
-                                    preview.requestFindings[index].map(\.rawValue).joined(
-                                        separator: " · ")
-                                )
-                                .font(.caption).foregroundStyle(.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
+                                if preview.requestFindings.indices.contains(index),
+                                    !preview.requestFindings[index].isEmpty
+                                {
+                                    Text(
+                                        preview.requestFindings[index].map(\.rawValue).joined(
+                                            separator: " · ")
+                                    )
+                                    .font(.caption).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                }
                             }
                         }
                     }
                 }
-                .padding(.trailing, 14)
+                .textSelection(.enabled).padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            }.rillControlProbe("import.requests")
+            }.rillToolPanel().rillControlProbe("import.requests")
         }
     }
 
     private var notes: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Before you import").font(.headline).accessibilityAddTraits(.isHeader)
+            Label("Before you import", systemImage: "info.circle").font(.headline)
+                .accessibilityAddTraits(.isHeader)
             RillScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    if preview.warnings.isEmpty {
+                        Text(
+                            "No import warnings. Review the destination and item counts before applying."
+                        )
+                        .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
                     ForEach(preview.warnings.indices, id: \.self) { index in
                         Text(verbatim: preview.warnings[index]).lineSpacing(2)
                             .fixedSize(horizontal: false, vertical: true)
                         if index + 1 < preview.warnings.count { Divider() }
                     }
                 }
-                .padding(.trailing, 14)
+                .textSelection(.enabled).padding(12)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            }.rillControlProbe("import.notes")
+            }.rillToolPanel().rillControlProbe("import.notes")
         }
     }
 }

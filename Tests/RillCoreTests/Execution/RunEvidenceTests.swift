@@ -362,7 +362,11 @@ private final class EvidenceCredentialStore: CredentialStore {
                     throw URLError(.timedOut)
                 })
         }
-        XCTAssertEqual(report.outcomes.first?.finding.code, .outcomeUnknown)
+        let uncertain = try XCTUnwrap(report.outcomes.first?.finding)
+        XCTAssertEqual(uncertain.code, .outcomeUnknown)
+        XCTAssertTrue(uncertain.summary.contains("Server receipt and effects are unknown"))
+        XCTAssertTrue(uncertain.summary.contains("before any retry"))
+        XCTAssertNil(uncertain.loginPrerequisite)
         XCTAssertEqual(report.outcomes.count, 1)
         XCTAssertEqual(report.evidence?.attempts.first?.dispatched, true)
         var legacy = try XCTUnwrap(report.outcomes.first)

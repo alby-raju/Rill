@@ -21,6 +21,9 @@ enum RillPalette {
                 ? NSColor(srgbRed: 1, green: 0.64, blue: 0.56, alpha: 1)
                 : NSColor(srgbRed: 0.65, green: 0.20, blue: 0.14, alpha: 1)
         })
+    static let dialog = Color(
+        nsColor: RillSyntax.adaptive(
+            dark: (0.157, 0.157, 0.169), light: (0.988, 0.988, 0.992)))
     static let canvas = Color(nsColor: .textBackgroundColor)
     static let surface = Color(nsColor: .controlBackgroundColor)
     static let line = Color.primary.opacity(0.10)
@@ -47,7 +50,7 @@ enum RillSyntax {
     static let violet = adaptive(dark: (0.80, 0.69, 1), light: (0.43, 0.24, 0.69))
     static let rose = adaptive(dark: (1, 0.67, 0.86), light: (0.64, 0.15, 0.42))
 
-    fileprivate static func adaptive(
+    static func adaptive(
         dark: (CGFloat, CGFloat, CGFloat), light: (CGFloat, CGFloat, CGFloat)
     ) -> NSColor {
         NSColor(name: nil) { appearance in
@@ -118,7 +121,7 @@ struct RillGlassSurface: ViewModifier {
                 let ink: Color = scheme == .dark ? .black : .white
                 content.foregroundStyle(ink)
                     .background {
-                        if appearsActive {
+                        if appearsActive && enabled {
                             Color.clear.glassEffect(
                                 .regular.tint(RillPalette.accent).interactive(interactive),
                                 in: shape
@@ -278,11 +281,24 @@ struct RillButtonStyle: ButtonStyle {
     var primaryFill: Color?
     @SwiftUI.Environment(\.isEnabled) private var enabled
     @SwiftUI.Environment(\.colorScheme) private var scheme
-    func makeBody(configuration: Configuration) -> some View {
+    @SwiftUI.Environment(\.rillDialogActions) private var dialogActions
+
+    @ViewBuilder func makeBody(configuration: Configuration) -> some View {
+        if dialogActions && !size.isIcon {
+            RillDialogButtonFace(
+                primary: emphasis == .primary, destructive: configuration.role == .destructive,
+                pressed: configuration.isPressed, enabled: enabled
+            ) { configuration.label }
+        } else {
+            workbenchButton(configuration)
+        }
+    }
+
+    private func workbenchButton(_ configuration: Configuration) -> some View {
         let radius: CGFloat = size == .row ? 12 : size.height / 2
         let shape = RoundedRectangle(cornerRadius: radius, style: .continuous)
         let destructive = configuration.role == .destructive
-        configuration.label
+        return configuration.label
             .rillActionLabel(destructive: destructive && !size.isIcon)
             .font(
                 size == .send
@@ -341,7 +357,7 @@ struct RillInlineButtonStyle: ButtonStyle {
     }
 }
 
-private struct RillButtonResponse: ViewModifier {
+struct RillButtonResponse: ViewModifier {
     var pressed: Bool
     var role: RillGlassSurface.Role
     var radius: CGFloat
@@ -396,6 +412,8 @@ private struct RillButtonResponse: ViewModifier {
 
 extension EnvironmentValues {
     @Entry var rillExpanded = false
+    @Entry var rillDialog = false
+    @Entry var rillDialogActions = false
     @Entry var rillFooterSpacing: CGFloat = 12
     @Entry var rillToolWindow = false
     /// The request pane supplies the HTTP method color. All other controls keep Rill's accent.
@@ -465,7 +483,8 @@ struct RillSection<Content: View>: View {
                 Image(systemName: icon).foregroundStyle(RillPalette.info).frame(width: 20)
                     .padding(.top, 2)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                    Text(title).font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .accessibilityAddTraits(.isHeader).rillExplain(title)
                     if !subtitle.isEmpty {
                         Text(subtitle).font(.callout).foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -492,6 +511,16 @@ struct RillNotice: View {
 }
 
 struct RillTabs: View {
+    private func term(for title: String) -> String {
+        guard titles.contains("Timeline") else { return title }
+        switch title {
+        case "Body": return "Response body"
+        case "Preview": return "Request preview"
+        case "Request": return "Sent request"
+        default: return title
+        }
+    }
+
     @SwiftUI.Environment(\.rillRequestAccent) private var requestAccent
     @ViewState private var overflow: Edge.Set = []
     let titles: [String]
@@ -575,7 +604,7 @@ struct RillTabs: View {
                     .contentShape(Rectangle())
                 }.buttonStyle(RillInlineButtonStyle(showsGlass: false)).accessibilityAddTraits(
                     selection == title ? .isSelected : []
-                ).id(title)
+                ).rillExplain(term(for: title)).id(title)
                     #if DEBUG
                         .background {
                             if RillPreview.checkingControls || RillPreview.checkingTools {
@@ -632,21 +661,23 @@ struct RillToolIcon: View {
 struct RillToolStart<Actions: View>: View {
     let title: String
     let detail: String
-    let icon: String
+    let artwork: ToolArtwork
     @ViewBuilder var actions: () -> Actions
 
     var body: some View {
-        VStack(spacing: 18) {
-            RillToolIcon(icon: icon, side: 64, tint: RillPalette.accent, withWaves: true)
-            VStack(spacing: 8) {
-                Text(title).font(.system(.title, design: .rounded).weight(.semibold))
+        HStack(spacing: RillSpacing.section) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text(title).font(.system(size: 26, weight: .bold, design: .rounded))
                     .accessibilityAddTraits(.isHeader)
-                Text(detail).foregroundStyle(.secondary).lineSpacing(3)
-                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 395)
-            }.multilineTextAlignment(.center)
-            HStack(spacing: RillSpacing.controls, content: actions)
+                Text(detail).foregroundStyle(.secondary).lineSpacing(2)
+                    .fixedSize(horizontal: false, vertical: true)
+                HStack(spacing: RillSpacing.controls, content: actions).padding(.top, 6)
+            }
+            .layoutPriority(1)
+            ToolIllustration(scene: artwork)
+                .aspectRatio(1.52, contentMode: .fit).frame(minWidth: 155, maxWidth: 230)
         }
-        .padding(RillSpacing.sheet)
+        .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
@@ -654,18 +685,16 @@ struct RillToolStart<Actions: View>: View {
 /// One baseline for actions shared by a tool's sidebar and detail pane.
 struct RillToolFooter<Actions: View>: View {
     @SwiftUI.Environment(\.rillFooterSpacing) private var spacing
+    @SwiftUI.Environment(\.rillDialog) private var dialog
     @ViewBuilder var actions: () -> Actions
 
     var body: some View {
         VStack(spacing: spacing) {
-            Divider().overlay {
-                LinearGradient(
-                    colors: [
-                        RillPalette.info.opacity(0.22), .clear, RillPalette.accent.opacity(0.22),
-                    ],
-                    startPoint: .leading, endPoint: .trailing)
-            }
-            HStack(spacing: RillSpacing.controls, content: actions).rillControls()
+            Divider()
+            HStack(spacing: RillSpacing.controls, content: actions)
+                .frame(maxWidth: .infinity, alignment: .trailing)
+                .rillControls()
+                .environment(\.rillDialogActions, dialog)
         }
     }
 }
@@ -674,14 +703,36 @@ struct RillToolHeading: View {
     let title: String
     let subtitle: String
     let icon: String
+    var artwork: ToolArtwork? = nil
+    var guide: RillGuide? = nil
+    @SwiftUI.Environment(\.rillDialog) private var dialog
 
     var body: some View {
+        if dialog {
+            RillDialogHeading(
+                title: title, detail: subtitle, icon: icon, artwork: artwork, guide: guide)
+        } else {
+            toolHeading
+        }
+    }
+
+    private var toolHeading: some View {
         HStack(spacing: 13) {
-            RillToolIcon(icon: icon)
+            if let artwork {
+                ToolIllustration(scene: artwork).frame(width: 84, height: 56)
+            } else {
+                RillToolIcon(icon: icon, tint: RillPalette.accent)
+            }
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.system(.title2, design: .rounded).weight(.bold))
-                    .accessibilityAddTraits(.isHeader)
-                Text(subtitle).font(.callout).foregroundStyle(.secondary)
+                HStack(spacing: 6) {
+                    Text(title)
+                        .font(
+                            .system(size: artwork == nil ? 17 : 22, weight: .bold, design: .rounded)
+                        )
+                        .accessibilityAddTraits(.isHeader)
+                    if let guide { RillGuideButton(guide) }
+                }
+                Text(subtitle).font(artwork == nil ? .callout : .body).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -729,8 +780,7 @@ private struct ToolPanel: ViewModifier {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         content.background {
             if isTool {
-                shape.fill(RillPalette.canvas)
-                    .overlay(shape.fill(Color.primary.opacity(0.035)))
+                shape.fill(RillPalette.response)
             } else {
                 shape.fill(Color.primary.opacity(0.04))
             }

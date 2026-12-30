@@ -37,7 +37,7 @@ A request tells a server what to do. Its method selects the operation, its URL p
 A header gives the server extra information about a request. For example, Accept tells it which response formats you prefer.
 
 1. Open a request. Choose **Headers** on the request side, then **Add header**.
-2. Enter Accept under Key and `application/json` under Value. Leave the row enabled.
+2. Start typing Accept under Key. Tab accepts the suggested ending and Escape dismisses it. Use the arrow to browse names and their meanings. Set Value to `application/json` and leave the row enabled.
 3. Open **Preview** to check the request. Clear the row’s checkbox to leave out the header without deleting it.
 4. **Send** to a server you control. Check **Headers** on the response side for the `Content-Type` the server returned.
 
@@ -54,7 +54,7 @@ A request body carries data to an API. Use a test endpoint that accepts POST and
 
 1. Choose **New request**, then JSON. Check the method and enter the URL of your test endpoint.
 2. In **Body**, choose Raw text and JSON. Replace the example with `{"name":"Sandbox"}`.
-3. Use − or + above the editor to change the text size from 70% to 200%. Click the percentage to reset to 100%. Payload editors share this setting. Responses have their own zoom.
+3. Use − or + above the editor to change the text size from 70% to 200%. Click the number to type a zoom level. Click the % sign to reset to 100%. Payload editors share this setting. Responses have their own zoom.
 4. Choose **Format JSON**. If it fails, check for missing quotes or braces.
 5. Open **Preview**. Verify the destination, content type and body before choosing **Send**. Read the status and response body.
 
@@ -93,9 +93,9 @@ A response can satisfy the expected HTTP status and still fail another check. A 
 
 An environment gives names to values that can change between servers. Change a base address once and reuse it across requests.
 
-1. Open **Workspace tools** → Request setup → Environments. Choose **New environment** and name it Local development.
-2. Add a variable named `base_url`. Paste the mock server address without a trailing slash and choose Done.
-3. Select Local development and set the URL to `{{base_url}}/health`. Review Local impact where shown. Confirm the resolved server in **Preview**.
+1. Open **Workspace tools** → Request setup → Environments. Choose New Environment, name it Local development and choose Create Environment.
+2. Choose Add Variable. Enter `base_url` as the key, paste the mock server address without a trailing slash and choose Save Variable.
+3. With Local development selected, choose Review Switch and check the impact before choosing Switch Environment. Set the request URL to `{{base_url}}/health` and confirm the server in **Preview**.
 4. Use All variables… to inspect overrides or rename a variable. No environment leaves out environment variables.
 
 > [!NOTE]
@@ -118,7 +118,7 @@ A reusable profile links a request to a credential in Keychain. A 401 usually ca
 
 1. Open **Workspace tools** → Request setup → **Authentication and Secrets** → Secrets.
 2. Choose New secret. Enter a name such as testToken and its value, then Create secret.
-3. In Profiles, choose New profile → Bearer token. Enter testToken as the Secret name and choose Done.
+3. In Profiles, choose New profile → Bearer token. Use testToken as the secret name, then close the window.
 4. In Auth, turn off Use collection authentication if needed, choose the profile and check the HTTPS destination.
 
 > [!NOTE]
@@ -151,7 +151,7 @@ TLS verifies the server’s identity. Mutual TLS also asks your Mac to present a
 1. Check the hostname first. Ask the service owner for the approved CA certificate if the server uses private trust.
 2. Open **Workspace tools** → Request setup → TLS Profiles → New profile. Choose Custom trust → Add DER/PEM certificate…
 3. For mutual TLS, choose Load from Keychain and select your client identity. Import PKCS#12… adds an identity to Keychain.
-4. Choose Done. In the request’s Auth tab, select the TLS profile and retry.
+4. Close TLS Profiles. In the request’s Auth tab, select the TLS profile and retry.
 
 > [!NOTE]
 > Keep verification enabled. A one-time insecure retry skips certificate and hostname checks for that server. Never attach a private key to chat.
@@ -165,10 +165,11 @@ TLS verifies the server’s identity. Mutual TLS also asks your Mac to present a
 A response has an HTTP status, headers and usually a body. A 2xx status can accompany a failed check or a GraphQL error. Run evidence summarizes the checks recorded for the attempt. A missing trace limits what you can conclude.
 
 1. Start on **Body**. For a 404 check the path and method. For a 415 compare `Content-Type` with the body format.
-2. Use − and + above the response to zoom out or in. Click the percentage to reset to 100%. Rill remembers the zoom level for responses, including Response History. The request editor keeps its own text size.
+2. Use − and + above the response to zoom out or in. Click the number to type a zoom level. Click the % sign to reset to 100%. Rill remembers the zoom level for responses, including Response History. The request editor keeps its own text size.
 3. Press ⌥⌘F and type to find text. Use the arrows to move between matches and Aa to match case. Choose Done to close Find. Search and filter offers regex, JSONPath and XPath for XML or HTML.
 4. Choose Render for a complete HTML body up to 2 MiB. The offline view blocks scripts and external resources.
-5. To compare two replies, open Response History. A new edit can clear the response shown beside a request.
+5. In Settings → Response limits, click the number between − and +. For a 1 MiB preview, enter 1024 in **Preview**. Press Return to apply or Escape to cancel. Download limits the amount available to preview.
+6. To compare two replies, open Response History. A new edit can clear the response shown beside a request.
 
 > [!NOTE]
 > Open live page makes a separate request. Copies and exported bytes may contain private data.
@@ -197,7 +198,7 @@ Response history records API results separately from chat history. The default k
 
 Workbench reuses matching cookies during the current session. Approved Ask Rill runs of saved requests and collections can use and update them on the original HTTPS or loopback destinations.
 
-1. Open Cookie Manager from the tray in the left rail.
+1. Open Cookie Manager from the tray in the left rail. Search by domain or name. Choose Current request to see matching cookies, or All cookies to see the full list.
 2. Check the domain, path, HTTPS requirement and expiry against the destination URL.
 3. Remove unwanted cookies. Look for an explicit Cookie header if the result still differs.
 4. For a collection login, turn on Use run-local cookies in **Collection Runner**.

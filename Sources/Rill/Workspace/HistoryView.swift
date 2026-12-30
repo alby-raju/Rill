@@ -25,25 +25,36 @@ struct HistoryView: View {
     @ViewState<String?> private var comparison: String?
     @ViewState<HistoryComparison?> private var pair: HistoryComparison?
     @ViewState<Bool> private var comparing = false
+    @ViewState private var query = ""
     @ViewState<Task<Void, Never>?> private var comparisonTask: Task<Void, Never>? = nil
     @EnvironmentObject var store: WorkbenchStore
     @SwiftUI.Environment(\.dismiss) var dismiss
+    private var results: [Exchange] {
+        let term = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !term.isEmpty else { return store.workspace.history }
+        return store.workspace.history.filter {
+            $0.requestName.localizedCaseInsensitiveContains(term)
+                || $0.method.rawValue.localizedCaseInsensitiveContains(term)
+                || "HTTP \($0.status)".localizedCaseInsensitiveContains(term)
+        }
+    }
+
     var body: some View {
-        VStack(spacing: 16) {
+        let matches = results
+        let selected = matches.first { $0.id == store.inspectedHistoryID }
+        VStack(spacing: RillSpacing.section) {
             HStack {
                 RillToolHeading(
                     title: "Response history",
                     subtitle: "Inspect captured responses and compare JSON snapshots.",
-                    icon: "clock.arrow.circlepath")
+                    icon: "clock.arrow.circlepath", artwork: .history, guide: .history)
                 Spacer()
-                if let selected = store.workspace.history.first(where: {
-                    $0.id == store.inspectedHistoryID
-                }) {
+                if let selected {
                     RillMenu {
                         ForEach(store.workspace.history.filter { $0.id != selected.id }) { other in
                             Button(
-                                other.requestName + " · "
-                                    + other.date.formatted(date: .omitted, time: .standard)
+                                "\(other.requestName) · \(other.status) · "
+                                    + other.date.formatted(date: .numeric, time: .standard)
                             ) {
                                 compare(selected, other)
                             }
@@ -54,7 +65,7 @@ struct HistoryView: View {
                             systemImage: "arrow.left.arrow.right")
                     }.disabled(comparing || store.workspace.history.count < 2)
                 }
-                Button("Done") { dismiss() }.keyboardShortcut(.defaultAction)
+                RillDialogCloseButton { dismiss() }.keyboardShortcut(.cancelAction)
             }
             if store.workspace.history.isEmpty {
                 RillToolEmpty(
@@ -64,20 +75,36 @@ struct HistoryView: View {
                 ).rillToolPanel()
             } else {
                 HSplitView {
-                    List(selection: $store.inspectedHistoryID) {
-                        ForEach(store.workspace.history) { exchange in
-                            historyRow(exchange).tag(exchange.id)
-                        }
+                    VStack(alignment: .leading, spacing: 8) {
+                        RillSearchField(
+                            "Name, method or status", text: $query, size: .compact,
+                            status: "\(matches.count)"
+                        ).padding(.horizontal, 4)
+                        List(selection: $store.inspectedHistoryID) {
+                            ForEach(matches) { exchange in
+                                historyRow(exchange).tag(exchange.id)
+                            }
+                        }.listStyle(.plain).scrollContentBackground(.hidden)
                     }
-                    .listStyle(.plain).scrollContentBackground(.hidden)
-                    .padding(6).frame(minWidth: 224, idealWidth: 260, maxWidth: 320)
+                    .padding(6).frame(minWidth: 250, idealWidth: 274, maxWidth: 320)
                     .rillToolPanel().padding(.trailing, 12)
-                    ResponseView(
-                        exchange: store.workspace.history.first {
-                            $0.id == store.inspectedHistoryID
-                        },
-                        running: false
-                    ).id(store.inspectedHistoryID).frame(minWidth: 500).padding(.leading, 12)
+                    Group {
+                        if matches.isEmpty {
+                            RillToolEmpty(
+                                title: "No matching responses",
+                                detail: "Try a request name, an HTTP method or a status code.",
+                                icon: "magnifyingglass"
+                            ).rillToolPanel()
+                        } else if let selected {
+                            ResponseView(exchange: selected, running: false).id(selected.id)
+                        } else {
+                            RillToolEmpty(
+                                title: "Select a response",
+                                detail: "Choose a response from the list to inspect or compare it.",
+                                icon: "clock.arrow.circlepath"
+                            ).rillToolPanel()
+                        }
+                    }.frame(minWidth: 500).padding(.leading, 12)
                 }
             }
             RillToolFooter {
@@ -88,8 +115,12 @@ struct HistoryView: View {
             }
         }.padding(RillSpacing.sheet).rillSheetFrame(width: 1000, height: 600).rillToolControls()
             .onChange(of: store.inspectedHistoryID) { resetComparison() }
+            .onChange(of: matches.map(\.id), initial: true) {
+                if selected == nil { store.inspectedHistoryID = matches.first?.id }
+            }
             .onChange(of: store.workspace.history.map(\.id)) {
                 if let pair, !isCurrent(pair) { resetComparison() }
+                if store.workspace.history.isEmpty { query = "" }
             }
             .onChange(of: store.syncGeneration) { resetComparison() }
             .onDisappear {
@@ -101,17 +132,15 @@ struct HistoryView: View {
                     get: { comparison != nil }, set: { if !$0 { resetComparison() } })
             ) {
                 VStack {
+                    RillToolHeading(
+                        title: "Semantic JSON comparison",
+                        subtitle: "Compare values across two response snapshots.",
+                        icon: "arrow.left.arrow.right", guide: .history)
                     HStack {
-                        RillToolHeading(
-                            title: "Semantic JSON comparison",
-                            subtitle: "Compare values across two response snapshots.",
-                            icon: "arrow.left.arrow.right")
-                        Spacer()
+                        Text(pair?.summary ?? "").font(.callout).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                         PayloadZoom(.response)
-                        Button("Done") { resetComparison() }.keyboardShortcut(.defaultAction)
                     }
-                    Text(pair?.summary ?? "").font(.callout).textSelection(.enabled)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                     ScrollView([.vertical, .horizontal]) {
                         Text(comparison ?? "").font(
                             .system(size: comparisonSize, design: .monospaced)
@@ -120,7 +149,11 @@ struct HistoryView: View {
                         .padding(RillSpacing.section)
                     }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                         .rillToolPanel()
-                }.padding(RillSpacing.sheet).frame(width: 750, height: 550).rillToolControls()
+                    RillToolFooter {
+                        Spacer()
+                        Button("Close") { resetComparison() }.keyboardShortcut(.cancelAction)
+                    }
+                }.rillDialogFrame(.review, scrolling: true, onClose: resetComparison)
             }
     }
 
@@ -191,9 +224,12 @@ struct HistoryView: View {
                 Text(exchange.date.formatted(date: .omitted, time: .standard))
                     .help(exchange.date.formatted(date: .long, time: .standard))
             }.font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            Text(exchange.evidence == nil ? "Snapshot · limited trace" : "Session · live trace")
-                .font(.caption2).foregroundStyle(.secondary)
-                .help(exchange.finding.summary)
-        }.padding(.vertical, 7).accessibilityElement(children: .combine)
+            Label(
+                exchange.evidence == nil ? "Snapshot · limited trace" : "Session · live trace",
+                systemImage: exchange.evidence == nil ? "archivebox" : "waveform.path"
+            )
+            .font(.caption).foregroundStyle(.secondary)
+            .help(exchange.finding.summary)
+        }.padding(.vertical, 5).accessibilityElement(children: .combine)
     }
 }

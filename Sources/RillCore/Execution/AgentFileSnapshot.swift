@@ -9,7 +9,9 @@ public struct AgentFileSnapshot: Sendable {
     public let definitions: [APIDefinitionSource]
 
     public init(data: Data) throws {
-        guard data.count <= 8 * 1024 * 1024 else { throw WorkspaceError.tooLarge }
+        guard data.count <= AgentCapabilityCatalog.discovery.maximumBytes else {
+            throw WorkspaceError.tooLarge
+        }
         try WorkspaceFile.checkJSONBounds(data)
         guard let root = try JSONValueParser(data).parse().object,
             (root["item"] == nil) != (root["requests"] == nil)
@@ -18,7 +20,9 @@ public struct AgentFileSnapshot: Sendable {
             try root["item"] == nil
             ? WorkspaceFile.decode(data)
             : PostmanImporter.parse(data, discardUploadPaths: true).workspace
-        guard (1...500).contains(workspace.requests.count) else { throw WorkspaceError.tooLarge }
+        guard AgentCapabilityCatalog.reviewedCount.contains(workspace.requests.count) else {
+            throw WorkspaceError.tooLarge
+        }
         self.data = data
         operations = workspace.requests
         definitions = workspace.apiDefinitions ?? []

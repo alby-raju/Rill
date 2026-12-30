@@ -30,6 +30,7 @@ public struct APIRequestLink: Codable, Equatable, Sendable {
 public struct APIOperation: Sendable {
     public let key: String
     public let group: String
+    public let operationID: String?
     public let request: RequestDraft
     public let gaps: [String]
     public let fingerprint: String
@@ -301,7 +302,8 @@ public enum APIDefinitionLoader {
                 else { throw SchemaError.limit }
                 operations.append(
                     APIOperation(
-                        key: key, group: group, request: request, gaps: gaps,
+                        key: key, group: group, operationID: operation["operationId"]?.string,
+                        request: request, gaps: gaps,
                         fingerprint: fingerprint))
                 guard operations.count <= 2000, request.body.utf8.count <= 1024 * 1024 else {
                     throw SchemaError.limit

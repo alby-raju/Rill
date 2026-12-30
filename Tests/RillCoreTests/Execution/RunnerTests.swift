@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 import XCTest
 
 @testable import RillCore
@@ -459,10 +460,16 @@ actor ConcurrencyProbe {
         a.variables = [Field(name: "value", value: "first")]
         var b = Environment(name: "b")
         b.variables = [Field(name: "value", value: "second")]
+        let attempts = Mutex([RunProgress]())
         let matrix = try await MatrixRunner.run(
             requests: [request], environments: [a, b], concurrency: 2,
-            configuration: RunConfiguration())
+            configuration: RunConfiguration(),
+            progress: { event in attempts.withLock { $0.append(event) } })
         XCTAssertTrue(matrix.passed)
+        let events = attempts.withLock { $0 }
+        XCTAssertEqual(events.map(\.requestID), [request.id, request.id])
+        XCTAssertEqual(events.map(\.completed), [1, 1])
+        XCTAssertEqual(events.map(\.state), [.passed, .passed])
         XCTAssertEqual(matrix.runs.map(\.environmentID), [a.id, b.id])
         XCTAssertTrue(matrix.comparisons[0].bodiesDiffer)
         XCTAssertFalse(matrix.comparisons[0].statesDiffer)
@@ -571,11 +578,13 @@ actor ConcurrencyProbe {
 
     func testLoadConcurrencyIsBoundedAndCancellationMarksUnstartedWork() async throws {
         let probe = ConcurrencyProbe()
+        let samples = Mutex([RunProgress]())
         var config = LoadConfiguration()
         config.count = 12
         config.concurrency = 3
         let result = try await LoadRunner.run(
             request: RequestDraft(), environment: nil, configuration: config,
+            progress: { event in samples.withLock { $0.append(event) } },
             executor: { request, variables in
                 await probe.enter()
                 await probe.leave()
@@ -583,15 +592,18 @@ actor ConcurrencyProbe {
                     exchange: Self.exchange(request), variables: variables, stop: false)
             })
         let peak = await probe.maximum()
+        XCTAssertEqual(samples.withLock { $0.map(\.completed) }, Array(1...config.count))
         XCTAssertTrue(result.passed)
         XCTAssertLessThanOrEqual(peak, 3)
         XCTAssertGreaterThan(peak, 1)
         let snapshot = config
         let started = expectation(description: "Initial load requests started")
         started.expectedFulfillmentCount = config.concurrency
+        let interrupted = Mutex([RunState]())
         let task = Task {
             try await LoadRunner.run(
                 request: RequestDraft(), environment: nil, configuration: snapshot,
+                progress: { event in interrupted.withLock { $0.append(event.state) } },
                 executor: { request, variables in
                     started.fulfill()
                     try await Task.sleep(for: .seconds(10))
@@ -604,6 +616,8 @@ actor ConcurrencyProbe {
         let cancelled = try await task.value
         XCTAssertFalse(cancelled.passed)
         XCTAssertTrue(cancelled.cancelled)
+        XCTAssertEqual(
+            interrupted.withLock { $0 }, Array(repeating: .cancelled, count: config.concurrency))
         XCTAssertEqual(cancelled.samples.count, 12)
         XCTAssertTrue(cancelled.samples.contains { $0.state == .notRun })
     }

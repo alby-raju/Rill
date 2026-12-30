@@ -4,6 +4,7 @@ import SwiftUI
 struct AuthenticationComposer: View {
     @EnvironmentObject private var store: WorkbenchStore
     @Binding var request: RequestDraft
+    @ViewState private var setup: ExecutionContext?
 
     var body: some View {
         GeometryReader { viewport in
@@ -21,10 +22,31 @@ struct AuthenticationComposer: View {
             }
             .rillControls(size: size)
         }
+        .sheet(
+            isPresented: Binding(
+                get: { setup != nil }, set: { if !$0 { setup = nil } }
+            )
+        ) {
+            if let context = setup {
+                TrustProfileSetup(
+                    origin: AgentMessageInput.currentOrigin(
+                        context.request, environment: context.environment),
+                    cancel: { setup = nil }
+                ) { profile in
+                    try store.applyTrustProfile(profile, for: context)
+                    setup = nil
+                }
+            }
+        }
+    }
+
+    // Align the leading fields without forcing two selectors onto a narrow row.
+    private func profileWidth(for width: CGFloat) -> CGFloat {
+        width >= 540 ? 220 : 205
     }
 
     private func authentication(width: CGFloat, size: RillControlSize) -> some View {
-        let selectorWidth: CGFloat = 205
+        let selectorWidth = profileWidth(for: width)
         let paired = width >= 2 * selectorWidth + 32
         let inlineHint = width >= 665
         return VStack(alignment: .leading, spacing: 10) {
@@ -46,7 +68,8 @@ struct AuthenticationComposer: View {
                                 edited.authProfileID = enabled ? group.authProfileID : nil
                                 request = edited
                             })
-                    ).toggleStyle(.switch).controlSize(.small)
+                    ).toggleStyle(RillSwitchStyle()).controlSize(.small)
+                        .rillExplain("Use collection authentication")
                     if request.usesCollectionAuth {
                         let name =
                             group.authProfileID.map { id in
@@ -60,11 +83,11 @@ struct AuthenticationComposer: View {
             }
             if request.collectionID == nil || !request.usesCollectionAuth {
                 line(horizontal: paired) {
-                    profileSelector.frame(width: paired ? selectorWidth : nil)
+                    profileSelector(size: size).frame(width: paired ? selectorWidth : nil)
                     if request.authProfileID == nil {
                         RequestChoice(
                             title: "Authentication method", value: request.auth.rawValue,
-                            selection: $request.auth, icon: "key.horizontal",
+                            selection: $request.auth, icon: "key.horizontal", size: size,
                             options: AuthKind.allCases.map { ($0, $0.rawValue) }
                         ).frame(width: paired ? selectorWidth : nil)
                         if inlineHint && request.auth == .none { noAuthentication }
@@ -94,7 +117,7 @@ struct AuthenticationComposer: View {
             .help("You can still set headers manually.")
     }
 
-    private var profileSelector: some View {
+    private func profileSelector(size: RillControlSize) -> some View {
         let profiles = store.workspace.authProfiles ?? []
         let profile = profiles.first { $0.id == request.authProfileID }
         var options: [(UUID?, String)] = [(nil, "Request-specific auth")]
@@ -106,7 +129,7 @@ struct AuthenticationComposer: View {
             title: "Authentication profile",
             value: request.authProfileID == nil
                 ? "Request-specific auth" : profile?.name ?? "Missing profile",
-            selection: $request.authProfileID, icon: "person", options: options)
+            selection: $request.authProfileID, icon: "person", size: size, options: options)
     }
 
     private func credentials(width: CGFloat, size: RillControlSize) -> some View {
@@ -180,10 +203,10 @@ struct AuthenticationComposer: View {
     private func security(width: CGFloat) -> some View {
         let profiles = store.workspace.tlsProfiles ?? []
         let profile = profiles.first { $0.id == request.tlsProfileID }
-        var options: [(UUID?, String)] = [(nil, "System trust · recommended")]
+        var options: [(UUID?, String)] = [(nil, "System trust")]
         options.append(
             contentsOf: profiles.map {
-                (Optional($0.id), ($0.mode == .insecure ? "⚠︎ " : "") + $0.name)
+                (Optional($0.id), $0.name)
             })
         if let id = request.tlsProfileID, profile == nil {
             options.append((id, "Missing TLS profile"))
@@ -201,8 +224,32 @@ struct AuthenticationComposer: View {
                     title: "TLS profile",
                     value: request.tlsProfileID == nil
                         ? "System trust" : profile?.name ?? "Missing TLS profile",
-                    selection: $request.tlsProfileID, icon: "shield", options: options
-                ).frame(width: width >= 540 ? 205 : nil)
+                    selection: $request.tlsProfileID, icon: "shield", size: .standard,
+                    options: options,
+                    optionColor: { id in
+                        profiles.first { $0.id == id }?.mode == .insecure
+                            ? RillPalette.destructive : .primary
+                    },
+                    optionDetail: { id in
+                        guard let id else { return "Use macOS certificates" }
+                        guard let profile = profiles.first(where: { $0.id == id }) else {
+                            return "This profile is unavailable"
+                        }
+                        switch profile.mode {
+                        case .custom:
+                            return "Custom trust · \(profile.anchors.count) certificate(s)"
+                        case .insecure: return "Certificate and hostname checks disabled"
+                        case .system: return "Use macOS certificates"
+                        }
+                    },
+                    extra: (
+                        "Create TLS Profile",
+                        {
+                            setup = ExecutionContext(
+                                request: request, environment: store.environment)
+                        }
+                    )
+                ).frame(width: width >= 540 ? profileWidth(for: width) : nil)
                 trustDescription(profile)
                     .font(.callout)
                     .fixedSize(horizontal: false, vertical: true)
@@ -212,9 +259,13 @@ struct AuthenticationComposer: View {
 
     @ViewBuilder private func trustDescription(_ profile: TLSProfile?) -> some View {
         if profile?.mode == .insecure {
+            let plainHTTP = request.url.trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased().hasPrefix("http://")
             Label(
-                "Certificate and hostname verification are disabled.",
-                systemImage: "exclamationmark.shield"
+                plainHTTP
+                    ? "HTTP uses no TLS. This profile skips verification on HTTPS."
+                    : "This profile skips certificate and hostname checks on HTTPS.",
+                systemImage: "certificate"
             ).foregroundStyle(RillPalette.destructive)
         } else if request.tlsProfileID != nil && profile == nil {
             Label("Choose an available TLS profile.", systemImage: "exclamationmark.shield")

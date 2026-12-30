@@ -34,10 +34,13 @@ struct NewRequestSheet: View {
     @EnvironmentObject private var store: WorkbenchStore
     @SwiftUI.Environment(\.dismiss) private var dismiss
     @ViewState var collectionID: UUID?
+    @ViewState private var selectedTemplate: RequestTemplate = .rest
 
     var body: some View {
         VStack(alignment: .leading, spacing: RillSpacing.section) {
-            Text("New request").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+            RillToolHeading(
+                title: "New request", subtitle: "Choose a starting point", icon: "doc.badge.plus",
+                guide: .request)
             if !store.workspace.collections.isEmpty {
                 HStack {
                     Text("Collection")
@@ -52,43 +55,46 @@ struct NewRequestSheet: View {
                     )
                 }
             }
-            VStack(alignment: .leading, spacing: RillSpacing.controls) {
-                Text("Start from a template").font(.headline)
-                Grid(horizontalSpacing: 12, verticalSpacing: 12) {
-                    GridRow {
-                        template(.rest, "REST", "globe", "Fetch a resource from {{baseUrl}}.")
-                        template(.json, "JSON", "curlybraces", "Send a sample JSON body.")
-                    }
-                    GridRow {
-                        template(.bearer, "Bearer token", "key", "Authenticate with {{token}}.")
-                        template(
-                            .graphql, "GraphQL", "point.3.connected.trianglepath.dotted",
-                            "Send a sample query and variables.")
-                    }
+            Grid(horizontalSpacing: 12, verticalSpacing: 12) {
+                GridRow {
+                    template(.rest, "REST", "globe", "Fetch a resource from {{baseUrl}}.")
+                    template(.json, "JSON", "curlybraces", "Send a sample JSON body.")
+                }
+                GridRow {
+                    template(.bearer, "Bearer token", "key", "Authenticate with {{token}}.")
+                    template(
+                        .graphql, "GraphQL", "point.3.connected.trianglepath.dotted",
+                        "Send a sample query and variables.")
                 }
             }
+            Spacer(minLength: 0)
             RillToolFooter {
                 Spacer()
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Blank request", systemImage: "plus") { create(nil) }
-                    .buttonStyle(RillButtonStyle(emphasis: .primary))
-                    .keyboardShortcut(.defaultAction)
+                Button("Blank Request") { create(nil) }
+                    .disabled(!store.canEdit)
                     #if DEBUG
                         .background {
                             if RillPreview.checkingControls { ControlProbe(name: "template.Blank") }
                         }
                     #endif
+                Button("Create Request") { create(selectedTemplate) }
+                    .buttonStyle(RillButtonStyle(emphasis: .primary))
+                    .disabled(!store.canEdit)
+                    .keyboardShortcut(.defaultAction)
+                    .rillControlProbe("template.create")
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
-        .rillDialogFrame(.form)
+        .rillDialogFrame(.form, scrolling: true)
     }
 
     private func template(
         _ template: RequestTemplate, _ title: String, _ icon: String, _ detail: String
     ) -> some View {
         let method = template.make(in: nil).method
+        let selected = selectedTemplate == template
         return Button {
-            create(template)
+            selectedTemplate = template
         } label: {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 8) {
@@ -96,6 +102,10 @@ struct NewRequestSheet: View {
                         .foregroundStyle(RillPalette.accent).frame(width: 18)
                     Text(title).font(.headline)
                     Spacer()
+                    if selected {
+                        Image(systemName: "checkmark").foregroundStyle(RillPalette.accent)
+                            .accessibilityHidden(true)
+                    }
                     Text(method.rawValue).font(.system(.caption, design: .monospaced).bold())
                         .foregroundStyle(methodColor(method))
                         .padding(.horizontal, 7).padding(.vertical, 3)
@@ -104,15 +114,25 @@ struct NewRequestSheet: View {
                 Text(detail).font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            .padding(6).frame(maxWidth: .infinity, minHeight: 70, alignment: .leading)
+            .padding(12).frame(maxWidth: .infinity, minHeight: 76, alignment: .leading)
+            .background(
+                selected ? RillPalette.accent.opacity(0.12) : Color.primary.opacity(0.035),
+                in: RoundedRectangle(cornerRadius: 10)
+            )
+            .overlay {
+                RoundedRectangle(cornerRadius: 10)
+                    .strokeBorder(selected ? RillPalette.accent : Color.primary.opacity(0.1))
+            }
+            .contentShape(Rectangle())
         }
-        .buttonStyle(RillButtonStyle(size: .row))
+        .buttonStyle(RillInlineButtonStyle(showsGlass: false))
         .accessibilityLabel(template.rawValue)
+        .accessibilityAddTraits(selected ? .isSelected : [])
         .accessibilityHint(detail)
         #if DEBUG
             .background {
                 if RillPreview.checkingControls {
-                    ControlProbe(name: "template." + template.rawValue)
+                    ControlProbe(name: "template." + template.rawValue, selected: selected)
                 }
             }
         #endif

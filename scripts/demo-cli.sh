@@ -4,7 +4,7 @@ set -euo pipefail
 umask 077
 here=$(cd "$(dirname "$0")" && pwd)
 cli="$here/bin/rill"
-if [[ ! -x "$cli" ]]; then cli="$here/../dist/Rill.app/Contents/Helpers/rill"; fi
+if [[ ! -x "$cli" ]]; then cli="$here/../.build/development/Rill.app/Contents/Helpers/rill"; fi
 if [[ -n "${RILL_BIN:-}" ]]; then cli=$RILL_BIN; fi
 if [[ ! -x "$cli" ]]; then
   echo 'Build the app or set RILL_BIN to the path of a development CLI.' >&2

@@ -179,11 +179,13 @@ public enum WorkspaceImport {
         }
         let environmentIDs = Dictionary(
             uniqueKeysWithValues: incoming.environments.map { ($0.id, UUID()) })
+        let hasDefault = existing.environments.contains { $0.isDefault == true }
         for var environment in incoming.environments {
-            if environment.isDefault == true
-                && existing.environments.contains(where: { $0.isDefault == true })
-            {
-                environment.isDefault = false
+            if hasDefault {
+                // Incoming roots lose their default status on merge. Their followers
+                // stay pinned to that imported root, never to a local destination.
+                if environment.isDefault == true { environment.isDefault = false }
+                environment.followsWorkspaceDefault = false
             }
             environment.id = environmentIDs[environment.id]!
             environment.parentID = environment.parentID.flatMap { environmentIDs[$0] }

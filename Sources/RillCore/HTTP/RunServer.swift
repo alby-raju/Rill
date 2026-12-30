@@ -42,12 +42,19 @@ public struct RunServer: Sendable {
             components = target.destination
         } else {
             guard !dynamic else { return "deferred" }
+            // Only defer when the URL actually depends on a masked variable,
+            // including indirectly. Unrelated masked headers do not hide the origin.
+            let protected = Set(
+                environment.variables.compactMap {
+                    $0.enabled && $0.isMasked == true ? $0.name : nil
+                })
             let values = VariableExpansion.previewValues(environment)
             guard
                 let address = try? RequestPathParameters.resolve(
                     input,
                     expand: {
-                        try VariableExpansion.resolve($0, values: values, allowDynamic: false)
+                        try VariableExpansion.resolve(
+                            $0, values: values, protected: protected, allowDynamic: false)
                     }),
                 let parsed = URLComponents(
                     string: address.trimmingCharacters(in: .whitespacesAndNewlines))

@@ -34,7 +34,7 @@ The terminal comparisons also exercise inputs where literal fidelity, security o
 
 ## Requests and transport
 
-Use [`rill http` and `rill https`](CLI.md#httpie-style-terminal-commands) for terminal behavior. They use system libcurl and zlib. The desktop, saved runs and masked `rill request` share preparation and response checks. They use URLSession except for GET or HEAD payloads, which use a fresh Network.framework HTTP/1.1 connection with identity response coding. The [terminal fixture](../scripts/test-http-terminal.py) covers these options with disposable profiles and loopback servers. With the reference client installed, it also compares twelve requests sent by both implementations.
+Use [`rill http` and `rill https`](CLI.md#httpie-style-terminal-commands) for terminal behavior. They use system libcurl and zlib. The desktop, saved runs and masked `rill request` share preparation and response checks. Most requests use URLSession. GET and HEAD requests with payloads and all GET and HEAD requests under a CLI or MCP review use a fresh Network.framework HTTP/1.1 connection with identity response coding. The [terminal fixture](../scripts/test-http-terminal.py) covers these options with disposable profiles and loopback servers. With the reference client installed, it also compares twelve requests sent by both implementations.
 
 | Group | Implemented behavior and evidence | Limits and follow-up |
 | --- | --- | --- |

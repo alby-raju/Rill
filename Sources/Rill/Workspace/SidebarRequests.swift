@@ -100,6 +100,12 @@ private struct SidebarTableAppearance: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             guard window != nil else { return }
+            // Changing the table style forces a constraint pass. Wait for SwiftUI
+            // to finish installing this row, then resolve its current table.
+            DispatchQueue.main.async { [weak self] in self?.applySelectionStyle() }
+        }
+        private func applySelectionStyle() {
+            guard window != nil else { return }
             var parent = superview
             while let view = parent {
                 if let table = view as? NSTableView {
@@ -114,6 +120,34 @@ private struct SidebarTableAppearance: NSViewRepresentable {
     }
     func makeNSView(context: Context) -> Marker { Marker() }
     func updateNSView(_ view: Marker, context: Context) {}
+}
+
+/// A hairline joins the visible children underneath the disclosure chevron.
+/// The list supplies four points of space above and below each row.
+struct SidebarBranch: View {
+    let last: Bool
+
+    var body: some View {
+        Canvas { context, size in
+            let middle = size.height / 2
+            var branch = Path()
+            branch.move(to: CGPoint(x: 10, y: 0))
+            if last {
+                branch.addLine(to: CGPoint(x: 10, y: middle - 5))
+                branch.addQuadCurve(
+                    to: CGPoint(x: 15, y: middle), control: CGPoint(x: 10, y: middle))
+            } else {
+                branch.addLine(to: CGPoint(x: 10, y: size.height))
+                branch.move(to: CGPoint(x: 10, y: middle))
+            }
+            branch.addLine(to: CGPoint(x: 17, y: middle))
+            context.stroke(branch, with: .color(.secondary.opacity(0.32)), lineWidth: 1)
+        }
+        .frame(width: 24)
+        .padding(.vertical, -4)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
 }
 
 struct UnfiledDropTarget: View {

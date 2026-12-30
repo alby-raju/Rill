@@ -12,10 +12,10 @@ WindowServer session. Keep its windows unobstructed until the automatic menu che
 ```sh
 export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
 zsh scripts/package.sh
-python3 scripts/benchmark-cli.py --cli dist/Rill.app/Contents/Helpers/rill \
+python3 scripts/benchmark-cli.py --cli .build/development/Rill.app/Contents/Helpers/rill \
   --include-runs --include-allure --include-isolation --repetitions 5 \
   --output /tmp/rill-cli-baseline.json
-python3 scripts/benchmark-desktop.py --app dist/Rill.app --repetitions 5 \
+python3 scripts/benchmark-desktop.py --app .build/development/Rill.app --repetitions 5 \
   --output /tmp/rill-desktop-baseline.json
 ```
 

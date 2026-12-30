@@ -349,11 +349,7 @@ struct AgentApplication {
     }()
 
     static let capabilities: [AgentCapability] =
-        destinations.map(\.capability) + [
-            .init("listTLSProfiles", "List TLS profile titles.", effect: .inspect),
-            .init("listAuthProfiles", "List authentication profile titles.", effect: .inspect),
-            .init("listMockProjects", "List mock projects.", effect: .inspect),
-            .init("listDefinitions", "List API definitions.", effect: .inspect),
+        destinations.map(\.capability) + AgentCapability.workspaceInspections + [
             .init(
                 "createMockProject", "Create a local mock. Value optional name. No server starts.",
                 arguments: .value),
@@ -377,31 +373,6 @@ struct AgentApplication {
                 "setExpectedStatus",
                 "Set the expected HTTP status check on a request. Value numeric code.",
                 arguments: .targetAndValue, referenceKind: .request, valueFormat: .integer),
-            .init("inspectWorkspace", "Workspace counts and active environment.", effect: .inspect),
-            .init(
-                "inspectSettings", "Rill app preferences, layout and editor defaults.",
-                effect: .inspect),
-            .init(
-                "listCollections",
-                "Discover saved collections, their names, how many exist and their sizes.",
-                effect: .inspect),
-            .init(
-                "listRequests", "List saved API requests and methods. Optional collection target.",
-                arguments: .target,
-                effect: .inspect, referenceKind: .collection),
-            .init("listEnvironments", "List local environment names.", effect: .inspect),
-            .init(
-                "inspectEnvironment", "Target environment, counts only.", arguments: .target,
-                effect: .inspect),
-            .init(
-                "inspectCollection",
-                "Read the APIs inside one collection, including its request names, methods and count.",
-                arguments: .target,
-                effect: .inspect, referenceKind: .collection),
-            .init(
-                "inspectRequest", "Read one request's current settings and checks.",
-                arguments: .target,
-                effect: .inspect, referenceKind: .request),
             .init("setAppearance", "Value light, dark or system.", arguments: .value),
             .init(
                 "setRequestLayout",
@@ -550,10 +521,11 @@ struct AgentApplication {
             else { throw Failure.duplicate }
             return change(
                 "Create local environment",
-                "\(name)\nInherits workspace defaults when available. The active environment stays the same.",
+                "\(name)\nStarts standalone with no inherited variables. The active environment stays the same.",
                 "Created a local environment."
             ) {
-                try SharedVariables.createEnvironment(named: name, in: &$0.workspace)
+                try SharedVariables.createEnvironment(
+                    named: name, inheritance: .standalone, in: &$0.workspace)
             }
         case .request, .mock:
             // A title alone cannot carry the reviewed method, parent, URL or port.

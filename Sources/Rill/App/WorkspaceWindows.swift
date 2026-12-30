@@ -18,6 +18,9 @@ import RillIntelligence
     let history: ExchangeHistory
     let chatHistory = ChatLibrary.Group()
     var writing: Task<Bool, Never>?
+    // The recovery copy belongs to the shared editor session. Protect it even if the
+    // window that chose Decide Later closes or switches to another workspace.
+    var deferredRecovery = false
     private var members: [Weak<WorkbenchStore>] = []
 
     private init(directory: URL, credentials: (any CredentialStore)?) {

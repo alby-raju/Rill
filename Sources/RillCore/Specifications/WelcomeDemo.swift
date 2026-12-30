@@ -23,9 +23,15 @@ package struct WelcomeDemo: Codable, Sendable {
         let source =
             draft.id == requestID ? Listener(projectID: projectID, port: port) : earlier[draft.id]
         guard let source, source.port != 0, let url = URL(string: draft.url),
-            url.host == "127.0.0.1", url.port == Int(source.port)
+            url.host == "127.0.0.1", let target = url.port.flatMap(UInt16.init(exactly:)),
+            target != 0
         else { return nil }
-        return source
+        if target == source.port { return source }
+        // A rebind updates preferences before autosave commits the new request. After
+        // interruption the saved sample can still hold the previous /health address.
+        // Verify the port actually in the draft, without changing or running the draft.
+        guard draft.url == "http://127.0.0.1:\(target)/health" else { return nil }
+        return Listener(projectID: source.projectID, port: target)
     }
 
     /// A rename or body check must not turn a stopped sample into a normal

@@ -16,13 +16,13 @@ Send a request to a local API, see why a check passes or fails, then save the te
 ## Send a first request
 
 1. Choose the **wave icon** at the top left to go Home. Choose **Send sample request**. If you see **Open Library**, look beside **Quick actions** for the sample button.
-2. Rill starts **Rill sample API** on your Mac and sends `GET /health`. Look for **Local health check** under **Unfiled**. In the request’s **Checks** tab, **Expected status** is `200`. The response’s **Checks** tab shows **Status equals 200** on the first run.
-3. Choose **View reply** to see `{"status":"ok","message":"Hello from Rill!"}`. Return to **Checks** in the response pane.
-4. Choose **Try 201**, then **Send**. The server still returns `200`. The check fails because you expected `201`.
+2. Rill starts **Rill sample API** on your Mac and sends `GET /health`. Look for **Local health check** under **Unfiled**. In the request’s **Checks** tab, **Expected status** is `200`.
+3. The response opens on **Body** with the JSON reply `{"status":"ok","message":"Hello from Rill!"}`. Choose **Checks** in the response pane to see **Status equals 200**.
+4. Choose **Try 201**, then **Send**. Open **Checks** in the response pane. The server still returns `200`. The check fails because you expected `201`.
 
 [![Local health check expects 201, receives HTTP 200 and shows one failed check with a Use 200 button.](images/sample-failure-dark.png)](images/sample-failure-dark.png)
 
-**Make the check pass again.** Choose **Use 200**, then **Send**. Changing the expectation alone doesn’t send another request.
+**Make the check pass again.** Choose **Use 200**, then **Send**. Open **Checks** in the response pane to see the passing result. Changing the expectation alone doesn’t send another request.
 
 Keep the server running to [run the test in a collection](#run-a-saved-collection). When you finish, choose **Local Mocks → Stop**. Quitting Rill or switching workspaces also stops the server. **Restart sample** starts it on an available port and sends again.
 
@@ -65,14 +65,14 @@ Choose **Request and response layout** next to the environment selector. **Autom
 
 | Response tab | What to look for |
 | --- | --- |
-| **Body** | The data the server returned. Most responses open here. |
+| **Body** | The data the server returned. The guided sample opens here with the JSON reply. |
 | **Headers** | Metadata such as content type and cookies. |
-| **Checks** | Which expectations passed or failed. The guided sample opens here. |
+| **Checks** | Which expectations passed or failed. |
 | **Request** | Details of the request that produced this reply. |
 | **Timeline** | Elapsed time at each recorded transport event. DNS, connection and TLS timings aren’t measured separately. |
 | **Preview** | [What a new send would use](#request-preview). Available in Workbench. |
 
-Switch to another request and back to reopen a retained response on **Body**, except for the guided sample. Editing the request, changing environments or updating credentials clears the current reply. The clock icon opens **Response history**, which keeps earlier results within your [retention settings](FEATURES.md#response-retention-and-headers).
+Switch to another request and back to reopen a retained response on **Body**. Editing the request, changing environments or updating credentials clears the current reply. The clock icon opens **Response history**, which keeps earlier results within your [retention settings](FEATURES.md#response-retention-and-headers).
 
 ### Find text and adjust zoom
 

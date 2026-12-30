@@ -1,32 +1,182 @@
 import RillCore
+import Security
 import SwiftUI
 
 struct CertificateRetryView: View {
     let origin: String
     let cancel: () -> Void
     let sendOnce: () -> Void
+    let saveProfile: (TLSProfile) throws -> Void
+    @ViewState private var settingUp = false
+
+    var body: some View {
+        if settingUp {
+            TrustProfileSetup(origin: origin, cancel: cancel, save: saveProfile)
+        } else {
+            RillConfirmation(
+                title: "Can’t verify this server",
+                message:
+                    "Set up a TLS profile to trust your team’s certificate. Sending unverified could expose credentials. A one-time retry skips redirects and workspace cookies.",
+                icon: "certificate", detail: origin, onClose: cancel
+            ) {
+                RillConfirmationButton(
+                    title: "Send Once Without Verification", kind: .confirm(.destructive),
+                    action: sendOnce)
+                Button("Set Up TLS Profile") { settingUp = true }
+                    .buttonStyle(RillButtonStyle(emphasis: .primary))
+                    .rillControlProbe("certificate.setup")
+                RillConfirmationButton(title: "Cancel", kind: .cancel, action: cancel)
+            }
+        }
+    }
+}
+
+extension WorkbenchStore {
+    /// Commit the profile and request selection together, only for the failed draft.
+    func applyTrustProfile(_ profile: TLSProfile, to retry: CertificateRetry) throws {
+        guard certificateRetry?.id == retry.id else { throw WorkspaceError.conflict }
+        try applyTrustProfile(profile, for: retry.context)
+    }
+
+    func applyTrustProfile(_ profile: TLSProfile, for context: ExecutionContext) throws {
+        guard canEdit, !running,
+            context.matches(request: selected, environment: environment),
+            let index = workspace.requests.firstIndex(where: { $0.id == context.request.id }),
+            workspace.requests[index] == context.request
+        else { throw WorkspaceError.conflict }
+        guard profile.mode != .insecure else { throw TLSError.invalidProfile }
+        try TLSProfiles.validate(profile, requireUsable: true)
+        var snapshot = workspace
+        var profiles = snapshot.tlsProfiles ?? []
+        guard
+            !profiles.contains(where: {
+                $0.id == profile.id
+                    || $0.name.localizedCaseInsensitiveCompare(profile.name) == .orderedSame
+            })
+        else { throw TrustProfileNameConflict() }
+        profiles.append(profile)
+        snapshot.tlsProfiles = profiles
+        snapshot.requests[index].tlsProfileID = profile.id
+        certificateRetry = nil
+        workspace = snapshot
+    }
+}
+
+private struct TrustProfileNameConflict: LocalizedError {
+    var errorDescription: String? {
+        "A TLS profile already uses this name. Choose a different name."
+    }
+}
+
+struct TrustProfileSetup: View {
+    let origin: String?
+    let cancel: () -> Void
+    let save: (TLSProfile) throws -> Void
+    @ViewState private var name = ""
+    @ViewState private var mode = TLSMode.custom
+    @ViewState private var certificate: Data?
+    @ViewState private var filename = ""
+    @ViewState private var problem = ""
+    @ViewState private var reading = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: RillSpacing.section) {
-            RillToolHeading(
-                title: "Can’t verify this server",
-                subtitle: "macOS couldn’t validate the server certificate.",
-                icon: "exclamationmark.shield")
-            Text(verbatim: origin).font(.body.monospaced().weight(.medium))
-                .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                .padding(12).frame(maxWidth: .infinity, alignment: .leading).rillToolPanel()
-            Text(
-                "Skipping certificate and hostname checks could expose your headers, tokens and request data to an impostor. Only continue for a test server you trust."
-            )
-            .fixedSize(horizontal: false, vertical: true)
-            Text("No redirects, saved exception or access to workspace cookies.")
-                .font(.callout).foregroundStyle(.secondary)
-            RillToolFooter {
-                RillConfirmationActions(
-                    actionTitle: "Send once without verification", role: .destructive,
-                    cancel: cancel, confirm: sendOnce)
+            RillDialogHeading(
+                title: "Set up a TLS profile", detail: origin, icon: "certificate", guide: .trust)
+            RillScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text("Profile name").font(.headline)
+                    TextField("Team CA", text: $name).accessibilityLabel("Profile name")
+                    RillSelect(
+                        title: "Server verification", value: mode.rawValue,
+                        selection: $mode,
+                        options: [(.custom, "Custom trust"), (.system, "System trust")])
+                    if mode == .custom {
+                        HStack {
+                            Text(filename.isEmpty ? "DER or PEM certificate" : filename)
+                                .lineLimit(nil).foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Choose Certificate", action: chooseCertificate).disabled(
+                                reading)
+                        }
+                    }
+                    Text(
+                        mode == .custom
+                            ? "Use a CA you trust. This request will use it alongside macOS trust, including if you change the URL. Hostname checks stay on."
+                            : "Use certificates trusted by macOS. An untrusted server will still fail verification."
+                    )
+                    .fixedSize(horizontal: false, vertical: true).foregroundStyle(.secondary)
+                    if !problem.isEmpty { Text(problem).foregroundStyle(RillPalette.destructive) }
+                }.padding(3)
             }
-        }.rillDialogFrame()
+            RillToolFooter {
+                Button("Save TLS Profile", action: apply)
+                    .buttonStyle(RillButtonStyle(emphasis: .primary))
+                    .disabled(
+                        reading || name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+                            || (mode == .custom && certificate == nil))
+                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
+            }
+        }
+        .rillDialogFrame(.form, scrolling: true, onClose: cancel)
+    }
+
+    private func chooseCertificate() {
+        guard let window = NSApp.keyWindow, !reading else { return }
+        reading = true
+        Task {
+            defer { reading = false }
+            let panel = NSOpenPanel()
+            panel.canChooseDirectories = false
+            guard await panel.beginSheetModal(for: window) == .OK, let url = panel.url else {
+                return
+            }
+            do {
+                certificate = try await Task.detached {
+                    try TLSProfiles.certificateData(TLSProfiles.readFile(url, maximum: 1024 * 1024))
+                }.value
+                filename = url.lastPathComponent
+                problem = ""
+            } catch {
+                certificate = nil
+                filename = ""
+                problem = error.localizedDescription
+            }
+        }
+    }
+
+    private func apply() {
+        var profile = TLSProfile()
+        profile.name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        profile.mode = mode
+        if mode == .custom, let certificate { profile.anchors = [certificate] }
+        do { try save(profile) } catch { problem = error.localizedDescription }
+    }
+}
+
+private struct IdentityPasswordPrompt: View {
+    let finish: (String?) -> Void
+    @ViewState private var password = ""
+    @FocusState private var focused: Bool
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: RillSpacing.section) {
+            RillDialogHeading(
+                title: "Import client identity", detail: "macOS Keychain", icon: "key",
+                guide: .identity)
+            Text(
+                "Your identity and private key will be added to your default Keychain. The password is used only for this import."
+            )
+            SecureField("Certificate bundle password", text: $password)
+                .privacySensitive()
+                .focused($focused).onAppear { focused = true }
+            Spacer(minLength: 0)
+            RillToolFooter {
+                Button("Import Identity") { finish(password) }
+                    .buttonStyle(RillButtonStyle(emphasis: .primary))
+                Button("Cancel") { finish(nil) }.keyboardShortcut(.cancelAction)
+            }
+        }.rillDialogFrame(.prompt, scrolling: true, onClose: { finish(nil) })
     }
 }
 
@@ -37,6 +187,8 @@ struct TLSManagerView: View {
     @FocusState private var nameFocus: UUID?
     @ViewState private var pendingDeletion: TLSProfile?
     @ViewState<[TLSIdentityChoice]> private var identities = []
+    @ViewState private var identityFeedback = ""
+    @ViewState private var certificateFeedback = ""
     @ViewState<Bool> private var busy = false
     private let manager = TLSIdentityManager()
     private var empty: Bool { store.workspace.tlsProfiles?.isEmpty != false }
@@ -46,19 +198,19 @@ struct TLSManagerView: View {
                 RillToolHeading(
                     title: "TLS profiles",
                     subtitle: "Manage certificate trust and client identities.",
-                    icon: "lock.shield")
+                    icon: "lock.shield", artwork: empty ? nil : .tls, guide: .tls)
                 Spacer()
                 if busy {
                     ProgressView().controlSize(.small).accessibilityLabel("Accessing Keychain")
                 }
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
+                RillDialogCloseButton { dismiss() }.keyboardShortcut(.cancelAction).disabled(busy)
             }
             if empty {
                 RillToolStart(
                     title: "Connect with a private certificate",
                     detail:
                         "Rill uses macOS trust by default. Add a profile for a private certificate authority or a client identity.",
-                    icon: "checkmark.shield"
+                    artwork: .tls
                 ) {
                     newProfileButton
                 }
@@ -66,6 +218,9 @@ struct TLSManagerView: View {
                 profilesEditor.disabled(busy)
                 RillToolFooter {
                     newProfileButton
+                    if let selection, selection == store.selected?.tlsProfileID {
+                        RillToolStatus(title: "Selected on current request", active: true)
+                    }
                     Spacer()
                     if let profile = selectedProfile {
                         Button("Delete TLS profile", systemImage: "trash", role: .destructive) {
@@ -75,7 +230,16 @@ struct TLSManagerView: View {
                 }.disabled(busy)
             }
         }.rillToolSheet(empty: empty, width: 850, height: 600)
-            .onAppear { selection = store.workspace.tlsProfiles?.first?.id }
+            .onAppear {
+                let profiles = store.workspace.tlsProfiles ?? []
+                selection =
+                    profiles.first { $0.id == store.selected?.tlsProfileID }?.id
+                    ?? profiles.first?.id
+            }
+            .onChange(of: selection) {
+                certificateFeedback = ""
+                identityFeedback = ""
+            }
             .sheet(item: $pendingDeletion) { profile in
                 RillDeleteConfirmation(
                     title: "Delete TLS profile “\(profile.name)”?",
@@ -103,19 +267,21 @@ struct TLSManagerView: View {
 
     private var profilesEditor: some View {
         HStack(alignment: .top, spacing: RillSpacing.section) {
-            CredentialSidebar(
-                title: "PROFILES", count: store.workspace.tlsProfiles?.count ?? 0,
-                selection: selection
-            ) {
-                ForEach(store.workspace.tlsProfiles ?? []) { profile in
-                    SelectionRow(
-                        title: profile.name, detail: profile.mode.rawValue,
-                        icon: profile.mode == .insecure
-                            ? "exclamationmark.shield" : "lock.shield",
-                        selected: selection == profile.id
-                    ) { selection = profile.id }
-                    .renamable(profile.id, focus: $nameFocus)
-                }
+            ToolSidebar(
+                title: "Profiles", items: store.workspace.tlsProfiles ?? [],
+                selection: selection, name: \.name
+            ) { profile in
+                let insecure = profile.mode == .insecure
+                SelectionRow(
+                    title: profile.name, detail: profile.mode.rawValue,
+                    icon: insecure
+                        ? "lock.open" : profile.mode == .custom ? "certificate" : "lock.shield",
+                    selected: selection == profile.id,
+                    tint: insecure
+                        ? RillPalette.destructive
+                        : profile.mode == .custom ? .blue : RillPalette.accent
+                ) { selection = profile.id }
+                .renamable(profile.id, focus: $nameFocus)
             }
             Group {
                 if let profile = selectedProfile {
@@ -132,7 +298,14 @@ struct TLSManagerView: View {
         }.frame(maxWidth: .infinity, maxHeight: .infinity)
     }
     private func createProfile() {
-        let profile = TLSProfile()
+        var profile = TLSProfile()
+        let names = Set((store.workspace.tlsProfiles ?? []).map { $0.name.lowercased() })
+        let base = profile.name
+        var suffix = 2
+        while names.contains(profile.name.lowercased()) {
+            profile.name = "\(base) \(suffix)"
+            suffix += 1
+        }
         if store.workspace.tlsProfiles == nil { store.workspace.tlsProfiles = [] }
         store.workspace.tlsProfiles?.append(profile)
         selection = profile.id
@@ -171,71 +344,130 @@ struct TLSManagerView: View {
                 }
             })
         return RillScrollView {
-            VStack(alignment: .leading, spacing: RillSpacing.section) {
+            VStack(alignment: .leading, spacing: 12) {
                 RillSection(
                     title: "Certificate verification",
-                    subtitle: "Choose how Rill verifies the server certificate.",
+                    subtitle: "Select this profile in Auth. Use Custom trust to add a private CA.",
                     icon: "checkmark.shield"
                 ) {
-                    TextField("Profile name", text: profile.name)
-                        .focused($nameFocus, equals: original.id)
-                        .accessibilityLabel("Profile name")
-                    RillSelect(
-                        title: "Verification", value: original.mode.rawValue,
-                        selection: profile.mode,
-                        options: TLSMode.allCases.map { ($0, $0.rawValue) }
-                    )
-                    if profile.wrappedValue.mode == .insecure {
-                        Text(
-                            "Certificate and hostname verification are disabled for requests selecting this profile. Send asks for explicit confirmation."
-                        ).foregroundStyle(.red)
-                    }
-                    if profile.wrappedValue.mode == .custom {
-                        Toggle("Also trust system roots", isOn: profile.includeSystemRoots)
-                        Text("\(profile.wrappedValue.anchors.count) custom anchor(s)").font(
-                            .caption)
-                        HStack(spacing: RillSpacing.controls) {
-                            Button("Add DER/PEM certificate…", systemImage: "plus") {
-                                let panel = NSOpenPanel()
-                                panel.canChooseDirectories = false
-                                if panel.runModal() == .OK, let url = panel.url {
-                                    busy = true
-                                    store.importing = true
-                                    Task {
-                                        defer {
-                                            busy = false
-                                            store.importing = false
-                                        }
-                                        do {
-                                            let data = try await Task.detached {
-                                                try TLSProfiles.certificateData(
-                                                    TLSProfiles.readFile(url, maximum: 1024 * 1024))
-                                            }.value
-                                            guard profile.wrappedValue.anchors.count < 16 else {
-                                                throw TLSError.invalidProfile
-                                            }
-                                            profile.wrappedValue.anchors.append(data)
-                                        } catch { store.error = error.localizedDescription }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 8) {
+                            GridRow(alignment: .top) {
+                                Text("Name").frame(minHeight: RillControlSize.compact.height)
+                                VStack(alignment: .leading, spacing: 5) {
+                                    TextField("Profile name", text: profile.name)
+                                        .focused($nameFocus, equals: original.id)
+                                        .accessibilityLabel("Profile name")
+                                    if original.name.trimmingCharacters(in: .whitespacesAndNewlines)
+                                        .isEmpty
+                                    {
+                                        Label(
+                                            "Enter a name to save this profile.",
+                                            systemImage: "exclamationmark.triangle"
+                                        )
+                                        .font(.callout).foregroundStyle(RillPalette.destructive)
                                     }
                                 }
                             }
-                            Button(
-                                "Remove custom anchors", systemImage: "trash",
-                                role: .destructive
-                            ) {
-                                profile.wrappedValue.anchors = []
-                            }.disabled(profile.wrappedValue.anchors.isEmpty)
+                            GridRow {
+                                Text("Verification").rillExplain(original.mode.rawValue)
+                                RillSelect(
+                                    title: "Verification", value: original.mode.rawValue,
+                                    selection: profile.mode,
+                                    options: TLSMode.allCases.map { ($0, $0.rawValue) },
+                                    optionColor: {
+                                        $0 == .insecure ? RillPalette.destructive : .primary
+                                    }
+                                )
+                            }
+                        }
+                        if original.mode == .system {
+                            Label(
+                                "macOS checks the server certificate and hostname.",
+                                systemImage: "lock.shield"
+                            )
+                            .font(.callout).foregroundStyle(.secondary)
+                        } else if original.mode == .insecure {
+                            Label(
+                                "This profile skips certificate and hostname checks.\nRill asks for confirmation before sending each HTTPS request.",
+                                systemImage: "exclamationmark.triangle.fill"
+                            )
+                            .font(.callout.weight(.medium)).foregroundStyle(RillPalette.destructive)
+                            .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    if original.mode == .custom {
+                        Toggle("Also trust system roots", isOn: profile.includeSystemRoots)
+                            .rillExplain("Also trust system roots")
+                        if original.anchors.isEmpty {
+                            Label(
+                                "Add a trusted certificate before sending a request with this profile.",
+                                systemImage: "exclamationmark.triangle"
+                            )
+                            .foregroundStyle(RillPalette.destructive).font(.callout)
+                        } else {
+                            TLSAnchorList(anchors: profile.anchors)
+                        }
+                        HStack(spacing: RillSpacing.controls) {
+                            Button("Add DER/PEM certificate…", systemImage: "plus") {
+                                guard let window = NSApp.keyWindow, !busy else { return }
+                                certificateFeedback = ""
+                                busy = true
+                                store.importing = true
+                                Task {
+                                    defer {
+                                        busy = false
+                                        store.importing = false
+                                    }
+                                    let panel = NSOpenPanel()
+                                    panel.canChooseDirectories = false
+                                    guard await panel.beginSheetModal(for: window) == .OK,
+                                        let url = panel.url
+                                    else { return }
+                                    do {
+                                        let data = try await Task.detached {
+                                            try TLSProfiles.certificateData(
+                                                TLSProfiles.readFile(url, maximum: 1024 * 1024))
+                                        }.value
+                                        guard selectedProfile?.id == original.id,
+                                            profile.wrappedValue.mode == .custom,
+                                            profile.wrappedValue.anchors.count < 16
+                                        else { throw TLSError.invalidProfile }
+                                        if profile.wrappedValue.anchors.contains(data) {
+                                            certificateFeedback =
+                                                "This certificate is already in this profile."
+                                        } else {
+                                            profile.wrappedValue.anchors.append(data)
+                                        }
+                                    } catch { store.error = error.localizedDescription }
+                                }
+                            }.disabled(original.anchors.count >= 16)
+                                .rillExplain("Custom trust")
+                            Text("\(original.anchors.count) of 16 certificates")
+                                .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                        if !certificateFeedback.isEmpty {
+                            Text(certificateFeedback).font(.callout).foregroundStyle(.secondary)
                         }
                         Text(
                             "Hostname verification remains enabled. Custom evaluation does not fetch missing certificates from the network."
                         ).font(.caption).foregroundStyle(.secondary)
                     }
                 }
+                .onChange(of: original.anchors) { certificateFeedback = "" }
+                .onChange(of: original.mode) { certificateFeedback = "" }
                 RillSection(
                     title: "Client identity",
                     subtitle: "Select a macOS Keychain identity for mutual TLS.",
                     icon: "person.badge.key"
                 ) {
+                    if original.requiresClientIdentity && original.identityReference == nil {
+                        Label(
+                            "This profile needs a client identity. Load or import it on this Mac.",
+                            systemImage: "exclamationmark.triangle"
+                        )
+                        .font(.callout).foregroundStyle(RillPalette.destructive)
+                    }
                     RillSelect(
                         title: "Keychain identity",
                         value: original.identityLabel
@@ -246,34 +478,7 @@ struct TLSManagerView: View {
                     )
                     HStack(spacing: RillSpacing.controls) {
                         Button("Load from Keychain", systemImage: "key.horizontal") {
-                            busy = true
-                            store.importing = true
-                            Task {
-                                defer {
-                                    busy = false
-                                    store.importing = false
-                                }
-                                do { identities = try await manager.choices() } catch {
-                                    store.error = error.localizedDescription
-                                }
-                            }
-                        }
-                        Button("Import PKCS#12…", systemImage: "square.and.arrow.down") {
-                            let panel = NSOpenPanel()
-                            panel.canChooseDirectories = false
-                            guard panel.runModal() == .OK, let url = panel.url else { return }
-                            let alert = NSAlert()
-                            alert.messageText = "Import client identity into macOS Keychain"
-                            alert.informativeText =
-                                "The identity and private key will be added to your default Keychain. Its password is used only for import."
-                            let password = NSSecureTextField(
-                                frame: NSRect(x: 0, y: 0, width: 280, height: 24))
-                            alert.accessoryView = password
-                            alert.addButton(withTitle: "Import")
-                            alert.addButton(withTitle: "Cancel")
-                            guard alert.runModal() == .alertFirstButtonReturn else { return }
-                            let passphrase = password.stringValue
-                            password.stringValue = ""
+                            identityFeedback = ""
                             busy = true
                             store.importing = true
                             Task {
@@ -282,28 +487,77 @@ struct TLSManagerView: View {
                                     store.importing = false
                                 }
                                 do {
+                                    identities = try await manager.choices()
+                                    identityFeedback =
+                                        identities.isEmpty
+                                        ? "No client identities found. Import a PKCS#12 file or check Keychain access."
+                                        : "Choose a client identity from the list above."
+                                } catch {
+                                    store.error = error.localizedDescription
+                                }
+                            }
+                        }
+                        Button("Import PKCS#12…", systemImage: "square.and.arrow.down") {
+                            guard let window = NSApp.keyWindow else { return }
+                            identityFeedback = ""
+                            busy = true
+                            store.importing = true
+                            Task {
+                                defer {
+                                    busy = false
+                                    store.importing = false
+                                }
+                                let panel = NSOpenPanel()
+                                panel.canChooseDirectories = false
+                                guard await panel.beginSheetModal(for: window) == .OK,
+                                    let url = panel.url
+                                else { return }
+                                var input: String?
+                                let result = await presentRillDialog(in: window) { finish in
+                                    IdentityPasswordPrompt { value in
+                                        input = value
+                                        finish(value == nil ? .cancel : .OK)
+                                    }
+                                }
+                                guard result == .OK, let passphrase = input else { return }
+                                input = nil
+                                do {
                                     let data = try await Task.detached {
                                         try TLSProfiles.readFile(url, maximum: 4 * 1024 * 1024)
                                     }.value
                                     let imported = try await manager.importPKCS12(
                                         data, passphrase: passphrase)
+                                    guard selectedProfile?.id == original.id else {
+                                        throw WorkspaceError.conflict
+                                    }
                                     identities = imported
                                     if let first = imported.first {
                                         setIdentity(first, on: profile)
+                                        identityFeedback =
+                                            "Imported and selected the identity in Keychain."
+                                    } else {
+                                        throw TLSError.importFailed
                                     }
                                 } catch { store.error = error.localizedDescription }
                             }
-                        }
+                        }.rillExplain("Client identity")
+                    }
+                    if !identityFeedback.isEmpty {
+                        Text(identityFeedback).font(.callout).foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                Text(
-                    "Workspace files store public trust certificates and identity references, never private keys or import passwords. Removing a profile does not remove imported identities from Keychain."
+                Label(
+                    "The workspace stores public certificates and identity references. It excludes private keys and import passwords. Deleting a profile leaves Keychain identities intact.",
+                    systemImage: "lock"
                 ).font(.caption).foregroundStyle(.secondary)
-            }.padding(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }.rillControls(size: .compact)
         }
     }
 
     private func setIdentity(_ identity: TLSIdentityChoice?, on profile: Binding<TLSProfile>) {
+        identityFeedback = ""
         var updated = profile.wrappedValue
         updated.identityReference = identity?.reference
         updated.identityLabel = identity?.label
@@ -311,4 +565,76 @@ struct TLSManagerView: View {
         profile.wrappedValue = updated
     }
 
+}
+
+private struct TLSAnchorList: View {
+    @Binding var anchors: [Data]
+    @ViewState private var names = [Data: String]()
+    @ViewState private var pending: Removal?
+
+    private struct Removal: Identifiable {
+        let id: Int?
+        let name: String
+        let snapshot: [Data]
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            ForEach(Array(anchors.enumerated()), id: \.offset) { index, bytes in
+                let name = names[bytes] ?? "Certificate \(index + 1)"
+                HStack {
+                    Label(name, systemImage: "certificate")
+                        .lineLimit(1).truncationMode(.middle).help(name)
+                    Spacer()
+                    Button(role: .destructive) {
+                        guard anchors.indices.contains(index), anchors[index] == bytes else {
+                            return
+                        }
+                        pending = Removal(id: index, name: name, snapshot: anchors)
+                    } label: {
+                        Image(systemName: "trash")
+                    }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .icon))
+                        .accessibilityLabel("Remove \(name)").help("Remove certificate")
+                }
+            }
+            if anchors.count > 1 {
+                HStack {
+                    Spacer()
+                    Button("Remove all certificates…", role: .destructive) {
+                        pending = Removal(id: nil, name: "", snapshot: anchors)
+                    }
+                }
+            }
+        }
+        .task(id: anchors) {
+            let data = anchors
+            let labels = await Task.detached {
+                var result = [Data: String]()
+                for bytes in data {
+                    guard let certificate = SecCertificateCreateWithData(nil, bytes as CFData),
+                        let subject = SecCertificateCopySubjectSummary(certificate)
+                    else { continue }
+                    result[bytes] = String((subject as String).prefix(128))
+                }
+                return result
+            }.value
+            if !Task.isCancelled && anchors == data { names = labels }
+        }
+        .sheet(item: $pending) { operation in
+            RillDeleteConfirmation(
+                title: operation.id == nil
+                    ? "Remove all trusted certificates?" : "Remove “\(operation.name)”?",
+                message:
+                    "Only this TLS profile changes. Requests that depend on these certificates may fail verification.",
+                actionTitle: operation.id == nil ? "Remove all" : "Remove certificate"
+            ) {
+                guard anchors == operation.snapshot else { return }
+                if let index = operation.id {
+                    anchors.remove(at: index)
+                } else {
+                    anchors = []
+                }
+            }
+        }
+    }
 }

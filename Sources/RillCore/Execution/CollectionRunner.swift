@@ -144,7 +144,8 @@ public enum CollectionRunner {
     public static func run(
         requests: [RequestDraft], environment: Environment?, configuration: RunConfiguration,
         profiles: [AuthenticationProfile] = [], secrets: NamedSecretResolver? = nil,
-        tlsProfiles: [TLSProfile] = [], definitions: [APIDefinitionSource] = [],
+        tlsProfiles: [TLSProfile] = [], identities: any TLSIdentityProvider = SystemTLSIdentities(),
+        definitions: [APIDefinitionSource] = [],
         iterationData: IterationData? = nil, iterationOverrides: [String: String] = [:],
         progress: (@Sendable (RunProgress) async -> Void)? = nil, activity: Activity? = nil,
         exportEnvironment: EnvironmentExport? = nil, cookieJar: CookieJar? = nil,
@@ -158,6 +159,7 @@ public enum CollectionRunner {
                 try await executeRun(
                     requests: requests, environment: environment, configuration: configuration,
                     profiles: profiles, secrets: secrets, tlsProfiles: tlsProfiles,
+                    identities: identities,
                     definitions: definitions,
                     iterationData: iterationData, iterationOverrides: iterationOverrides,
                     progress: progress, activity: activity, exportEnvironment: exportEnvironment,
@@ -167,7 +169,7 @@ public enum CollectionRunner {
         }
         return try await executeRun(
             requests: requests, environment: environment, configuration: configuration,
-            profiles: profiles, secrets: secrets, tlsProfiles: tlsProfiles,
+            profiles: profiles, secrets: secrets, tlsProfiles: tlsProfiles, identities: identities,
             definitions: definitions,
             iterationData: iterationData, iterationOverrides: iterationOverrides,
             progress: progress, activity: activity, exportEnvironment: exportEnvironment,
@@ -177,7 +179,8 @@ public enum CollectionRunner {
     private static func executeRun(
         requests: [RequestDraft], environment: Environment?, configuration: RunConfiguration,
         profiles: [AuthenticationProfile] = [], secrets: NamedSecretResolver? = nil,
-        tlsProfiles: [TLSProfile] = [], definitions: [APIDefinitionSource] = [],
+        tlsProfiles: [TLSProfile] = [], identities: any TLSIdentityProvider = SystemTLSIdentities(),
+        definitions: [APIDefinitionSource] = [],
         iterationData: IterationData? = nil, iterationOverrides: [String: String] = [:],
         progress: (@Sendable (RunProgress) async -> Void)? = nil, activity: Activity? = nil,
         exportEnvironment: EnvironmentExport? = nil, cookieJar: CookieJar? = nil,
@@ -220,9 +223,14 @@ public enum CollectionRunner {
             executor ?? { request, values in
                 var result = try await WorkflowEngine.execute(
                     request, variables: values, profiles: profiles, secrets: secrets,
-                    tlsProfiles: tlsProfiles, definitions: definitions, cookieJar: cookieJar)
+                    tlsProfiles: tlsProfiles, identities: identities, definitions: definitions,
+                    cookieJar: cookieJar)
                 if configuration.requireSuccessWhenUnchecked == true {
-                    result.requireSuccessWhenUnchecked()
+                    if ReviewedTraffic.current != nil {
+                        result.requireReviewedStatus(request)
+                    } else {
+                        result.requireSuccessWhenUnchecked()
+                    }
                 }
                 return result
             }

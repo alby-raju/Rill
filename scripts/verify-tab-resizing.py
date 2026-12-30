@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Exercise synthetic request/response tab changes in an isolated debug app."""
+"""Exercise synthetic sidebar and request/response layout changes in an isolated debug app."""
 
 import argparse
 import subprocess
@@ -19,6 +19,29 @@ products = Path(
     subprocess.check_output(["swift", "build", "--show-bin-path"], cwd=ROOT, text=True).strip()
 )
 with preview_app(products / "Rill") as app:
+    sidebar_markers = [
+        "RILL_COLLECTION_ROW_OK",
+        "RILL_REQUEST_RENAME_OK",
+        "RILL_SIDEBAR_INDENT_OK",
+        "RILL_BULK_ACTIONS_OK",
+        "RILL_COLLECTION_ACTIONS_OK",
+    ]
+    capture(
+        app,
+        "collection-actions",
+        [
+            "--ui-width",
+            str(options.width),
+            "--ui-height",
+            str(options.height),
+            "--ui-appearance",
+            "light" if options.width == 1050 else "dark",
+            "--ui-button-audit",
+            "yes",
+        ],
+        sidebar_markers,
+    )
+    print(*sidebar_markers)
     for layout in ["vertical", "horizontal"]:
         expected = "RILL_TAB_RESIZE_OK orientation=" + layout + " cases=252"
         log, _ = capture(

@@ -1,2 +1,12 @@
-def untrusted():
+# The sink lives in unsafe.py. Deliberately cross the old three-call depth limit.
+def read_field():
     return input()
+
+def read_filter():
+    return read_field()
+
+def read_query():
+    return read_filter()
+
+def untrusted():
+    return read_query()

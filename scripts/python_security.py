@@ -35,6 +35,15 @@ ASSERTION_SCRIPTS = {
 REVIEWED_PROCESSES = {
     "Tests/ConversationEvaluation/evaluate.py": "9dfd5c31acebb284206318fe",
     "Tests/ConversationEvaluation/session_language.py": "db15d7924f72e4f804db9d58",
+    # Fixed interpreter and local TLS fixture generate disposable certificates.
+    "scripts/agent-auth-fixture.py": "cb4b1adb368ee835d37ba784",
+    # Forward synthetic trial frames to the supplied local RillCLI with fixed MCP flags.
+    "scripts/agent_review_observer.py": "93b57b0e00087151e8e38969",
+    # Opt-in macOS trial. Compile the local Keychain helper in a private directory,
+    # pass its import secret through stdin, and serve generated files with stock Apache.
+    "scripts/agent-tls-fixture.py": "4f610d9a46e0a5103e036754",
+    "scripts/agent_tls_materials.py": "56ea7fa192747399d7243014",
+    "scripts/agent_tls_server.py": "ba90834509e8ca6128349e04",
     "scripts/benchmark-cli.py": "3c59de27634f4afe27c46d39",
     "scripts/benchmark-desktop.py": "739ee09cf8f0f4d28ac938b2",
     "scripts/build-verification-kit.py": "19b08b48d0ab319ca5bfa45d",
@@ -51,11 +60,13 @@ REVIEWED_PROCESSES = {
     "scripts/installed_workflows.py": "31b520b00dc90bce944f0a6e",
     "scripts/package-cli.py": "31a2bce6c1b656ebcfd95960",
     "scripts/performance.py": "69024c6abd25de94eb31054a",
-    "scripts/preview_app.py": "d74e0e531b9400f9be3dd3c5",
+    # Fixed macOS tools copy the development build and launch the temporary synthetic app.
+    "scripts/preview_app.py": "ddf9d6d0e0861c03951bcc90",
     "scripts/python_security.py": "2fff21ec3a1e355a47a9ac7a",
     "scripts/refresh_docs.py": "02deff2037bf4ba4c0dc40aa",
     "scripts/script-conformance/run.py": "21efeaa58727537cb3ddf4f7",
-    "scripts/security-scan.py": "05c920644cb23e3b49f05036",
+    # Fixed Opengrep argv includes full interfile depth with a bounded process timeout.
+    "scripts/security-scan.py": "4334f0e0101ffa634d720105",
     "scripts/stable-release.py": "cde841c5afaafc808ed68d43",
     "scripts/sync_service.py": "d304a7853174806322584e80",
     "scripts/test-ad-hoc-transport.py": "59f2a76645c606e346a8c42a",
@@ -66,7 +77,10 @@ REVIEWED_PROCESSES = {
     "scripts/tls-fixture.py": "2ea14130a389bcf0d5a9f882",
     "scripts/validate-clients.py": "b21aebe20c9ef48f85b7f29c",
     "scripts/validate-release.py": "7a33368879b112b941ccd0a1",
-    "scripts/verify-cli-team.py": "54291a131a61f358016b4fae",
+    "scripts/verify-cli-team.py": "6cc951a57df284f63310b02a",
+    # terminal_preview uses the absolute CLI, synthetic IDs, isolated HOME and --dry-run.
+    "scripts/verify-mcp-auth.py": "c940447e51e791e198468400",
+    "scripts/verify-mcp.py": "6e9ce430778fbdf9e5ae21f6",
     "scripts/verify-development-image.py": "792e490280413f21040b6448",
     "scripts/verify-httpie-runtime.py": "82beb0759d8d3a8f0511e93f",
     "scripts/verify-installed-app.py": "2968d9adc2a548ed0326eaff",

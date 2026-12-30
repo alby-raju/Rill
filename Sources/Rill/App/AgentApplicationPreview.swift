@@ -335,9 +335,14 @@ import RillIntelligence
             try apply()
             guard store.workspace.environments.count == 2,
                 let created = store.workspace.environments.last, created.name == "Test",
-                created.isLocalOnly == true, created.parentID == defaults.id,
+                created.isLocalOnly == true, created.parentID == nil,
+                created.inheritance(in: store.workspace.environments) == .standalone,
                 store.workspace.selectedEnvironmentID == defaults.id
             else { throw fail("New local environment changed the active environment") }
+            try await ask("Inspect Test", "inspectEnvironment", target: "Test")
+            guard chat.messages.last?.text.contains("Standalone") == true,
+                chat.messages.last?.text.contains(hidden) == false
+            else { throw fail("Standalone environment inspection") }
             try await ask("Select Test", "selectEnvironment", target: "Test")
             try apply()
             guard store.workspace.selectedEnvironmentID == created.id else {

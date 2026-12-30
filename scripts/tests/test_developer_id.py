@@ -179,6 +179,7 @@ class PackageTests(unittest.TestCase):
         folder = self.dist / "developer-id" / SHA[:12]
         with (
             patch.dict(os.environ, RILL_RELEASE_TAG="v1.2.3"),
+            patch.object(signing, "DEVELOPMENT", self.dist),
             patch.object(signing, "DIST", self.dist),
             patch.object(signing, "run", side_effect=simulate) as run,
             patch.object(signing, "output", side_effect=output),

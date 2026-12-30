@@ -65,9 +65,16 @@
                 throw failure(stage)
             }
 
-            @MainActor func open(at location: URL) async throws -> WorkbenchStore {
+            @MainActor func open(at location: URL, recovery: RillDialogChoice? = nil) async throws
+                -> WorkbenchStore
+            {
                 let store = WorkbenchStore(
                     storageDirectory: location, preferences: preferences, credentials: credentials)
+                if let recovery {
+                    try await wait("recovery decision") { store.recoveryPending || !store.loading }
+                    guard store.recoveryPending else { throw failure("missing recovery copy") }
+                    store.finishRecovery(recovery)
+                }
                 try await wait("open") { !store.loading }
                 guard store.canEdit, store.persistenceAvailable, store.error == nil,
                     !store.checkpointFailed
@@ -75,11 +82,58 @@
                 return store
             }
 
+            // A deferred draft must outlive the window that made the decision. Use a
+            // separate directory and a synthetic credential for this legacy checkpoint.
+            let recoveryDirectory = directory.appendingPathComponent("Recovery", isDirectory: true)
+            try FileManager.default.createDirectory(
+                at: recoveryDirectory, withIntermediateDirectories: false)
+            let legacy = EditorSessionPersistence(
+                url: recoveryDirectory.appendingPathComponent("editor-session.json"),
+                credentials: credentials)
+            let empty = Workspace()
+            var session = try await legacy.open(in: empty)
+            var draft = RequestDraft()
+            draft.url = "https://example.invalid/unsaved"
+            draft.auth = .bearer
+            draft.credential = "synthetic-credential-deferred"
+            try session.update(draft, savedIn: empty)
+            try await legacy.checkpoint(session, workspace: empty)
+            let original = try await legacy.open(in: empty)
+            let owner = try await open(at: recoveryDirectory, recovery: .cancel)
+            defer { owner.closing = true }
+            let peer = try await open(at: recoveryDirectory)
+            defer { peer.closing = true }
+            guard !peer.isPrimaryWindow, owner.workspace.requests.isEmpty,
+                await owner.flushPendingChanges()
+            else { throw failure("defer draft recovery") }
+            owner.leaveWorkspace()
+            peer.openSpaceTab()
+            var askedForBackup = false
+            peer.restoreBackup {
+                askedForBackup = true
+                return nil
+            }
+            guard peer.isPrimaryWindow, peer.editor.spaceTabID != nil, !askedForBackup,
+                peer.error?.contains("recovery copy") == true, await peer.flushPendingChanges(),
+                try await legacy.open(in: empty) == original,
+                credentials.read(draft.id) == draft.credential
+            else { throw failure("protect deferred recovery during tab changes and restore") }
+            peer.leaveWorkspace()
+            let recovered = try await open(at: recoveryDirectory, recovery: .first)
+            defer { recovered.closing = true }
+            guard recovered.selected == draft, await recovered.flushPendingChanges(),
+                try await legacy.open(in: recovered.workspace).drafts.isEmpty
+            else { throw failure("recover deferred draft on reopen") }
+            recovered.leaveWorkspace()
+            print("RILL_DEFERRED_RECOVERY_OK close promote tabs restore reopen")
+
             let demoDirectory = directory.appendingPathComponent("Demo", isDirectory: true)
             try FileManager.default.createDirectory(
                 at: demoDirectory, withIntermediateDirectories: false)
             let demo = try await open(at: demoDirectory)
             defer { demo.closing = true }
+            let otherWindow = try await open(at: demoDirectory)
+            defer { otherWindow.closing = true }
             guard demo.selection == nil, demo.canRunWelcomeDemo else { throw failure("Home") }
             demo.runWelcomeDemo()
             demo.cancel()
@@ -96,6 +150,39 @@
             else { throw failure("first check") }
             sample.expectedStatus = "201"
             demo.update(sample)
+            // The peer was open before the sample existed. It must recognize this
+            // address and rebind to its own listener before sending.
+            otherWindow.selection = sample.id
+            guard otherWindow.selected == sample, otherWindow.welcomeDemoNeedsRestart,
+                await otherWindow.mockSessions.runningIDs().isEmpty
+            else { throw failure("recognize a sample created in another window") }
+            otherWindow.send()
+            try await wait("sample in second window") { !otherWindow.running }
+            guard let rebound = otherWindow.selected, rebound.url != sample.url,
+                rebound.id == sample.id, rebound.expectedStatus == sample.expectedStatus,
+                otherWindow.response?.status == 200, !otherWindow.welcomeDemoNeedsRestart,
+                await otherWindow.mockSessions.snapshot(project.id)?.requestCount == 1,
+                await demo.mockSessions.snapshot(project.id)?.requestCount == 1,
+                demo.selected == rebound, demo.welcomeDemoNeedsRestart
+            else { throw failure("only the window owning the current listener can send") }
+            sample = rebound
+            otherWindow.closing = true
+            guard await otherWindow.flushPendingChanges(),
+                await otherWindow.mockSessions.runningIDs().isEmpty
+            else { throw failure("stop peer sample") }
+            otherWindow.leaveWorkspace()
+            var edited = sample
+            edited.name = "Edited after peer closed"
+            demo.update(edited)
+            demo.send()
+            try await wait("stopped peer address") { !demo.running }
+            guard demo.error == WelcomeDemo.Failure.editedSampleStopped.localizedDescription,
+                demo.response == nil, demo.selected == edited,
+                await demo.mockSessions.snapshot(project.id)?.requestCount == 1
+            else { throw failure("reject stopped peer address even with an older listener") }
+            demo.error = nil
+            demo.update(sample)
+            print("RILL_WELCOME_WINDOWS_OK discover rebind close stale-address")
             demo.closing = true
             guard await demo.flushPendingChanges(), await demo.mockSessions.runningIDs().isEmpty
             else { throw failure("sample save and stop") }

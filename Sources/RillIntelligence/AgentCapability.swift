@@ -52,6 +52,22 @@ public struct AgentCapability: Codable, Equatable, Sendable {
     public let id: String
     public let detail: String
 
+    /// Saved requests and collections can be referenced again in a later turn.
+    /// Environment inspection always needs a literal name.
+    public static let workspaceInspections: [Self] =
+        AgentCapabilityCatalog.Inspection.allCases.map { inspection in
+            let reference: AgentWorkspaceContext.Kind? =
+                switch inspection.target {
+                case .collection: .collection
+                case .request: .request
+                case .environment, nil: nil
+                }
+            return Self(
+                inspection.rawValue, inspection.detail,
+                arguments: inspection.target == nil ? .none : .target,
+                effect: .inspect, referenceKind: reference)
+        }
+
     /// An offer can only carry a panel destination or a new local item.
     /// It cannot target an existing object, run a request or replace a review.
     package var supportsOffer: Bool {

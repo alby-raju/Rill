@@ -116,8 +116,13 @@ export function portable(s) {
         source.environments.filter((e) => e.isLocalOnly === false),
     );
     for (const e of doc.environments) {
-        if (!doc.environments.some((parent) => parent.id === e.parentID))
+        if (
+            e.parentID &&
+            !doc.environments.some((parent) => parent.id === e.parentID)
+        ) {
             delete e.parentID;
+            e.followsWorkspaceDefault = false;
+        }
         e.variables = clean(
             e.variables.map((f) =>
                 masks.has(f.name) ? { ...f, isMasked: true } : f,

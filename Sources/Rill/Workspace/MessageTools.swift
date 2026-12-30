@@ -150,7 +150,7 @@ struct MessageTools: View {
                         MessageClipboard.copy((result.text as NSString).substring(with: selection))
                     }
                 }.disabled(selection == nil)
-                Button("Export…") {
+                Button("Export Result") {
                     if let result {
                         MessageClipboard.export("result.txt") { Data(result.text.utf8) }
                     }
@@ -159,6 +159,7 @@ struct MessageTools: View {
                     if let result { MessageClipboard.copy(result.text) }
                 }.disabled(!ready || result == nil)
             }
+            .padding(.trailing, 34)
             HStack(spacing: RillSpacing.controls) {
                 RillSelect(
                     title: "Filter",
@@ -181,7 +182,7 @@ struct MessageTools: View {
             HStack(spacing: RillSpacing.controls) {
                 RillSearchField("Find", text: $input.query, focus: $focused, size: .compact)
                     .findNavigation(advance)
-                Toggle("Regex", isOn: $input.regex)
+                Toggle("Regex", isOn: $input.regex).rillExplain("Regex")
                 Toggle("Match case", isOn: $input.matchCase)
                 Text(count == 0 ? "0 matches" : "\(index + 1) of \(count)")
                     .monospacedDigit().foregroundStyle(.secondary)
@@ -231,7 +232,6 @@ struct MessageTools: View {
             }
             RillToolFooter {
                 Spacer()
-                Button(editable ? "Cancel" : "Done") { dismiss() }.keyboardShortcut(.cancelAction)
                 if editable {
                     Button("Apply changes", systemImage: "checkmark") {
                         guard original.utf8.elementsEqual(source.utf8) else {
@@ -243,11 +243,11 @@ struct MessageTools: View {
                     }.buttonStyle(RillButtonStyle(emphasis: .primary)).disabled(
                         !hasEdits || replacing)
                 }
+                Button(editable ? "Cancel" : "Close") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
         .rillControls(size: .compact)
-        .padding(RillSpacing.sheet).frame(width: 800, height: 520)
-        .background(RillPalette.canvas)
+        .rillDialogFrame(.review, scrolling: true)
         .onAppear { focused = true }
         .task(id: input) { [input] in
             if !input.query.isEmpty || !input.path.isEmpty {
@@ -325,17 +325,23 @@ struct MessageTools: View {
     private static var pending: Task<Void, Never>?
 
     static func export(_ name: String, bytes: @escaping @Sendable () -> Data) {
+        guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { return }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = name
         panel.message =
             "The exported data can contain private values. Choose a private destination."
-        guard panel.runModal() == .OK, let url = panel.url else { return }
         Task {
+            guard window.isVisible, window.attachedSheet == nil,
+                await panel.beginSheetModal(for: window) == .OK, let url = panel.url
+            else { return }
             do {
                 try await Task.detached(priority: .userInitiated) {
                     try MessageExport.write(bytes(), to: url)
                 }.value
-            } catch { NSAlert(error: error).runModal() }
+            } catch {
+                await showRillNotice(
+                    "Couldn’t export the message", message: error.localizedDescription)
+            }
         }
     }
     static func copyBytes(_ bytes: @escaping @Sendable () -> Data) {

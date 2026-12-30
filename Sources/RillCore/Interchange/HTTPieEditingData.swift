@@ -8,8 +8,15 @@ final class HTTPieEditingData {
     private(set) var records: Object = [:]
     private var consumed = Set<String>()
     private var environments: [UUID: String] = [:]
-    private var parents:
-        [(id: String, parent: String?, names: [String], disabled: [String: Field])] = []
+    private struct Scope {
+        var id: String
+        var parent: String?
+        var isDefault: Bool
+        var followsDefault: Bool?
+        var names: [String]
+        var disabled: [String: Field]
+    }
+    private var parents: [Scope] = []
     var object: Object { ["version": "1", "records": records] }
     init(environments: [Environment]) {
         for environment in environments { self.environments[environment.id] = UUID().uuidString }
@@ -39,6 +46,8 @@ final class HTTPieEditingData {
     func appendEnvironment(_ source: Environment, disabled: [Object], to entry: inout Object) throws
     {
         var metadata: Object = ["names": source.variables.map(\.name)]
+        if source.isDefault == true { metadata["isDefault"] = true }
+        metadata["followsWorkspaceDefault"] = source.followsWorkspaceDefault
         if !disabled.isEmpty { metadata["disabled"] = disabled }
         if let parent = source.parentID {
             guard let id = environments[parent] else {
@@ -71,7 +80,12 @@ final class HTTPieEditingData {
             throw HTTPieDesktopImportError.invalid
         }
         environments[environment.id] = id
-        parents.append((id, values["parent"] as? String, names, disabled))
+        parents.append(
+            Scope(
+                id: id, parent: values["parent"] as? String,
+                isDefault: values["isDefault"] as? Bool == true,
+                followsDefault: values["followsWorkspaceDefault"] as? Bool,
+                names: names, disabled: disabled))
         return true
     }
     func restoreHierarchy(_ workspace: inout Workspace) throws {
@@ -91,6 +105,11 @@ final class HTTPieEditingData {
                 throw HTTPieDesktopImportError.unsupportedEnvironment
             }
             scope.parentID = data.parent.flatMap { index[$0] }
+            if data.isDefault {
+                scope.isDefault = true
+                workspace.selectedEnvironmentID = scope.id
+            }
+            scope.followsWorkspaceDefault = data.followsDefault
             scope.variables = local
             workspace.environments[i] = scope
         }

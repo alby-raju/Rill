@@ -61,10 +61,12 @@ struct PathParameterFields: View {
                             }
                             HStack(spacing: 4) {
                                 if !narrow { Divider().frame(height: 18).padding(.trailing, 6) }
-                                TextField("Value or {{variable}}", text: row.value)
+                                SuggestedField(
+                                    placeholder: "Value or {{variable}}", text: row.value,
+                                    variables: variables)
                                 FieldSuggestions(
                                     title: "Insert variable", icon: "curlybraces",
-                                    selection: row.value, items: variables
+                                    selection: row.value, items: [], variables: variables
                                 ).help("Insert variable")
                             }.padding(.leading, narrow ? 26 : 0)
                         }.modifier(RequestFieldRow(grouped: true, enabled: field.enabled))
@@ -123,7 +125,7 @@ struct RequestFieldHeading: View {
         HStack(spacing: 4) {
             Image(systemName: icon).foregroundStyle(RillPalette.info).frame(width: 22)
                 .accessibilityHidden(true)
-            Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+            Text(title).font(.headline).accessibilityAddTraits(.isHeader).rillExplain(title)
         }.fixedSize()
     }
 }
@@ -202,12 +204,12 @@ struct TextFileControl: View {
         .rillMenu(size: .compact)
         .accessibilityLabel(name == nil ? "Insert file" : "Reselect file")
         .help(name.map { "Choose a local replacement for " + $0 } ?? "Insert UTF-8 text")
-        .alert("Could not load text", isPresented: $failed) {
-            Button("OK") {}
-        } message: {
-            Text(
-                "Choose a UTF-8 file up to 1 MiB. The field must stay unchanged while the file loads."
-            )
+        .sheet(isPresented: $failed) {
+            RillNoticeDialog(
+                title: "Couldn’t load text",
+                message:
+                    "Choose a UTF-8 file up to 1 MiB. The field must stay unchanged while the file loads.",
+                dismiss: { failed = false })
         }
     }
 }

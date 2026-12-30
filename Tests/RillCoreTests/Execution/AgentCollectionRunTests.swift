@@ -217,6 +217,73 @@ import XCTest
         }
     }
 
+    func testDesktopAndHeadlessReviewAgreeOnLaterCustomerPaths() async throws {
+        var login = draft("Log in", "https://example.test/login")
+        login.method = .POST
+        var environment = Environment(name: "Staging")
+        environment.variables = [
+            Field(name: "customerId", value: " "), Field(name: "alias", value: "{{customerId}}"),
+        ]
+        for path in [":customerId", "{{ customerId }}", "{{alias}}"] {
+            let lookup = draft("Lookup", "https://example.test/customers/" + path)
+            let requests = [login, lookup]
+            XCTAssertThrowsError(
+                try ReviewedSessionPlan(
+                    requests: requests, workspace: Workspace(), environment: environment)
+            ) { error in
+                XCTAssertEqual((error as? MissingReviewedInput)?.requestID, lookup.id)
+            }
+            do {
+                _ = try await AgentRun.prepare(
+                    source: .collection(requests: requests, environment: environment),
+                    intent: .init(kind: .run))
+                XCTFail("A later unresolved path must block the whole desktop review")
+            } catch {
+                XCTAssertFalse(error.localizedDescription.contains("customerId"))
+            }
+        }
+
+        // The user may intend a literal colon and an empty query value.
+        var literal = draft("Literal", #"https://example.test/customers/\:customerId"#)
+        literal.parameters = [Field(name: "q", value: "")]
+        let requests = [login, literal]
+        let desktop = try await AgentRun.prepare(
+            source: .collection(requests: requests, environment: environment),
+            intent: .init(kind: .run))
+        let headless = try ReviewedSessionPlan(
+            requests: requests, workspace: Workspace(), environment: environment)
+        XCTAssertEqual(desktop.total, headless.preview.steps.count)
+        XCTAssertEqual(desktop.total, 2)
+    }
+
+    func testExplicitEmptyRootIsAllowedOnlyForReadsAndNeverForChildIDs() async throws {
+        var environment = Environment(name: "Staging")
+        environment.variables = [Field(name: "path", value: "")]
+        var root = draft("Root", "https://example.test/{{path}}")
+        for method in [HTTPMethod.GET, .HEAD] {
+            root.method = method
+            _ = try ReviewedSessionPlan(
+                requests: [root], workspace: Workspace(), environment: environment)
+            XCTAssertEqual(
+                ReviewedInputDescriptor.describe([root], environment: environment).first?
+                    .configured, true)
+        }
+        root.method = .POST
+        let child = draft("Item", "https://example.test/customers/{{path}}")
+        for request in [root, child] {
+            XCTAssertThrowsError(
+                try ReviewedSessionPlan(
+                    requests: [request], workspace: Workspace(), environment: environment
+                )
+            ) { error in
+                XCTAssertEqual((error as? MissingReviewedInput)?.name, "path")
+            }
+            XCTAssertEqual(
+                ReviewedInputDescriptor.describe([request], environment: environment).first?
+                    .configured, false)
+        }
+    }
+
     func testWholeCollectionFailsReviewIfOneMemberIsUnsafeOrExceedsLimits() async throws {
         let first = draft("First", "https://example.test/first")
         let other = draft("Second", "http://other.example.test/second")

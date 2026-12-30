@@ -53,10 +53,10 @@ struct ResponseBodyPreview: View {
                     .disabled(InteractivePage(exchange.url) == nil)
                     .sheet(isPresented: $live) { InteractivePageView(address: exchange.url) }
                     if render {
-                        Toggle("Reader", isOn: $simple)
+                        Toggle("Reader", isOn: $simple).rillExplain("Reader")
                             .help("Use the native text reader without document styling")
                     }
-                    Toggle("Render", isOn: $render)
+                    Toggle("Render", isOn: $render).rillExplain("Render")
                         .help(
                             "Toggle source and offline HTML with local styles. Scripts and external resources are blocked."
                         )
@@ -230,6 +230,7 @@ struct ResponseTextView: View {
     var selection: NSRange?
     var previewLabel: String?
     var rendered: RenderedHTML?
+    var requestFormat: RequestRepresentation?
     @ViewState private var finder = RillTextFinder()
 
     var body: some View {
@@ -248,7 +249,7 @@ struct ResponseTextView: View {
                 NativeResponseText(
                     text: text, fontSize: fontSize, highlight: highlight,
                     baseURL: baseURL, linkMenu: linkMenu, selection: selection,
-                    previewLabel: previewLabel, finder: finder)
+                    previewLabel: previewLabel, requestFormat: requestFormat, finder: finder)
             }
         }
         .onChange(of: findTrigger) { finder.open() }
@@ -263,6 +264,7 @@ private struct NativeResponseText: NSViewRepresentable {
     let linkMenu: ((URL) -> NSMenu)?
     let selection: NSRange?
     let previewLabel: String?
+    let requestFormat: RequestRepresentation?
     let finder: RillTextFinder
     func makeCoordinator() -> ResponseTextCoordinator { ResponseTextCoordinator() }
 
@@ -308,7 +310,7 @@ private struct NativeResponseText: NSViewRepresentable {
         view.setAccessibilityLabel(previewLabel ?? "Response body")
         let font = NSFont.monospacedSystemFont(ofSize: fontSize, weight: .regular)
         if view.font != font { view.font = font }
-        context.coordinator.update(text: text, highlight: highlight)
+        context.coordinator.update(text: text, highlight: highlight, requestFormat: requestFormat)
         if let selection, view.selectedRange() != selection,
             NSMaxRange(selection) <= view.string.utf16.count
         {

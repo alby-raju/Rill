@@ -25,6 +25,23 @@ struct RillSelect<Value: Hashable>: View {
         .buttonStyle(RillButtonStyle(size: size ?? (controlSize == .small ? .compact : .standard)))
         .accessibilityValue(value)
         .help(value)
+        .rillExplain(RillTerm.choice(title, value: value))
+    }
+}
+
+extension RillTerm {
+    /// Inspect the selection only for pickers whose choices are built into Rill.
+    static func choice(_ title: String, value: String) -> String {
+        switch title {
+        case "Protocol", "Server verification": return value
+        case "Filter": return value.hasSuffix("XPath") ? "XPath" : "JSONPath"
+        case "Body type": return RillTerm.named(value)?.title ?? "Body"
+        case "Saved TLS profile", "TLS profile": return "Certificate verification"
+        case "Content type": return "Content-Type"
+        case "Assertion kind": return "Assertions"
+        case "Extraction kind": return "Capture variables"
+        default: return title
+        }
     }
 }
 
@@ -34,6 +51,7 @@ struct RillChoiceButton<Value: Hashable, Label: View>: View {
     @Binding var selection: Value
     let options: [(Value, String)]
     var optionColor: ((Value) -> Color)?
+    var optionDetail: ((Value) -> String)?
     var extra: (title: String, action: () -> Void)?
     @ViewBuilder var label: () -> Label
     @ViewState private var showing = false
@@ -49,13 +67,15 @@ struct RillChoiceButton<Value: Hashable, Label: View>: View {
         .accessibilityHint("Show choices")
         #if DEBUG
             .background {
-                if RillPreview.checkingControls { ControlProbe(name: "picker." + title) }
+                if RillPreview.checkingControls || RillPreview.checkingTools {
+                    ControlProbe(name: "picker." + title)
+                }
             }
         #endif
         .rillDropdown(isPresented: $showing) { limit, close in
             RillChoiceList(
                 title: title, selection: $selection, options: options, optionColor: optionColor,
-                extra: extra, maxHeight: limit, close: close)
+                optionDetail: optionDetail, extra: extra, maxHeight: limit, close: close)
         }
     }
 }
@@ -67,6 +87,7 @@ struct RillChoiceList<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(Value, String)]
     var optionColor: ((Value) -> Color)?
+    var optionDetail: ((Value) -> String)?
     var extra: (title: String, action: () -> Void)?
     let maxHeight: CGFloat
     let close: () -> Void
@@ -76,7 +97,7 @@ struct RillChoiceList<Value: Hashable>: View {
     @ViewState private var prefix = ""
     @ViewState private var lastTyped = Date.distantPast
     @FocusState private var focused: Bool
-    private let rowHeight = RillControlSize.standard.height
+    private var rowHeight: CGFloat { optionDetail == nil ? RillControlSize.standard.height : 54 }
     private var count: Int { options.count + (extra == nil ? 0 : 1) }
 
     private var showsHeading: Bool { maxHeight >= 136 }
@@ -116,7 +137,9 @@ struct RillChoiceList<Value: Hashable>: View {
                 }
             }
         }
-        .padding(8).frame(width: options.contains { $0.1.count > 23 } ? 320 : 240)
+        .padding(8).frame(
+            width: optionDetail != nil ? 350 : (options.contains { $0.1.count > 23 } ? 320 : 240)
+        )
         .accessibilityLabel(title)
         .focusable().focusEffectDisabled().focused($focused)
         .onAppear { focused = true }
@@ -124,7 +147,9 @@ struct RillChoiceList<Value: Hashable>: View {
         .onKeyPress(action: navigate)
         #if DEBUG
             .background {
-                if RillPreview.checkingControls { ControlProbe(name: "choices") }
+                if RillPreview.checkingControls || RillPreview.checkingTools {
+                    ControlProbe(name: "choices")
+                }
             }
         #endif
     }
@@ -138,9 +163,16 @@ struct RillChoiceList<Value: Hashable>: View {
             choose(index)
         } label: {
             HStack(spacing: 8) {
-                Text(name).font(.system(size: 14, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(color ?? .primary)
-                    .lineLimit(1).truncationMode(.middle)
+                if custom { Image(systemName: "plus").foregroundStyle(accent) }
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(name).font(.system(size: 14, weight: selected ? .semibold : .regular))
+                        .foregroundStyle(custom ? accent : (color ?? .primary))
+                        .lineLimit(custom ? nil : 1).truncationMode(.middle)
+                    if !custom, let optionDetail {
+                        Text(optionDetail(options[index].0)).font(.callout)
+                            .foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
                 Spacer(minLength: 0)
                 if selected {
                     Image(systemName: "checkmark").font(.body.bold())
@@ -169,7 +201,7 @@ struct RillChoiceList<Value: Hashable>: View {
         .help(name)
         #if DEBUG
             .background {
-                if RillPreview.checkingControls {
+                if RillPreview.checkingControls || RillPreview.checkingTools {
                     ControlProbe(name: "choice." + name, selected: selected)
                 }
             }
@@ -224,25 +256,27 @@ struct RillCheckboxStyle: ToggleStyle {
 
     func makeBody(configuration: Configuration) -> some View {
         let marked = configuration.isOn || configuration.isMixed
-        let shape = RoundedRectangle(cornerRadius: 5, style: .continuous)
+        let shape = RoundedRectangle(cornerRadius: 5.5, style: .continuous)
         Button {
             configuration.isOn = !configuration.isOn
         } label: {
             HStack(spacing: 7) {
-                shape.fill(marked ? accent : Color.primary.opacity(0.045))
+                shape.fill((marked ? accent : RillPalette.response).gradient)
                     .overlay {
                         shape.strokeBorder(
                             hovered && enabled
                                 ? accent
                                 : Color.primary.opacity(
-                                    contrast == .increased ? 0.6 : marked ? 0 : 0.28))
+                                    contrast == .increased ? 0.68 : marked ? 0.12 : 0.32),
+                            lineWidth: 1.25)
                         if marked {
                             Image(systemName: configuration.isMixed ? "minus" : "checkmark")
-                                .font(.caption2.bold())
+                                .font(.system(size: 10.5, weight: .heavy, design: .rounded))
                                 .foregroundStyle(scheme == .dark ? Color.black : .white)
                         }
                     }
-                    .frame(width: 16, height: 16)
+                    .frame(width: 17, height: 17)
+                    .shadow(color: accent.opacity(marked && enabled ? 0.18 : 0), radius: 2, y: 1)
                     .animation(RillMotion.transition(reduceMotion), value: marked)
                 if !iconOnly { configuration.label }
             }
@@ -251,7 +285,50 @@ struct RillCheckboxStyle: ToggleStyle {
         }
         .buttonStyle(RillInlineButtonStyle(showsGlass: false))
         .onHover { hovered = $0 }
+        .opacity(enabled ? 1 : 0.48)
         .accessibilityRepresentation { Toggle(configuration).toggleStyle(.checkbox) }
+    }
+}
+
+/// Use the same switch in settings, request rows and the compact environment toolbar.
+struct RillSwitchStyle: ToggleStyle {
+    var iconOnly = false
+    @SwiftUI.Environment(\.rillControlAccent) private var accent
+    @SwiftUI.Environment(\.isEnabled) private var enabled
+    @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
+    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @ViewState private var hovered = false
+
+    func makeBody(configuration: Configuration) -> some View {
+        let active = configuration.isOn
+        Button {
+            configuration.isOn.toggle()
+        } label: {
+            HStack(spacing: 8) {
+                if !iconOnly { configuration.label }
+                Capsule()
+                    .fill((active ? accent : Color.secondary.opacity(0.26)).gradient)
+                    .overlay {
+                        Capsule().strokeBorder(
+                            hovered && enabled
+                                ? accent
+                                : Color.primary.opacity(contrast == .increased ? 0.62 : 0.18))
+                    }
+                    .overlay(alignment: active ? .trailing : .leading) {
+                        Circle().fill(Color.white)
+                            .shadow(color: .black.opacity(0.26), radius: 1.5, y: 1)
+                            .frame(width: 16, height: 16).padding(2)
+                    }
+                    .frame(width: 34, height: 20)
+                    .animation(RillMotion.transition(reduceMotion), value: active)
+            }
+            .frame(minHeight: 22)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(RillInlineButtonStyle(showsGlass: false))
+        .onHover { hovered = $0 }
+        .opacity(enabled ? 1 : 0.48)
+        .accessibilityRepresentation { Toggle(configuration).toggleStyle(.switch) }
     }
 }
 
@@ -279,13 +356,15 @@ struct RillSegments<Value: Hashable>: View {
                         .padding(.horizontal, 8)
                         .frame(maxWidth: .infinity, minHeight: RillControlSize.compact.height)
                         .foregroundStyle(
-                            selection == value ? requestAccent ?? Color.primary : Color.secondary
+                            selection == value
+                                ? requestAccent ?? RillPalette.accent : Color.secondary
                         )
                         .rillSelection(selection == value)
                         .padding(.horizontal, 1).padding(.vertical, 3)
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(RillInlineButtonStyle(showsGlass: false))
+                .rillExplain(label)
                 .focused($focused, equals: value)
                 .onMoveCommand { move in
                     guard move == .left || move == .right,
@@ -316,44 +395,13 @@ struct RillStepper: View {
     var step = 1
     var unit = ""
 
-    // Preview can start at 1 KiB, then advances in multiples of 128 KiB.
-    private func decrease() {
-        value = max(range.lowerBound, ((value - 1) / step) * step)
-    }
-    private func increase() {
-        value = min(range.upperBound, (value / step + 1) * step)
-    }
-
     var body: some View {
         HStack(spacing: RillSpacing.controls) {
-            Text(title)
+            Text(title).rillExplain(title)
             Spacer(minLength: 0)
-            Text(unit.isEmpty ? "\(value)" : "\(value) \(unit)")
-                .font(.callout.monospacedDigit().weight(.medium)).fixedSize()
-            HStack(spacing: 0) {
-                Button(action: decrease) {
-                    Image(systemName: "minus")
-                }
-                .disabled(value <= range.lowerBound).accessibilityLabel("Decrease \(title)")
-                Divider().frame(height: 14)
-                Button(action: increase) {
-                    Image(systemName: "plus")
-                }
-                .disabled(value >= range.upperBound).accessibilityLabel("Increase \(title)")
-            }
-            .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
-            .buttonRepeatBehavior(.enabled)
-            .background(Color.primary.opacity(0.07), in: Capsule())
-        }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue("\(value) \(unit)")
-        .accessibilityAdjustableAction { change in
-            switch change {
-            case .increment: if value < range.upperBound { increase() }
-            case .decrement: if value > range.lowerBound { decrease() }
-            @unknown default: break
-            }
+            RillValueControl(
+                title: title, value: $value, range: range, step: step, unit: unit,
+                probe: "stepper." + title)
         }
     }
 }

@@ -24,10 +24,14 @@ struct AccountSyncView: View {
                 RillToolHeading(
                     title: "Account sync",
                     subtitle: "Optional for this workspace. You can always work offline.",
-                    icon: "arrow.triangle.2.circlepath")
+                    icon: "arrow.triangle.2.circlepath", artwork: .sync, guide: .sync)
                 Spacer()
-                if controller.busy { ProgressView().controlSize(.small) }
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                if controller.busy {
+                    ProgressView().controlSize(.small)
+                } else if controller.connected {
+                    RillToolStatus(title: "Connected", active: true)
+                }
+                RillDialogCloseButton { dismiss() }.keyboardShortcut(.cancelAction)
                     .disabled(controller.busy || !controller.newKey.isEmpty)
             }
             if controller.requiresUpdate {
@@ -35,9 +39,11 @@ struct AccountSyncView: View {
                     "Sync requires a newer Rill build. View releases",
                     destination: RillUpdates.releases)
             }
-            if !controller.status.isEmpty { Text(controller.status).bold().textSelection(.enabled) }
             RillScrollView {
                 VStack(alignment: .leading, spacing: 12) {
+                    if !controller.status.isEmpty {
+                        RillNotice(text: controller.status).textSelection(.enabled)
+                    }
                     if !controller.newKey.isEmpty {
                         RillSection(
                             title: "Save your account key",
@@ -124,7 +130,9 @@ struct AccountSyncView: View {
                 Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 12) {
                     GridRow {
                         Text("Server")
-                        TextField("https://sync.example.org", text: $server).accessibilityLabel(
+                        TextField("https://sync.example.org", text: $server).font(
+                            .body.monospaced()
+                        ).accessibilityLabel(
                             "Server")
                     }
                     GridRow {
@@ -133,7 +141,11 @@ struct AccountSyncView: View {
                             "Remote space name")
                     }
                     GridRow {
-                        Text(create ? "Invitation" : "Account key")
+                        if create {
+                            Text("Invitation")
+                        } else {
+                            Text("Account key").rillExplain("Account key")
+                        }
                         SecureField(
                             create ? "Invitation from the operator" : "Your private key",
                             text: $token)
@@ -168,7 +180,9 @@ struct AccountSyncView: View {
 
     @ViewBuilder private var connected: some View {
         HStack(spacing: RillSpacing.controls) {
-            Text(controller.destination).lineLimit(1).textSelection(.enabled)
+            Text(verbatim: controller.destination).font(.body.monospaced()).lineLimit(1)
+                .truncationMode(.middle)
+                .textSelection(.enabled).help(controller.destination)
             Spacer()
             Button("Sign out") {
                 Task {
@@ -182,7 +196,8 @@ struct AccountSyncView: View {
             }.disabled(controller.destination.isEmpty)
         }
         if let link = controller.link {
-            Text("Last transfer \(link.date.formatted())")
+            Label("Last transfer \(link.date.formatted())", systemImage: "clock").font(.caption)
+                .foregroundStyle(.secondary)
             Toggle(
                 "Sync automatically while this workspace is open",
                 // Avoid Swift 6.2 IR generation for a converted isolated method reference.
@@ -191,6 +206,7 @@ struct AccountSyncView: View {
                     set: { enabled in controller.setAutomatic(enabled) })
             )
             .disabled(selection != link.selection || controller.destination.isEmpty)
+            .rillExplain("Sync automatically while this workspace is open")
             if selection != link.selection {
                 Text(
                     "Automatic sync is paused. Publish or import the reviewed selection to change this link."
@@ -201,16 +217,33 @@ struct AccountSyncView: View {
             ).font(.caption).foregroundStyle(.secondary)
         }
         SyncSelection(selection: $selection)
-        ForEach(store.workspace.requests.filter { $0.collectionID == nil }) { request in
-            Toggle(
-                "Unfiled · " + request.name,
-                isOn: Binding(
-                    get: { selection.unfiledIDs?.contains(request.id) == true },
-                    set: { enabled in
-                        var ids = selection.unfiledIDs ?? []
-                        if enabled { ids.insert(request.id) } else { ids.remove(request.id) }
-                        selection.unfiledIDs = ids.isEmpty ? nil : ids
-                    }))
+        let unfiled = store.workspace.requests.filter { $0.collectionID == nil }
+        if !unfiled.isEmpty {
+            RillSection(
+                title: "Unfiled requests",
+                subtitle: "Choose individual requests to include in the transfer.", icon: "tray"
+            ) {
+                RillScrollView {
+                    LazyVStack(alignment: .leading, spacing: 6) {
+                        ForEach(unfiled) { request in
+                            Toggle(
+                                request.name,
+                                isOn: Binding(
+                                    get: { selection.unfiledIDs?.contains(request.id) == true },
+                                    set: { enabled in
+                                        var ids = selection.unfiledIDs ?? []
+                                        if enabled {
+                                            ids.insert(request.id)
+                                        } else {
+                                            ids.remove(request.id)
+                                        }
+                                        selection.unfiledIDs = ids.isEmpty ? nil : ids
+                                    })
+                            ).lineLimit(1).help(request.name)
+                        }
+                    }.padding(.trailing, 10)
+                }.frame(height: CGFloat(min(5, unfiled.count)) * 28)
+            }
         }
         HStack(spacing: RillSpacing.controls) {
             Button("Check for changes", systemImage: "arrow.triangle.2.circlepath") {
@@ -225,6 +258,7 @@ struct AccountSyncView: View {
                         ? "Publish selection…"
                         : plan.keepsBoth ? "Keep both copies…" : "Apply server changes…"
                 ) { confirmTransfer = true }
+                .buttonStyle(RillButtonStyle(emphasis: .primary))
                 .disabled(
                     !store.persistenceAvailable || store.dirtyCount > 0 || store.running
                         || store.hasUnsavedChanges || (plan.status.canPublish && selection.isEmpty))

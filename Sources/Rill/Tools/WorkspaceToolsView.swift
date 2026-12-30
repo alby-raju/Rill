@@ -21,20 +21,30 @@ struct WorkspaceToolsView: View {
     @ViewState<String> private var pluginDirectory = ""
     @ViewState<[DiscoveredPlugin]> private var plugins = []
     @ViewState<PluginTrust> private var trust = PluginTrust()
+    private var transientTrust: Bool { RillPreview.isRendering || InstallationCheck.enabled }
     private var trustURL: URL {
         FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(
             "Library/Application Support/Rill/plugin-trust.json")
     }
+    private var guide: RillGuide {
+        switch section {
+        case "Folder sync": .folder
+        case "Read-only sharing": .sharing
+        case "Local extensions": .extensions
+        default: .git
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 RillToolHeading(
                     title: "Workspace integrations",
                     subtitle: "Version, share and extend your local workspace.",
-                    icon: "point.3.connected.trianglepath.dotted")
+                    icon: "point.3.connected.trianglepath.dotted", artwork: .files, guide: guide)
                 Spacer()
                 if busy { ProgressView().controlSize(.small).accessibilityLabel("Working") }
-                Button("Done") {
+                RillDialogCloseButton {
                     stop()
                     dismiss()
                 }.keyboardShortcut(.cancelAction)
@@ -42,44 +52,51 @@ struct WorkspaceToolsView: View {
             RillTabs(
                 titles: ["Git", "Folder sync", "Read-only sharing", "Local extensions"],
                 selection: $section)
-            if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
+            if let error { ToolProblem(message: error) }
             Group {
                 switch section {
-                case "Git": RillScrollView { git }
+                case "Git": RillScrollView { git.disabled(busy) }
                 case "Folder sync": WorkspaceFolderView()
-                case "Read-only sharing": RillScrollView { sharing }
-                default: extensions
+                case "Read-only sharing": RillScrollView { sharing.disabled(busy) }
+                default: extensions.disabled(busy)
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            if section != "Folder sync" {
+            if section != "Folder sync" && !result.isEmpty {
                 RillScrollView {
                     VStack(alignment: .leading, spacing: RillSpacing.controls) {
                         Label("Activity", systemImage: "list.bullet.rectangle").font(.headline)
-                        if result.isEmpty {
-                            Text("Results will appear here.").font(.callout).foregroundStyle(
-                                .secondary)
-                        } else {
-                            Text(result).font(.system(.callout, design: .monospaced))
-                                .textSelection(.enabled)
-                        }
+                        Text(verbatim: result).font(.system(.callout, design: .monospaced))
+                            .textSelection(.enabled)
                     }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
                 }.frame(height: 105).rillToolPanel()
             }
         }.padding(RillSpacing.sheet).rillSheetFrame(width: 950, height: 680).rillToolControls()
             .onDisappear { stop() }
             .onChange(of: section) { _, _ in stop() }
+            .onChange(of: repository) {
+                result = ""
+                error = nil
+            }
+            .onChange(of: pluginDirectory) {
+                plugins = []
+                result = ""
+                error = nil
+            }
     }
     private var git: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(
-                "Explicit portable workspace checkout, separate from runtime data. Export retains entered URLs, headers, bodies, schemas and environment values; review them before committing. Keychain values and response history are omitted. No remote operations or automatic commits run; hooks and automatic commit signing are disabled for these limited commands."
-            ).font(.callout)
+            RillNotice(
+                text:
+                    "Exports include URLs, headers, bodies, schemas and ordinary environment values. Review workspace.json for secrets. Keychain values and response history stay out of the export.",
+                icon: "lock.doc")
             RillSection(
                 title: "Repository",
-                subtitle: "Choose a local directory for the portable workspace.", icon: "folder"
+                subtitle:
+                    "Choose a local directory for the portable workspace. Rill runs no remote operations or automatic commits.",
+                icon: "folder"
             ) {
                 HStack(spacing: RillSpacing.controls) {
-                    TextField("Repository directory", text: $repository)
+                    TextField("Repository directory", text: $repository).font(.body.monospaced())
                     Button("Choose…", systemImage: "folder") {
                         chooseDirectory { repository = $0.path }
                     }
@@ -97,7 +114,7 @@ struct WorkspaceToolsView: View {
                             let status = try await WorkspaceGit.status(
                                 URL(fileURLWithPath: repository))
                             try Task.checkCancellation()
-                            result = status
+                            result = status.isEmpty ? "Working tree clean." : status
                         }
                     }
                     Button("Export current workspace", systemImage: "square.and.arrow.up") {
@@ -109,18 +126,19 @@ struct WorkspaceToolsView: View {
                             }.value
                             try Task.checkCancellation()
                             result =
-                                "Portable workspace exported; review workspace.json before committing."
+                                "Portable workspace exported. Review workspace.json before committing."
                         }
-                    }
+                    }.buttonStyle(RillButtonStyle(emphasis: .primary))
                 }.disabled(busy || repository.isEmpty)
             }
             RillSection(
                 title: "Commit reviewed files",
-                subtitle: "Review the exported workspace before committing.",
+                subtitle:
+                    "Only workspace.json and .gitignore are included. Hooks and automatic signing are disabled.",
                 icon: "arrow.triangle.branch"
             ) {
                 TextField("Commit message", text: $commitMessage)
-                Button("Commit reviewed workspace.json and .gitignore") {
+                Button("Commit reviewed files", systemImage: "checkmark") {
                     perform {
                         let message = try await WorkspaceGit.commit(
                             URL(fileURLWithPath: repository), message: commitMessage)
@@ -134,12 +152,15 @@ struct WorkspaceToolsView: View {
     }
     private var sharing: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(
-                "Shares a sanitized snapshot: removes credentials/profiles/history, values, bodies, schemas and hooks. Labels and URL hosts/paths remain visible. Review names and paths before sharing. Token required on every request; default bind is loopback. Closing this tool stops the listener."
-            ).font(.callout)
+            RillNotice(
+                text:
+                    "Review labels, hosts and URL paths before sharing. They stay visible. Rill removes credentials, profiles, history, values, bodies, schemas and hooks. Leaving this tab stops the listener.",
+                icon: "lock.shield")
             RillSection(
                 title: "Host a snapshot",
-                subtitle: "Configure access before starting the listener.", icon: "network"
+                subtitle:
+                    "Every request needs an access token. Sharing starts on this Mac only unless you allow LAN access.",
+                icon: "network"
             ) {
                 SecureField("Access token (generate or paste 32–256 characters)", text: $token)
                     .disabled(!shareURL.isEmpty)
@@ -159,14 +180,18 @@ struct WorkspaceToolsView: View {
                     ).disabled(
                         !shareURL.isEmpty)
                     Toggle("Allow LAN (plaintext HTTP)", isOn: $lan).disabled(!shareURL.isEmpty)
+                        .rillExplain("Allow LAN (plaintext HTTP)")
                 }
                 HStack(spacing: RillSpacing.controls) {
-                    Button("Start read-only share") { startSharing() }.disabled(
-                        busy || !shareURL.isEmpty || token.isEmpty)
+                    Button("Start read-only share", systemImage: "play.fill") { startSharing() }
+                        .buttonStyle(RillButtonStyle(emphasis: .primary)).disabled(
+                            busy || !shareURL.isEmpty || token.isEmpty)
                     Button("Stop share") {
                         perform {
                             await server.stop()
+                            try Task.checkCancellation()
                             shareURL = ""
+                            result = "Sharing stopped."
                         }
                     }.disabled(busy || shareURL.isEmpty)
                     Spacer()
@@ -181,7 +206,9 @@ struct WorkspaceToolsView: View {
             }
             RillSection(
                 title: "Import a shared snapshot",
-                subtitle: "Pull a sanitized copy into a new file.", icon: "square.and.arrow.down"
+                subtitle:
+                    "Enter the sender’s token above, then pull a sanitized copy into a new file.",
+                icon: "square.and.arrow.down"
             ) {
                 TextField("Share URL to pull", text: $pullURL)
                     .font(.system(.body, design: .monospaced))
@@ -193,16 +220,22 @@ struct WorkspaceToolsView: View {
     }
     private var extensions: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(
-                "Native extension API v1 registers data-only request templates and mock-route services. No scripts, JARs or dynamic libraries are loaded. Enabling trusts exact manifest/service hashes; edits invalidate approval. Imported template hooks and automatic introspection stay disabled."
-            ).font(.callout)
+            RillNotice(
+                text:
+                    "Extensions supply request templates and mock routes. Rill loads data only. Changes to the manifest or services invalidate approval. Hooks and automatic introspection stay disabled.",
+                icon: "puzzlepiece.extension")
+            if transientTrust {
+                Text("Extension approvals last only while this preview is open.").font(.caption)
+                    .foregroundStyle(.secondary)
+            }
             RillSection(
                 title: "Discover extensions",
-                subtitle: "Choose a directory containing a local extension manifest.",
+                subtitle: "Choose the parent folder containing your local extensions.",
                 icon: "puzzlepiece.extension"
             ) {
                 HStack(spacing: RillSpacing.controls) {
-                    TextField("Extension directory", text: $pluginDirectory)
+                    TextField("Extension directory", text: $pluginDirectory).font(
+                        .body.monospaced())
                     Button("Choose…", systemImage: "folder") {
                         chooseDirectory { pluginDirectory = $0.path }
                     }
@@ -256,7 +289,7 @@ struct WorkspaceToolsView: View {
                             .rillToolPanel()
                     }
                 }.frame(maxWidth: .infinity, alignment: .leading)
-            }
+            }.defaultScrollAnchor(plugins.isEmpty ? .center : .topLeading, for: .alignment)
         }
     }
     private func chooseDirectory(_ selected: (URL) -> Void) {
@@ -268,6 +301,7 @@ struct WorkspaceToolsView: View {
     private func perform(_ action: @escaping @MainActor () async throws -> Void) {
         busy = true
         error = nil
+        result = ""
         operation?.cancel()
         generation = UUID()
         let id = generation
@@ -288,24 +322,33 @@ struct WorkspaceToolsView: View {
         }
     }
     private func startSharing() {
+        let owner = NSApp.keyWindow
         guard (0...65535).contains(port) else {
             error = "Choose a valid port."
             return
         }
-        if lan {
-            guard
-                confirmRillAction(
-                    "Expose this snapshot on the LAN?",
-                    message:
-                        "All IPv4 interfaces will accept connections. HTTP sends the access token and retained labels/URL paths without encryption. Share only with intended recipients on a trusted network.",
-                    action: "Start LAN Share", icon: "network", destructive: true)
-            else { return }
-        }
         let workspace = store.workspace
+        let revision = store.syncGeneration
         let token = token
         let port = UInt16(port)
         let lan = lan
         perform {
+            if lan {
+                guard
+                    await confirmRillActionAsync(
+                        "Expose this snapshot on the LAN?",
+                        message:
+                            "All IPv4 interfaces will accept connections. HTTP sends the access token and retained labels and URL paths without encryption. Share only on a trusted network.",
+                        action: "Start LAN Share", icon: "network", destructive: true, in: owner)
+                else { return }
+            }
+            try Task.checkCancellation()
+            guard revision == store.syncGeneration, self.token == token, self.port == Int(port),
+                self.lan == lan
+            else {
+                error = "The snapshot or sharing settings changed. Review them and try again."
+                return
+            }
             let url = try await server.start(
                 workspace: workspace, token: token, port: port, allowLAN: lan
             )
@@ -340,27 +383,40 @@ struct WorkspaceToolsView: View {
         perform {
             let found = try await Task.detached { try PluginRegistry.discover(root) }.value
             try Task.checkCancellation()
+            if !transientTrust { trust = try PluginTrust.load(trustURL) }
             plugins = found
-            trust = try PluginTrust.load(trustURL)
-            result = "\(found.count) extension(s) discovered; none executed."
+            result =
+                found.count == 1
+                ? "1 extension discovered." : "\(found.count) extensions discovered."
         }
     }
     private func enable(_ plugin: DiscoveredPlugin) {
-        if !trust.allows(plugin) {
-            guard
-                confirmRillAction(
-                    "Enable this data-only extension?",
-                    message:
-                        plugin.id
-                        + "\n\nReview its manifest and JSON service files first. Approval applies only to fingerprint:\n"
-                        + plugin.fingerprint,
-                    action: "Enable reviewed content", icon: "puzzlepiece.extension")
+        let owner = NSApp.keyWindow
+        let disabling = trust.allows(plugin)
+        perform {
+            if !disabling {
+                guard
+                    await confirmRillActionAsync(
+                        "Enable this data-only extension?",
+                        message:
+                            "Review the manifest and JSON service files first. Approval applies only to this fingerprint.\n"
+                            + plugin.fingerprint,
+                        action: "Enable Reviewed Content", icon: "puzzlepiece.extension",
+                        detail: plugin.id, in: owner)
+                else { return }
+            }
+            try Task.checkCancellation()
+            guard disabling == trust.allows(plugin),
+                plugins.contains(where: {
+                    $0.id == plugin.id && $0.fingerprint == plugin.fingerprint
+                })
             else { return }
+            var updated = trust
+            if disabling { updated.disable(plugin.id) } else { updated.enable(plugin) }
+            if !transientTrust { try updated.save(trustURL) }
+            trust = updated
+            result = disabling ? "Extension approval revoked." : "Reviewed extension enabled."
         }
-        do {
-            if trust.allows(plugin) { trust.disable(plugin.id) } else { trust.enable(plugin) }
-            try trust.save(trustURL)
-        } catch { self.error = error.localizedDescription }
     }
     private func importTemplate(_ plugin: DiscoveredPlugin, service: String) {
         let registry = PluginRegistry(

@@ -89,6 +89,12 @@
                 try await submit(
                     "repeated-tool", "yes please",
                     #"{"action":"application","tool":"createRequest","target":"","value":""}"#)
+                // Even if a provider mistakes “it” for the open health check,
+                // keep the unapplied draft and never prepare a send on that tab.
+                try await submit(
+                    "premature-test", "Can we test the new one?",
+                    #"{"action":"workspace","operation":"run","source":"current","name":"","collection":""}"#
+                )
             }
             guard chat.reviewID == review, chat.application?.createsRequest == true,
                 chat.messages.last?.text.contains("Apply change") == true

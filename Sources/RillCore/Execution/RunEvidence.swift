@@ -5,13 +5,26 @@ import Foundation
 public struct RuleObservation: Encodable, Equatable, Sendable {
     public enum Kind: String, Encodable, Sendable {
         case expectedStatus, bodyContains, assertion, graphQLEnvelope, graphQLErrors
-        case contract, hook, extractionOrHook, defaultStatus, translatedTest, translatedDefault
+        case contract, hook, extractionOrHook, loginPrerequisite, defaultStatus, translatedTest,
+            translatedDefault
+    }
+    public enum LoginPrerequisite: String, Encodable, Sendable {
+        case http2xx, sessionCookie, bearerToken
+
+        var label: String {
+            switch self {
+            case .http2xx: "Login requires HTTP 2xx"
+            case .sessionCookie: "Login requires a usable session cookie"
+            case .bearerToken: "Login requires a usable Bearer token"
+            }
+        }
     }
     public let kind: Kind
     public let passed: Bool
     public var id: UUID?
     public var assertion: AssertionKind?
     public var expectedStatus: Int?
+    public var loginPrerequisite: LoginPrerequisite?
     public var label: String {
         switch kind {
         case .expectedStatus: "Expected HTTP status"
@@ -30,6 +43,7 @@ public struct RuleObservation: Encodable, Equatable, Sendable {
         case .contract: "API contract"
         case .hook: "Native hook"
         case .extractionOrHook: "Capture or post-hook"
+        case .loginPrerequisite: loginPrerequisite?.label ?? "Login prerequisite"
         case .defaultStatus: "Default HTTP 2xx"
         case .translatedTest: "Translated test"
         case .translatedDefault: "Default HTTP 2xx for translated scripts"
@@ -152,6 +166,7 @@ public struct RunFinding: Encodable, Equatable, Identifiable, Sendable {
     public let status: Int?
     public let failedChecks: Int
     public let ruleID: UUID?
+    public let loginPrerequisite: RuleObservation.LoginPrerequisite?
     public let summary: String
 
     fileprivate init(
@@ -163,6 +178,10 @@ public struct RunFinding: Encodable, Equatable, Identifiable, Sendable {
         self.failedChecks = failedChecks
         let rule = evidence?.rules.first { !$0.passed }
         ruleID = rule?.id
+        loginPrerequisite =
+            evidence?.rules.first {
+                !$0.passed && $0.kind == .loginPrerequisite
+            }?.loginPrerequisite
         var messages: [String] = []
         if let status { messages.append("HTTP \(status).") }
         if state == .notRun {
@@ -174,7 +193,8 @@ public struct RunFinding: Encodable, Equatable, Identifiable, Sendable {
         } else if evidence?.dispatched == true && status == nil {
             code = .outcomeUnknown
             messages.append(
-                "Dispatched without a recorded reply. Verify server state before retrying.")
+                "No reply recorded after local dispatch. Server receipt and effects are unknown. Check server state before any retry."
+            )
         } else if state == .cancelled {
             code = .cancelled
             messages.append("Cancelled. Server completion is unknown.")
@@ -197,7 +217,13 @@ public struct RunFinding: Encodable, Equatable, Identifiable, Sendable {
                     messages.append("First failing rule · \(rule.label).")
                 }
             }
-            messages.append("\(failedChecks) of \(checks) checks failed.")
+            if let loginPrerequisite, rule?.kind != .loginPrerequisite {
+                messages.append(
+                    "\(failedChecks) of \(checks) checks failed in one login step, including Rill’s safeguard. \(loginPrerequisite.label)."
+                )
+            } else {
+                messages.append("\(failedChecks) of \(checks) checks failed.")
+            }
         } else if state == .failed {
             code = .failed
             messages.append("Execution failed. No failed assertion recorded.")
@@ -222,9 +248,14 @@ public struct RunFinding: Encodable, Equatable, Identifiable, Sendable {
                 )
             } else if !evidence.reads.isEmpty {
                 let sources = Set(evidence.reads.map { $0.origin.rawValue }).sorted()
-                messages.append("Input sources · " + sources.joined(separator: ", ") + ".")
+                messages.append("Template inputs · " + sources.joined(separator: ", ") + ".")
             }
             if evidence.usedSecretReference { messages.append("A secret reference was resolved.") }
+            if let status, [401, 403, 407].contains(status),
+                !evidence.reads.isEmpty || evidence.usedSecretReference
+            {
+                messages.append("These reads do not establish the credential source.")
+            }
             if evidence.usedDynamicInput { messages.append("A dynamic input was generated.") }
             if evidence.incomplete { messages.append("Partial trace.") }
         } else if checks > 0 {

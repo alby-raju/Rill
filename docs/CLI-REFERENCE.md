@@ -7,6 +7,7 @@ Use `rill --help` for syntax and `rill help run` for file options. Run `rill htt
 | Goal | Commands |
 |---|---|
 | [Set up the CLI](#installation-and-discovery) | `install`, `doctor`, `completion`, `help`, `version` |
+| [Connect a local MCP client](CLI-AGENTS.md#connect-a-local-mcp-client) | `mcp` |
 | [Send an HTTP request](CLI-REQUESTS.md) | `request`, `http`, `https`, `httpie` |
 | [Run a JSON file](CLI-COLLECTIONS.md) or [compare workspaces](#compare-two-workspaces-offline) | `preflight`, `run` |
 | [Manage a workspace](#workspace-commands) | `init`, `list`, `search`, `collection-import`, `backup`, `restore`, `diagnostics`, `history-diff` |
@@ -51,6 +52,8 @@ rill completion fish > ~/.config/fish/completions/rill.fish
 ```
 
 For zsh, add `~/.zfunc` to `fpath` before `compinit`. For bash, source the generated file from your shell configuration. Fish loads its completions directory automatically. The standalone archive includes the same files in `completions`. Completions list commands/options and local files without invoking Rill during tab completion or accessing credentials. Option lists come from the parser. Value suggestions are intentionally generic file suggestions. Bash completion supports macOS's bundled Bash 3.2.
+
+See [coding agent workflows](CLI-AGENTS.md) for the development command `rill mcp --project FILE [--native-approval]`, target discovery and redacted results. CLI workflows using `--expect-plan` require fresh confirmation on an interactive terminal for every run.
 
 ## Workspace commands
 

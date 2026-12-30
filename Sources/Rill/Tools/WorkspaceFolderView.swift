@@ -9,12 +9,18 @@ struct WorkspaceFolderView: View {
     @ViewState private var reviewedGeneration: UUID?
     @ViewState private var busy = false
     @ViewState private var message = ""
+    @ViewState private var failure: String?
     @ViewState private var preview = ""
     @ViewState private var showPreview = false
 
     var body: some View {
         RillScrollView {
             VStack(alignment: .leading, spacing: 12) {
+                if !store.allowsLocalSpaces {
+                    RillNotice(
+                        text: "Folder sync requires a saved local workspace.",
+                        icon: "folder.badge.questionmark")
+                }
                 RillSection(
                     title: "Sync folder",
                     subtitle:
@@ -22,11 +28,11 @@ struct WorkspaceFolderView: View {
                     icon: "folder"
                 ) {
                     HStack(spacing: RillSpacing.controls) {
-                        Button("Choose folder…") { choose() }
+                        Button("Choose folder…", systemImage: "folder") { choose() }
                         Text(folder?.path ?? "No folder selected").lineLimit(1).truncationMode(
                             .middle
                         )
-                        .textSelection(.enabled)
+                        .textSelection(.enabled).help(folder?.path ?? "Choose a folder")
                         Spacer()
                         if store.linkedFolder != nil {
                             Button("Unlink") {
@@ -49,6 +55,7 @@ struct WorkspaceFolderView: View {
                 SyncSelection(selection: $selection)
                 HStack(spacing: RillSpacing.controls) {
                     Button("Review status", systemImage: "arrow.triangle.2.circlepath") { check() }
+                        .buttonStyle(RillButtonStyle(emphasis: plan == nil ? .primary : .secondary))
                         .disabled(folder == nil)
                     if busy { ProgressView().controlSize(.small) }
                     if let plan {
@@ -57,6 +64,7 @@ struct WorkspaceFolderView: View {
                         if plan.status.canPublish || plan.status.canImport {
                             Button("Review JSON…") { showPreview = true }
                             Button(actionTitle(plan)) { confirm(plan) }
+                                .buttonStyle(RillButtonStyle(emphasis: .primary))
                                 .disabled(
                                     store.hasUnsavedChanges || store.dirtyCount > 0 || store.running
                                         || !store.persistenceAvailable
@@ -82,7 +90,11 @@ struct WorkspaceFolderView: View {
                         )
                     }
                 }
-                if !message.isEmpty { Text(message).textSelection(.enabled) }
+                if let failure {
+                    ToolProblem(message: failure)
+                } else if !message.isEmpty {
+                    RillNotice(text: message).textSelection(.enabled)
+                }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(4)
         }
         .disabled(busy || !store.canEdit || !store.allowsLocalSpaces)
@@ -90,25 +102,34 @@ struct WorkspaceFolderView: View {
         .onChange(of: selection) { _, _ in
             plan = nil
             preview = ""
+            failure = nil
+        }
+        .onChange(of: store.syncGeneration) { _, next in
+            guard plan != nil, reviewedGeneration != next, !busy else { return }
+            plan = nil
+            preview = ""
+            showPreview = false
+            message = "Workspace changed. Review status again before transferring."
         }
         .sheet(isPresented: $showPreview) {
             VStack(alignment: .leading, spacing: RillSpacing.section) {
-                HStack {
-                    RillToolHeading(
-                        title: "Review JSON", subtitle: "Check the transfer for private data.",
-                        icon: "curlybraces")
-                    Spacer()
-                    Button("Done") { showPreview = false }.keyboardShortcut(.cancelAction)
-                }
+                RillToolHeading(
+                    title: "Review JSON", subtitle: "Check the transfer for private data.",
+                    icon: "curlybraces", guide: .folder)
                 RillScrollView {
                     Text(verbatim: preview).font(.system(.callout, design: .monospaced))
                         .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading)
                         .padding(RillSpacing.section)
                 }.rillToolPanel()
-            }.padding(RillSpacing.sheet).frame(width: 740, height: 530).rillToolControls()
+                RillToolFooter {
+                    Spacer()
+                    Button("Close") { showPreview = false }.keyboardShortcut(.cancelAction)
+                }
+            }.rillDialogFrame(.review, scrolling: true, onClose: { showPreview = false })
         }
     }
     private func load() {
+        failure = nil
         folder = store.linkedFolder?.folder
         selection = store.linkedFolder?.selection ?? FolderSelection()
         let allowed = FolderSelection(store.workspace)
@@ -136,6 +157,7 @@ struct WorkspaceFolderView: View {
         plan = nil
         preview = ""
         message = ""
+        failure = nil
         busy = true
         Task {
             defer { busy = false }
@@ -151,7 +173,7 @@ struct WorkspaceFolderView: View {
                 self.folder = result.0.folder
                 plan = result.0
                 preview = result.1
-            } catch { message = error.localizedDescription }
+            } catch { failure = error.localizedDescription }
         }
     }
     private func actionTitle(_ plan: WorkspaceFolderSync) -> String {
@@ -159,6 +181,7 @@ struct WorkspaceFolderView: View {
         return plan.keepsBoth ? "Import alongside local…" : "Apply folder changes…"
     }
     private func confirm(_ plan: WorkspaceFolderSync) {
+        let owner = NSApp.keyWindow
         let detail: String
         if plan.status.canPublish {
             detail =
@@ -170,14 +193,22 @@ struct WorkspaceFolderView: View {
                     : "Replaces the previously linked collections and environments after a local backup.")
                 + " Imported requests get fresh identities. Inspect URLs and variables before sending. No request runs automatically."
         }
-        guard
-            confirmRillAction(
-                actionTitle(plan), message: detail,
-                action: plan.status.canPublish ? "Publish" : "Import", icon: "folder")
-        else { return }
+        guard !busy else { return }
         busy = true
         Task {
             defer { busy = false }
+            guard
+                await confirmRillActionAsync(
+                    plan.status.canPublish
+                        ? "Publish this selection?"
+                        : (plan.keepsBoth
+                            ? "Import alongside local items?" : "Apply folder changes?"),
+                    message: detail,
+                    action: plan.status.canPublish ? "Publish Selection" : "Import Selection",
+                    icon: "folder", destructive: !plan.status.canPublish && !plan.keepsBoth,
+                    in: owner),
+                !Task.isCancelled
+            else { return }
             do {
                 guard reviewedGeneration == store.syncGeneration, selection == plan.selection,
                     folder == plan.folder
@@ -190,7 +221,7 @@ struct WorkspaceFolderView: View {
                 if case WorkspaceError.conflict = error { store.invalidateTransferReviews() }
                 self.plan = nil
                 preview = ""
-                message = error.localizedDescription
+                failure = error.localizedDescription
             }
         }
     }
@@ -206,22 +237,17 @@ struct SyncSelection: View {
             icon: "checklist"
         ) {
             HStack(alignment: .top, spacing: RillSpacing.section) {
-                VStack(alignment: .leading) {
-                    Text("Collections").font(.headline)
-                    ForEach(store.workspace.collections) { item in
-                        Toggle(
-                            item.name, isOn: contains(item.id, in: $selection.collections))
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-                VStack(alignment: .leading) {
-                    Text("Shareable environments").font(.headline)
-                    ForEach(store.workspace.environments.filter { $0.isLocalOnly == false }) {
-                        item in
-                        Toggle(
-                            item.name, isOn: contains(item.id, in: $selection.environments))
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading)
-            }
+                selectionList(
+                    "Collections", items: store.workspace.collections.map { ($0.id, $0.name) },
+                    selected: $selection.collections, empty: "No collections in this workspace.")
+                Divider()
+                selectionList(
+                    "Shareable environments",
+                    items: store.workspace.environments.filter { $0.isLocalOnly == false }.map {
+                        ($0.id, $0.name)
+                    }, selected: $selection.environments,
+                    empty: "Local-only environments stay on this Mac.")
+            }.fixedSize(horizontal: false, vertical: true)
             Text(
                 "Rill excludes Keychain data, auth and TLS profiles, hooks, history, local environments, masked variable values and attachments. URLs, ordinary fields and bodies are plain text. Review the JSON for private data."
             ).font(.caption).foregroundStyle(.secondary)
@@ -231,6 +257,34 @@ struct SyncSelection: View {
             }
         }
     }
+    private func selectionList(
+        _ title: String, items: [(id: UUID, name: String)], selected: Binding<Set<UUID>>,
+        empty: String
+    ) -> some View {
+        VStack(alignment: .leading, spacing: RillSpacing.controls) {
+            HStack {
+                Text(title).font(.headline)
+                Spacer()
+                Text("\(selected.wrappedValue.count) / \(items.count)").font(
+                    .caption.monospacedDigit()
+                )
+                .foregroundStyle(.secondary)
+            }
+            if items.isEmpty {
+                Text(empty).font(.callout).foregroundStyle(.secondary)
+            } else {
+                RillScrollView {
+                    LazyVStack(alignment: .leading, spacing: 6) {
+                        ForEach(items, id: \.id) { item in
+                            Toggle(item.name, isOn: contains(item.id, in: selected)).lineLimit(1)
+                                .truncationMode(.middle).help(item.name)
+                        }
+                    }.padding(.trailing, 10)
+                }.frame(height: CGFloat(min(5, items.count)) * 28)
+            }
+        }.frame(maxWidth: .infinity, alignment: .leading)
+    }
+
     private func contains(_ id: UUID, in items: Binding<Set<UUID>>) -> Binding<Bool> {
         Binding(
             get: { items.wrappedValue.contains(id) },

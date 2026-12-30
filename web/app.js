@@ -20,6 +20,8 @@ import {
     request,
     space,
     check,
+    environmentParent,
+    setEnvironmentParent,
     list,
     values,
     changeBody,
@@ -674,6 +676,16 @@ function renderSpace(editor) {
                 isDefault: true,
                 isLocalOnly: true,
             };
+            // Legacy roots used automatic sharing. Explicit standalone roots
+            // never opt in when a shared variable is introduced.
+            for (const existing of d.environments)
+                if (
+                    !existing.parentID &&
+                    existing.followsWorkspaceDefault == null
+                ) {
+                    existing.parentID = env.id;
+                    existing.followsWorkspaceDefault = true;
+                }
             d.environments.unshift(env);
         }
         return env;
@@ -685,14 +697,13 @@ function renderSpace(editor) {
             environments(),
             button("New environment", () =>
                 named("New environment", "Development", (name) => {
-                    const parentID = defaults().id,
-                        e = {
-                            id: uuid(),
-                            name,
-                            variables: [],
-                            isLocalOnly: true,
-                            parentID,
-                        };
+                    const e = {
+                        id: uuid(),
+                        name,
+                        variables: [],
+                        isLocalOnly: true,
+                        followsWorkspaceDefault: false,
+                    };
                     d.environments.push(e);
                     d.selectedEnvironmentID = e.id;
                     refresh();
@@ -732,7 +743,14 @@ function renderSpace(editor) {
                     isDefault: false,
                     isLocalOnly: true,
                 };
-                if (env.isDefault) e.parentID = env.id;
+                e.followsWorkspaceDefault =
+                    environmentParent(d, env) === "default";
+                for (const f of e.variables) f.id = uuid();
+                const names = new Set(
+                    d.environments.map((x) => x.name.toLowerCase()),
+                );
+                for (let n = 2; names.has(e.name.toLowerCase()); n++)
+                    e.name = env.name + " copy " + n;
                 d.environments.push(e);
                 d.selectedEnvironmentID = e.id;
                 refresh();
@@ -740,26 +758,31 @@ function renderSpace(editor) {
         ),
     );
     if (!env.isDefault) {
+        const base = d.environments.find((e) => e.isDefault);
         panel.append(
             row(
-                p("Inherit from"),
+                p("Inheritance"),
                 select(
                     "Parent",
                     [
-                        ["", "None"],
+                        ["", "Standalone"],
+                        ...(base
+                            ? [
+                                  [
+                                      "default",
+                                      "Workspace default (" + base.name + ")",
+                                  ],
+                              ]
+                            : []),
                         ...d.environments
                             .filter((x) => x !== env)
-                            .map((x) => [x.id, x.name]),
+                            .map((x) => [x.id, "Pin to " + x.name]),
                     ],
-                    env.parentID || "",
+                    environmentParent(d, env),
                     (id) => {
-                        const prev = env.parentID;
-                        if (id) env.parentID = id;
-                        else delete env.parentID;
                         try {
-                            values(d);
+                            setEnvironmentParent(d, env, id);
                         } catch (error) {
-                            env.parentID = prev;
                             render();
                             throw error;
                         }
@@ -860,16 +883,25 @@ function renderSpace(editor) {
             ),
         );
     }
-    panel.append(
-        button("＋ Variable", () =>
-            named("Add shared variable", "base", (name) => {
+    function addVariable(shared) {
+        named(
+            shared ? "Add shared variable" : "Add variable",
+            "base",
+            (name) => {
                 if (!/^[\w.-]+$/.test(name) || all.some((f) => f.name === name))
                     throw Error("Invalid or duplicate variable");
-                defaults();
-                for (const root of d.environments.filter((e) => !e.parentID))
-                    root.variables.push(field(name));
+                const target = shared ? defaults() : env;
+                target.variables.push(field(name));
                 refresh();
-            }),
+            },
+        );
+    }
+    panel.append(
+        buttons(
+            button("＋ Variable", () => addVariable(false)),
+            !env.isDefault
+                ? button("＋ Shared variable", () => addVariable(true))
+                : undefined,
         ),
     );
 }
@@ -3230,7 +3262,11 @@ function exchange(exporting, command = "") {
                     };
                 const hasDefault = d.environments.some((e) => e.isDefault);
                 const added = structuredClone(doc.environments);
-                if (hasDefault) for (const e of added) e.isDefault = false;
+                if (hasDefault)
+                    for (const e of added) {
+                        e.isDefault = false;
+                        e.followsWorkspaceDefault = false;
+                    }
                 d.environments.push(...added);
                 d.collections.push(...doc.collections);
                 d.requests.push(...doc.requests);

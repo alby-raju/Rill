@@ -189,6 +189,20 @@ public struct TaskContext: Sendable {
         case edit(UUID, EditField)
         case application(AgentCapability, AgentWorkspaceContext.Target?)
 
+        /// A later run would use the old request, environment or credentials
+        /// while this review is outstanding. A traffic review itself can be revised.
+        package var affectsExecution: Bool {
+            switch self {
+            case .traffic: false
+            case .edit: true
+            case .application(let tool, _):
+                tool.effect == .change
+                    && (tool.referenceKind == .request || tool.creation == .request
+                        || ["selectEnvironment", "clearEnvironment", "setFollowRedirects"]
+                            .contains(tool.id))
+            }
+        }
+
         func describe(active: Subject?, discussed: Subject?) -> String {
             func role(_ target: Subject) -> String {
                 if target == discussed { return target.label + " (discussed)" }

@@ -38,6 +38,32 @@ public actor WorkspaceSession {
         }
     }
 
+    /// Read only selected request credentials under the same lock used to stage workspace
+    /// saves. A newer credential must never be paired with a previously reviewed endpoint.
+    package func credentialsForRun(_ selected: [RequestDraft], matching data: Data) throws
+        -> [RequestDraft]
+    {
+        func needsCredential(_ request: RequestDraft) -> Bool {
+            request.authProfileID == nil && request.inheritsCollectionAuth != true
+                && request.auth != .none
+        }
+        guard selected.contains(where: needsCredential) else { return selected }
+        let expected = WorkspaceRevision(data: data)
+        return try repository.withSnapshot { snapshot in
+            guard snapshot.revision == expected else { throw WorkspaceError.conflict }
+            let ids = Set(snapshot.workspace.requests.map(\.id))
+            return try selected.map { draft in
+                try Task.checkCancellation()
+                guard ids.contains(draft.id) else { throw WorkspaceError.conflict }
+                var request = draft
+                if needsCredential(request) {
+                    request.credential = try credentialStore.read(request.id)
+                }
+                return request
+            }
+        }
+    }
+
     public func save(_ workspace: Workspace) throws {
         try Task.checkCancellation()
         guard let revision else { throw WorkspaceError.unavailable }

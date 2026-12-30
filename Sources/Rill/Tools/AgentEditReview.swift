@@ -220,11 +220,11 @@ struct AgentEditReviewView: View {
             }
             HStack(spacing: 10) {
                 Spacer()
-                Button("Cancel", action: cancel).buttonStyle(RillButtonStyle())
                 Button("Apply change", action: apply)
                     .buttonStyle(RillButtonStyle(emphasis: .primary))
                     .disabled(!review.canApply)
                     .rillControlProbe("chat.applyEdit")
+                Button("Cancel", action: cancel).buttonStyle(RillButtonStyle())
             }
         }
         .padding(16)

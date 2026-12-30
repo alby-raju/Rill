@@ -105,7 +105,7 @@ struct WelcomeView: View {
             "Start a sample API on this Mac and send GET /health. Rill saves both in your workspace."
         )
         .accessibilityHint(
-            "Starts a local API, sends a GET request and shows the result in Checks."
+            "Starts a local API, sends a GET request and shows the JSON reply in Body."
         )
         .rillControlProbe("welcome.send")
     }
@@ -116,6 +116,7 @@ struct WelcomeView: View {
                 Text(fresh ? "Start with your own API" : "Quick actions")
                     .font(.system(size: 20, weight: .semibold, design: .rounded))
                     .accessibilityAddTraits(.isHeader)
+                RillGuideButton(.home)
                 if !fresh {
                     Spacer()
                     sampleAction

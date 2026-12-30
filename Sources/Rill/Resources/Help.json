@@ -8,9 +8,9 @@
     "body": "Run a local API on your Mac. A check compares the HTTP status you expect with the one the server returns.",
     "steps": [
       "Go Home with the wave icon. Choose Send sample request. If you have saved requests, look beside Quick actions.",
-      "Rill sends GET /health. In Checks, expected 200 matches actual 200. Choose View reply for the JSON, then return to Checks.",
-      "Choose Try 201, then Send. The server still returns 200. Only the check fails.",
-      "Choose Use 200, then Send. The check passes again."
+      "Rill sends GET /health. The response opens on Body with the JSON reply. Choose Checks in the response pane to see that the server returned the expected status of 200.",
+      "Choose Try 201, then Send. In the response pane, open Checks to see why the check failed. The server still returned 200.",
+      "Choose Use 200, then Send. Open Checks in the response pane to see the passing result."
     ],
     "note": "Stop the server in Local Mocks. Quitting or switching workspaces also stops it. To try again, open Local health check and choose Restart sample.",
     "related": [
@@ -307,7 +307,7 @@
     "body": "A header gives the server extra information about a request. For example, Accept tells it which response formats you prefer.",
     "steps": [
       "Open a request. Choose Headers on the request side, then Add header.",
-      "Enter Accept under Key and application/json under Value. Leave the row enabled.",
+      "Start typing Accept under Key. Tab accepts the suggested ending and Escape dismisses it. Use the arrow to browse names and their meanings. Set Value to application/json and leave the row enabled.",
       "Open Preview to check the request. Clear the row’s checkbox to leave out the header without deleting it.",
       "Send to a server you control. Check Headers on the response side for the Content-Type the server returned."
     ],
@@ -329,7 +329,7 @@
     "steps": [
       "Choose New request, then JSON. Check the method and enter the URL of your test endpoint.",
       "In Body, choose Raw text and JSON. Replace the example with {\"name\":\"Sandbox\"}.",
-      "Use − or + above the editor to change the text size from 70% to 200%. Click the percentage to reset to 100%. Payload editors share this setting. Responses have their own zoom.",
+      "Use − or + above the editor to change the text size from 70% to 200%. Click the number to type a zoom level. Click the % sign to reset to 100%. Payload editors share this setting. Responses have their own zoom.",
       "Choose Format JSON. If it fails, check for missing quotes or braces.",
       "Open Preview. Verify the destination, content type and body before choosing Send. Read the status and response body."
     ],
@@ -377,9 +377,9 @@
     "keywords": "environments environment env variable variables base url path inherited masking defaults template substitution",
     "body": "An environment gives names to values that can change between servers. Change a base address once and reuse it across requests.",
     "steps": [
-      "Open Workspace tools → Request setup → Environments. Choose New environment and name it Local development.",
-      "Add a variable named base_url. Paste the mock server address without a trailing slash and choose Done.",
-      "Select Local development and set the URL to {{base_url}}/health. Review Local impact where shown. Confirm the resolved server in Preview.",
+      "Open Workspace tools → Request setup → Environments. Choose New Environment, name it Local development and choose Create Environment.",
+      "Choose Add Variable. Enter base_url as the key, paste the mock server address without a trailing slash and choose Save Variable.",
+      "With Local development selected, choose Review Switch and check the impact before choosing Switch Environment. Set the request URL to {{base_url}}/health and confirm the server in Preview.",
       "Use All variables… to inspect overrides or rename a variable. No environment leaves out environment variables."
     ],
     "note": "A missing value or circular reference can block sending. Masking hides text on screen but ordinary values can still be stored in plain text.",
@@ -406,7 +406,7 @@
     "steps": [
       "Open Workspace tools → Request setup → Authentication and Secrets → Secrets.",
       "Choose New secret. Enter a name such as testToken and its value, then Create secret.",
-      "In Profiles, choose New profile → Bearer token. Enter testToken as the Secret name and choose Done.",
+      "In Profiles, choose New profile → Bearer token. Use testToken as the secret name, then close the window.",
       "In Auth, turn off Use collection authentication if needed, choose the profile and check the HTTPS destination."
     ],
     "note": "Enter credentials in the dedicated editor. Keep secrets out of chat, URLs and ordinary fields. A moved request may inherit a different collection profile.",
@@ -453,7 +453,7 @@
       "Check the hostname first. Ask the service owner for the approved CA certificate if the server uses private trust.",
       "Open Workspace tools → Request setup → TLS Profiles → New profile. Choose Custom trust → Add DER/PEM certificate…",
       "For mutual TLS, choose Load from Keychain and select your client identity. Import PKCS#12… adds an identity to Keychain.",
-      "Choose Done. In the request’s Auth tab, select the TLS profile and retry."
+      "Close TLS Profiles. In the request’s Auth tab, select the TLS profile and retry."
     ],
     "note": "Keep verification enabled. A one-time insecure retry skips certificate and hostname checks for that server. Never attach a private key to chat.",
     "related": [
@@ -472,9 +472,10 @@
     "body": "A response has an HTTP status, headers and usually a body. A 2xx status can accompany a failed check or a GraphQL error. Run evidence summarizes the checks recorded for the attempt. A missing trace limits what you can conclude.",
     "steps": [
       "Start on Body. For a 404 check the path and method. For a 415 compare Content-Type with the body format.",
-      "Use − and + above the response to zoom out or in. Click the percentage to reset to 100%. Rill remembers the zoom level for responses, including Response History. The request editor keeps its own text size.",
+      "Use − and + above the response to zoom out or in. Click the number to type a zoom level. Click the % sign to reset to 100%. Rill remembers the zoom level for responses, including Response History. The request editor keeps its own text size.",
       "Press ⌥⌘F and type to find text. Use the arrows to move between matches and Aa to match case. Choose Done to close Find. Search and filter offers regex, JSONPath and XPath for XML or HTML.",
       "Choose Render for a complete HTML body up to 2 MiB. The offline view blocks scripts and external resources.",
+      "In Settings → Response limits, click the number between − and +. For a 1 MiB preview, enter 1024 in Preview. Press Return to apply or Escape to cancel. Download limits the amount available to preview.",
       "To compare two replies, open Response History. A new edit can clear the response shown beside a request."
     ],
     "note": "Open live page makes a separate request. Copies and exported bytes may contain private data.",
@@ -514,7 +515,7 @@
     "keywords": "cookie cookies jar login session reuse expiry",
     "body": "Workbench reuses matching cookies during the current session. Approved Ask Rill runs of saved requests and collections can use and update them on the original HTTPS or loopback destinations.",
     "steps": [
-      "Open Cookie Manager from the tray in the left rail.",
+      "Open Cookie Manager from the tray in the left rail. Search by domain or name. Choose Current request to see matching cookies, or All cookies to see the full list.",
       "Check the domain, path, HTTPS requirement and expiry against the destination URL.",
       "Remove unwanted cookies. Look for an explicit Cookie header if the result still differs.",
       "For a collection login, turn on Use run-local cookies in Collection Runner."
@@ -594,9 +595,15 @@
     "related": [
       "apple",
       "ask-rill",
-      "chat-history"
+      "chat-history",
+      "mcp-bob"
     ],
-    "prompt": "How do I use Apple Intelligence?"
+    "prompt": "How do I use Apple Intelligence?",
+    "aliases": [
+      "IBM Bob",
+      "Bob provider",
+      "Connect IBM Bob"
+    ]
   },
   {
     "id": "chat-history",
@@ -619,6 +626,167 @@
     "prompt": "How do I compare responses?"
   },
   {
+    "id": "mcp",
+    "category": "MCP",
+    "icon": "point.3.connected.trianglepath.dotted",
+    "title": "Connect a local MCP client",
+    "keywords": "model context protocol local server stdio configuration integration external agent setup CLI project workspace Postman",
+    "body": "With Rill 1.3.0 for Mac, an agent can use the Model Context Protocol (MCP) to inspect a project and propose API checks. Your client starts the Rill CLI directly. Rill’s desktop can stay closed.",
+    "steps": [
+      "Choose a trusted native Rill workspace or Postman v2 collection in a JSON file up to 8 MiB. Start with a disposable copy. Names, IDs and destinations may be shared with the client.",
+      "Find the absolute paths to the 1.3.0 CLI and your JSON file. For an installed command, run command -v rill in Terminal. For a source build, run swift build --product RillCLI, then append /RillCLI to the path printed by swift build --show-bin-path.",
+      "Open the IBM Bob Shell or ChatGPT desktop topic below. The client launches the executable with mcp --project and the file path as separate arguments. It uses standard input and output, so you need no server URL or listening port.",
+      "In a fresh chat, ask “Use Rill to list the requests and collections in this project. Send nothing and make no changes.” Check that the names match your file and list_targets reports sendsRequests as false."
+    ],
+    "note": "Use a client you trust to display the review and wait for your decision. Its other tools may have their own file or network access. Keep passwords, keys and tokens out of chat and configuration.",
+    "related": [
+      "mcp-bob",
+      "mcp-desktop",
+      "mcp-approvals",
+      "mcp-workflows",
+      "mcp-troubleshooting",
+      "cli"
+    ],
+    "aliases": [
+      "MCP",
+      "Model Context Protocol",
+      "MCP setup",
+      "Configure MCP",
+      "MCP integration"
+    ]
+  },
+  {
+    "id": "mcp-bob",
+    "category": "MCP",
+    "icon": "terminal",
+    "title": "Set up MCP in IBM Bob Shell",
+    "keywords": "IBM Bob Shell bob chat mcpServers .bob mcp.json JSON configuration directory project",
+    "body": "Start here to use Rill from Bob Shell. To use Bob as a provider inside the Rill app, open the related Ask Rill topic instead.",
+    "steps": [
+      "In the project folder where you start Bob, open or create .bob/mcp.json. If it already has servers, keep them and add just the rill entry under mcpServers.",
+      "Replace both example paths with absolute paths on your Mac. Keep each argument separate, even if a path contains spaces.\n\n{\n  \"mcpServers\": {\n    \"rill\": {\n      \"command\": \"/absolute/path/to/RillCLI\",\n      \"args\": [\n        \"mcp\",\n        \"--project\",\n        \"/absolute/path/to/customers.json\"\n      ]\n    }\n  }\n}",
+      "Check the command before trusting the folder. Start bob chat there and sign in if asked.",
+      "Ask “Use Rill to list my collections without sending anything.” If Bob requests List Targets permission, choose Approve Once. Check the names before asking for a preview."
+    ],
+    "note": "This file applies to the project. Keep personal paths out of shared repositories. Selecting Approve Once lets Bob call the tool. Rill still requires a separate decision to send or save.",
+    "related": [
+      "mcp",
+      "mcp-approvals",
+      "mcp-workflows",
+      "bob"
+    ],
+    "aliases": [
+      "IBM Bob MCP",
+      "Bob MCP",
+      "Bob Shell MCP"
+    ]
+  },
+  {
+    "id": "mcp-desktop",
+    "category": "MCP",
+    "icon": "desktopcomputer",
+    "title": "Set up MCP in ChatGPT desktop",
+    "keywords": "ChatGPT desktop Codex project Mac local MCP server config.toml trust mcp_servers configuration",
+    "body": "Use a local Codex project on the Mac that holds the CLI and the project file. This setup applies to local chats in that project. Hosted chats need a separate connection.",
+    "steps": [
+      "Open or create .codex/config.toml inside the project folder. Keep the other settings. If a rill server already exists, edit its table so you have only one copy.",
+      "Replace the executable and JSON paths with absolute paths on this Mac.\n\n[mcp_servers.rill]\ncommand = \"/absolute/path/to/RillCLI\"\nargs = [\"mcp\", \"--project\", \"/absolute/path/to/customers.json\"]",
+      "Review the configuration before trusting the folder. Open it as a local project in ChatGPT desktop and start a fresh Codex chat.",
+      "Ask “Use Rill to list my requests. Do not send or change anything.” Look for list_targets and check that the result matches the project."
+    ],
+    "note": "The client can block a tool before Rill opens its form. A blocked tool gives no evidence about whether the service is ready. Keep the project local and leave trust protections enabled.",
+    "related": [
+      "mcp",
+      "mcp-approvals",
+      "mcp-workflows",
+      "mcp-troubleshooting"
+    ],
+    "aliases": [
+      "ChatGPT desktop",
+      "ChatGPT MCP",
+      "Codex MCP"
+    ]
+  },
+  {
+    "id": "mcp-approvals",
+    "category": "MCP",
+    "icon": "checkmark.shield",
+    "title": "Review MCP approvals",
+    "keywords": "approval approve once confirmation decline reject cancel stop permissions timeout consent expiry preview native dialog forms",
+    "body": "Discovery and previews send no API requests. Your client may ask for tool permission first. Only the separate Rill confirmation authorizes the action shown.",
+    "steps": [
+      "Read the environment, methods, destinations and attempt limits. To open the review in Bob, choose Approve Once for the tool when prompted.",
+      "For a single send, check Send this request once and submit. To decline, leave the box off and submit. Saving a draft or changing a mock requires its own decision.",
+      "Compare saved paths offline checks a public ID such as 42. It shares matching request IDs only. In a Mac dialog, check the box and choose Compare paths to allow it, or choose Cancel to decline.",
+      "Ask to cancel an unused preview. To interrupt a running collection in Bob or a local Codex chat, focus the chat and press Esc. Check the service before repeating a request that may already have arrived."
+    ],
+    "note": "Reviews expire after five minutes and forms after two. For a client without forms, you can add \"--native-approval\" last in args and reconnect. The optional Mac dialog defaults to Cancel and closes after one minute. A refusal ends that review.",
+    "related": [
+      "mcp-workflows",
+      "mcp-troubleshooting",
+      "mcp"
+    ],
+    "aliases": [
+      "MCP approvals",
+      "MCP confirmation",
+      "Cancel MCP"
+    ]
+  },
+  {
+    "id": "mcp-workflows",
+    "category": "MCP",
+    "icon": "list.bullet.rectangle",
+    "title": "Try MCP workflows",
+    "keywords": "examples tasks prompts use cases customer regression staging one run inputs region JSESSIONID cookie JWT load testing mock temporary draft",
+    "body": "Try one prompt at a time in the connected client. Substitute names from your project. The examples use a native workspace and public test data.",
+    "steps": [
+      "“Preview Customer lookup in Customer regression on Staging. Set region to west just for this run. Stop before sending.” An override needs an editable field.",
+      "“Run the cookie and JWT customer regressions once each on Staging for customer 42. Which steps passed, failed or were skipped?” Review each collection separately.",
+      "“Preview a load test of Customer lookup on Staging with 20 GETs and at most two in flight. Wait for my decision.” Only load test a service you control.",
+      "“Draft a POST to http://127.0.0.1:8080/customers with JSON {\"name\":\"Ada\"} and check for 201. Show me the preview only.” Use your own test port. You can later send once and decide separately whether to save.",
+      "“Create a temporary local mock for GET /health returning 200. Start it, run only my public Health check against it once, inspect its calls and stop it.” Verify the preview points to the loopback mock."
+    ],
+    "note": "Postman v2 projects support a saved request or folder. Use a native workspace for one-run inputs, login sessions, load tests, temporary requests and local mock management.",
+    "related": [
+      "mcp-approvals",
+      "mcp-troubleshooting",
+      "runner",
+      "mocks"
+    ],
+    "aliases": [
+      "MCP workflows",
+      "MCP use cases",
+      "MCP examples"
+    ]
+  },
+  {
+    "id": "mcp-troubleshooting",
+    "category": "MCP",
+    "icon": "wrench.and.screwdriver",
+    "title": "Troubleshoot MCP",
+    "keywords": "troubleshooting missing server connection reconnect expired stale changed project credential TLS client identity Keychain missing input diagnostic failed",
+    "body": "Start with the last tool result. A failed check, an unapproved run and a missing reply call for different next steps.",
+    "steps": [
+      "No tools appear? Check the project folder, trust decision, executable and file paths. Restart the connection and ask for the project list again.",
+      "Project changed? Reconnect the Rill MCP server in the client. Check the new destination in a fresh preview. Listing targets in the old session cannot reload the file.",
+      "Missing input? Select the right collection and request. Use only listed editable fields. If the field is unavailable, stop and update the saved project before previewing again.",
+      "Login failed? A 401 alone cannot identify bad credentials. Check the local profile and service logs. For mutual TLS, check the exact HTTPS origin and Keychain access. Keep certificate verification enabled.",
+      "No reply after dispatch? Receipt and effects are unknown. Check server state before retrying. A repeat run still omits raw headers and bodies."
+    ],
+    "note": "If you declined or the review expired, no approval remains. Start a new preview only when you want another run.",
+    "related": [
+      "mcp",
+      "mcp-approvals",
+      "auth",
+      "tls"
+    ],
+    "aliases": [
+      "MCP troubleshooting",
+      "MCP connection failed",
+      "MCP server missing"
+    ]
+  },
+  {
     "id": "runner",
     "category": "Test and automate",
     "icon": "play.rectangle",
@@ -628,7 +796,10 @@
     "steps": [
       "Resolve save errors. Open Workspace tools → Sessions and testing → Collection Runner.",
       "In the Collection tab, use the Collection menu to select a group by name. Check your environment, targets and request count.",
-      "Choose Run selected targets. Review failures by step or choose Export results.",
+      "Use run-local cookies if a login sets a cookie the next request needs. Each environment starts with no cookies and discards them when the run ends.",
+      "Stop on failure skips the remaining steps and iterations in that environment if a request still fails after its retries.",
+      "Choose Run collection. In Results, expand a row to inspect an attempt. Choose Failed only to narrow down failures. Export results applies to the current report.",
+      "When you reopen the runner, Previous run shows evidence from this session. Run again to test the current settings.",
       "Use Environment matrix to compare environments or Load test to repeat requests against an authorized server."
     ],
     "note": "All requests can include Unfiled. The local review for a saved collection includes all its members, even hidden rows. An unchecked load sample needs HTTP 2xx to pass.",
@@ -676,7 +847,7 @@
     "steps": [
       "Open Workspace tools → Sessions and testing → Local Mocks → New project. Leave Port at 0.",
       "Choose Add route. Set GET /health, status 200 and response body {\"ok\":true}.",
-      "Choose Start → Copy URL → Done. In a GET request, paste the address, append /health and send.",
+      "Choose Start, then Copy URL. Close Local Mocks. In a GET request, paste the address, append /health and send.",
       "Return to Local Mocks → Calls to inspect the request. Choose Stop when finished."
     ],
     "note": "Closing the editor keeps the listener running. Choose Restart after edits and copy the current address again. From HAR creates synthetic routes. Review them before use.",
@@ -862,7 +1033,8 @@
     "related": [
       "cli-run",
       "install",
-      "reports"
+      "reports",
+      "mcp"
     ],
     "prompt": "How do I preview a CLI run?"
   },
@@ -917,6 +1089,7 @@
     "body": "Use Tab and Shift-Tab to move between controls. Rill follows the system appearance unless you choose a different one in Settings.",
     "steps": [
       "Press ⌘, to open Settings. In General, choose system, light or dark appearance.",
+      "Open a section’s quick guide and choose Explain a term to search across Rill. Hold Option to highlight supported labels. Option-click one for a definition and example without changing the control.",
       "To pause the moving colors and illustrations, turn on Reduce Motion in macOS System Settings → Accessibility → Display.",
       "Use ⌘N for a new request, ⌘K to find a saved one and ⌘L to focus the URL.",
       "Use ⌘⇧[ or ⌘⇧] to cycle tabs and ⌘⇧T to reopen a closed tab.",

@@ -2,28 +2,27 @@ import RillCore
 import SwiftUI
 
 struct RillAboutView: View {
+    @SwiftUI.Environment(\.dismiss) private var dismiss
     @ViewState private var document: RillLegalDocument?
 
     var body: some View {
-        VStack(spacing: 12) {
-            Image(nsImage: NSApp.applicationIconImage)
-                .resizable().scaledToFit().frame(width: 80, height: 80)
-                .accessibilityHidden(true)
-            VStack(spacing: 4) {
-                Text("Rill").font(.title.bold()).accessibilityAddTraits(.isHeader)
-                Text("Version \(RillUpdates.currentTag.dropFirst()) (\(RillVersion.build))")
-                    .foregroundStyle(.secondary).textSelection(.enabled)
-            }
+        VStack(alignment: .leading, spacing: 16) {
+            RillDialogHeading(
+                title: "Rill",
+                detail:
+                    "Version \(RillUpdates.currentTag.dropFirst()) · Build \(RillVersion.build)",
+                icon: "water.waves")
             Text("A workspace for testing APIs on your Mac.")
-            HStack(spacing: 18) {
+            Spacer(minLength: 0)
+            RillToolFooter {
                 ForEach(RillLegalDocument.allCases) { item in
                     Button(item.rawValue) { document = item }
                         .rillControlProbe("about." + item.rawValue)
                 }
-            }.buttonStyle(.link)
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
         }
-        .multilineTextAlignment(.center)
-        .rillDialogFrame(.decision).fixedSize()
+        .rillDialogFrame(.decision, scrolling: true)
         .sheet(item: $document) { LegalDocumentView(document: $0) }
     }
 }

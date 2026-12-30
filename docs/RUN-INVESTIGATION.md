@@ -2,7 +2,7 @@
 
 [← Handbook](README.md) · [Run a collection](CLI-COLLECTIONS.md) · [Reports and CI](#reports-and-ci) · [Reproduce a run](#reproduce-a-run-from-offline-html) · [Compare reports](#baseline-versus-current)
 
-**Source version** · Rill 1.2.0 (build 17)
+**Source version** · Rill 1.3.0 (build 18)
 
 Rill runs API tests and compares reports locally on macOS. Start with the [CLI practice collection](CLI.md#run-your-first-collection) if you need a test server. Use [offline HTML](#reproduce-a-run-from-offline-html) to repeat a failed run or [compare two runs](#baseline-versus-current) to see which results changed. The native runner does not execute imported JavaScript or upload reports to a hosted service.
 

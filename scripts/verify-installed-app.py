@@ -11,6 +11,7 @@ from pathlib import Path
 
 from installed_mock import check_export
 from package_notices import verify_app_notices
+from preview_app import check_layout_diagnostics
 
 app = Path(sys.argv[1]).absolute()
 build_products = Path(sys.argv[2]).resolve()
@@ -91,6 +92,7 @@ with tempfile.TemporaryDirectory(prefix="rill-installed-smoke-") as temporary:
             )
         if "RILL_BENCHMARK_OK " not in result.stdout:
             raise SystemExit("Installed workbench measurements are missing.")
+        check_layout_diagnostics(result.stderr, "Installed workbench")
         print(next(line for line in result.stdout.splitlines() if expected in line))
         check_export(relocated / "Contents/Helpers/rill", Path(temporary), result.stdout)
         help_files = list((relocated / "Contents/Resources").rglob("Help.json"))

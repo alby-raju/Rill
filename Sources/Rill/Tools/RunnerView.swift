@@ -18,29 +18,100 @@ struct RunnerView: View {
     @ViewState<LoadObservation?> private var previousLoad: LoadObservation?
     @ViewState<String?> private var loadComparison: String?
     @ViewState<Bool> private var running = false
-    @ViewState<Int> private var completed = 0
+    @ViewState private var activity: RunnerActivity?
     @ViewState<String?> private var error: String?
     @ViewState<Task<Void, Never>?> private var task: Task<Void, Never>?
     @ViewState<UUID> private var generation = UUID()
     // Keep the last report available when returning to its targets, without showing
     // or exporting another mode's results as if they belonged to this selection.
     private enum Target: Equatable {
-        case collection(UUID?), matrix(UUID?, Set<UUID>), load(UUID?, UUID?)
+        case collection(UUID?, UUID?, RunConfiguration)
+        case matrix(UUID?, Set<UUID>, Int, RunConfiguration)
+        case load(UUID?, UUID?, UUID?, Int, Int, Int)
     }
     @ViewState private var lastTarget: Target?
+    @ViewState private var runNames: [UUID: String] = [:]
+    @ViewState private var environmentNames: [UUID: String] = [:]
     private var target: Target {
         switch mode {
-        case "Load test": .load(collectionID, requestID)
-        case "Environment matrix": .matrix(collectionID, environmentIDs)
-        default: .collection(collectionID)
+        case "Load test":
+            .load(
+                collectionID, requestID, store.workspace.selectedEnvironmentID,
+                loadConfiguration.count, loadConfiguration.concurrency,
+                loadConfiguration.rampMilliseconds)
+        case "Environment matrix":
+            .matrix(collectionID, environmentIDs, matrixConcurrency, configuration)
+        default: .collection(collectionID, store.workspace.selectedEnvironmentID, configuration)
         }
     }
     private var hasResults: Bool {
         lastTarget == target && (report != nil || matrix != nil || load != nil)
     }
+    private var previousRun: RunnerSession? {
+        guard !running, !hasResults, error == nil, mode == "Collection" else { return nil }
+        return store.lastCollectionRun
+    }
     private var requests: [RequestDraft] {
         store.workspace.requests.filter { collectionID == nil || $0.collectionID == collectionID }
     }
+    private var runAction: String {
+        switch mode {
+        case "Environment matrix": "Run matrix"
+        case "Load test": "Run load test"
+        default: "Run collection"
+        }
+    }
+    private var guide: RillGuide {
+        switch mode {
+        case "Environment matrix": .matrixRun
+        case "Load test": .loadTest
+        default: .collectionRun
+        }
+    }
+
+    private var setupIssue: String? {
+        if requests.isEmpty { return "Add a request or choose another collection." }
+        if mode == "Load test" {
+            guard requests.contains(where: { $0.id == requestID }) else {
+                return "Choose a request to run the load test."
+            }
+            do { try loadConfiguration.validate() } catch {
+                return "Use 1–10,000 requests, 1–64 concurrent requests and a ramp of 0–60,000 ms."
+            }
+        } else {
+            if mode == "Environment matrix" {
+                guard !environmentIDs.isEmpty else {
+                    return store.workspace.environments.isEmpty
+                        ? "Open Environments to create your first environment."
+                        : "Select at least one environment to run the matrix."
+                }
+                guard environmentIDs.isSubset(of: Set(store.workspace.environments.map(\.id)))
+                else {
+                    return "An environment was removed. Review the selected environments."
+                }
+            }
+            do { try configuration.validate() } catch {
+                return
+                    "Use 1–10,000 iterations and executions, 0–5 retries and delays of 0–60,000 ms."
+            }
+        }
+        return nil
+    }
+
+    private var targetSummary: String {
+        let count = mode == "Load test" ? loadConfiguration.count : requests.count
+        let volume = count == 1 ? "1 request" : "\(count) requests"
+        if mode == "Environment matrix" {
+            return
+                "\(volume) · \(environmentIDs.count) of \(store.workspace.environments.count) environments selected"
+        }
+        let selected = store.workspace.environments.first {
+            $0.id == store.workspace.selectedEnvironmentID
+        }
+        let context = selected.map { RunConsole.label($0.name) } ?? "No environment"
+        return "\(volume) · \(context)"
+    }
+
     private var targets: some View {
         HStack(spacing: RillSpacing.section) {
             HStack {
@@ -76,36 +147,78 @@ struct RunnerView: View {
                     title: "Run and compare",
                     subtitle:
                         "Runs send real requests using a snapshot of the current workspace.",
-                    icon: "play.rectangle")
+                    icon: "play.rectangle", artwork: .runner, guide: guide)
                 Spacer()
-                Button("Done") {
+                RillDialogCloseButton {
                     task?.cancel()
                     dismiss()
                 }.keyboardShortcut(.cancelAction)
             }
-            RillTabs(titles: ["Collection", "Environment matrix", "Load test"], selection: $mode)
-                .disabled(running)
+            HStack(spacing: RillSpacing.controls) {
+                RillTabs(
+                    titles: ["Collection", "Environment matrix", "Load test"], selection: $mode
+                )
+                .disabled(running).fixedSize(horizontal: true, vertical: false)
+                Spacer()
+                RillToolStatus(title: targetSummary, active: running).lineLimit(1).help(
+                    targetSummary)
+            }
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: RillSpacing.controls) {
                     targets.disabled(running)
                     if running {
-                        Button("Cancel", systemImage: "stop.fill") { task?.cancel() }
+                        Button {
+                            task?.cancel()
+                        } label: {
+                            // Keep the selectors in place while Cancel replaces Run.
+                            ZStack {
+                                Label(runAction, systemImage: "play.fill").hidden()
+                                Label("Cancel", systemImage: "stop.fill")
+                            }
+                        }
+                        .accessibilityLabel("Cancel")
+                        .rillControlProbe("runner.cancel")
                     } else {
-                        Button("Run selected targets", systemImage: "play.fill") { start() }
+                        Button(runAction, systemImage: "play.fill") { start() }
                             .buttonStyle(RillButtonStyle(emphasis: .primary))
-                            .disabled(requests.isEmpty)
+                            .disabled(setupIssue != nil)
+                            .rillControlProbe("runner.run")
                     }
                 }
                 Divider()
                 options.disabled(running)
-                Text("Variables stay local to the run. Cancel or close this window to stop it.")
+                if let issue = setupIssue {
+                    Label(issue, systemImage: "info.circle").font(.callout).foregroundStyle(
+                        RillPalette.info)
+                } else {
+                    HStack {
+                        Label(
+                            "Variables stay local to this run. Cancel or close the window to stop it.",
+                            systemImage: "lock"
+                        )
+                        Spacer()
+                        ExplanationShortcut(article: "runner")
+                    }
                     .font(.caption).foregroundStyle(.secondary)
+                }
             }.padding(RillSpacing.section).rillToolPanel()
             HStack {
                 Label("Results", systemImage: "list.bullet.rectangle")
                     .font(.headline).accessibilityAddTraits(.isHeader)
+                if let previous = previousRun {
+                    Label(
+                        "Previous run · \(previous.started.formatted(date: .omitted, time: .shortened)) · Session only",
+                        systemImage: "clock.arrow.circlepath"
+                    )
+                    .font(.callout.weight(.medium)).foregroundStyle(.secondary)
+                    .rillControlProbe("runner.previous")
+                }
                 Spacer()
-                if hasResults {
+                if previousRun != nil {
+                    Text("Run again to test the current settings.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
+                if hasResults && !running {
                     RillMenu("Export results") {
                         if report != nil || matrix != nil {
                             ForEach(RunReportFormat.allCases, id: \.self) { format in
@@ -113,7 +226,7 @@ struct RunnerView: View {
                             }
                         }
                         if load != nil { Button("Load metrics") { exportLoad() } }
-                    }.rillMenu(size: .compact)
+                    }.rillMenu(size: .compact).rillControlProbe("runner.export")
                 }
             }.frame(minHeight: RillControlSize.compact.height)
             resultPanel.frame(maxWidth: .infinity, maxHeight: .infinity).rillToolPanel()
@@ -126,6 +239,9 @@ struct RunnerView: View {
                 if !requests.contains(where: { $0.id == requestID }) { requestID = nil }
             }
             .onChange(of: target) { error = nil }
+            .onChange(of: store.workspace.environments.map(\.id)) { _, ids in
+                environmentIDs.formIntersection(ids)
+            }
             .onDisappear {
                 generation = UUID()
                 task?.cancel()
@@ -135,32 +251,60 @@ struct RunnerView: View {
     @ViewBuilder private var options: some View {
         if mode == "Load test" {
             HStack(spacing: RillSpacing.section) {
-                number("Requests", $loadConfiguration.count)
-                number("Concurrency", $loadConfiguration.concurrency)
-                number("Ramp (ms)", $loadConfiguration.rampMilliseconds)
+                RunnerNumber(
+                    "Requests", value: $loadConfiguration.count, range: 1...10_000,
+                    icon: "paperplane", hint: "How many times to send the selected request.")
+                RunnerNumber(
+                    "Concurrency", value: $loadConfiguration.concurrency, range: 1...64,
+                    icon: "square.stack.3d.up", hint: "Maximum requests running at once.")
+                RunnerNumber(
+                    "Ramp", value: $loadConfiguration.rampMilliseconds, range: 0...60_000,
+                    step: 100, unit: "ms", icon: "chart.line.uptrend.xyaxis",
+                    hint: "Spread request starts over this interval. Capacity can delay starts.")
             }
             Text(
                 "1–10,000 requests · 1–64 concurrent · ramp up to 60,000 ms. Each request starts with isolated variables. No implicit retries."
             ).font(.caption).foregroundStyle(.secondary)
         } else {
             HStack(spacing: RillSpacing.section) {
-                number("Iterations", $configuration.iterations)
-                number("Delay (ms)", $configuration.delayMilliseconds)
-                number("Retries", $configuration.retries)
-                number("Retry delay (ms)", $configuration.retryDelayMilliseconds)
-                number("Execution limit", $configuration.executionLimit)
+                RunnerNumber(
+                    "Iterations", value: $configuration.iterations, range: 1...10_000,
+                    icon: "repeat", hint: "How many times to run the collection.")
+                RunnerNumber(
+                    "Delay", value: $configuration.delayMilliseconds, range: 0...60_000,
+                    step: 100, unit: "ms", icon: "timer",
+                    hint: "Pause between requests, including between iterations.")
+                RunnerNumber(
+                    "Retries", value: $configuration.retries, range: 0...5,
+                    icon: "arrow.clockwise", hint: "Extra attempts for a failed request.")
+                RunnerNumber(
+                    "Retry delay", value: $configuration.retryDelayMilliseconds, range: 0...60_000,
+                    step: 100, unit: "ms", icon: "clock.arrow.circlepath",
+                    hint: "Pause before repeating a failed request.")
+                RunnerNumber(
+                    "Execution limit", value: $configuration.executionLimit, range: 1...10_000,
+                    step: 100, icon: "gauge.with.dots.needle.67percent",
+                    hint: "Maximum attempts per environment, including retries and loops.")
             }
             HStack(spacing: RillSpacing.sheet) {
                 Toggle("Stop on failure", isOn: $configuration.stopOnFailure)
+                    .rillExplain("Stop on failure")
                 Toggle(
                     "Use run-local cookies",
                     isOn: Binding(
                         get: { configuration.cookieSession ?? false },
                         set: { configuration.cookieSession = $0 })
                 )
-                .help(
-                    "Share a private cookie jar across requests and iterations in each run or environment."
-                )
+                .rillExplain("Use run-local cookies")
+                #if DEBUG
+                    .background {
+                        if RillPreview.checkingTools {
+                            ControlProbe(
+                                name: "runner.cookies",
+                                selected: configuration.cookieSession == true)
+                        }
+                    }
+                #endif
                 if mode == "Environment matrix" {
                     Spacer()
                     RillStepper(
@@ -176,132 +320,85 @@ struct RunnerView: View {
     }
 
     @ViewBuilder private var environmentChoices: some View {
-        if store.workspace.environments.isEmpty {
-            Text("Create an environment in Workspace tools to run a comparison.")
-                .font(.callout).foregroundStyle(.secondary)
-        } else {
-            ScrollView(.horizontal) {
-                HStack(spacing: RillSpacing.section) {
-                    ForEach(store.workspace.environments) { environment in
-                        Toggle(
-                            environment.name,
-                            isOn: Binding(
-                                get: { environmentIDs.contains(environment.id) },
-                                set: {
-                                    if $0 {
-                                        environmentIDs.insert(environment.id)
-                                    } else {
-                                        environmentIDs.remove(environment.id)
-                                    }
-                                }))
+        if !store.workspace.environments.isEmpty {
+            HStack(spacing: RillSpacing.section) {
+                Text("Environments").font(.callout.weight(.medium))
+                ScrollView(.horizontal) {
+                    HStack(spacing: RillSpacing.section) {
+                        ForEach(store.workspace.environments) { environment in
+                            Toggle(
+                                environment.name,
+                                isOn: Binding(
+                                    get: { environmentIDs.contains(environment.id) },
+                                    set: {
+                                        if $0 {
+                                            environmentIDs.insert(environment.id)
+                                        } else {
+                                            environmentIDs.remove(environment.id)
+                                        }
+                                    })
+                            )
+                            .lineLimit(1).help(environment.name)
+                            .rillControlProbe("runner.environment." + environment.name)
+                            .disabled(
+                                environmentIDs.count >= 16
+                                    && !environmentIDs.contains(environment.id))
+                        }
                     }
-                }
-            }.frame(height: 30)
+                }.frame(height: 30)
+            }
             Text(
-                "Choose 1–16 environments. Each resolves its own parent values. Dynamic data can change body fingerprints."
+                "Each of up to 16 environments resolves its own parent values. Dynamic data can change body fingerprints."
             ).font(.caption).foregroundStyle(.secondary)
         }
     }
 
     @ViewBuilder private var resultPanel: some View {
-        if running {
-            VStack(spacing: RillSpacing.controls) {
-                ProgressView().controlSize(.small)
-                Text(mode == "Collection" ? "\(completed) completed attempts" : "Running…")
-            }
-        } else if !hasResults, error == nil, mode == "Collection",
-            let previous = store.lastRunEvidence
-        {
-            RillScrollView {
-                LazyVStack(alignment: .leading, spacing: RillSpacing.controls) {
-                    Text("Previous collection run · session only").font(.headline)
-                    Text("These results belong to the earlier selection. New targets have not run.")
-                        .foregroundStyle(.secondary).font(.caption)
-                    ForEach(previous.attempts) { attempt in
-                        Text(
-                            "Request \(attempt.requestID.uuidString.prefix(8)) · iteration \(attempt.iteration), attempt \(attempt.attempt)"
-                        )
-                        .font(.caption.monospaced())
-                        RunFindingView(finding: attempt.finding, evidence: attempt)
-                    }
-                    if previous.omittedAttempts > 0 {
-                        Text("\(previous.omittedAttempts) outcomes exceeded the trace limit.")
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(RillSpacing.section)
-            }
+        if let activity {
+            RunnerActivityView(activity: activity)
+                .rillControlProbe("runner.activity")
+        } else if running {
+            Label("Waiting for TLS approval", systemImage: "certificate")
+                .foregroundStyle(.secondary)
+        } else if let previous = previousRun {
+            // Resolve display labels only while this is still the recorded workspace.
+            let names =
+                previous.revision == store.syncGeneration
+                ? Dictionary(
+                    store.workspace.requests.map { ($0.id, RunConsole.label($0.name)) },
+                    uniquingKeysWith: { first, _ in first }) : [:]
+            RunnerResults(source: .session(previous), names: names)
         } else if !hasResults && error == nil {
             RillToolEmpty(
                 title: "No run results",
-                detail: requests.isEmpty
-                    ? "Add a request or choose another collection."
-                    : "Select your targets and run them to see results.",
+                detail: setupIssue == nil
+                    ? "Review the settings and choose “\(runAction)” to see results."
+                    : "Finish setting up your run to see results here.",
                 icon: "checklist")
         } else {
-            RillScrollView {
-                LazyVStack(alignment: .leading, spacing: RillSpacing.controls) {
-                    if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
-                    if hasResults, let report { results(report) }
-                    if hasResults, let matrix {
-                        Text(matrix.passed ? "Matrix passed" : "Matrix unsuccessful").font(
-                            .headline)
-                        ForEach(matrix.runs, id: \.environmentID) { run in
-                            Text("Environment \(run.environmentID.uuidString)").font(.headline)
-                            results(run.report)
-                        }
-                        ForEach(matrix.comparisons, id: \.requestID) { comparison in
-                            if !comparison.comparable {
-                                Text(
-                                    "\(comparison.requestID.uuidString.prefix(8)) · No matched response pair across environments and visits."
-                                )
-                                .font(.caption)
-                            } else {
-                                Text(
-                                    "\(String(comparison.requestID.uuidString.prefix(8))): states \(comparison.statesDiffer ? "differ" : "match"), checks \(comparison.checksDiffer ? "differ" : "match"), body fingerprints \(comparison.bodiesDiffer ? "differ (possibly dynamic values)" : "match"), not run: \(comparison.includesNotRun ? "yes" : "no")"
-                                ).font(.caption)
-                            }
-                        }
-                    }
-                    if hasResults, let load {
-                        if let loadComparison { Text(loadComparison).font(.callout) }
-                        Text(load.passed ? "Load run passed" : "Load run unsuccessful").font(
-                            .headline)
-                        Text(
-                            "Success: \(load.successes) · Failure: \(load.failures) · Cancelled/not run: \(load.cancelled ? "yes" : "no") · \(load.throughput, specifier: "%.2f") requests/sec"
-                        )
-                        Text(
-                            "Seconds: min \(metric(load.minimum)), p50 \(metric(load.percentile(0.5))), p95 \(metric(load.percentile(0.95))), p99 \(metric(load.percentile(0.99))), max \(metric(load.maximum))"
-                        )
-                    }
-                }.frame(maxWidth: .infinity, alignment: .leading).padding(RillSpacing.section)
-            }.id(error)
-        }
-    }
-    private func number(_ label: String, _ binding: Binding<Int>) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(label).font(.callout.weight(.medium))
-            TextField(label, value: binding, format: .number).monospacedDigit()
-                .accessibilityLabel(label)
-        }.frame(maxWidth: .infinity, alignment: .leading)
-    }
-    private func metric(_ value: Double?) -> String {
-        value.map { String(format: "%.4f", $0) } ?? "—"
-    }
-    @ViewBuilder private func results(_ report: RunReport) -> some View {
-        Text(
-            "\(report.passed ? "Passed" : "Unsuccessful") · \(report.outcomes.count) outcomes · \(report.duration, specifier: "%.3f") s · Cancelled: \(report.cancelled ? "yes" : "no") · Budget exhausted: \(report.exhausted ? "yes" : "no")"
-        ).font(.headline)
-        ForEach(report.outcomes) { outcome in
-            Text(
-                "\(String(outcome.requestID.uuidString.prefix(8))) · iteration \(outcome.iteration), attempt \(outcome.attempt) · \(outcome.state.rawValue) · HTTP \(outcome.status.map(String.init) ?? "—") · \(outcome.duration, specifier: "%.3f") s\(outcome.bodyOmitted ? " · body omitted" : "")"
-            ).font(.system(.caption, design: .monospaced))
-            if outcome.state == .failed || outcome.state == .cancelled {
-                RunFindingView(finding: outcome.finding, evidence: outcome.evidence)
+            VStack(alignment: .leading, spacing: RillSpacing.controls) {
+                if let error { ToolProblem(message: error).padding(RillSpacing.section) }
+                if hasResults, let report {
+                    RunnerResults(source: .live(report), names: runNames)
+                }
+                if hasResults, let matrix {
+                    RunnerMatrixResults(
+                        matrix: matrix, names: runNames, environments: environmentNames)
+                }
+                if hasResults, let load {
+                    RunnerLoadResults(report: load, comparison: loadComparison)
+                }
             }
         }
     }
+
     private func start() {
+        guard !running, setupIssue == nil else { return }
         let snapshot = store.workspace
         let revision = store.syncGeneration
+        let secretRevision = store.secretRevision
+        let selectedTarget = target
+        let owner = NSApp.keyWindow
         let selectedRequests = requests
         let selectedMode = mode
         let config = configuration
@@ -313,42 +410,66 @@ struct RunnerView: View {
             error = "Choose one request."
             return
         }
-        let insecure = (snapshot.tlsProfiles ?? []).contains(where: { profile in
-            profile.mode == .insecure && selectedRequests.contains { $0.tlsProfileID == profile.id }
-        })
-        if insecure {
-            guard
-                confirmRillAction(
-                    "Run with insecure TLS?",
-                    message:
-                        "Selected targets include a profile that disables certificate and hostname verification.",
-                    action: "Run with Insecure TLS", icon: "exclamationmark.shield",
-                    destructive: true)
-            else { return }
+        let insecureIDs = Set(
+            (snapshot.tlsProfiles ?? []).filter { $0.mode == .insecure }.map(\.id))
+        let insecure = selectedRequests.contains { request in
+            (selectedMode != "Load test" || request.id == targetID)
+                && request.tlsProfileID.map(insecureIDs.contains) == true
         }
         task?.cancel()
         generation = UUID()
         let id = generation
-        lastTarget = target
-        reproduction = RunReproduction(
-            target: .collection(collectionID), configuration: config,
-            environmentID: snapshot.selectedEnvironmentID, savedRequests: snapshot.requests)
-        reproduction?.reviewTLS = insecure
-        report = nil
-        matrix = nil
-        load = nil
-        error = nil
-        completed = 0
         running = true
         task = Task {
             defer {
                 if generation == id {
                     running = false
+                    activity = nil
                     task = nil
                 }
             }
+            guard !Task.isCancelled, generation == id else { return }
+            if insecure {
+                guard
+                    await confirmRillActionAsync(
+                        "Run with insecure TLS?",
+                        message:
+                            "A selected TLS profile skips certificate and hostname checks for requests in this run.",
+                        action: "Run with Insecure TLS", icon: "certificate", destructive: true,
+                        detail: selectedMode, in: owner)
+                else { return }
+            }
+            guard !Task.isCancelled, generation == id else { return }
+            guard selectedTarget == target, revision == store.syncGeneration,
+                secretRevision == store.secretRevision
+            else {
+                error = "The run targets or workspace changed. Review the setup and run again."
+                return
+            }
+            lastTarget = selectedTarget
+            runNames = Dictionary(
+                selectedRequests.map { ($0.id, RunConsole.label($0.name)) },
+                uniquingKeysWith: { first, _ in first })
+            environmentNames = Dictionary(
+                snapshot.environments.filter { ids.contains($0.id) }.map {
+                    ($0.id, RunConsole.label($0.name))
+                }, uniquingKeysWith: { first, _ in first })
+            reproduction = RunReproduction(
+                target: .collection(collectionID), configuration: config,
+                environmentID: snapshot.selectedEnvironmentID, savedRequests: snapshot.requests)
+            reproduction?.reviewTLS = insecure
+            report = nil
+            matrix = nil
+            load = nil
+            error = nil
+            let counter = RunnerActivity(
+                mode: selectedMode,
+                sampleCount: selectedMode == "Load test" ? loadConfig.count : nil)
+            activity = counter
             do {
-                let environment = try snapshot.selectedEnvironmentID.map {
+                let activeID =
+                    selectedMode == "Environment matrix" ? nil : snapshot.selectedEnvironmentID
+                let environment = try activeID.map {
                     try EnvironmentResolver.resolve($0, in: snapshot.environments)
                 }
                 let profiles = snapshot.authProfiles ?? []
@@ -361,7 +482,7 @@ struct RunnerView: View {
                         requests: selectedRequests, environments: environments,
                         concurrency: parallel, configuration: config, profiles: profiles,
                         secrets: secrets, tlsProfiles: tls,
-                        definitions: snapshot.apiDefinitions ?? [])
+                        definitions: snapshot.apiDefinitions ?? [], progress: counter.record)
                     if generation == id { matrix = result }
                 } else if selectedMode == "Load test",
                     let request = selectedRequests.first(where: { $0.id == targetID })
@@ -369,7 +490,7 @@ struct RunnerView: View {
                     let result = try await LoadRunner.run(
                         request: request, environment: environment, configuration: loadConfig,
                         profiles: profiles, secrets: secrets, tlsProfiles: tls,
-                        definitions: snapshot.apiDefinitions ?? [])
+                        definitions: snapshot.apiDefinitions ?? [], progress: counter.record)
                     let observation = await Task.detached {
                         LoadObservation(
                             result, request: request, revision: revision,
@@ -388,16 +509,12 @@ struct RunnerView: View {
                             configuration: config,
                             profiles: profiles, secrets: secrets, tlsProfiles: tls,
                             definitions: snapshot.apiDefinitions ?? [],
-                            progress: { progress in
-                                await MainActor.run {
-                                    if generation == id { completed = progress.completed }
-                                }
-                            })
+                            progress: counter.record)
                     }
                     if generation == id {
                         report = result
                         if store.syncGeneration == revision {
-                            store.lastRunEvidence = result.evidence
+                            store.lastCollectionRun = RunnerSession(result, revision: revision)
                         }
                     }
                 }

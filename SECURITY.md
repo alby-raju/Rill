@@ -29,6 +29,13 @@ Include the affected version/commit, platform, impact and a minimal synthetic re
 - Local sharing is token-protected and loopback by default. Explicit LAN HTTP is plaintext.
 - Native parsers and libraries have bounded entry points, but an in-process parser is not an OS sandbox or a promise of a hard memory/time ceiling for every dependency allocation.
 
+### Local MCP clients
+
+- In the 1.3.0 development CLI, [an external client](docs/CLI-AGENTS.md#connect-a-local-mcp-client) launches Rill over stdio with one project. Check the executable, arguments and project before trusting the folder. Use public test data for trials. A client with separate file or shell access can read beyond the MCP tools. Project labels, IDs, origins and editable input names may themselves be sensitive.
+- Use a client that shows the [action review](docs/CLI-AGENTS.md#review-an-action) and waits for your decision. Rill receives the client’s answer and cannot independently verify who supplied it. Tool permission, a preview and a send are separate steps. A host that approves automatically defeats the human review. The optional Mac dialog is available only when the client lacks form support.
+- Each send review has a five-minute lifetime and permits one attempt to use the review. Check the indicated traffic count for collections and load tests. Saving a temporary request or changing a saved mock requires a separate decision. A detected project change invalidates pending reviews and drafts. Reconnect and inspect the destination again.
+- A cancelled run can leave a request in flight. A missing reply leaves service receipt and effects unknown. Check server state before repeating the operation. Keep secrets out of prompts, mock routes and client configuration.
+
 ### Ask Rill
 
 - In Rill 1.2.0, the [English chat preview](docs/ASK-RILL.md#enable-the-chat-preview) is off by default each time you launch the app. Enabling a provider applies to all windows until you quit, turn it off or change the provider or its connection settings. Closing chat keeps the session active. See [earlier evaluation results](docs/QUALIFICATION-1.2.0.md) for known limitations. Local tools work independently. Draft from Description has separate settings.

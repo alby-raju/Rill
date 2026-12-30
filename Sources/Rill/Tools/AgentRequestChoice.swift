@@ -85,7 +85,6 @@ struct AgentRequestChoiceView: View {
                 row(target)
             }
             HStack(spacing: 8) {
-                Button(canEditMessage ? "Edit message" : "Cancel", action: edit)
                 Spacer(minLength: 0)
                 if pages > 1 {
                     Text("\(current + 1) of \(pages)").font(.callout.monospacedDigit())
@@ -94,6 +93,7 @@ struct AgentRequestChoiceView: View {
                     Button("Previous") { page = current - 1 }.disabled(current == 0)
                     Button("Next") { page = current + 1 }.disabled(current + 1 == pages)
                 }
+                Button(canEditMessage ? "Edit message" : "Cancel", action: edit)
             }.buttonStyle(RillButtonStyle(size: .compact))
         }.frame(maxWidth: .infinity, alignment: .leading)
     }

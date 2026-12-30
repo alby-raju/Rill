@@ -13,7 +13,7 @@ Test Rill on your Mac with a local API, four collections and a checklist. All ex
 
 ## Start here
 
-**Source version** · Rill 1.2.0 (build 17)
+**Source version** · Rill 1.3.0 (build 18)
 
 Use an Apple silicon Mac with macOS 15 or later and Python 3. The basic server and self-check need only the Python standard library.
 
@@ -34,7 +34,7 @@ Stop `server.py` first. The self-check starts and stops its own services on port
 | Local services | `python3 verify.py` | One `PASS` line for the HTTP, GraphQL and SSE tests |
 | Local services and the installed CLI | `python3 verify.py --cli /Applications/Rill.app/Contents/Helpers/rill` | A second `PASS` line for runs, retries, imports, extensions and reports |
 
-For a standalone CLI, supply the full path to its extracted `bin/rill`. From a packaged checkout, use `../dist/Rill.app/Contents/Helpers/rill`. The CLI check uses a temporary workspace. You still need to test the app by hand and record results in your checklist.
+For a standalone CLI, supply the full path to its extracted `bin/rill`. From a packaged checkout, use `../.build/development/Rill.app/Contents/Helpers/rill`. The CLI check uses a temporary workspace. You still need to test the app by hand and record results in your checklist.
 
 ### Start the local server
 

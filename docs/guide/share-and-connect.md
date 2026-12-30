@@ -52,7 +52,7 @@ The CLI is the rill command. The Mac app includes it, or you can use the standal
 
 **Example for the chat preview**　“How do I preview a CLI run?”
 
-**Related**　[Preview a CLI run](share-and-connect.md#preview-a-cli-run) · [Install Rill on a Mac](start-here.md#install-rill-on-a-mac) · [Export results and reproduce failures](test-and-automate.md#export-results-and-reproduce-failures)
+**Related**　[Preview a CLI run](share-and-connect.md#preview-a-cli-run) · [Install Rill on a Mac](start-here.md#install-rill-on-a-mac) · [Export results and reproduce failures](test-and-automate.md#export-results-and-reproduce-failures) · [Connect a local MCP client](mcp.md#connect-a-local-mcp-client)
 
 ## Preview a CLI run
 

@@ -63,10 +63,10 @@ private struct ResponseVerificationSheet: View {
                     title: "Verify a response check",
                     subtitle:
                         "Compare local examples for \(RunConsole.label(request.name)). No requests are sent.",
-                    icon: "checkmark.seal")
+                    icon: "checkmark.seal", guide: .checks)
                 Spacer()
                 PayloadZoom()
-            }
+            }.padding(.trailing, 34)
             RillScrollView {
                 VStack(alignment: .leading, spacing: 14) {
                     inputs.disabled(checking || review != nil)
@@ -81,7 +81,6 @@ private struct ResponseVerificationSheet: View {
                 .padding(4)
             }
             RillToolFooter {
-                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
                 if checking {
                     ProgressView().controlSize(.small).accessibilityLabel("Checking examples")
@@ -99,11 +98,10 @@ private struct ResponseVerificationSheet: View {
                     Button("Compare examples", action: compare)
                         .buttonStyle(RillButtonStyle(emphasis: .primary))
                 }
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
-        .padding(RillSpacing.sheet)
-        .rillSheetFrame(width: 810, height: 620)
-        .rillToolControls()
+        .rillDialogFrame(.review, scrolling: true)
         .onReceive(store.$editor.dropFirst()) { _ in invalidate() }
         .onReceive(store.$workspace.dropFirst()) { _ in invalidate() }
         .onChange(of: store.secretRevision) { invalidate() }
@@ -146,17 +144,17 @@ private struct ResponseVerificationSheet: View {
             if current != nil {
                 Toggle(
                     "Use this request’s latest response as the passing example", isOn: $useCurrent
-                )
-                .toggleStyle(.switch).controlSize(.small)
-                .onChange(of: useCurrent) {
-                    if useCurrent, selector.isEmpty, expected.isEmpty,
-                        let rule = ResponseRuleSuggestions(response: current).assertion,
-                        rule.kind == kind
-                    {
-                        selector = rule.selector
-                        expected = rule.expected
+                ).rillExplain("Use this request’s latest response as the passing example")
+                    .toggleStyle(RillSwitchStyle()).controlSize(.small)
+                    .onChange(of: useCurrent) {
+                        if useCurrent, selector.isEmpty, expected.isEmpty,
+                            let rule = ResponseRuleSuggestions(response: current).assertion,
+                            rule.kind == kind
+                        {
+                            selector = rule.selector
+                            expected = rule.expected
+                        }
                     }
-                }
             }
             HStack(alignment: .top, spacing: 14) {
                 if useCurrent, let current {
@@ -307,7 +305,7 @@ struct VerifyCaptureButton: View {
                 RillToolHeading(
                     title: "Verify a JSON capture",
                     subtitle: "Test the path on the latest response. No values will be saved.",
-                    icon: "arrow.down.to.line")
+                    icon: "arrow.down.to.line", guide: .workflow)
                 TextField("JSON path or pointer", text: $selector)
                     .disabled(checking || review != nil)
                 TextField("Variable name", text: $variable)
@@ -320,7 +318,6 @@ struct VerifyCaptureButton: View {
                     .fixedSize(horizontal: false, vertical: true)
                 }
                 RillToolFooter {
-                    Button("Cancel") { showing = false }.keyboardShortcut(.cancelAction)
                     Spacer()
                     if let review {
                         Button("Apply to draft") {
@@ -332,13 +329,16 @@ struct VerifyCaptureButton: View {
                                 showing = false
                             } catch { self.error = error.localizedDescription }
                         }.disabled(!store.canEdit || store.running)
+                            .buttonStyle(RillButtonStyle(emphasis: .primary))
                     } else {
                         Button("Check path", action: verify)
                             .disabled(checking || selector.isEmpty || variable.isEmpty)
+                            .buttonStyle(RillButtonStyle(emphasis: .primary))
                     }
+                    Button("Cancel") { showing = false }.keyboardShortcut(.cancelAction)
                 }
             }
-            .rillDialogFrame(.form, scrolling: true)
+            .rillDialogFrame(.form, scrolling: true, onClose: { showing = false })
             .onReceive(store.$editor.dropFirst()) { _ in showing = false }
             .onReceive(store.$workspace.dropFirst()) { _ in showing = false }
             .onChange(of: store.secretRevision) { showing = false }

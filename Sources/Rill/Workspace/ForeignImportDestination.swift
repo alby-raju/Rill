@@ -80,7 +80,7 @@ private struct ForeignDestinationPicker: View {
             RillToolHeading(
                 title: "Choose import destination",
                 subtitle: "You’ll review the changes before anything is saved.",
-                icon: "folder.badge.plus")
+                icon: "folder.badge.plus", guide: .importReview)
             if canCreate {
                 RillSegments(
                     title: "Destination", selection: $choice.newSpace,
@@ -94,13 +94,17 @@ private struct ForeignDestinationPicker: View {
                     TextField("New workspace name", text: $choice.name)
                         .rillControlProbe("import.name")
                 } else {
-                    Label(currentName, systemImage: "folder")
+                    RillToolIcon(icon: "folder", side: 30, tint: RillPalette.accent)
+                    Text(verbatim: currentName).font(.body.weight(.medium))
                         .lineLimit(1).truncationMode(.middle).help(currentName)
+                    Spacer()
+                    RillToolStatus(title: "Current workspace", active: true)
                 }
             }.frame(height: RillControlSize.standard.height)
             if sourceName != nil || icon != nil {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Workspace details to import").font(.headline)
+                        .accessibilityAddTraits(.isHeader)
                     if let sourceName {
                         Toggle("Use name “\(sourceName)”", isOn: includes(.name))
                             .lineLimit(1).help(sourceName)
@@ -115,21 +119,23 @@ private struct ForeignDestinationPicker: View {
                     }
                 }
             }
+            if let validation = choice.validation {
+                Label(validation, systemImage: "info.circle")
+                    .font(.callout).foregroundStyle(RillPalette.destructive)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
             RillToolFooter {
-                if let validation = choice.validation {
-                    Text(validation).font(.callout).foregroundStyle(RillPalette.destructive)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
                 Spacer()
-                Button("Cancel") { finish(false) }.keyboardShortcut(.cancelAction)
-                Button("Review") { finish(true) }
+                Button("Review Import") { finish(true) }
                     .buttonStyle(RillButtonStyle(emphasis: .primary))
                     .keyboardShortcut(.defaultAction)
                     .disabled(choice.validation != nil)
                     .rillControlProbe("import.review")
+                Button("Cancel") { finish(false) }.keyboardShortcut(.cancelAction)
             }
         }
-        .rillDialogFrame()
+        .rillDialogFrame(onClose: { finish(false) })
     }
 }
 

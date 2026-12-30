@@ -969,13 +969,19 @@ final class AgentChat: ObservableObject {
                     error: true))
             if prompt.isEmpty { prompt = message }
         case .reviewPending:
-            guard pendingReview != nil else { throw AgentMessageInput.Failure.changed }
+            guard let pendingReview else { throw AgentMessageInput.Failure.changed }
             let button = application?.button ?? (plan != nil ? "Approve & Run" : "Apply change")
-            let guidance =
-                review?.canApply == false
-                ? "Choose a profile in the review below to continue."
-                : "Choose “\(button)” in the review below to continue."
-            append(.init(text: "The proposal is still waiting for your approval. " + guidance))
+            let guidance: String
+            if review?.canApply == false {
+                guidance = "Choose a profile in the review below to continue."
+            } else if pendingReview.affectsExecution {
+                guidance =
+                    "The change hasn’t been applied. Choose “\(button)” to use it or cancel to keep the current setup. Then ask me to run the test. Nothing was sent."
+            } else {
+                guidance =
+                    "The proposal is still waiting for your approval. Choose “\(button)” in the review below to continue."
+            }
+            append(.init(text: guidance))
         case .clarifySubject:
             lastTarget = nil
             discussedMock = nil

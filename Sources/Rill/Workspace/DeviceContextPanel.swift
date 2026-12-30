@@ -12,6 +12,7 @@ extension DeviceTokenUsage {
         }
     }
     var fraction: Double { min(1, Double(used) / Double(max(1, capacity))) }
+    var remaining: Int { max(0, capacity - used) }
     var detail: String {
         if let input { return "\(input.formatted()) input · \((used - input).formatted()) output" }
         return "Includes instructions, input and output"
@@ -29,7 +30,9 @@ struct DeviceTokenMeter: View {
                 .monospacedDigit().lineLimit(1)
         }
         .accessibilityElement(children: .combine)
-        .help("\(usage.detail). Each model call starts fresh.")
+        .help(
+            "\(usage.detail). \(usage.remaining.formatted()) tokens left in this call. Each model call starts fresh."
+        )
     }
 }
 
@@ -82,7 +85,13 @@ struct DeviceContextPanel: View {
                                     "Context used"
                                 )
                                 .tint(RillPalette.accent)
-                                Text(usage.detail).font(.caption).foregroundStyle(.secondary)
+                                .accessibilityValue(
+                                    "\(usage.remaining.formatted()) tokens remaining")
+                                Text(usage.detail).font(.caption.monospacedDigit()).foregroundStyle(
+                                    .secondary)
+                                Text("\(usage.remaining.formatted()) left")
+                                    .font(.caption.monospacedDigit().weight(.medium))
+                                    .fixedSize()
                             }
                         }
                         Text(

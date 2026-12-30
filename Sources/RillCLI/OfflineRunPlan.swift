@@ -7,11 +7,14 @@ struct OfflineRunPlan: Encodable {
         let source: String
         let method: String
         let runtimeValidationDeferred: Bool
-        let origins: [String]?
+        var origins: [String]?
     }
 
     let schemaVersion = 1
     let kind = "rill.offline-run-plan"
+    var planID: String?
+    var planCheckUnavailable: String?
+    let stopOnFailure: Bool
     let passed: Bool
     let sendsRequests = false
     let inputFormat: String
@@ -23,7 +26,7 @@ struct OfflineRunPlan: Encodable {
     let dynamicOrder: Bool
     let tlsInputsDeferred: Bool
     let attachments: [PostmanAttachmentSlot]?
-    let steps: [Step]
+    var steps: [Step]
 
     func terminal(detail: Bool) -> String {
         var lines = [

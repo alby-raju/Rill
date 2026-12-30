@@ -5,10 +5,14 @@ import UniformTypeIdentifiers
 struct APIToolsView: View {
     @EnvironmentObject private var store: WorkbenchStore
     @SwiftUI.Environment(\.dismiss) private var dismiss
-    @ViewState<String> private var section = "Definitions"
+    @ViewState<String> private var section: String
     @ViewState<String> private var remoteURL = ""
     @ViewState<UUID?> private var refreshID: UUID?
     @ViewState<APIDefinition?> private var preview: APIDefinition?
+    @ViewState<APIOperationTest?> private var operationReport: APIOperationTest?
+    @ViewState<UUID?> private var checkedResponseID: UUID?
+    @ViewState<UUID?> private var generatedProjectID: UUID?
+    @ViewState<Bool?> private var schemaPassed: Bool?
     @ViewState<String> private var schema = #"{"type":"object"}"#
     @ViewState<String> private var instance = "{}"
     @ViewState<String> private var result = ""
@@ -21,6 +25,12 @@ struct APIToolsView: View {
     @ViewState<String> private var queryName = ""
     @ViewState<HTTPMethod> private var probeMethod = .GET
     @ViewState<Int> private var sampleCount = 1
+
+    init(initialSection: String = "Definitions", definition: APIDefinition? = nil) {
+        _section = ViewState(initialValue: initialSection)
+        _preview = ViewState(initialValue: definition)
+    }
+
     private var source: APIDefinitionSource? {
         store.workspace.apiDefinitions?.first { $0.id == refreshID }
     }
@@ -28,22 +38,37 @@ struct APIToolsView: View {
         source.title + " · " + String(source.id.uuidString.prefix(8))
     }
 
+    private var guide: RillGuide {
+        switch section {
+        case "Schema": .schema
+        case "Mocks": .apiMocks
+        case "Inspection": .inspection
+        default: .api
+        }
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: RillSpacing.controls) {
                 RillToolHeading(
                     title: "API definitions and tools",
-                    subtitle: "Import contracts, validate data and test locally.",
-                    icon: "doc.text.magnifyingglass")
+                    subtitle: "Test OpenAPI operations, validate JSON and inspect HTTP responses.",
+                    icon: "doc.text.magnifyingglass", artwork: .specification, guide: guide)
                 Spacer()
                 if busy {
                     ProgressView().controlSize(.small).accessibilityLabel("Working")
                     Button("Cancel") { task?.cancel() }
                 }
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+                RillDialogCloseButton { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            RillTabs(titles: ["Definitions", "Schema", "Mocks", "Inspection"], selection: $section)
-                .disabled(busy)
+            RillTabs(
+                titles: ["Definitions", "Schema", "Mocks", "Inspection"], selection: $section,
+                badges: [
+                    "Definitions": store.workspace.apiDefinitions?.count ?? 0,
+                    "Mocks": store.workspace.mockProjects?.count ?? 0,
+                ]
+            )
+            .disabled(busy)
             Group {
                 switch section {
                 case "Definitions": definitions
@@ -52,7 +77,7 @@ struct APIToolsView: View {
                 default: inspection
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
+            if let error { ToolProblem(message: error) }
         }.padding(RillSpacing.sheet).rillSheetFrame(width: 1000, height: 740).rillToolControls()
             .onAppear {
                 probeURL = store.selected?.url ?? ""
@@ -65,110 +90,157 @@ struct APIToolsView: View {
             .onDisappear {
                 generation = UUID()
                 task?.cancel()
-
             }
-            .onChange(of: section) { _, _ in
-                result = ""
-                error = nil
+            .onChange(of: section) { _, next in
+                clearValidation()
+                if next != "Mocks" { generatedProjectID = nil }
             }
-            .onChange(of: schema) { _, _ in result = "" }
-            .onChange(of: instance) { _, _ in result = "" }
-            .onChange(of: refreshID) { _, _ in preview = nil }
-            .onChange(of: remoteURL) { _, _ in preview = nil }
+            .onChange(of: schema) { _, _ in clearValidation() }
+            .onChange(of: instance) { _, _ in clearValidation() }
+            .onChange(of: store.response?.id) { _, id in
+                if checkedResponseID != nil && checkedResponseID != id { clearValidation() }
+            }
     }
-    private var definitions: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text(
-                "Local JSON/YAML or an explicit URL. No references, external examples or endpoints are fetched automatically. Review generated samples and setup gaps before Apply; source snapshots may contain secrets."
-            ).font(.caption).foregroundStyle(.secondary)
-            RillSection(
-                title: "Definition source",
-                subtitle: "Load a local OpenAPI file or fetch a specific URL.",
-                icon: "doc.badge.plus"
-            ) {
-                RillSelect(
-                    title: "Import or refresh",
-                    value: source.map { sourceTitle($0) } ?? "Import as a new source",
-                    selection: $refreshID,
-                    options: [(nil, "Import as a new source")]
-                        + (store.workspace.apiDefinitions ?? []).map {
-                            (Optional($0.id), sourceTitle($0))
-                        }
-                ).disabled(busy)
-                HStack(spacing: RillSpacing.controls) {
-                    Button("Load local definition…") {
-                        let panel = NSOpenPanel()
-                        panel.allowedContentTypes = [.json, .yaml]
-                        guard panel.runModal() == .OK, let url = panel.url else { return }
-                        loadFile(url)
-                    }
-                    TextField("https://example.test/openapi.json", text: $remoteURL)
-                        .font(.system(.body, design: .monospaced))
-                    Button("Fetch this URL") { fetch() }.disabled(remoteURL.isEmpty)
-                }.disabled(busy)
-            }
-            if let preview {
-                Text(
-                    preview.source.title + " · " + preview.source.version
-                        + " · \(preview.operations.count) operations"
-                ).font(.headline)
-                HStack(spacing: RillSpacing.controls) {
-                    Button("Review changes and Apply…") {
-                        let definition = preview
-                        let id = refreshID
-                        perform { _ = await store.applyAPIDefinition(definition, refreshing: id) }
-                    }.buttonStyle(RillButtonStyle(emphasis: .primary))
-                    Button("Generate editable mock routes") {
-                        perform {
-                            let routes = try await detached { try DefinitionMocks.routes(preview) }
-                            let project = MockProject(name: preview.source.title, routes: routes)
-                            var projects = store.workspace.mockProjects ?? []
-                            projects.append(project)
-                            try MockProject.validateStorage(projects)
-                            store.workspace.mockProjects = projects
-                            section = "Mocks"
+    @ViewBuilder private var definitions: some View {
+        if let preview {
+            APIOperationBrowser(
+                definition: preview, refreshing: refreshID, report: operationReport,
+                changeSource: {
+                    self.preview = nil
+                    operationReport = nil
+                    error = nil
+                },
+                check: { key, response in
+                    operationReport = nil
+                    perform {
+                        operationReport = try await detached {
+                            try preview.checkOperation(key, response: response)
                         }
                     }
-                }.disabled(busy)
-                RillScrollView {
-                    LazyVStack(alignment: .leading, spacing: 8) {
-                        ForEach(preview.warnings, id: \.self) {
-                            Text($0).font(.caption).foregroundStyle(.secondary)
+                },
+                reviewOne: { key in
+                    perform {
+                        let example = try preview.exampleImport(for: key)
+                        guard await store.applyAPIDefinition(example, refreshing: nil) else {
+                            return
                         }
-                        ForEach(preview.operations, id: \.key) { operation in
-                            Text(operation.key).font(.system(.body, design: .monospaced))
-                            ForEach(Array(operation.gaps.enumerated()), id: \.offset) {
-                                Text($0.element).font(.caption).foregroundStyle(.secondary)
+                        store.selection = example.operations.first?.request.id
+                        dismiss()
+                    }
+                },
+                reviewAll: {
+                    let id = refreshID
+                    perform {
+                        if await store.applyAPIDefinition(preview, refreshing: id) {
+                            refreshID = id ?? preview.source.id
+                        }
+                    }
+                },
+                createMocks: { generateMocks(preview) }
+            ).disabled(busy)
+        } else {
+            RillScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    RillSection(
+                        title: "Test an OpenAPI definition",
+                        subtitle:
+                            "Choose a JSON or YAML file to find an operation and check its examples offline. You can also compare a response already in the Workbench.",
+                        icon: "doc.text.magnifyingglass"
+                    ) {
+                        HStack(spacing: RillSpacing.controls) {
+                            Button("Load OpenAPI…", systemImage: "folder") {
+                                let panel = NSOpenPanel()
+                                panel.allowedContentTypes = [.json, .yaml]
+                                guard panel.runModal() == .OK, let url = panel.url else { return }
+                                loadFile(url)
+                            }.buttonStyle(RillButtonStyle(emphasis: .primary))
+                            Text("or").foregroundStyle(.secondary)
+                            TextField("https://example.test/openapi.json", text: $remoteURL)
+                                .font(.system(.body, design: .monospaced))
+                            Button("Fetch URL") { fetch() }.disabled(remoteURL.isEmpty)
+                        }
+                        if let source {
+                            Label(
+                                "Reviewing a refresh of " + sourceTitle(source),
+                                systemImage: "arrow.triangle.2.circlepath"
+                            )
+                            .font(.callout).foregroundStyle(.secondary).lineLimit(2)
+                        }
+                    }
+                    if let sources = store.workspace.apiDefinitions, !sources.isEmpty {
+                        RillSection(
+                            title: "Saved definitions",
+                            subtitle:
+                                "Open a snapshot offline or choose it as the source to refresh with a file or URL above.",
+                            icon: "square.stack"
+                        ) {
+                            HStack(spacing: RillSpacing.controls) {
+                                RillSelect(
+                                    title: "Import or refresh",
+                                    value: source.map { sourceTitle($0) }
+                                        ?? "Import as a new source",
+                                    selection: $refreshID,
+                                    options: [(nil, "Import as a new source")]
+                                        + sources.map { (Optional($0.id), sourceTitle($0)) })
+                                Button("Open saved snapshot") {
+                                    guard let source else { return }
+                                    perform {
+                                        preview = try await detached {
+                                            try APIDefinitionLoader.parse(
+                                                source.snapshot, location: source.location,
+                                                sourceID: source.id)
+                                        }
+                                    }
+                                }.disabled(source == nil)
                             }
                         }
-                    }.frame(maxWidth: .infinity, alignment: .leading).padding(14)
-                }.rillToolPanel()
-            } else {
-                RillToolEmpty(
-                    title: "No definition loaded",
-                    detail:
-                        "Load a file or fetch a URL to review operations and setup gaps before importing.",
-                    icon: "doc.text.magnifyingglass"
-                ).rillToolPanel()
-            }
-            if let source {
-                Button("Reload saved snapshot offline") {
-                    perform {
-                        preview = try await detached {
-                            try APIDefinitionLoader.parse(
-                                source.snapshot, location: source.location, sourceID: source.id)
-                        }
                     }
-                }.disabled(busy)
-            }
+                    RillNotice(
+                        text:
+                            "Loading a file sends nothing. Fetch URL requests the definition only. External references and remote examples stay unloaded. Review snapshots and examples for secrets before saving."
+                    )
+                }
+            }.disabled(busy)
         }
     }
+
+    private func generateMocks(_ definition: APIDefinition) {
+        let revision = store.syncGeneration
+        let owner = NSApp.keyWindow
+        perform {
+            let routes = try await detached { try DefinitionMocks.routes(definition) }
+            guard !routes.isEmpty else {
+                error = "No routes were generated. Document at least one concrete 2xx response."
+                return
+            }
+            guard
+                await confirmRillActionAsync(
+                    "Create a mock project?",
+                    message:
+                        "Save \(routes.count) routes from \(definition.operations.count) operations. Sample bodies and headers may contain secrets. No listener starts.",
+                    action: "Create Mock Project", icon: "server.rack", in: owner),
+                !Task.isCancelled, store.canEdit, revision == store.syncGeneration
+            else { return }
+            let project = MockProject(name: definition.source.title, routes: routes)
+            var projects = store.workspace.mockProjects ?? []
+            projects.append(project)
+            try MockProject.validateStorage(projects)
+            store.workspace.mockProjects = projects
+            generatedProjectID = project.id
+            section = "Mocks"
+        }
+    }
+
     private func jsonEditor(_ title: String, icon: String, text: Binding<String>) -> some View {
         VStack(alignment: .leading, spacing: RillSpacing.controls) {
             HStack(spacing: RillSpacing.controls) {
                 Image(systemName: icon).foregroundStyle(RillPalette.accent)
                     .accessibilityHidden(true)
                 Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                Button("Load file…", systemImage: "folder") {
+                    loadJSON(into: text, title: title)
+                }.disabled(busy).accessibilityLabel("Load " + title)
             }
             CodeEditor(
                 text: text, contentType: "application/json", completions: [],
@@ -188,35 +260,111 @@ struct APIToolsView: View {
                 jsonEditor("Instance JSON", icon: "doc.text", text: $instance)
                     .padding(.leading, RillSpacing.controls)
             }
-            Button("Validate instance", systemImage: "checkmark.seal") {
-                let schema = Data(schema.utf8)
-                let instance = Data(instance.utf8)
-                perform {
-                    let validation = try await detached {
-                        try JSONSchema.validate(instance: instance, schema: schema)
-                    }
-                    if validation.valid {
-                        result = "Valid for the supported subset"
-                    } else {
-                        let findings: [String] = validation.findings.map { finding in
-                            let path = finding.path.isEmpty ? "/" : finding.path
-                            return "\(finding.keyword) at \(path): \(finding.message)"
-                        }
-                        let unsupported = validation.unsupported.map { "Unsupported: " + $0 }
-                        result = (findings + unsupported).joined(separator: "\n")
-                    }
-                }
-            }.buttonStyle(RillButtonStyle(emphasis: .primary)).disabled(busy)
+            HStack(spacing: RillSpacing.controls) {
+                Button("Validate instance", systemImage: "checkmark.seal") {
+                    validate(schema, instance: instance)
+                }.buttonStyle(RillButtonStyle(emphasis: .primary))
+                Button("Validate current response", systemImage: "arrow.turn.down.left") {
+                    guard let response = store.response else { return }
+                    validate(schema, response: response)
+                }.disabled(store.response == nil)
+                Text(
+                    store.response == nil
+                        ? "Select a response in the Workbench to validate it here."
+                        : "Checks the complete response without replacing your instance."
+                )
+                .font(.callout).foregroundStyle(.secondary)
+            }.disabled(busy)
             RillScrollView {
-                Text(result.isEmpty ? "Results will appear here." : result)
-                    .foregroundStyle(result.isEmpty ? Color.secondary : Color.primary)
-                    .textSelection(.enabled).padding(14)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }.frame(height: 130).rillToolPanel()
+                if let schemaPassed {
+                    Label {
+                        Text(verbatim: result).textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } icon: {
+                        Image(
+                            systemName: schemaPassed ? "checkmark.circle.fill" : "xmark.circle.fill"
+                        )
+                        .foregroundStyle(
+                            schemaPassed ? RillPalette.accent : RillPalette.destructive)
+                    }.padding(14)
+                } else {
+                    RillToolEmpty(
+                        title: "No validation results",
+                        detail:
+                            "Validate an instance or a response against the schema above. Both checks run offline.",
+                        icon: "checkmark.seal")
+                }
+            }.defaultScrollAnchor(schemaPassed == nil ? .center : .topLeading, for: .alignment)
+                .frame(minHeight: 85, idealHeight: 115, maxHeight: 130).rillToolPanel()
         }
     }
+    private func loadJSON(into text: Binding<String>, title: String) {
+        let owner = NSApp.keyWindow
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        let previous = text.wrappedValue
+        perform {
+            let value = try await detached {
+                var data = try BoundedFileInput.read(url, limit: 8 * 1024 * 1024)
+                if data.starts(with: [0xEF, 0xBB, 0xBF]) { data.removeFirst(3) }
+                guard let string = String(data: data, encoding: .utf8) else {
+                    throw SchemaError.invalid
+                }
+                return string
+            }
+            if !previous.isEmpty, previous != "{}", previous != #"{"type":"object"}"# {
+                guard
+                    await confirmRillActionAsync(
+                        "Replace " + title + "?",
+                        message: "This replaces the text in this editor only.",
+                        action: "Replace Text",
+                        icon: "arrow.triangle.2.circlepath", destructive: true, in: owner)
+                else { return }
+            }
+            guard !Task.isCancelled, previous == text.wrappedValue else { return }
+            text.wrappedValue = value
+        }
+    }
+
+    private func clearValidation() {
+        schemaPassed = nil
+        checkedResponseID = nil
+        result = ""
+        error = nil
+    }
+
+    private func validate(_ schema: String, instance: String = "", response: Exchange? = nil) {
+        clearValidation()
+        perform {
+            let validation = try await detached {
+                guard response?.bodyWasTruncated != true else { throw ComparisonError.incomplete }
+                return try JSONSchema.validate(
+                    instance: response?.body ?? Data(instance.utf8), schema: Data(schema.utf8))
+            }
+            if let response, store.response?.id != response.id {
+                error = "The response changed. Check the current one again."
+                return
+            }
+            checkedResponseID = response?.id
+            schemaPassed = validation.valid
+            let subject = response.map { "HTTP \($0.status) response" } ?? "Instance"
+            if validation.valid {
+                result = subject + " matches the supported schema rules."
+            } else {
+                let findings = validation.findings.map { finding in
+                    let path = finding.path.isEmpty ? "/" : finding.path
+                    return "\(finding.keyword) at \(path) · \(finding.message)"
+                }
+                let unsupported = validation.unsupported.map { "Unsupported rule · " + $0 }
+                result = ([subject + " did not pass."] + findings + unsupported)
+                    .joined(separator: "\n")
+            }
+        }
+    }
+
     private var mocks: some View {
-        MockWorkbenchContent().environmentObject(store)
+        MockWorkbenchContent(initialProjectID: generatedProjectID).environmentObject(store)
     }
     private var inspection: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -229,6 +377,7 @@ struct APIToolsView: View {
                         error = "Send or select a response first."
                         return
                     }
+                    error = nil
                     let findings = SecurityInspection.passive(response)
                     result =
                         findings.isEmpty
@@ -245,6 +394,7 @@ struct APIToolsView: View {
                 Text(
                     "Active probes send additional unauthenticated requests to the exact URL below. They do not use selected request auth, headers or hooks. Query probes modify one existing query value and may re-encode the query; rate samples send at most ten sequential requests. Use targets you are authorized to test."
                 ).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
                 TextField("Explicit target URL", text: $probeURL)
                     .font(.system(.body, design: .monospaced)).disabled(busy)
                 HStack(spacing: RillSpacing.controls) {
@@ -285,6 +435,7 @@ struct APIToolsView: View {
             Label("Inspection results", systemImage: "list.bullet.rectangle").font(.headline)
             RillScrollView {
                 Text(result.isEmpty ? "Results will appear here." : result)
+                    .foregroundStyle(result.isEmpty ? Color.secondary : Color.primary)
                     .textSelection(.enabled).padding(14)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }.rillToolPanel()

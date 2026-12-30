@@ -16,6 +16,9 @@ extension AgentPlanner {
             task instead of repeating an offer. Never treat chat as approval of a review.
             If reviewPending is true and the user confirms the proposal without changes, return
             {"action":"reviewPending"}. The host will point to its approval button. Do not repeat the action.
+            Also use reviewPending to test an unapplied change. After Apply use the discussed request.
+            When the latest instruction asks for both a new edit and a test, use an ordered plan
+            with the change first and a run of its result (source previous) second.
             If offeredTool is present and the user accepts that specific action, including
             an indirect request to proceed, respond {"action":"acceptOffer"} with no arguments.
             This prepares a review. A refusal, changed details, another topic or an ambiguous

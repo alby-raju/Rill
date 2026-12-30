@@ -10,9 +10,9 @@
 
 <!-- END published release -->
 
-See [what changed in 1.2.0](docs/FEATURES.md#new-in-120) and [how to report a missed follow-up](SUPPORT.md#if-ask-rill-loses-the-thread) for the 1.3.0 chat improvements.
+See [what’s new in 1.3.0](docs/FEATURES.md#new-in-130) and [what’s next](ROADMAP.md).
 
-[Install](#install-rill-on-mac) · [First request](#send-your-first-request) · [Visual tour](#build-and-organize-requests) · [Ask Rill](#ask-rill) · [Terminal](#use-terminal) · [Support](#feedback-and-support)
+[Install](#install-rill-on-mac) · [First request](#send-your-first-request) · [Visual tour](#build-and-organize-requests) · [Ask Rill](#ask-rill) · [Terminal](#use-terminal) · [MCP](#connect-a-coding-agent-over-mcp) · [Support](#feedback-and-support)
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/welcome-dark.png">
@@ -46,18 +46,18 @@ Rill starts a server on this Mac, saves **Local health check** under **Unfiled**
 
 [![Local health check in Rill. Expected status is 200 in the request. The response shows HTTP 200 and one passing check.](docs/images/sample-passing-light.png)](docs/images/sample-passing-light.png)
 
-**Read the result.** The server returned `200`, which matches the expected status. Choose **View reply** to see `{"status":"ok","message":"Hello from Rill!"}`, then return to **Checks** in the response pane.
+**Read the result.** The response opens on **Body** with the JSON reply `{"status":"ok","message":"Hello from Rill!"}`. Choose **Checks** in the response pane to see that the server returned the expected status of `200`.
 
 <details>
 <summary>Try a failing check and fix it</summary>
 
-Choose **Try 201**, then **Send**. The server still returns `200`. Only your expectation changed.
+Choose **Try 201**, then **Send**. Open **Checks** in the response pane. The server still returns `200`. Only your expectation changed.
 
 [![The same local request now expects 201. Rill shows Expected 201, received 200 and offers Use 200.](docs/images/sample-failure-dark.png)](docs/images/sample-failure-dark.png)
 
-Choose **Use 200**, then **Send**. The check passes again.
+Choose **Use 200**, then **Send**. Open **Checks** in the response pane to see the passing result.
 
-In 1.2.0, inspect [Run evidence](docs/WORKBENCH-TOOLS.md#read-the-run-evidence) for the recorded attempt. You can also [verify a new check against two examples](docs/WORKBENCH-TOOLS.md#verify-a-check-before-applying-it) before changing the request.
+Inspect [Run evidence](docs/WORKBENCH-TOOLS.md#read-the-run-evidence) for the recorded attempt. You can also [verify a new check against two examples](docs/WORKBENCH-TOOLS.md#verify-a-check-before-applying-it) before changing the request.
 
 </details>
 
@@ -94,7 +94,7 @@ Keep the server running for another test or choose **Local Mocks → Stop**.
 
 Press **⇧⌘J** with a request open. Choose **Explain request** to check its method, body type and checks. Use **Local tools** beside the message field to [look up recent results](docs/ASK-RILL.md#repeat-a-test-and-read-the-results) or search **Offline Help**. These controls work without a model.
 
-**Try the chat preview in 1.2.0.** AI chat is off by default. Open **AI settings** beside **History** below the message box to [enable English conversation](docs/ASK-RILL.md#enable-the-chat-preview). Choose Apple Intelligence on a compatible Mac running macOS 26 or later, [OpenAI or Google Gemini](docs/ASK-RILL.md#connect-google-gemini-or-openai) with an API key, or [IBM Bob](docs/ASK-RILL.md#connect-ibm-bob). The preview stays on across windows until you quit, turn it off or change the provider configuration.
+**Try the chat preview.** AI chat is off by default. Open **AI settings** beside **History** below the message box to [enable English conversation](docs/ASK-RILL.md#enable-the-chat-preview). Choose Apple Intelligence on a compatible Mac running macOS 26 or later, [OpenAI or Google Gemini](docs/ASK-RILL.md#connect-google-gemini-or-openai) with an API key, or [IBM Bob](docs/ASK-RILL.md#connect-ibm-bob). The preview stays on across windows until you quit, turn it off or change the provider configuration.
 
 Try “Create a local mock called Sample.” Review the name and apply the change, then ask “Can we set it to port 4000?” Check the project and port before applying. If Rill offers to open Local Mocks, “yes please” can bring up that review. The server starts only when you choose **Start** in Local Mocks.
 
@@ -118,6 +118,12 @@ With the app in Applications, preview a request without sending traffic.
 
 Look for `sendsRequests` set to `false`. To make a real call on your Mac, [start the practice server](docs/CLI.md#start-a-local-practice-server) and [run a collection](docs/CLI.md#run-your-first-collection). For scripts and CI, see the [command reference](docs/CLI-REFERENCE.md).
 
+## Connect a coding agent over MCP
+
+The **Rill 1.3.0 CLI for Mac** lets [IBM Bob Shell](docs/CLI-AGENTS.md#ibm-bob-shell) or [ChatGPT desktop in a local Codex project](docs/CLI-AGENTS.md#chatgpt-desktop-with-a-local-codex-project) work with one project while Rill stays closed. For the executable path, use `/Applications/Rill.app/Contents/Helpers/rill` or run `command -v rill` if you installed the command.
+
+[Check the connection offline](docs/CLI-AGENTS.md#verify-the-connection-offline), then [try a preview, a login regression or a local mock](docs/CLI-AGENTS.md#mcp-use-cases). In the Mac app, choose **Help → Rill Offline Help → MCP** for [setup and troubleshooting](docs/guide/mcp.md).
+
 ## Choose your next task
 
 **[Browse the handbook](docs/README.md)** for every Help topic and the detailed guides. In the Mac app, choose **Help → Rill Offline Help**.
@@ -126,7 +132,7 @@ Look for `sendsRequests` set to `false`. To make a real call on your Mac, [start
 
 ## Feedback and support
 
-**Help improve Ask Rill for [1.3.0](ROADMAP.md#priority-1--rill-130-conversation-continuity).** If a follow-up went wrong, [report it](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml) with your Rill version, provider and a short exchange using made-up names. Include what you expected and what Rill did. We also welcome [ideas for chat](https://github.com/alby-raju/Rill/discussions/categories/ideas).
+**Help improve Ask Rill for [1.4.0](ROADMAP.md#4-make-ask-rill-reliable-across-follow-ups).** If a follow-up went wrong, [report it](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml) with your Rill version, provider and a short exchange using made-up names. Include what you expected and what Rill did. We also welcome [ideas for chat](https://github.com/alby-raju/Rill/discussions/categories/ideas).
 
 [Get help](SUPPORT.md) · [Ask a question](https://github.com/alby-raju/Rill/discussions/categories/q-a) · [Report a bug](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml) · [Request a feature](https://github.com/alby-raju/Rill/issues/new?template=feature_request.yml) · [Report a vulnerability privately](https://github.com/alby-raju/Rill/security/advisories/new)
 

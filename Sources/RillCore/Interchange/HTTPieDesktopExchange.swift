@@ -269,10 +269,26 @@ public struct HTTPieDesktopDocument: Sendable {
             } else {
                 guard shape != .collection else { throw ForeignExportError.unsupported }
                 kind = "workspace"
+                // HTTPie applies a default to every other environment. If there is
+                // an independent root, project effective values instead so a portable
+                // export cannot introduce a parent that Rill never used.
                 let base = selected.first { $0.isDefault == true }?.id
+                let flatten =
+                    base != nil
+                    && selected.contains {
+                        $0.id != base && $0.parentID == nil
+                    }
+                var projected: [Object] = []
+                var remaining = 100_000
+                for item in selected {
+                    let row = try context.environment(item, base: base, flatten: flatten)
+                    remaining -= (row["variables"] as? [Object])?.count ?? 0
+                    guard remaining >= 0 else { throw ForeignExportError.tooLarge }
+                    projected.append(row)
+                }
                 var object: Object = [
                     "name": native.name ?? "Rill", "collections": collections, "drafts": unfiled,
-                    "environments": try selected.map { try context.environment($0, base: base) },
+                    "environments": projected,
                 ]
                 if let icon = native.icon {
                     object["icon"] = ["name": icon.name, "color": icon.color]
@@ -310,13 +326,14 @@ public struct HTTPieDesktopDocument: Sendable {
             guard let variables else { return raw }
             return try VariableExpansion.resolve(raw, values: variables)
         }
-        func environment(_ source: Environment, base: UUID?) throws -> Object {
+        func environment(_ source: Environment, base: UUID?, flatten: Bool = false) throws -> Object
+        {
             guard extras != nil || source.variables.allSatisfy(\.enabled) else {
                 throw HTTPieDesktopImportError.unsupportedEnvironment
             }
             let original = source
             var source = source
-            if let parent = source.parentID, parent != base {
+            if let parent = source.parentID, flatten || parent != base {
                 var ancestor: UUID? = parent
                 var visited = Set<UUID>()
                 while let id = ancestor {
@@ -339,7 +356,7 @@ public struct HTTPieDesktopDocument: Sendable {
             var object: Object = [
                 "name": source.name, "variables": variables,
                 "isLocalOnly": source.isLocalOnly ?? true,
-                "isDefault": source.isDefault ?? false,
+                "isDefault": !flatten && source.isDefault == true,
             ]
             object["color"] = source.color
             try extras?.appendEnvironment(original, disabled: disabled, to: &object)

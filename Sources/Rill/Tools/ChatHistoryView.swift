@@ -181,8 +181,8 @@ struct ChatHistoryView: View {
                     "Save chats",
                     isOn: Binding(get: { library.saving }, set: { library.setSaving($0) })
                 )
-                .toggleStyle(.switch).controlSize(.small)
-                .rillControlProbe("history.chat.toggle")
+                .toggleStyle(RillSwitchStyle()).controlSize(.small)
+                .rillExplain("Save chats").rillControlProbe("history.chat.toggle")
                 Spacer()
                 Button("Clear history…", systemImage: "trash") { clearing = true }
                     .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))

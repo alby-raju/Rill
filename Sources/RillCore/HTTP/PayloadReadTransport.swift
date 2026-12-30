@@ -3,7 +3,7 @@ import Network
 import Security
 import Synchronization
 
-/// HTTP/1.1 for the two combinations CFNetwork does not transmit reliably.
+/// One HTTP/1.1 write per hop for reviewed GET/HEAD and reads with payloads.
 /// Every hop has its own connection. RequestEngine still owns preparation,
 /// origin credentials, response validation, redaction and download commit.
 enum PayloadReadTransport {
@@ -32,6 +32,9 @@ enum PayloadReadTransport {
             let options = NWProtocolTLS.Options()
             let tls = options.securityProtocolOptions
             sec_protocol_options_set_min_tls_protocol_version(tls, .TLSv12)
+            if ReviewedTraffic.current != nil {
+                sec_protocol_options_set_tls_resumption_enabled(tls, false)
+            }
             sec_protocol_options_set_tls_server_name(tls, host)
             sec_protocol_options_add_tls_application_protocol(tls, "http/1.1")
             if let profile = delegate.profile, profile.mode != .system {
@@ -74,12 +77,7 @@ enum PayloadReadTransport {
 
     private static func isCertificateFailure(_ error: Error) -> Bool {
         guard case NWError.tls(let status) = error else { return false }
-        switch status {
-        case errSSLUnknownRootCert, errSSLNoRootCert, errSSLXCertChainInvalid,
-            errSSLCertExpired, errSSLCertNotYetValid, errSSLHostNameMismatch:
-            return true
-        default: return false
-        }
+        return TLSFailure.certificateFailure(status) != nil
     }
 
     static func run(
@@ -212,6 +210,13 @@ enum PayloadReadTransport {
                 if let reason = rejected.withLock({ $0 })
                     ?? (isCertificateFailure(error) ? TLSFailure.classify(error) : nil)
                 {
+                    // A client identity failure must never suggest a server trust override.
+                    if reason == .clientCertificateRejected {
+                        throw URLError(.clientCertificateRejected)
+                    }
+                    if reason == .clientCertificateRequired {
+                        throw URLError(.clientCertificateRequired)
+                    }
                     var info: [String: Any] = [NSUnderlyingErrorKey: reason]
                     if delegate.profile == nil,
                         let origin = URL(string: "/", relativeTo: url)?.absoluteURL
@@ -226,6 +231,72 @@ enum PayloadReadTransport {
             if request.url == nil { return result }
         }
         throw RillError.invalidURL
+    }
+
+    // A later read with unsupported framing must fail before an earlier write.
+    static func validateReviewed(_ request: URLRequest) throws {
+        guard request.httpMethod == "GET" || request.httpMethod == "HEAD" else { return }
+        do {
+            _ = try requestHead(request, file: nil)
+        } catch {
+            throw ReviewedSessionError.readTransport
+        }
+    }
+
+    private static func requestHead(_ request: URLRequest, file: URL?) throws -> (Data, Int?) {
+        guard let url = request.url, let host = url.host(), let method = request.httpMethod,
+            ["GET", "HEAD"].contains(method), !host.contains("%"),
+            request.value(forHTTPHeaderField: "Transfer-Encoding") == nil,
+            request.value(forHTTPHeaderField: "Proxy-Authorization") == nil
+        else { throw RillError.invalidURL }
+        let path = url.path(percentEncoded: true)
+        let target =
+            (path.isEmpty ? "/" : path)
+            + (url.query(percentEncoded: true).map { "?" + $0 } ?? "")
+        let authority = host + (url.port.map { ":\($0)" } ?? "")
+        if let explicit = request.value(forHTTPHeaderField: "Host"),
+            explicit.lowercased() != authority.lowercased()
+        {
+            throw RillError.invalidHeader("Host")
+        }
+        for (name, expected) in [("Connection", "close"), ("Accept-Encoding", "identity")] {
+            if let explicit = request.value(forHTTPHeaderField: name),
+                explicit.lowercased() != expected
+            {
+                throw RillError.invalidHeader(name)
+            }
+        }
+        let declared = request.value(forHTTPHeaderField: "Content-Length")
+        let length: Int?
+        if file != nil {
+            guard let declared, let count = Int(declared), count >= 0 else {
+                throw UploadError.unavailable
+            }
+            length = count
+        } else if let body = request.httpBody {
+            length = body.count
+        } else {
+            length = declared == "0" ? 0 : nil
+        }
+        if let declared, length.map(String.init) != declared {
+            throw RillError.invalidHeader("Content-Length")
+        }
+        var message =
+            "\(method) \(target) HTTP/1.1\r\nHost: \(authority)\r\nConnection: close\r\n"
+        if let length { message += "Content-Length: \(length)\r\n" }
+        if request.value(forHTTPHeaderField: "Accept-Encoding") == nil {
+            message += "Accept-Encoding: identity\r\n"
+        }
+        for (name, value) in request.allHTTPHeaderFields ?? [:] {
+            if ["content-length", "host", "connection"].contains(name.lowercased()) {
+                continue
+            }
+            guard HTTPEncoding.isHeaderName(name), !value.contains("\r"), !value.contains("\n")
+            else { throw RillError.invalidHeader(name) }
+            message += "\(name): \(value)\r\n"
+        }
+        guard message.utf8.count <= 1024 * 1024 else { throw UploadError.tooLarge }
+        return (Data((message + "\r\n").utf8), length)
     }
 
     private final class Reader {
@@ -251,54 +322,8 @@ enum PayloadReadTransport {
             }
         }
         func write(_ request: URLRequest, file: URL?) async throws {
-            guard let url = request.url, let host = url.host(), let method = request.httpMethod,
-                ["GET", "HEAD"].contains(method), !host.contains("%"),
-                request.value(forHTTPHeaderField: "Transfer-Encoding") == nil,
-                request.value(forHTTPHeaderField: "Proxy-Authorization") == nil
-            else { throw RillError.invalidURL }
-            let path = url.path(percentEncoded: true)
-            let target =
-                (path.isEmpty ? "/" : path)
-                + (url.query(percentEncoded: true).map { "?" + $0 } ?? "")
-            let authority = host + (url.port.map { ":\($0)" } ?? "")
-            if let explicit = request.value(forHTTPHeaderField: "Host"),
-                explicit.lowercased() != authority.lowercased()
-            {
-                throw RillError.invalidHeader("Host")
-            }
-            for (name, expected) in [("Connection", "close"), ("Accept-Encoding", "identity")] {
-                if let explicit = request.value(forHTTPHeaderField: name),
-                    explicit.lowercased() != expected
-                {
-                    throw RillError.invalidHeader(name)
-                }
-            }
-            let bytes = request.httpBody
-            let length =
-                file == nil
-                ? bytes?.count : Int(request.value(forHTTPHeaderField: "Content-Length") ?? "")
-            guard file == nil || length != nil else { throw UploadError.unavailable }
-            if let declared = request.value(forHTTPHeaderField: "Content-Length"),
-                length.map(String.init) != declared
-            {
-                throw RillError.invalidHeader("Content-Length")
-            }
-            var message =
-                "\(method) \(target) HTTP/1.1\r\nHost: \(authority)\r\nConnection: close\r\n"
-            if let length { message += "Content-Length: \(length)\r\n" }
-            if request.value(forHTTPHeaderField: "Accept-Encoding") == nil {
-                message += "Accept-Encoding: identity\r\n"
-            }
-            for (name, value) in request.allHTTPHeaderFields ?? [:] {
-                if ["content-length", "host", "connection"].contains(name.lowercased()) {
-                    continue
-                }
-                guard HTTPEncoding.isHeaderName(name), !value.contains("\r"), !value.contains("\n")
-                else { throw RillError.invalidHeader(name) }
-                message += "\(name): \(value)\r\n"
-            }
-            guard message.utf8.count <= 1024 * 1024 else { throw UploadError.tooLarge }
-            try await send(Data((message + "\r\n").utf8))
+            let (head, length) = try requestHead(request, file: file)
+            try await send(head)
             if let file, let length {
                 let input = try FileHandle(forReadingFrom: file)
                 defer { try? input.close() }
@@ -310,7 +335,7 @@ enum PayloadReadTransport {
                     try await send(piece)
                     remaining -= piece.count
                 }
-            } else if let bytes, !bytes.isEmpty {
+            } else if let bytes = request.httpBody, !bytes.isEmpty {
                 try await send(bytes)
             }
         }

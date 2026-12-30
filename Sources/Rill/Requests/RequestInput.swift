@@ -27,7 +27,7 @@ struct RequestFieldTitle: View {
     var body: some View {
         HStack(spacing: 6) {
             Image(systemName: icon).foregroundStyle(RillPalette.info).accessibilityHidden(true)
-            Text(title).foregroundStyle(.secondary)
+            Text(title).foregroundStyle(.secondary).rillExplain(title)
         }.font(.callout.weight(.medium))
     }
 }

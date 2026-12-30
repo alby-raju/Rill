@@ -1,5 +1,5 @@
-export const rillVersion = "1.2.0";
-export const rillBuild = "17";
+export const rillVersion = "1.3.0";
+export const rillBuild = "18";
 
 // The browser keeps UI state separate from the Codable workspace shared with macOS.
 export const uuid = () => crypto.randomUUID().toUpperCase();
@@ -89,8 +89,57 @@ export function check(doc) {
         )
             throw Error("Missing collection");
     }
-    for (const env of doc.environments) values(doc, env.id);
+    checkEnvironmentHierarchy(doc.environments);
     return doc;
+}
+
+function checkEnvironmentHierarchy(environments) {
+    const roots = environments.filter((e) => e.isDefault);
+    if (roots.length > 1 || roots[0]?.parentID)
+        throw Error("Invalid workspace default");
+    const index = new Map(environments.map((e) => [e.id, e]));
+    for (const env of environments) {
+        if (
+            !Array.isArray(env.variables) ||
+            env.variables.some((f) => typeof f?.name !== "string") ||
+            (env.followsWorkspaceDefault != null &&
+                typeof env.followsWorkspaceDefault !== "boolean") ||
+            (env.followsWorkspaceDefault &&
+                (!env.parentID || env.parentID !== roots[0]?.id))
+        )
+            throw Error("Invalid environment settings");
+        let item = env;
+        for (let depth = 1; item.parentID; depth++) {
+            if (depth >= 64)
+                throw Error("Environment cycle or excessive depth");
+            item = index.get(item.parentID);
+            if (!item) throw Error("Invalid environment");
+        }
+    }
+}
+
+export function environmentParent(doc, env) {
+    if (!env.parentID) return "";
+    // Unmarked links in older documents implicitly followed the default.
+    return env.followsWorkspaceDefault !== false &&
+        env.parentID === doc.environments.find((e) => e.isDefault)?.id
+        ? "default"
+        : env.parentID;
+}
+
+export function setEnvironmentParent(doc, env, choice) {
+    if (!doc.environments.includes(env)) throw Error("Unknown environment");
+    const next = { ...env, followsWorkspaceDefault: choice === "default" };
+    if (next.followsWorkspaceDefault)
+        next.parentID = doc.environments.find((e) => e.isDefault)?.id;
+    else if (choice) next.parentID = choice;
+    else delete next.parentID;
+    checkEnvironmentHierarchy(
+        doc.environments.map((e) => (e === env ? next : e)),
+    );
+    if (next.parentID) env.parentID = next.parentID;
+    else delete env.parentID;
+    env.followsWorkspaceDefault = next.followsWorkspaceDefault;
 }
 
 export function values(doc, id = doc.selectedEnvironmentID) {

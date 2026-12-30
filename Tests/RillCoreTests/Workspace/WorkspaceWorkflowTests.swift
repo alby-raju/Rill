@@ -195,4 +195,43 @@ final class WorkspaceWorkflowTests: XCTestCase {
         XCTAssertEqual(
             InputSuggestions.headerValues(for: "Authorization", prefix: "bea"), ["Bearer "])
     }
+
+    func testEditingAnExistingHeaderDoesNotSuggestThePartialKeyItself() {
+        var workspace = Workspace()
+        var current = RequestDraft()
+        current.headers = [Field(name: "Coo", value: "")]
+        workspace.requests = [current]
+        let names = InputSuggestions.keys(
+            prefix: "Coo", headers: true, workspace: workspace, drafts: [current],
+            excludingRequest: current.id)
+        XCTAssertEqual(names, ["Cookie"])
+        XCTAssertEqual(InputSuggestions.inlineCompletion(for: "Coo", choices: names), "Cookie")
+    }
+
+    func testInlineCompletionRequiresAnUnfinishedPrefix() {
+        func header(_ prefix: String) -> String? {
+            InputSuggestions.inlineCompletion(
+                for: prefix, choices: ["Cookie", "Accept-Encoding", "Accept"], ignoringCase: true)
+        }
+        XCTAssertNil(header(""))
+        XCTAssertNil(header("custom"))
+        XCTAssertNil(header("Cookiess"))
+        XCTAssertEqual(header("coO"), "Cookie")
+        XCTAssertNil(header("Cookie"))
+        XCTAssertNil(header("ACCEPT"))
+        XCTAssertEqual(header("accept-"), "Accept-Encoding")
+        let variables = ["{{apiKey}}"]
+        XCTAssertNil(InputSuggestions.inlineCompletion(for: "{{API", choices: variables))
+        XCTAssertEqual(
+            InputSuggestions.inlineCompletion(for: "{{api", choices: variables), "{{apiKey}}")
+    }
+
+    func testInlineCompletionSkipsUnsafeOrOversizedNamesAndRetainsLiteralSpacing() {
+        let keys = ["X-\nName", String(repeating: "X", count: 129), "X-Team"]
+        XCTAssertEqual(InputSuggestions.inlineCompletion(for: "X", choices: keys), "X-Team")
+        let values = InputSuggestions.headerValues(for: "Authorization", prefix: "")
+        XCTAssertEqual(
+            InputSuggestions.inlineCompletion(for: "be", choices: values, ignoringCase: true),
+            "Bearer ")
+    }
 }

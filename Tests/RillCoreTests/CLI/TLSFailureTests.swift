@@ -51,6 +51,28 @@ import XCTest
         XCTAssertEqual(TLSFailure.classify(failure), .serverTrust)
     }
 
+    func testNetworkCertificateAlertsDistinguishClientRejectionFromServerTrust() {
+        let rejections: [OSStatus] = [
+            errSSLPeerBadCert, errSSLPeerUnsupportedCert, errSSLPeerCertRevoked,
+            errSSLPeerCertExpired, errSSLPeerCertUnknown, errSSLPeerUnknownCA,
+        ]
+        for status in rejections {
+            XCTAssertEqual(TLSFailure.classify(NWError.tls(status)), .clientCertificateRejected)
+            XCTAssertNil(TLSFailure.serverFailure(status))
+        }
+        XCTAssertEqual(
+            TLSFailure.classify(NWError.tls(errSSLCertificateRequired)), .clientCertificateRequired)
+        XCTAssertEqual(TLSFailure.certificateFailure(errSSLCertExpired), .certificateDate)
+        XCTAssertEqual(TLSFailure.certificateFailure(errSSLUnknownRootCert), .serverTrust)
+        let ambiguous: [OSStatus] = [
+            errSSLPeerHandshakeFail, errSSLPeerAccessDenied, errSSLTransportReset,
+        ]
+        for status in ambiguous {
+            XCTAssertNil(TLSFailure.certificateFailure(status))
+            XCTAssertEqual(TLSFailure.classify(NWError.tls(status)), .handshake)
+        }
+    }
+
     func testRunKeepsOnlyTheAllowlistedReasonAcrossRetriesAndReports() async throws {
         var config = RunConfiguration()
         config.retries = 1

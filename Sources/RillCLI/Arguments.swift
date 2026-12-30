@@ -9,13 +9,14 @@ struct Arguments: Sendable {
     var referencedRunInputs: [URL] = []
     var configuredOverrideCount = 0
     static let booleanOptions: Set<String> = Set([
-        "quiet", "detail", "json", "evidence", "apply", "continue-on-failure", "allow-insecure",
+        "quiet", "detail", "json", "agent", "evidence", "apply", "continue-on-failure",
+        "allow-insecure",
         "allow-lan", "overwrite", "show-messages", "help", "version", "insecure",
         "fail-fast", "metadata-only", "strict-headers", "github-annotations", "control-stdin",
         "include-system-roots", "cookies", "script-inventory", "translate-scripts", "dry-run",
         "multipart", "offline", "raw-preview", "stdin", "no-follow", "body-stdout", "pretty-json",
         "pretty-xml",
-        "headers-stdout", "from-har", "all-saved", "save-drafts", "show-origins",
+        "headers-stdout", "from-har", "all-saved", "save-drafts", "show-origins", "targets",
     ]).union(RequestTransportOptions.flags)
     static let valueOptions: Set<String> = Set([
         "color", "workspace", "environment", "tls", "iterations", "delay", "retries",
@@ -36,7 +37,8 @@ struct Arguments: Sendable {
         "ca-cert", "ssl-client-p12", "ssl-passphrase-file", "ssl-client-origin", "ssl-client-map",
         "binary-file", "form", "download", "attachments", "session", "session-key-file",
         "request-id", "execution-limit", "space-metadata", "request", "request-pointer",
-        "secret-env", "server", "bin-dir", "progress", "compare-workspace",
+        "operation-id", "operation-index",
+        "secret-env", "server", "expect-plan", "bin-dir", "progress", "compare-workspace",
     ]).union(RequestTransportOptions.values).union(OAuthOptions.values)
     init(_ input: [String]) throws {
         guard input.count <= 512, input.reduce(0, { $0 + $1.utf8.count }) <= 2 * 1024 * 1024 else {
@@ -82,6 +84,17 @@ struct Arguments: Sendable {
                 operands.append(item)
             }
             index += 1
+        }
+        if flags.contains("agent"), command != "help" || !foundCommand {
+            throw CLIError.usage("Use rill help [COMMAND] --agent.")
+        }
+        if flags.contains("targets"), command != "project-inspect" {
+            throw CLIError.usage("Use project-inspect FILE --targets --json.")
+        }
+        if value("expect-plan") != nil, !supportsPlanCheck || flags.contains("dry-run") {
+            throw CLIError.usage(
+                "Use --expect-plan with the exact JSON workflow from rill help --json after approval. No requests sent."
+            )
         }
         try applyRunConfig()
         if flags.contains("save-drafts") || value("space-metadata") != nil {
@@ -141,6 +154,11 @@ struct Arguments: Sendable {
         }
         if value("collection") != nil && command != "run" {
             throw CLIError.usage("--collection is supported only by native file runs.")
+        }
+        if command != "openapi-review",
+            value("operation-id") != nil || value("operation-index") != nil
+        {
+            throw CLIError.usage("Operation selection requires openapi-review --source FILE.")
         }
         if value("request-id") != nil && command != "contract-run" {
             throw CLIError.usage("--request-id requires contract-run.")
@@ -208,11 +226,15 @@ struct Arguments: Sendable {
         if command != "run", value("attachments") != nil {
             throw CLIError.usage("--attachments requires a Postman file run.")
         }
-        if command != "run", command != "install", flags.contains("dry-run") {
-            throw CLIError.usage("--dry-run requires run FILE or install.")
+        let savedRun = Self.savedCommands.contains(command)
+        if flags.contains("dry-run"), command != "run", command != "install" {
+            guard savedRun || command == "perf" || command == "contract-run",
+                value("workspace")?.isEmpty == false
+            else {
+                throw CLIError.usage(
+                    "Use --dry-run with run FILE, install, or a saved run with --workspace FILE.")
+            }
         }
-        let savedRun = ["run-request", "run-collection", "run-folder", "contract-check"].contains(
-            command)
         if flags.contains("evidence") {
             guard savedRun || command == "run" || command == "report-diff",
                 flags.isDisjoint(with: ["quiet", "dry-run", "github-annotations"]),
@@ -449,7 +471,11 @@ let usage = """
       http [OPTIONS] [METHOD] URL [ITEM...]   Compose an HTTPie-style request (http --help)
       https [OPTIONS] [METHOD] URL [ITEM...]  Default to HTTPS
       httpie cli export-args            Show the terminal argument schema
+      help [COMMAND] --json             Discover agent capabilities and argument templates
+      help [COMMAND] --agent [--output NEW_FILE]   Print or save an AGENTS.md guide
       help COMMAND                      Show focused command help
+      --expect-plan ID                  Check the plan and ask for approval once in a terminal
+      mcp --project FILE [--native-approval]   Serve one local project over MCP stdio
 
       preflight FILE               Offline Postman v2 collection inspection; sends no requests
           --request /Folder/Name   One request by path or --request-pointer /item/0/item/0
@@ -499,6 +525,7 @@ let usage = """
           --output FILE --timeout SECONDS   Explicit last-response export and request timeout
           --json | --detail        Unsupported scripts/inputs block before traffic
       project-inspect FILE         Read JSON request pointers with line and byte locations
+      project-inspect FILE --targets --json   List local Rill or Postman names and selectors
       project-diff BEFORE AFTER    Compare like JSON formats without showing values
       report-diff BEFORE AFTER     Compare versioned reports/raw snapshots; --metadata-only
           --evidence   Require stable native IDs and emit two redacted diagnostic lines on stderr
@@ -556,6 +583,8 @@ let usage = """
       openapi-list                  List saved definition IDs/operations
       openapi-import FILE_OR_URL    Preview; --apply commits linked requests
       openapi-refresh SOURCE_ID     Refresh saved location; --source overrides it; --apply
+      openapi-review --source FILE  List operations offline. Test generated samples with
+          --operation-id NAME | --operation-index N  Select a unique ID or zero-based position
       openapi-review SOURCE_ID      Review a local candidate with --source FILE [--json]
           --format examples|mock --output NEW_FILE   Generate impacted requests or routes
       contract-check REQUEST       Send a contract-linked request through shared checks
@@ -567,6 +596,7 @@ let usage = """
       sse --endpoint URL           Bounded SSE session
       ws --endpoint URL            --send TEXT --wait SECONDS; bounded WebSocket session
       perf REQUEST                 --count N --concurrency N --ramp MILLISECONDS
+          --dry-run --workspace FILE [--show-origins]   Plan saved runs, contracts or perf offline
       mock-generate FILE           Write a local mock project with --output FILE [--seed UINT64 | --from-har]
       mock-serve --project FILE     Or --routes FILE; --port N --json --control-stdin
       history-diff ID ID            Compare two saved history entries

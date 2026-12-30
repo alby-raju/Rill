@@ -15,7 +15,6 @@ private extension GRPCCallMode {
 
 struct GRPCWorkbenchView: View {
     @EnvironmentObject private var store: WorkbenchStore
-    @PayloadTextSize private var payloadSize
     @SwiftUI.Environment(\.dismiss) private var dismiss
     @ViewState<GRPCConfiguration> private var configuration = GRPCConfiguration()
     @ViewState<ProtobufSchema?> private var schema: ProtobufSchema?
@@ -37,6 +36,15 @@ struct GRPCWorkbenchView: View {
     private var selected: ProtobufMethod? {
         schema?.methods.first { $0.id == selection && (mode == nil || $0.mode == mode) }
     }
+    private var matchesSelection: Bool {
+        search.isEmpty || selection.localizedCaseInsensitiveContains(search)
+    }
+    private var filteredMethods: [ProtobufMethod] {
+        (schema?.methods ?? []).filter {
+            (mode == nil || $0.mode == mode)
+                && (search.isEmpty || $0.id.localizedCaseInsensitiveContains(search))
+        }
+    }
     private var streamingInput: Bool {
         selected?.mode == .clientStreaming || selected?.mode == .bidirectional
     }
@@ -46,18 +54,22 @@ struct GRPCWorkbenchView: View {
                 RillToolHeading(
                     title: "gRPC workbench",
                     subtitle: "Discover methods, compose Protobuf JSON and inspect calls.",
-                    icon: "point.3.connected.trianglepath.dotted")
+                    icon: "point.3.connected.trianglepath.dotted", artwork: .connection,
+                    guide: .grpc)
                 Spacer()
+                if busy { ProgressView().controlSize(.small) }
                 RillToolStatus(title: status, active: running)
-                Button("Done") {
+                RillDialogCloseButton {
                     stop()
                     dismiss()
                 }.keyboardShortcut(.cancelAction)
             }
-            Text(
-                "Native HTTP/2; grpc/http explicitly selects plaintext, grpcs/https verifies system TLS and hostname. No external grpcurl or generated application stubs. Metadata and decoded messages may contain secrets; this transient timeline is never written to history/reports. One call per session, 1 MiB wire messages, 1,000 records/8 MiB timeline."
-            ).font(.caption).foregroundStyle(.secondary)
-            RillSection(title: "Server", subtitle: "", icon: "link") {
+            RillSection(
+                title: "Server",
+                subtitle:
+                    "grpc and http use plaintext. grpcs and https verify system trust and hostname. Messages and metadata can contain secrets and stay out of history and reports.",
+                icon: "link"
+            ) {
                 connectionControls
             }
             HSplitView {
@@ -67,12 +79,14 @@ struct GRPCWorkbenchView: View {
                             .headline)
                         definitionControls
                         RillSearchField("Find service/method", text: $search, size: .compact)
+                            .disabled(running || busy)
                         RillSelect(
                             title: "Call mode", value: mode?.title ?? "All call modes",
                             selection: $mode, size: .compact,
                             options: [(nil, "All call modes")]
                                 + GRPCCallMode.allCases.map { (Optional($0), $0.title) }
-                        )
+                        ).disabled(running || busy)
+                        let matches = filteredMethods
                         if schema?.methods.isEmpty ?? true {
                             RillToolEmpty(
                                 title: "No methods loaded",
@@ -80,15 +94,18 @@ struct GRPCWorkbenchView: View {
                                     "Load a .proto or descriptor set, or discover methods by reflection.",
                                 icon: "doc.badge.plus"
                             ).rillToolPanel()
+                        } else if matches.isEmpty {
+                            RillToolEmpty(
+                                title: "No matching methods",
+                                detail: "Try another name or call mode.", icon: "magnifyingglass"
+                            ).rillToolPanel()
+                            Button("Clear filters") {
+                                search = ""
+                                mode = nil
+                            }.disabled(running || busy)
                         } else {
                             List(selection: $selection) {
-                                ForEach(
-                                    (schema?.methods ?? []).filter {
-                                        (mode == nil || $0.mode == mode)
-                                            && (search.isEmpty
-                                                || $0.id.localizedCaseInsensitiveContains(search))
-                                    }
-                                ) { method in
+                                ForEach(matches) { method in
                                     VStack(alignment: .leading) {
                                         Text(method.id).font(.system(.caption, design: .monospaced))
                                         Text(method.mode.title).font(.caption).foregroundStyle(
@@ -96,8 +113,10 @@ struct GRPCWorkbenchView: View {
                                     }.tag(method.id)
                                 }
                             }.scrollContentBackground(.hidden).frame(height: 170).rillToolPanel()
+                                .disabled(running || busy)
                         }
                         Label("Call metadata", systemImage: "list.bullet").font(.headline)
+                            .rillExplain("Call metadata")
                         Text(
                             "Metadata: lowercase keys; -bin values are base64. Selected environment/named-secret templates resolve only for explicit network actions."
                         ).font(.caption).foregroundStyle(.secondary)
@@ -109,55 +128,41 @@ struct GRPCWorkbenchView: View {
                 VStack(alignment: .leading) {
                     Label("Request message", systemImage: "curlybraces").font(.headline)
                     if let selected {
-                        Text(selected.inputType + " → " + selected.outputType).font(.caption)
+                        Text(selected.id + " · " + selected.inputType + " → " + selected.outputType)
+                            .font(.caption).lineLimit(2).help(
+                                selected.id + " · " + selected.inputType + " → "
+                                    + selected.outputType
+                            )
                             .foregroundStyle(.secondary)
                     }
                     CodeEditor(
                         text: $message, contentType: "application/json", completions: [],
                         label: "Protobuf JSON message"
-                    ).frame(minHeight: 130, idealHeight: 210, maxHeight: 250)
+                    ).frame(minHeight: 100, idealHeight: 195, maxHeight: 250)
                     HStack(spacing: RillSpacing.controls) {
                         Button("Start call") { start() }
                             .buttonStyle(RillButtonStyle(emphasis: .primary))
-                            .disabled(running || busy || selected == nil)
-                        Button("Send message") { send() }.disabled(
-                            !running || !streamingInput || halfClosed || busy)
-                        Button("Finish sending") { finishSending() }.disabled(
-                            !running || !streamingInput || halfClosed || busy)
+                            .disabled(
+                                running || busy || selected == nil || !matchesSelection
+                                    || configuration.endpoint.isEmpty)
+                        if streamingInput {
+                            Button("Send message") { send() }.disabled(
+                                !running || !streamingInput || halfClosed || busy)
+                            Button("Finish sending") { finishSending() }.disabled(
+                                !running || !streamingInput || halfClosed || busy)
+                        }
+                        Spacer()
                         Button("Cancel call") { stop() }.disabled(!running && !busy)
                     }
-                    if let error { Text(error).foregroundStyle(.red).textSelection(.enabled) }
-                    RillScrollView {
-                        LazyVStack(alignment: .leading, spacing: 10) {
-                            if records.isEmpty {
-                                RillToolEmpty(
-                                    title: "No call activity",
-                                    detail:
-                                        "Choose a method and start a call to inspect messages here.",
-                                    icon: "waveform.path")
-                            }
-                            ForEach(records) { record in
-                                if let fact = record.observation {
-                                    Text(fact.summary).font(.callout.weight(.medium)).textSelection(
-                                        .enabled)
-                                }
-                                Text(record.direction.rawValue + " · " + record.kind.rawValue).font(
-                                    .caption
-                                ).foregroundStyle(.secondary)
-                                Text(preview(record))
-                                    .font(.system(size: payloadSize, design: .monospaced))
-                                    .textSelection(.enabled)
-                                Divider()
-                            }
-                        }.frame(maxWidth: .infinity, alignment: .leading).padding(12)
-                    }.defaultScrollAnchor(records.isEmpty ? .center : .topLeading, for: .alignment)
-                        .frame(minHeight: 95).rillToolPanel()
+                    if let error { ToolProblem(message: error) }
+                    ProtocolTimeline(
+                        records: records, retainedBytes: bytes, emptyTitle: "No call activity",
+                        emptyDetail: "Choose a method and start a call to inspect messages here.")
                     if !running && !records.isEmpty && records.last?.observation == nil {
                         Text(StreamObservation.grpcStatus(code: nil, trailers: false).summary)
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                    Text("\(records.count) records · \(bytes) bytes retained").font(.caption)
-                        .foregroundStyle(.secondary)
+
                 }.padding(.leading, 12).frame(minWidth: 570)
             }
         }.padding(RillSpacing.sheet).rillSheetFrame(width: 1150, height: 800).rillToolControls()
@@ -183,34 +188,28 @@ struct GRPCWorkbenchView: View {
             TextField("Explicit grpc(s):// host:port", text: $configuration.endpoint).font(
                 .system(.body, design: .monospaced)
             ).disabled(running || busy)
-            Text("Deadline (seconds)")
+            Text("Deadline (seconds)").rillExplain("Deadline (seconds)")
             TextField("Deadline", value: $configuration.timeout, format: .number).frame(
                 width: RillControlWidth.number
             )
             .disabled(running || busy)
             Button("Discover by reflection") { reflect() }.disabled(running || busy)
+                .rillExplain("Discover by reflection")
         }
     }
     private var definitionControls: some View {
         VStack(alignment: .leading) {
             HStack(spacing: RillSpacing.controls) {
-                Button("Load .proto / descriptor set…") { load() }.disabled(running || busy)
-                Button("Add import folder…") { addRoot() }.disabled(running || busy)
+                Button("Load schema…") { load() }.disabled(running || busy)
+                Button("Add import folder…") { addRoot() }.disabled(
+                    running || busy || roots.count >= 8)
             }
             Text("\(roots.count) additional import folders · \(schema?.methods.count ?? 0) methods")
                 .font(.caption).foregroundStyle(.secondary)
             Text(
-                "Loads use the bundled compiler with bounded imports/deadline. Reflection tries v1 then v1alpha only when unimplemented. Source/descriptor loading works when reflection is disabled. Extensions, groups and Editions require separate support."
+                "Load a .proto or descriptor set offline. Reflection tries v1 first and falls back to v1alpha when unavailable. Extensions, groups and Editions are unsupported."
             ).font(.caption).foregroundStyle(.secondary)
         }
-    }
-    private func preview(_ record: StreamRecord) -> String {
-        if record.kind == .binary {
-            return record.data.prefix(8192).base64EncodedString()
-                + "\n(raw Protobuf binary preview)"
-        }
-        return String(decoding: record.data.prefix(65536), as: UTF8.self)
-            + (record.data.count > 65536 ? "\n(preview limited to 64 KiB)" : "")
     }
     private func add(_ record: StreamRecord, id: UUID) {
         guard generation == id else { return }
@@ -367,7 +366,10 @@ struct GRPCWorkbenchView: View {
                         await MainActor.run { add(value, id: id) }
                     })
             } catch {
-                running = false
+                if generation == id {
+                    running = false
+                    status = "Call failed"
+                }
                 throw error
             }
         }

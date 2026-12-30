@@ -35,66 +35,79 @@ struct RequestSuggestionView: View {
                 title: "Draft from a description",
                 subtitle:
                     "Rill shares only your prompt with the selected model. Review and edit the suggested request before applying it. Nothing is sent to the API.",
-                icon: "text.bubble")
-            RillSegments(
-                title: "Provider", selection: $provider,
-                options: [RequestSuggestion.Provider.device, .custom].map { ($0, $0.rawValue) }
-            ).disabled(generating != nil)
-            if provider == .device {
-                HStack {
-                    Text(
-                        AgentSettings.deviceIssue
-                            ?? "Apple Intelligence runs on this Mac at no charge.")
-                    Spacer()
-                    if let usage { DeviceTokenMeter(usage: usage) }
-                }.font(.caption).foregroundStyle(.secondary)
-            } else {
-                HStack(spacing: RillSpacing.controls) {
-                    TextField("Local endpoint, e.g. http://127.0.0.1:8080/suggest", text: $address)
-                        .font(.system(.callout, design: .monospaced))
-                        .accessibilityLabel("Local provider URL")
-                    Button("Remember endpoint") {
-                        do {
-                            let url = try RequestSuggestion.endpoint(address)
-                            RillPreview.preferences.set(url.absoluteString, forKey: Self.key)
-                            RillPreview.preferences.set(
-                                provider.rawValue, forKey: Self.key + "Kind")
-                            feedback = "Provider saved on this Mac."
-                        } catch { feedback = error.localizedDescription }
+                icon: "text.bubble", guide: .draft)
+            RillScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    RillSegments(
+                        title: "Provider", selection: $provider,
+                        options: [RequestSuggestion.Provider.device, .custom].map {
+                            ($0, $0.rawValue)
+                        }
+                    ).disabled(generating != nil)
+                    if provider == .device {
+                        HStack {
+                            Text(
+                                AgentSettings.deviceIssue
+                                    ?? "Apple Intelligence runs on this Mac at no charge.")
+                            Spacer()
+                            if let usage { DeviceTokenMeter(usage: usage) }
+                        }.font(.caption).foregroundStyle(.secondary)
+                    } else {
+                        HStack(spacing: RillSpacing.controls) {
+                            TextField(
+                                "Local endpoint, e.g. http://127.0.0.1:8080/suggest", text: $address
+                            )
+                            .font(.system(.callout, design: .monospaced))
+                            .accessibilityLabel("Local provider URL")
+                            Button("Remember endpoint") {
+                                do {
+                                    let url = try RequestSuggestion.endpoint(address)
+                                    RillPreview.preferences.set(
+                                        url.absoluteString, forKey: Self.key)
+                                    RillPreview.preferences.set(
+                                        provider.rawValue, forKey: Self.key + "Kind")
+                                    feedback = "Provider saved on this Mac."
+                                } catch { feedback = error.localizedDescription }
+                            }
+                            Button("Forget") {
+                                RillPreview.preferences.removeObject(forKey: Self.key)
+                                RillPreview.preferences.removeObject(forKey: Self.key + "Kind")
+                                RillPreview.preferences.removeObject(forKey: Self.key + "Model")
+                                address = ""
+                                feedback = ""
+                            }
+                        }.disabled(generating != nil)
+                        Text(
+                            verbatim:
+                                #"The provider must accept POST {"prompt":"…"} and return JSON such as {"method":"GET","url":"https://example.test/items"}. Optional fields include name, headers, contentType and body."#
+                        )
+                        .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
                     }
-                    Button("Forget") {
-                        RillPreview.preferences.removeObject(forKey: Self.key)
-                        RillPreview.preferences.removeObject(forKey: Self.key + "Kind")
-                        RillPreview.preferences.removeObject(forKey: Self.key + "Model")
-                        address = ""
-                        feedback = ""
-                    }
-                }.disabled(generating != nil)
-                Text(
-                    verbatim:
-                        #"The provider must accept POST {"prompt":"…"} and return JSON such as {"method":"GET","url":"https://example.test/items"}. Optional fields include name, headers, contentType and body."#
-                )
-                .font(.caption).foregroundStyle(.secondary).textSelection(.enabled)
-            }
-            TextField("Describe the request without secrets", text: $prompt, axis: .vertical)
-                .lineLimit(2...4).disabled(generating != nil)
-            HStack(spacing: RillSpacing.controls) {
-                if generating != nil {
-                    ThinkingWave()
-                    Text("Generating request…").font(.callout.weight(.medium))
-                    Button("Cancel generation") { cancel() }
-                } else {
-                    Button(suggestion.isEmpty ? "Generate" : "Regenerate", systemImage: "sparkles")
-                    {
-                        if suggestion.isEmpty { generate() } else { confirm = true }
-                    }.disabled(
-                        prompt.isEmpty
-                            || (provider == .custom
-                                ? address.isEmpty : AgentSettings.deviceIssue != nil)
+                    TextField(
+                        "Describe the request without secrets", text: $prompt, axis: .vertical
                     )
-                }
-                Text(feedback).font(.caption).lineLimit(2).foregroundStyle(.secondary)
-            }
+                    .lineLimit(2...4).disabled(generating != nil)
+                    HStack(spacing: RillSpacing.controls) {
+                        if generating != nil {
+                            ThinkingWave()
+                            Text("Generating request…").font(.callout.weight(.medium))
+                            Button("Cancel generation") { cancel() }
+                        } else {
+                            Button(
+                                suggestion.isEmpty ? "Generate" : "Regenerate",
+                                systemImage: "sparkles"
+                            ) {
+                                if suggestion.isEmpty { generate() } else { confirm = true }
+                            }.disabled(
+                                prompt.isEmpty
+                                    || (provider == .custom
+                                        ? address.isEmpty : AgentSettings.deviceIssue != nil)
+                            )
+                        }
+                        Text(feedback).font(.caption).lineLimit(2).foregroundStyle(.secondary)
+                    }
+                }.padding(3)
+            }.frame(maxHeight: provider == .device ? 165 : 220)
             Label("Review and edit the request", systemImage: "curlybraces").font(.headline)
             CodeEditor(
                 text: $suggestion, contentType: "application/json",
@@ -116,9 +129,8 @@ struct RequestSuggestionView: View {
                     Text(problem).font(.caption).foregroundStyle(.orange)
                 }
                 Spacer()
-                Button("Close") { dismiss() }
                 if original != nil {
-                    Button("Update Current Tab…") { confirmReplacement = true }
+                    Button("Update Current Tab") { confirmReplacement = true }
                         .disabled(
                             !store.canEdit || generating != nil
                                 || validated?.text != suggestion)
@@ -133,9 +145,10 @@ struct RequestSuggestionView: View {
                 .disabled(
                     !store.canEdit || generating != nil
                         || validated?.text != suggestion)
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
-        .padding(RillSpacing.sheet).frame(width: 720, height: 600).rillToolControls()
+        .rillDialogFrame(.review, scrolling: true)
         .onAppear {
             let defaults = RillPreview.preferences
             let kind = defaults.string(forKey: Self.key + "Kind")

@@ -187,17 +187,10 @@ struct ResponseChecksEditor: View {
 
     private var editor: some View {
         VStack(alignment: .leading, spacing: RillSpacing.section) {
-            HStack {
-                RillToolHeading(
-                    title: "Response checks",
-                    subtitle:
-                        "Leave a check blank to skip it. Use Workflow for JSON and header rules.",
-                    icon: "checkmark.seal")
-                Spacer()
-                Button("Done") { expanded = false }
-                    .keyboardShortcut(.cancelAction)
-                    .rillControlProbe("checks.close")
-            }
+            RillToolHeading(
+                title: "Response checks",
+                subtitle: "Leave a check blank to skip it. Use Workflow for JSON and header rules.",
+                icon: "checkmark.seal", guide: .checks)
             HStack(alignment: .bottom) {
                 numbers(size: .standard)
                 VerifyResponseButton(request: $request)
@@ -214,9 +207,13 @@ struct ResponseChecksEditor: View {
                     .scrollContentBackground(.hidden).padding(10).rillToolPanel()
                     .accessibilityLabel("Response body contains")
             }
+            RillToolFooter {
+                Spacer()
+                Button("Done") { expanded = false }
+                    .keyboardShortcut(.cancelAction)
+                    .rillControlProbe("checks.close")
+            }
         }
-        .padding(RillSpacing.sheet)
-        .rillSheetFrame(width: 760, height: 480)
-        .rillToolControls()
+        .rillDialogFrame(.review, scrolling: true, onClose: { expanded = false })
     }
 }

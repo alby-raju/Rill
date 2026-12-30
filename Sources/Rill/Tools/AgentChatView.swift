@@ -281,7 +281,9 @@ struct AgentChatView: View {
                 store.closeSettings()
                 return
             }
-            if browsing {
+            if chat.disclosure != nil {
+                chat.cancelDisclosure()
+            } else if browsing {
                 toggleHistory()
             } else if expanded {
                 toggleSize()
@@ -314,11 +316,13 @@ struct AgentChatView: View {
                 Button("Back to chat", systemImage: "chevron.left", action: toggleHistory)
                     .help("Back to chat").rillControlProbe("chat.back")
                 Text("Chat history").font(.system(size: 16, weight: .semibold))
+                RillGuideButton(.chats)
                 Spacer()
             } else {
                 ChatAvatar(sender: .rill, size: 28).padding(.trailing, 3)
                 Text("Ask Rill").font(.system(size: 16, weight: .semibold))
                     .accessibilityAddTraits(.isHeader)
+                RillGuideButton(.chat)
                 Spacer(minLength: 4)
                 Button("Chat history", systemImage: "clock.arrow.circlepath", action: toggleHistory)
                     .help("Search saved chats in this workspace")
@@ -504,7 +508,7 @@ struct AgentChatView: View {
     private func prompts(compact: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         return VStack(alignment: .leading, spacing: 7) {
-            Text("Local tools")
+            Text("Local tools").rillExplain("Local tools")
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
                 .padding(.leading, 5)
@@ -770,17 +774,16 @@ struct AgentChatView: View {
                 ImpactPreview(change: action.impact) { ready in
                     HStack {
                         Spacer()
-                        Button(
-                            chat.hasEditablePrompt ? "Edit message" : "Cancel",
-                            action: chat.edit
-                        ).buttonStyle(
-                            RillButtonStyle())
                         Button(action.button) {
                             chat.applyApplicationAction(store, reviewing: reviewID)
                         }
                         .buttonStyle(RillButtonStyle(emphasis: .primary))
                         .disabled(!ready || chat.busy)
                         .rillControlProbe("chat.applyAction")
+                        Button(
+                            chat.hasEditablePrompt ? "Edit message" : "Cancel",
+                            action: chat.edit
+                        ).buttonStyle(RillButtonStyle())
                     }
                 }
             }

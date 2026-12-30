@@ -109,6 +109,15 @@ import UniformTypeIdentifiers
         var id: UUID { context.id }
     }
     @Published var certificateRetry: CertificateRetry?
+    @Published private(set) var recoveryPending = false
+    private var recoveryDecision: CheckedContinuation<RillDialogChoice, Never>?
+
+    func finishRecovery(_ choice: RillDialogChoice) {
+        guard let decision = recoveryDecision else { return }
+        recoveryDecision = nil
+        recoveryPending = false
+        decision.resume(returning: choice)
+    }
     @Published var search = "" {
         didSet { if oldValue != search { sidebarCache = nil } }
     }
@@ -213,7 +222,7 @@ import UniformTypeIdentifiers
         settingsSection = nil
     }
 
-    @Published var lastRunEvidence: RunEvidence?
+    @Published var lastCollectionRun: RunnerSession?
     let agentChat: AgentChat
     private let windows: WorkspaceWindows
     @Published var showUpdates = false
@@ -223,7 +232,7 @@ import UniformTypeIdentifiers
     func invalidateRemoteReview() {
         syncGeneration = UUID()
         agentChat.invalidateAuthority()
-        lastRunEvidence = nil
+        lastCollectionRun = nil
     }
 
     /// A transfer can change identity or authority without changing the workspace bytes.
@@ -588,14 +597,19 @@ import UniformTypeIdentifiers
                                 session.isDirty($0.id, in: workspace)
                             })
                         {
-                            let alert = NSAlert()
-                            alert.messageText = "Recover previous request edits?"
-                            alert.informativeText =
-                                "Rill found edits from an earlier session. Recovered changes save automatically. If the workspace changed, Rill keeps both versions."
-                            alert.addButton(withTitle: "Recover Requests")
-                            alert.addButton(withTitle: "Remove Recovery Copy")
-                                .hasDestructiveAction = true
-                            if alert.runModal() == .alertSecondButtonReturn {
+                            let choice: RillDialogChoice = await withCheckedContinuation {
+                                decision in
+                                guard !closing else {
+                                    decision.resume(returning: .cancel)
+                                    return
+                                }
+                                recoveryDecision = decision
+                                recoveryPending = true
+                            }
+                            if choice != .first {
+                                // Leave the original checkpoint intact until the next launch
+                                // unless removal was explicitly approved.
+                                if choice == .cancel { windows.deferredRecovery = true }
                                 session.drafts.removeAll()
                                 try session.reconcile(with: workspace)
                             }
@@ -848,6 +862,9 @@ import UniformTypeIdentifiers
     }
     @discardableResult func checkpoint() async -> Bool {
         guard !leftWorkspace, !loading, checkpointNeeded else { return true }
+        if windows.deferredRecovery {
+            return editor.drafts.isEmpty
+        }
         // The legacy checkpoint represents one window's tabs. Secondary views are session-only.
         // A competing draft must never be overwritten by another window's tab-only save.
         guard isPrimaryWindow || !editor.drafts.isEmpty else { return true }
@@ -1120,12 +1137,19 @@ import UniformTypeIdentifiers
             editor.pinnedTabs.insert(id)
         }
     }
+    var canCycleTabs: Bool {
+        selection == nil ? !editor.openTabs.isEmpty : editor.openTabs.count > 1
+    }
     func cycleTab(_ offset: Int) {
-        guard let selection, let index = editor.openTabs.firstIndex(of: selection),
-            [-1, 1].contains(offset)
-        else { return }
-        let count = editor.openTabs.count
-        self.selection = editor.openTabs[(index + count + offset) % count]
+        guard canCycleTabs, [-1, 1].contains(offset) else { return }
+        let tabs = editor.openTabs
+        guard let selection else {
+            // Home keeps the tab strip but has no selected tab.
+            self.selection = offset > 0 ? tabs.first : tabs.last
+            return
+        }
+        guard let index = tabs.firstIndex(of: selection) else { return }
+        self.selection = tabs[(index + tabs.count + offset) % tabs.count]
     }
     func lastStatus(_ id: UUID) -> Int? {
         guard let responseID = responseIDs[id] else { return nil }
@@ -1239,9 +1263,13 @@ import UniformTypeIdentifiers
                 running = false
                 activeContext = nil
                 task = nil
-                welcomeDemo = plan.demo
+                // Share the saved sample's identity before publishing its URL. Only this
+                // window owns the listener for that binding, even after a peer restarts it.
+                for store in windows.stores {
+                    store.welcomeDemo = plan.demo
+                    store.welcomeDemoListening = store === self
+                }
                 preferences.set(try? JSONEncoder().encode(plan.demo), forKey: welcomeDemoKey)
-                welcomeDemoListening = true
                 workspace = document
                 editor = session
                 selection = request.id
@@ -1283,6 +1311,54 @@ import UniformTypeIdentifiers
         send(retry: retry.target)
     }
 
+    /// Capture the originating window before the request starts preparing. The same task owns
+    /// both the sheet and network operation, so cancelling or editing invalidates the decision.
+    private func tlsApproval(for context: ExecutionContext) -> WorkflowEngine.InsecureTLSApproval {
+        let window = NSApp.keyWindow ?? NSApp.mainWindow
+        let revision = syncGeneration
+        let credentials = secretRevision
+        let previousResponseID = responseIDs[context.request.id]
+        return { @MainActor [weak self, weak window] name, origin in
+            guard let self else { return false }
+            @MainActor func current() -> Bool {
+                !Task.isCancelled && self.activeContext == context.id && self.canEdit
+                    && self.syncGeneration == revision && self.secretRevision == credentials
+                    && context.matches(request: self.selected, environment: self.environment)
+            }
+            guard current() else { return false }
+            // Only requests resolving to HTTPS reach this prompt. Keep the previous
+            // response available if presentation fails or cancellation ends the task.
+            if let previousResponseID,
+                let previous = self.workspace.history.first(where: {
+                    $0.id == previousResponseID && $0.requestID == context.request.id
+                })
+            {
+                self.responseIDs[context.request.id] = previous.id
+                self.response = previous
+            }
+            guard let window, window.isKeyWindow, NSApp.isActive else { return false }
+            let profileName = RunConsole.label(name)
+            // The frozen host can itself contain a masked variable or a Keychain value.
+            // Only display it when the same origin can be derived from public inputs.
+            let visible = AgentMessageInput.currentOrigin(
+                context.request, environment: context.environment)
+            let detail =
+                visible?.caseInsensitiveCompare(origin) == .orderedSame
+                    || visible?.caseInsensitiveCompare(origin + ":443") == .orderedSame
+                ? origin : "HTTPS destination"
+            let approved = await confirmRillActionAsync(
+                "Send with insecure TLS?",
+                message:
+                    "The “\(profileName)” profile skips certificate and hostname checks. Rill can’t confirm who will receive this request.",
+                action: "Send with Insecure TLS", icon: "certificate", destructive: true,
+                detail: detail, in: window)
+            guard approved, current() else { return false }
+            self.responseIDs[context.request.id] = nil
+            self.response = nil
+            return true
+        }
+    }
+
     private func send(retry: TLSRetryTarget?) {
         guard !agentChat.usingWorkbenchSession else {
             error = "Wait for the reviewed request to finish using the Workbench session."
@@ -1310,29 +1386,13 @@ import UniformTypeIdentifiers
             return
         }
         let tlsProfiles = workspace.tlsProfiles ?? []
-        do {
-            if let profile = try TLSProfiles.selected(draft.tlsProfileID, from: tlsProfiles),
-                profile.mode == .insecure
-            {
-                guard
-                    confirmRillAction(
-                        "Send with insecure TLS?",
-                        message:
-                            "Profile \(profile.name) disables certificate and hostname verification for this request.",
-                        action: "Send with Insecure TLS", icon: "exclamationmark.shield",
-                        destructive: true)
-                else { return }
-            }
-        } catch {
-            self.error = error.localizedDescription
-            return
-        }
         let settings = responseSettings
         let profiles = workspace.authProfiles ?? []
         let definitions = workspace.apiDefinitions ?? []
         let secrets = NamedSecretResolver(catalog: workspace.namedSecrets ?? [])
         let sample = isWelcomeDemo ? welcomeDemo : nil
         let context = ExecutionContext(request: draft, environment: environment)
+        let approveInsecureTLS = tlsApproval(for: context)
         activeContext = context.id
         running = true
         responseIDs[draft.id] = nil
@@ -1358,7 +1418,7 @@ import UniformTypeIdentifiers
                         profiles: profiles, secrets: secrets, tlsProfiles: tlsProfiles,
                         definitions: definitions, fileTLS: try retry?.configuration(),
                         cookieJar: cookieJar, followRedirects: followSameOriginRedirects,
-                        recordEvidence: true
+                        recordEvidence: true, approveInsecureTLS: approveInsecureTLS
                     ).exchange
                 }
                 try Task.checkCancellation()
@@ -1715,13 +1775,21 @@ import UniformTypeIdentifiers
     }
     func exportInterchange(_ target: String) {
         guard canEdit else { return }
-        let choice = chooseRillAction(
+        Task { await reviewExport(target) }
+    }
+
+    private func reviewExport(_ target: String) async {
+        let revision = syncGeneration
+        let selectedID = selection
+        let choice = await chooseRillAction(
             "Export " + target + "?",
             detail:
                 "URLs, bodies, file paths and unmarked variables may contain secrets. Postman and Insomnia export current requests; Insomnia includes the selected environment. Foreign scripts are omitted to avoid enabling them in another app; Bruno exports a ZIP bundle with plain environments and omits scripts; form/file-body exports fail explicitly. Native secret references need local configuration. HAR exports the current request without sending it, with an explicitly unexecuted response placeholder. Masked HAR also redacts query values and nonessential headers. File references are exported as metadata only; unsupported profiles or bodies fail before writing.",
             icon: "square.and.arrow.up", first: "Export Masked",
             second: "Include Auth and Resolved Masked Values")
-        guard choice != .cancel else { return }
+        guard choice != .cancel, canEdit, revision == syncGeneration, selection == selectedID else {
+            return
+        }
         let include = choice == .second
         let panel = NSSavePanel()
         panel.nameFieldStringValue =
@@ -1778,7 +1846,7 @@ import UniformTypeIdentifiers
             let plan = try await Task.detached {
                 try APIImportPlan(definition, current: current, refreshing: id)
             }.value
-            let decision = runRillDialog { finish in
+            let decision = await presentRillDialog { finish in
                 DefinitionReview(plan: plan, refreshing: id != nil, finish: finish)
             }
             guard decision == .OK else { return false }
@@ -1838,7 +1906,8 @@ import UniformTypeIdentifiers
                         return try HTTPieDesktopDocument(data: data ?? Data())
                     }
                     .value
-                    guard let (selected, restore) = try selectHTTPie(document) else {
+                    guard let (selected, restore) = try await selectHTTPie(document, in: window)
+                    else {
                         return
                     }
                     incoming = try await Task.detached {
@@ -1848,7 +1917,7 @@ import UniformTypeIdentifiers
                     let dump = try await Task.detached {
                         try ForeignDump(url: file, format: format)
                     }.value
-                    guard let selected = selectDump(dump) else { return }
+                    guard let selected = await selectDump(dump, in: window) else { return }
                     incoming = try await Task.detached {
                         try dump.imported(selected)
                     }.value
@@ -1938,17 +2007,20 @@ import UniformTypeIdentifiers
     }
     func createBackup() {
         guard canEdit else { return }
-        let choice = chooseRillAction(
-            "Create workspace backup",
-            detail:
-                "Auth passwords and tokens are omitted. URLs, headers, bodies, environment values and foreign script text remain as entered and may contain sensitive data.",
-            icon: "archivebox", first: "Workspace Only", second: "Include Drafts")
-        guard choice != .cancel else { return }
+        Task { await reviewBackup() }
+    }
+
+    private func reviewBackup() async {
+        let choice = await presentRillDialog { finish in
+            WorkspaceBackupReview(finish: finish).environmentObject(self)
+        }
+        guard canEdit, choice == .alertFirstButtonReturn || choice == .alertSecondButtonReturn
+        else { return }
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "Rill-workspace.rillbackup"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         let snapshot = workspace
-        let session = choice == .second ? editor : nil
+        let session = choice == .alertSecondButtonReturn ? editor : nil
         Task {
             do {
                 try await Task.detached {
@@ -1957,10 +2029,19 @@ import UniformTypeIdentifiers
             } catch { self.error = error.localizedDescription }
         }
     }
-    func restoreBackup() {
+    func restoreBackup(
+        chooseFile: @MainActor () -> URL? = {
+            let panel = NSOpenPanel()
+            return panel.runModal() == .OK ? panel.url : nil
+        }
+    ) {
         guard canEdit else { return }
-        let panel = NSOpenPanel()
-        guard panel.runModal() == .OK, let url = panel.url else { return }
+        guard !windows.deferredRecovery else {
+            error =
+                "Restoring a backup would replace your recovery copy. Reopen this workspace in a new session and recover or remove the previous edits first."
+            return
+        }
+        guard let url = chooseFile() else { return }
         importing = true
         cancel()
         Task {
@@ -1969,7 +2050,7 @@ import UniformTypeIdentifiers
             do {
                 let contents = try await Task.detached { try WorkspaceBackup.load(from: url) }.value
                 guard
-                    confirmRillAction(
+                    await confirmRillActionAsync(
                         "Replace this workspace?",
                         message:
                             "Restore \(contents.workspace.collections.count) collection(s), \(contents.workspace.requests.count) request(s) and \(contents.editor?.drafts.count ?? 0) draft(s). Restored drafts will be saved as requests. Current editors will be replaced. A pre-restore backup will be retained locally. Auth secrets are not in this backup; matching local Keychain entries are retained.",

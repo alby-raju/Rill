@@ -194,10 +194,10 @@ private struct WorkbenchCommands: Commands {
                         Button("Open Workspace Tab") { store.openSpaceTab() }
                         Button("Previous Tab") { store.cycleTab(-1) }
                             .keyboardShortcut("[", modifiers: [.command, .shift]).disabled(
-                                store.editor.openTabs.count < 2)
+                                !store.canCycleTabs)
                         Button("Next Tab") { store.cycleTab(1) }
                             .keyboardShortcut("]", modifiers: [.command, .shift]).disabled(
-                                store.editor.openTabs.count < 2)
+                                !store.canCycleTabs)
                         Button("Reopen Closed Tab") { store.reopenTab() }.keyboardShortcut(
                             "t", modifiers: [.command, .shift])
                         Divider()
@@ -272,6 +272,11 @@ private struct WorkbenchWindow: View {
     private var store: WorkbenchStore { spaces.store }
     var body: some View {
         WorkbenchView().environmentObject(store).environmentObject(spaces)
+            #if DEBUG
+                .transformEnvironment(\.accessibilityEnabled) { enabled in
+                    if RillPreview.checkingWelcome { enabled = true }
+                }
+            #endif
             .id(ObjectIdentifier(store)).defaultAppStorage(RillPreview.preferences)
             .disabled(store.settingsSection != nil || store.peerBusy)
             .accessibilityHidden(store.settingsSection != nil)
@@ -376,6 +381,7 @@ private struct WorkbenchWindow: View {
         guard !store.closing else { return }
         windows.remove(spaces)
         store.closing = true
+        store.finishRecovery(.cancel)
         store.cancelOAuth()
         store.agentChat.reset()
         store.cancel()
@@ -402,6 +408,7 @@ private struct WorkbenchWindow: View {
         for store in stores {
             store.cancelOAuth()
             store.closing = true
+            store.finishRecovery(.cancel)
             store.agentChat.stop()
             store.cancel()
         }
@@ -415,13 +422,11 @@ private struct WorkbenchWindow: View {
                 sender.reply(toApplicationShouldTerminate: true)
                 return
             }
-            let alert = NSAlert()
-            alert.messageText = "Some changes have not been saved"
-            alert.informativeText =
-                "Cancel quitting to export your edits or retry saving. Quitting without saving loses in-memory changes."
-            alert.addButton(withTitle: "Cancel")
-            alert.addButton(withTitle: "Quit Without Saving").hasDestructiveAction = true
-            let quit = alert.runModal() == .alertSecondButtonReturn
+            let quit = await confirmRillActionAsync(
+                "Quit with unsaved changes?",
+                message:
+                    "Cancel to export your edits or retry saving. Quitting now will discard changes that are still in memory.",
+                action: "Quit Without Saving", destructive: true)
             if !quit { for store in stores { store.closing = false } }
             sender.reply(toApplicationShouldTerminate: quit)
         }

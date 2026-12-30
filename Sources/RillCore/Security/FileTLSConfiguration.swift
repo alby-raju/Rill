@@ -23,14 +23,10 @@ public final class TLSRetryTarget: Sendable {
         default: return nil
         }
         guard let url = failure.failingURL, let origin = HTTPSOrigin(url: url),
-            origin.host.utf8.count <= 255,
-            origin.host.allSatisfy({
-                $0.isASCII && ($0.isLetter || $0.isNumber || ".:-_".contains($0))
-            })
+            let displayOrigin = origin.displayOrigin
         else { return nil }
         self.origin = origin
-        let host = origin.host.contains(":") ? "[\(origin.host)]" : origin.host
-        displayOrigin = "https://" + host + (origin.port == 443 ? "" : ":\(origin.port)")
+        self.displayOrigin = displayOrigin
     }
 
     /// Call only after the user explicitly approves this origin.
@@ -310,6 +306,16 @@ public final class FileTLSConfiguration: @unchecked Sendable {
 struct HTTPSOrigin: Hashable, Sendable {
     let host: String
     let port: Int
+    /// Never carry paths, queries, credentials or control characters into a trust prompt.
+    var displayOrigin: String? {
+        guard host.utf8.count <= 255,
+            host.allSatisfy({
+                $0.isASCII && ($0.isLetter || $0.isNumber || ".:-_".contains($0))
+            })
+        else { return nil }
+        let name = host.contains(":") ? "[\(host)]" : host
+        return "https://" + name + (port == 443 ? "" : ":\(port)")
+    }
     static func host(_ name: String) -> String {
         name.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
     }
