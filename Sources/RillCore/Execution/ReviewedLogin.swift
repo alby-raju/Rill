@@ -106,11 +106,13 @@ struct ReviewedLogin: Sendable {
 
 /// Owned by one invocation. A later run, even in the same client, starts empty.
 actor ReviewedLoginRun {
+    private let environmentID: UUID?
     private let policy: ReviewedLogin
     private let jar: CookieJar?
     private var token: String?
 
-    init(_ policy: ReviewedLogin) {
+    init(_ policy: ReviewedLogin, environmentID: UUID? = nil) {
+        self.environmentID = environmentID
         self.policy = policy
         jar = policy.cookies ? CookieJar() : nil
     }
@@ -123,7 +125,8 @@ actor ReviewedLoginRun {
     ) async throws -> WorkflowStepResult {
         let step = try policy.applying(to: request, token: token)
         var result = try await WorkflowEngine.execute(
-            step, variables: variables, profiles: profiles, secrets: secrets,
+            step, variables: variables, environmentID: environmentID, profiles: profiles,
+            secrets: secrets,
             tlsProfiles: tlsProfiles, identities: identities, definitions: definitions,
             cookieJar: jar,
             followRedirects: false)

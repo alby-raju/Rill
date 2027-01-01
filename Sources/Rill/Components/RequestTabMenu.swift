@@ -5,7 +5,7 @@ import SwiftUI
 /// repeatedly rebuild an active AppKit context menu during workspace updates.
 struct RequestTabMenu: NSViewRepresentable {
     enum Action: Int, Sendable {
-        case pin, close, left, right, all, duplicate, askRill
+        case pin, close, left, right, all, duplicate, askRill, move
     }
     var request: Bool
     var pinned: Bool
@@ -23,14 +23,17 @@ struct RequestTabMenu: NSViewRepresentable {
         #if DEBUG
             private(set) var diagnosticMenu: NSMenu?
             private(set) var diagnosticBuildCount = 0
-            func openDiagnosticMenu() {
-                guard let window else { preconditionFailure("Diagnostic menu needs a window") }
-                let location = convert(NSPoint(x: bounds.midX, y: bounds.midY), to: nil)
-                let event = NSEvent.mouseEvent(
-                    with: .rightMouseDown, location: location, modifierFlags: [],
-                    timestamp: ProcessInfo.processInfo.systemUptime,
-                    windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1,
-                    pressure: 1)!
+            func openDiagnosticMenu() throws {
+                guard let window else { throw RillPreview.fail("Diagnostic menu needs a window") }
+                let location = convert(NSPoint(x: visibleRect.midX, y: visibleRect.midY), to: nil)
+                guard
+                    let event = NSEvent.mouseEvent(
+                        with: .rightMouseDown, location: location, modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil, eventNumber: 0,
+                        clickCount: 1,
+                        pressure: 1)
+                else { throw RillPreview.fail("Cannot create tab menu event") }
                 showMenu(event)
             }
         #endif
@@ -80,6 +83,7 @@ struct RequestTabMenu: NSViewRepresentable {
                 menu.addItem(.separator())
                 add("Test in Ask Rill", .askRill, enabled: configuration.canEdit)
                 add("Duplicate Request", .duplicate, enabled: configuration.canEdit)
+                add("Move to collection…", .move, enabled: configuration.canEdit)
             }
             target.perform = configuration.perform
             #if DEBUG

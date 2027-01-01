@@ -50,7 +50,7 @@ A collection groups requests inside one workspace. You can run them together or 
 Use the sidebar to organize several requests at once, even across collections.
 
 1. Double-click a request or collection name or select one row and press Return. Type the new name. Return saves it and Escape cancels.
-2. Command-click individual requests or Shift-click a range.
+2. Command-click individual requests or Shift-click a range. To remove collections, select collection rows the same way, right-click the selection and choose Delete collections… Review the total before confirming.
 3. Drag a selected row onto a collection or Unfiled to move the group.
 4. Right-click the selection for Move to collection… or Copy to collection… You can create a destination there.
 
@@ -120,7 +120,7 @@ Choose the format your teammate can open. A Postman collection export includes t
 
 Use a private backup before a large import or other changes you may need to undo.
 
-1. Open the grid below the wave icon for **Workspace tools** → Files and integrations → Create Backup.
+1. Open the grid below Search for **Workspace tools** → Files and integrations → Create Backup.
 2. Save the file in a private location. Keep your original export too.
 3. To recover, choose Restore Backup and review the selection. Rill keeps a copy of the previous workspace.
 4. Verify your collections and reconfigure credentials locally before sending.

@@ -48,6 +48,9 @@ def capture(app, state, arguments, expected):
                     error,
                     app,
                     "--args",
+                    # Do not block synthetic checks on the normal app's restore prompt.
+                    "-ApplePersistenceIgnoreState",
+                    "YES",
                     "--ui-state",
                     state,
                     *arguments,

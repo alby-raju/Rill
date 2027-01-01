@@ -137,7 +137,7 @@ public struct NativeFileRun: Sendable {
                 let values =
                     try iterationData?.variables(at: index, base: variables, overrides: overrides)
                     ?? variables
-                let environment = WorkflowEngine.environment(values)
+                let environment = WorkflowEngine.environment(values, id: environmentID)
                 if showOrigins {
                     let masked = (inherited?.variables ?? []).contains {
                         $0.enabled && $0.isMasked == true
@@ -178,7 +178,7 @@ public struct NativeFileRun: Sendable {
             processEnvironment: processEnvironment.filter { $0.key.hasPrefix("RILL_SECRET_") })
         // Flattening variables for execution loses field metadata. Keep mask flags on
         // the public snapshot used by Ask Rill's credential warning and HTTPS policy.
-        var environment = WorkflowEngine.environment(variables)
+        var environment = WorkflowEngine.environment(variables, id: environmentID)
         if let inherited {
             let masked = SharedVariables.maskedNames(in: [inherited])
             for i in environment.variables.indices
@@ -250,7 +250,8 @@ public struct NativeFileRun: Sendable {
                 var result: WorkflowStepResult
                 do {
                     result = try await WorkflowEngine.execute(
-                        request, variables: variables, profiles: profiles, secrets: secrets,
+                        request, variables: variables, environmentID: self.selectedEnvironmentID,
+                        profiles: profiles, secrets: secrets,
                         tlsProfiles: tlsProfiles, definitions: definitions, fileTLS: fileTLS,
                         cookieJar: cookieJar)
                 } catch {

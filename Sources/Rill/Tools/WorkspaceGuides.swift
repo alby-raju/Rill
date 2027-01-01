@@ -1,4 +1,49 @@
 extension RillGuide {
+    static let requestSignIn = RillGuide(
+        "api", "How do I sign in?",
+        "The spec describes the credentials the API expects. It does not supply your token.",
+        "Choose an HTTPS server and select Set up this request.",
+        "Choose a matching profile or enter credentials from your API provider. Leave them blank to configure Auth later."
+    )
+    static let expectedResponse = RillGuide(
+        "api", "What should a successful request return?",
+        "Rill looks for a documented status from 200 to 299.",
+        "When none is listed, confirm the expected status with your API team.",
+        "You can still set up the request and set Expected status in the editor.")
+    static let offlineExample = RillGuide(
+        "api", "How do I check an example?",
+        "Rill uses local sample data. No credentials or network connection are needed.",
+        "Choose a request with a documented success status, then select Check example.",
+        "A sample can illustrate the spec but cannot confirm how a live server responds.")
+
+    static let universalSearch = RillGuide(
+        "basics", "What can I find in Rill?",
+        "Press ⌘K to search this workspace, tools, settings and help on this Mac.",
+        "Try a request name, part of a URL, or a word like cookies.",
+        "Use ↑ and ↓ to select a match. Return opens it. Escape closes search.",
+        "To browse by category, choose the grid below Search in the sidebar.")
+
+    static let specLocations = RillGuide(
+        "api", "Where will Rill look?",
+        "Rill checks the paths shown on this server in order and stops when it finds a spec.",
+        "Choose Application URL for an app under a path such as /orders.",
+        "Select a listed path to fill in its exact URL without downloading anything.",
+        "Choose Find spec to search, or Load spec for an exact URL.")
+
+    static let privateSpec = RillGuide(
+        "api", "How do I open a private spec?",
+        "An HTTPS spec can require sign-in, a trusted server certificate or both.",
+        "To sign in or use a client identity, select the exact HTTPS document first.",
+        "If your team uses a private certificate authority, choose its CA file.",
+        "Download credentials stay separate from sign-in for API requests unless you choose to reuse them."
+    )
+
+    static let mockPort = RillGuide(
+        "mocks", "Which port should I use?",
+        "Automatic chooses a free local port at each start.",
+        "Choose Custom if another app expects a fixed address. Enter a number from 1 to 65535 and choose Apply.",
+        "If the server is already running, restart it and copy the updated URL.")
+
     static let tools = RillGuide(
         "basics",
         "Which tool do I need?",
@@ -124,6 +169,13 @@ extension RillGuide {
         "General controls how Rill looks on this Mac. Changes apply immediately.",
         "Choose a light or dark appearance, or follow your Mac.",
         "Use Response limits for large replies and Snapshots to decide what stays on disk.")
+
+    static let assistantSetup = RillGuide(
+        "ask-rill", "Which assistant setup should I use?",
+        "Choose an in-app provider for Ask Rill or connect Rill as a local tool in another app.",
+        "Use the folder setup for Bob Shell or ChatGPT desktop.",
+        "For another client, check that it supports local MCP over stdio and the mcpServers format. Copy the settings into that client.",
+        "Keep Rill in its current location so the client can find its helper.")
 
     static let agents = RillGuide(
         "ask-rill",

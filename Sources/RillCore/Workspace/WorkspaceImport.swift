@@ -123,7 +123,19 @@ public enum WorkspaceImport {
             result.collections.append(collection)
         }
         let inherited = Dictionary(uniqueKeysWithValues: result.collections.map { ($0.id, $0) })
+        let environmentIDs = Dictionary(
+            uniqueKeysWithValues: incoming.environments.map { ($0.id, UUID()) })
         for var request in incoming.requests {
+            if let scope = request.importedAccess {
+                request.importedAccess = APIAccessScope(
+                    origin: scope.origin,
+                    environmentIDs: scope.environmentIDs?.map { environmentIDs[$0] ?? UUID() }
+                        .sorted(),
+                    collectionID: collections[scope.collectionID] ?? UUID(),
+                    authProfileID: scope.authProfileID.flatMap { profileIDs[$0] },
+                    tlsProfileID: scope.tlsProfileID.flatMap { tlsIDs[$0] },
+                    extraHeaders: fields(scope.extraHeaders))
+            }
             request.id = UUID()
             request.collectionID = request.collectionID.flatMap { collections[$0] }
             request.credential = ""
@@ -177,8 +189,6 @@ public enum WorkspaceImport {
             }
             result.requests.append(request)
         }
-        let environmentIDs = Dictionary(
-            uniqueKeysWithValues: incoming.environments.map { ($0.id, UUID()) })
         let hasDefault = existing.environments.contains { $0.isDefault == true }
         for var environment in incoming.environments {
             if hasDefault {

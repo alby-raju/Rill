@@ -32,8 +32,30 @@ public struct APIOperation: Sendable {
     public let group: String
     public let operationID: String?
     public let request: RequestDraft
+    public enum BodySource: String, Sendable {
+        case example, generated, form
+    }
+    public let bodySource: BodySource?
+    public let needsAuthentication: Bool
     public let gaps: [String]
     public let fingerprint: String
+    public internal(set) var signIns: [[APISignIn]] = []
+    public internal(set) var servers: [String] = []
+    public internal(set) var examples: [String: String] = [:]
+    public internal(set) var pathValues: [String: String] = [:]
+    public internal(set) var soleResponseCode: Int? = nil
+    var original: RequestDraft? = nil
+
+    public func remainingGaps(signedIn: Bool) -> [String] {
+        guard signedIn else { return gaps }
+        return gaps.filter { gap in
+            ![
+                "Configure credentials", "Additional security", "Multiple authentication",
+                "OAuth/OpenID",
+                "Unsupported security scheme", "Cookie API-key auth",
+            ].contains(where: gap.hasPrefix)
+        }
+    }
 }
 public struct APIDefinition: Sendable {
     public let source: APIDefinitionSource
@@ -41,6 +63,8 @@ public struct APIDefinition: Sendable {
     public let warnings: [String]
 }
 public enum APIDefinitionLoader {
+    static let sampleNotice =
+        "Generated samples are bounded examples, not proof of conformance. Configure credentials and unresolved path/server variables before running. Source snapshots/examples may contain secrets and remain plain text. External references and remote examples are never loaded."
     public static func fetch(_ url: String) async throws -> APIDefinition {
         var request = RequestDraft()
         request.url = url
@@ -97,9 +121,7 @@ public enum APIDefinitionLoader {
             snapshot: canonical)
         var generatedBytes = 0
         var operations: [APIOperation] = []
-        var warnings = [
-            "Generated samples are bounded examples, not proof of conformance. Configure credentials and unresolved path/server variables before running. Source snapshots/examples may contain secrets and remain plain text. External references and remote examples are never loaded."
-        ]
+        var warnings = [Self.sampleNotice]
         func resolve(_ value: JSONValue, depth: Int = 0) throws -> JSONValue {
             guard depth <= 32 else { throw SchemaError.limit }
             if let ref = value["$ref"]?.string {
@@ -107,27 +129,63 @@ public enum APIDefinitionLoader {
             }
             return value
         }
-        func server(_ value: JSONValue?) throws -> String {
-            if let server = value?.array?.first {
+        let documentURL = URL(string: location).flatMap { url in
+            ["http", "https"].contains(url.scheme?.lowercased() ?? "") && url.host != nil
+                ? url : nil
+        }
+        func servers(_ value: JSONValue?) throws -> [String] {
+            let declared = value?.array ?? []
+            var addresses = [String]()
+            if declared.isEmpty {
+                let prefix = version == "2.0" ? root["basePath"]?.string ?? "" : ""
+                let host = version == "2.0" ? root["host"]?.string : nil
+                let schemes =
+                    version == "2.0" ? root["schemes"]?.array?.compactMap(\.string) ?? [] : []
+                if let host {
+                    // Swagger schemes share a host and path. Prefer an explicitly offered
+                    // secure transport without synthesizing one for HTTP-only servers.
+                    var transports =
+                        schemes.isEmpty
+                        ? [documentURL?.scheme ?? "https"] : Array(schemes.prefix(20))
+                    if transports.first == "http", let secure = transports.firstIndex(of: "https") {
+                        transports.swapAt(0, secure)
+                    }
+                    for scheme in transports {
+                        addresses.append(scheme + "://" + host + prefix)
+                    }
+                } else {
+                    addresses.append(prefix.isEmpty ? "/" : prefix)
+                }
+            }
+            for server in declared.prefix(20) {
                 guard var address = server["url"]?.string else { throw SchemaError.invalid }
                 for (name, variable) in server["variables"]?.object ?? [:] {
                     guard let replacement = variable["default"]?.string else {
                         throw SchemaError.invalid
                     }
-                    address = address.replacingOccurrences(of: "{" + name + "}", with: replacement)
+                    let token = "{" + name + "}"
+                    let occurrences = address.components(separatedBy: token).count - 1
+                    guard occurrences * replacement.utf8.count <= 65536 else {
+                        throw SchemaError.limit
+                    }
+                    address = address.replacingOccurrences(of: token, with: replacement)
+                    guard address.utf8.count <= 65536 else { throw SchemaError.limit }
                 }
-                return address
+                addresses.append(address)
             }
-            if version == "2.0", let host = root["host"]?.string {
-                return (root["schemes"]?.array?.first?.string ?? "https") + "://" + host
-                    + (root["basePath"]?.string ?? "")
+            var choices = [String]()
+            for var address in addresses {
+                if let url = URL(string: address, relativeTo: documentURL)?.absoluteURL,
+                    ["http", "https"].contains(url.scheme?.lowercased() ?? ""), url.host != nil
+                {
+                    address = url.absoluteString
+                } else if !address.contains("://") && !address.hasPrefix("{{") {
+                    address = "{{base_url}}" + (address.hasPrefix("/") ? "" : "/") + address
+                }
+                if address.hasSuffix("/") { address.removeLast() }
+                if !choices.contains(address) { choices.append(address) }
             }
-            if let url = URL(string: location), ["http", "https"].contains(url.scheme ?? ""),
-                let host = url.host
-            {
-                return (url.scheme ?? "https") + "://" + host + (url.port.map { ":\($0)" } ?? "")
-            }
-            return "{{base_url}}"
+            return choices
         }
         for path in paths.keys.sorted() {
             try Task.checkCancellation()
@@ -146,24 +204,17 @@ public enum APIDefinitionLoader {
                 guard operation.object != nil else { throw SchemaError.invalid }
                 var request = RequestDraft()
                 var gaps: [String] = []
+                var bodySource: APIOperation.BodySource?
                 request.method = method
                 request.name =
                     operation["summary"]?.string ?? operation["operationId"]?.string ?? method
                     .rawValue + " " + path
                 let group = operation["tags"]?.array?.first?.string ?? source.title
-                var address = try server(
+                let addresses = try servers(
                     operation["servers"] ?? pathItem["servers"] ?? root["servers"])
-                if address.hasPrefix("/") {
-                    if let base = URL(string: location),
-                        let absolute = URL(string: address, relativeTo: base)?.absoluteURL,
-                        ["http", "https"].contains(absolute.scheme ?? "")
-                    {
-                        address = absolute.absoluteString
-                    } else {
-                        address = "{{base_url}}" + address
-                    }
-                }
-                address = address.hasSuffix("/") ? String(address.dropLast()) : address
+                guard let address = addresses.first else { throw SchemaError.invalid }
+                var examples = [String: String]()
+                var pathValues = [String: String]()
                 var requestPath = path
                 var parameters: [JSONValue] = []
                 for raw in (pathItem["parameters"]?.array ?? [])
@@ -175,6 +226,15 @@ public enum APIDefinitionLoader {
                     parameters.removeAll { $0["name"]?.string == name && $0["in"]?.string == place }
                     parameters.append(parameter)
                 }
+                // Swagger form fields share one encoding, even when the file is declared last.
+                let multipart =
+                    version == "2.0"
+                    && ((operation["consumes"] ?? root["consumes"])?.array?.contains {
+                        $0.string?.lowercased() == "multipart/form-data"
+                    } == true
+                        || parameters.contains {
+                            $0["in"]?.string == "formData" && $0["type"]?.string == "file"
+                        })
                 for parameter in parameters {
                     let name = parameter["name"]!.string!
                     let place = parameter["in"]!.string!
@@ -193,18 +253,62 @@ public enum APIDefinitionLoader {
                     }
                     switch place {
                     case "path":
+                        pathValues[name] = text
                         requestPath = requestPath.replacingOccurrences(
                             of: "{" + name + "}", with: HTTPEncoding.component(text))
-                    case "query": request.parameters.append(Field(name: name, value: text))
+                    case "query":
+                        if version == "2.0", let values = sample.array {
+                            let parts = try values.map(APISamples.parameterText)
+                            switch parameter["collectionFormat"]?.string ?? "csv" {
+                            case "multi":
+                                guard parts.count <= 1000 - request.parameters.count else {
+                                    throw SchemaError.limit
+                                }
+                                request.parameters.append(
+                                    contentsOf: parts.map { Field(name: name, value: $0) })
+                            case let format:
+                                let separator =
+                                    ["csv": ",", "ssv": " ", "tsv": "\t", "pipes": "|"][format]
+                                    ?? ","
+                                request.parameters.append(
+                                    Field(name: name, value: parts.joined(separator: separator)))
+                            }
+                        } else {
+                            request.parameters.append(Field(name: name, value: text))
+                        }
                     case "header": request.headers.append(Field(name: name, value: text))
                     case "cookie":
                         gaps.append("Configure required cookie parameter manually: " + name)
                     case "body":
+                        bodySource = example == nil ? .generated : .example
                         request.bodyMode = .text
                         request.body = try ResponseJSON.encoded(sample)
                         request.contentType =
-                            root["consumes"]?.array?.first?.string ?? "application/json"
+                            (operation["consumes"] ?? root["consumes"])?.array?.first?.string
+                            ?? "application/json"
                     case "formData":
+                        bodySource = .form
+                        if multipart {
+                            request.bodyMode = .multipart
+                            var part = MultipartPart()
+                            part.name = name
+                            if schema["type"]?.string == "file" {
+                                // Never interpret a spec example as a file on this Mac.
+                                part.kind = .file
+                                part.contentType = "application/octet-stream"
+                                part.enabled = required
+                                gaps.append(
+                                    required
+                                        ? "Choose a file for \(name) in Body before sending."
+                                        : "To include \(name), enable it in Body and choose a file."
+                                )
+                            } else {
+                                part.value = text
+                            }
+                            if request.multipartParts == nil { request.multipartParts = [] }
+                            request.multipartParts?.append(part)
+                            continue
+                        }
                         guard schema["type"]?.string != "file" else {
                             throw SchemaError.unsupported
                         }
@@ -225,10 +329,33 @@ public enum APIDefinitionLoader {
                         }), let description = content[media]
                     else { throw SchemaError.unsupported }
                     let schema = try resolve(description["schema"] ?? .object([:]))
-                    let sample =
-                        try description["example"] ?? description["examples"]?.object?.sorted(by: {
-                            $0.key < $1.key
-                        }).first?.value["value"] ?? APISamples.value(schema, root: root)
+                    var example = description["example"]
+                    if example == nil, let named = description["examples"]?.object {
+                        for name in named.keys.sorted() {
+                            try Task.checkCancellation()
+                            guard let entry = named[name] else { continue }
+                            // Resolve local Example Objects only. Never fetch remote data.
+                            if let ref = entry["$ref"]?.string, !ref.hasPrefix("#/") { continue }
+                            if let value = try resolve(entry)["value"] {
+                                if example == nil { example = value }
+                                let rendered =
+                                    media.hasPrefix("text/")
+                                    ? try ResponseJSON.text(value) : try ResponseJSON.encoded(value)
+                                guard rendered.utf8.count <= 1024 * 1024 else {
+                                    throw SchemaError.limit
+                                }
+                                generatedBytes += name.utf8.count + rendered.utf8.count
+                                guard generatedBytes <= 16 * 1024 * 1024 else {
+                                    throw SchemaError.limit
+                                }
+                                examples[name] = rendered
+                                if examples.count == 20 { break }
+                            }
+                        }
+                    }
+                    example = example ?? schema["example"] ?? schema["examples"]?.array?.first
+                    bodySource = example == nil ? .generated : .example
+                    let sample = try example ?? APISamples.value(schema, root: root)
                     request.bodyMode = .text
                     request.contentType = media
                     request.body =
@@ -236,10 +363,35 @@ public enum APIDefinitionLoader {
                         ? try ResponseJSON.text(sample) : try ResponseJSON.encoded(sample)
                 }
                 let security = operation["security"]?.array ?? root["security"]?.array ?? []
-                if let alternative = security.first?.object, !alternative.isEmpty {
-                    let schemes =
-                        root["components"]?["securitySchemes"]?.object ?? root[
-                            "securityDefinitions"]?.object ?? [:]
+                let needsAuthentication =
+                    !security.isEmpty
+                    && !security.contains { $0.object?.isEmpty == true }
+                let schemes =
+                    root["components"]?["securitySchemes"]?.object
+                    ?? root["securityDefinitions"]?.object ?? [:]
+                let options: [[APISignIn]]
+                if operation["security"] == nil && root["security"] == nil {
+                    // Leave undeclared access off. An explicit security: [] stays public.
+                    options = [
+                        [APISignIn(name: "Access token", kind: .bearer)],
+                        [APISignIn(name: "Username and password", kind: .basic)],
+                        [APISignIn(name: "API key", kind: .apiKey)],
+                    ]
+                } else {
+                    options = try APISignIn.options(security, schemes: schemes) { try resolve($0) }
+                }
+                for method in options.joined() {
+                    generatedBytes += 64 + method.name.utf8.count + (method.key?.utf8.count ?? 0)
+                    generatedBytes += method.scopes.reduce(0) { $0 + $1.utf8.count }
+                }
+                if security.count > 1 {
+                    gaps.append(
+                        "Multiple authentication options. Choose one when setting up sign-in."
+                    )
+                }
+                if needsAuthentication, let alternative = security.first?.object,
+                    !alternative.isEmpty
+                {
                     for (index, key) in alternative.keys.sorted().enumerated() {
                         guard let raw = schemes[key] else { throw SchemaError.invalid }
                         let scheme = try resolve(raw)
@@ -276,7 +428,10 @@ public enum APIDefinitionLoader {
                         gaps.append("Configure credentials for security scheme: " + key)
                     }
                 }
-                if let success = operation["responses"]?.object?.keys.sorted().first(where: {
+                let responses = operation["responses"]?.object
+                let soleCode =
+                    responses?.count == 1 ? responses?.keys.first.flatMap { Int($0) } : nil
+                if let success = responses?.keys.sorted().first(where: {
                     Int($0).map { (200...299).contains($0) } == true
                 }) {
                     request.expectedStatus = success
@@ -293,6 +448,10 @@ public enum APIDefinitionLoader {
                             ])
                         ).utf8)
                 ).map { String(format: "%02x", $0) }.joined()
+                generatedBytes += addresses.reduce(0) { $0 + $1.utf8.count }
+                generatedBytes += pathValues.reduce(0) {
+                    $0 + $1.key.utf8.count + $1.value.utf8.count
+                }
                 generatedBytes +=
                     try JSONEncoder().encode(request).count + group.utf8.count
                     + gaps.reduce(0, { $0 + $1.utf8.count })
@@ -303,8 +462,11 @@ public enum APIDefinitionLoader {
                 operations.append(
                     APIOperation(
                         key: key, group: group, operationID: operation["operationId"]?.string,
-                        request: request, gaps: gaps,
-                        fingerprint: fingerprint))
+                        request: request, bodySource: bodySource,
+                        needsAuthentication: needsAuthentication, gaps: gaps,
+                        fingerprint: fingerprint, signIns: options, servers: addresses,
+                        examples: examples,
+                        pathValues: pathValues, soleResponseCode: soleCode))
                 guard operations.count <= 2000, request.body.utf8.count <= 1024 * 1024 else {
                     throw SchemaError.limit
                 }

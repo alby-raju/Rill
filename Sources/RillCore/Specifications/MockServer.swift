@@ -311,7 +311,13 @@ public enum DefinitionMocks {
     public static func routes(_ definition: APIDefinition, seed: UInt64? = nil) throws
         -> [MockRoute]
     {
-        let root = try JSONValueParser(definition.source.snapshot).parse()
+        try routes(
+            definition, root: JSONValueParser(definition.source.snapshot).parse(), seed: seed)
+    }
+
+    static func routes(_ definition: APIDefinition, root: JSONValue, seed: UInt64? = nil) throws
+        -> [MockRoute]
+    {
         let generator = seed.map { SeededTemplates(seed: $0, epoch: 0) }
         var routes: [MockRoute] = []
         var bodyBytes = 0

@@ -19,7 +19,19 @@ extension RillCLI {
                 "help [COMMAND] [--json | --agent [--output NEW_FILE]]\nDiscover commands and reviewed project workflows. --json prints versioned inputs, argument templates, effects and result types. --agent prints Markdown or saves a new file such as AGENTS.md. Existing files are never replaced.",
             "mcp":
                 MCPProject.usage
-                + "\nStart a local MCP server over standard input and output for one Rill or Postman project up to 8 MiB. Only connect a trusted client. Discover input bindings, review temporary calls and run isolated cookie or Bearer login collections. Operations that send, write or manage mocks require confirmation. --native-approval enables a Mac dialog when the client lacks forms. Use reload_project after editing the same file. For an offline setup preview, use \(ProjectConnection.usage).",
+                    + """
+
+                    Run rill mcp --setup [--folder NEW_FOLDER] [--server HTTPS_URL [--ca FILE]] to prepare a local project for Bob Shell and ChatGPT desktop. The default is ~/Rill API Tests. Existing settings are never replaced. Open a new local chat in that folder and give it an application URL. No credentials go in the settings. A server restricts both discovery and testing to its HTTPS origin.
+                    Run rill mcp --print-config to print a local API connection for a trusted stdio client. This reads no credentials and changes no settings.
+                    With --api use open_spec to attach non-secret JSON or YAML (512 KiB) or approve an application or spec URL. With --spec FILE choose a local file up to 8 MiB without sending it to the model. With --project FILE use an existing Rill or Postman project.
+                    Start with list_targets and check_example offline, then preview_request and execute_request. For 2–10 GET or HEAD operations on one server use preview_requests and execute_requests for one approval. Public operations stay anonymous. Each run needs fresh confirmation. --native-approval enables Mac confirmation for clients without forms and local secure sign-in for API tests. Keep tokens, passwords and keys out of chat. Use forget_sign_in to clear session sign-ins or reload_project after editing a connected file.
+                    API options
+                      --server URL   Restrict lookup and API tests to one origin. Supply the missing server for local specs. Use HTTPS for sign-in or a private CA.
+                      --ca FILE      Use a trusted PEM or DER CA with --server.
+                      --auth bearer|basic|api-key   Bind RILL_MCP_TOKEN, RILL_MCP_USERNAME and RILL_MCP_PASSWORD, or RILL_MCP_API_KEY from the server process to --server. Use --scheme NAME to select one declared scheme.
+                      --spec-bearer  Allow the separate RILL_MCP_SPEC_TOKEN for an explicitly confirmed exact document URL on --server.
+                    For a project setup preview use \(ProjectConnection.usage).
+                    """,
             "perf":
                 "perf NAME_OR_ID [--workspace FILE] [--environment NAME_OR_ID] [--count N] [--concurrency N] [--ramp MS] [--dry-run [--show-origins]] [--json]\nLoad test one saved request. Count 1–10000, concurrency 1–64, ramp 0–60000 ms. Use --dry-run with --workspace to inspect before sending. JSON includes duration in seconds and the ordered samples array.",
             "install":

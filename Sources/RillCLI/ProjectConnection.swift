@@ -6,8 +6,12 @@ struct ProjectConnection: Encodable {
     static let usage =
         "rill help mcp --json --project FILE [--instructions FILE] [--mcp-config FILE]"
     struct Server: Encodable {
-        let command = "rill"
+        let command: String
         let args: [String]
+        init(command: String = "rill", args: [String]) {
+            self.command = command
+            self.args = args
+        }
     }
     let kind = "rill.connection-preview"
     let version = RillVersion.number

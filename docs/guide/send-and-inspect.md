@@ -184,7 +184,7 @@ A response has an HTTP status, headers and usually a body. A 2xx status can acco
 
 Response history records API results separately from chat history. The default keeps responses for the session.
 
-1. Choose the clock in the left rail to open Response History.
+1. Press ⌘K, type Response History and open the tool.
 2. Find the two exchanges you want to compare. Check their method and destination.
 3. Select one reply, choose Compare JSON with and select the second. Complete JSON bodies let you compare individual values.
 4. Use Settings to configure bounded snapshots and decide whether to retain bodies.
@@ -200,7 +200,7 @@ Response history records API results separately from chat history. The default k
 
 Workbench reuses matching cookies during the current session. Approved Ask Rill runs of saved requests and collections can use and update them on the original HTTPS or loopback destinations.
 
-1. Open Cookie Manager from the tray in the left rail. Search by domain or name. Choose Current request to see matching cookies, or All cookies to see the full list.
+1. Choose Cookie Manager in the sidebar or press ⌘K and type cookies. Search by domain or name. Choose Current request to see matching cookies, or All cookies to see the full list.
 2. Check the domain, path, HTTPS requirement and expiry against the destination URL.
 3. Remove unwanted cookies. Look for an explicit Cookie header if the result still differs.
 4. For a collection login, turn on Use run-local cookies in **Collection Runner**.

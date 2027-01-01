@@ -731,7 +731,8 @@ public enum CommandGenerator {
             )
         }
         let (frozen, headers) = try SnippetHeaders.freeze(
-            prepared, profiles: profiles, secrets: secrets, includeCredentials: includeCredentials)
+            prepared, environmentID: inputEnvironment?.id, profiles: profiles, secrets: secrets,
+            includeCredentials: includeCredentials)
         defer { frozen.removeTemporaryBody() }
         return try render(
             frozen.request, headers: headers, target: target,

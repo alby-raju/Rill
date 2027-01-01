@@ -1,7 +1,7 @@
 import Foundation
 
 /// One decision, captured before the runner replaces user-facing check titles with ordinals.
-/// Selectors, labels and expected values can be credentials. Only HTTP status is allowlisted.
+/// Never include arbitrary selectors, labels or values. Allow HTTP status and bounded schema hints.
 public struct RuleObservation: Encodable, Equatable, Sendable {
     public enum Kind: String, Encodable, Sendable {
         case expectedStatus, bodyContains, assertion, graphQLEnvelope, graphQLErrors
@@ -25,6 +25,7 @@ public struct RuleObservation: Encodable, Equatable, Sendable {
     public var assertion: AssertionKind?
     public var expectedStatus: Int?
     public var loginPrerequisite: LoginPrerequisite?
+    var mismatch: APIContractContext.TypeMismatch?
     public var label: String {
         switch kind {
         case .expectedStatus: "Expected HTTP status"
@@ -247,6 +248,9 @@ public struct RunFinding: Encodable, Equatable, Identifiable, Sendable {
                 code = .failedCheck
                 if let rule {
                     messages.append("First failing rule · \(rule.label).")
+                    if rule.kind == .contract, let mismatch = rule.mismatch {
+                        messages.append("Response type mismatch: \(mismatch.hint).")
+                    }
                 }
             }
             if let loginPrerequisite {

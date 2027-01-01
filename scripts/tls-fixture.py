@@ -324,9 +324,20 @@ class Handler(BaseHTTPRequestHandler):
             "/client-ec": "RillFixtureECClient",
         }.get(self.path)
         status = 200
-        if self.path == "/oauth/protected":
+        if self.path in ("/oauth/protected", "/mcp/second"):
             if self.headers.get_all("Authorization") != ["Bearer fixture-issued-token"]:
                 status = 401
+        if self.path == "/mcp/basic":
+            credential = base64.b64encode(b"tester:private-basic-marker").decode()
+            if self.headers.get_all("Authorization") != ["Basic " + credential]:
+                status = 401
+        if self.path == "/mcp/key":
+            if self.headers.get_all("X-Partner") != ["private-key-marker"]:
+                status = 401
+        if self.path == "/mcp/public" and (
+            self.headers.get("Authorization") or self.headers.get("X-Partner")
+        ):
+            status = 403
         if self.path == "/oauth/consume":
             # Require a newly issued grant on each visit, without checking the fixture clock.
             with self.server.grant_lock:
@@ -339,7 +350,35 @@ class Handler(BaseHTTPRequestHandler):
             subject = dict(pair for group in (peer or {}).get("subject", ()) for pair in group)
             if subject.get("commonName") != expected_client:
                 status = 403
-        if self.path == "/payload":
+        if self.path == "/mcp-app/openapi.json":
+            if self.headers.get("Authorization"):
+                status = 403
+            body = b"""{
+              "openapi":"3.0.3",
+              "components":{"securitySchemes":{
+                "staff":{"type":"http","scheme":"bearer"},
+                "other":{"type":"http","scheme":"bearer"}
+              }},
+              "security":[{"staff":[]}],
+              "paths":{
+                "/oauth/protected":{"get":{"operationId":"summary","responses":{"200":{}}}},
+                "/mcp/second":{"get":{"operationId":"delivery","responses":{"200":{}}}},
+                "/mcp/public":{"get":{"operationId":"public","security":[],"responses":{"200":{}}}},
+                "/alternative":{"get":{"operationId":"another","security":[{"other":[]}],"responses":{"200":{}}}}
+              }
+            }"""
+        elif self.path == "/private/spec":
+            if self.headers.get_all("Authorization") != ["Bearer fixture-download-only"]:
+                status = 401
+            body = b"""{
+              "openapi":"3.1.0",
+              "components":{"securitySchemes":{"session":{"type":"http","scheme":"bearer"}}},
+              "paths":{"/oauth/protected":{"get":{"security":[{"session":[]}],
+                "responses":{"200":{"content":{"application/json":{"schema":{
+                "type":"object","required":["message"],"properties":{"message":{"type":"string"}}
+                }}}}}}}}
+            }"""
+        elif self.path == "/payload":
             length = int(self.headers.get("Content-Length", "0"))
             if not 0 <= length <= 1024 * 1024:
                 self.send_error(413)

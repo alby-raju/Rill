@@ -21,6 +21,7 @@ private struct IdentityRequirement: Sendable {
 /// Offline selection shared by the reviewed terminal and local tool adapters.
 /// The source is an immutable workspace revision. An override never changes its file.
 package struct ReviewedNativeRun: Sendable {
+    package static let specGroupSize = 2...10
     package let requests: [RequestDraft]
     package let environment: Environment?
     package let collection: RequestCollection?
@@ -45,8 +46,18 @@ package struct ReviewedNativeRun: Sendable {
             load == nil || (requests.count == 1 && collection == nil),
             !cookies || collection != nil,
             cookieName == nil || cookies,
-            !temporary || (requests.count == 1 && collection == nil && load == nil)
+            !temporary || (collection == nil && load == nil)
         else { throw ReviewedSessionError.unsupported }
+        if temporary, requests.count > 1 {
+            guard Self.specGroupSize.contains(requests.count),
+                configuration.executionLimit == requests.count,
+                let source = requests.first?.apiLink?.sourceID,
+                requests.allSatisfy({
+                    $0.apiLink?.sourceID == source && $0.apiLink?.checkContract == true
+                        && ($0.method == .GET || $0.method == .HEAD)
+                })
+            else { throw ReviewedSessionError.unsupported }
+        }
         if let collection {
             guard requests.allSatisfy({ $0.collectionID == collection.id }) else {
                 throw ReviewedSessionError.unsupported
@@ -55,6 +66,13 @@ package struct ReviewedNativeRun: Sendable {
         session = try ReviewedSessionPlan(
             requests: requests, workspace: workspace, environment: environment,
             cookies: cookies, cookieName: cookieName)
+        if temporary, requests.count > 1 {
+            guard let origin = session.preview.steps.first?.origin,
+                session.preview.steps.allSatisfy({ $0.origin == origin })
+            else {
+                throw ReviewedSessionError.unsupported
+            }
+        }
         guard
             !(cookies || session.usesBearerCapture)
                 || (collection != nil && configuration.stopOnFailure && load == nil)
@@ -109,13 +127,15 @@ package struct ReviewedNativeRun: Sendable {
     /// The caller has consumed consent and checked the bound revision. Resolve local
     /// credentials and client identities only now, before the first collection step.
     package func run(
-        file: URL, snapshot: Data, identities: any TLSIdentityProvider = SystemTLSIdentities()
+        file: URL?, snapshot: Data, temporarySecrets: NamedSecretResolver? = nil,
+        identities: any TLSIdentityProvider = SystemTLSIdentities()
     ) async throws -> Result {
         guard ReviewedTraffic.current != nil else { throw ReviewedSessionError.unsupported }
         let selected: [RequestDraft]
         if temporary {
             selected = requests
         } else {
+            guard let file, temporarySecrets == nil else { throw ReviewedSessionError.unsupported }
             do {
                 selected = try await WorkspaceSession(url: file).credentialsForRun(
                     requests, matching: snapshot)
@@ -125,7 +145,7 @@ package struct ReviewedNativeRun: Sendable {
                 throw ReviewedSessionError.credentials
             }
         }
-        let secrets = NamedSecretResolver(catalog: workspace.namedSecrets ?? [])
+        let secrets = temporarySecrets ?? NamedSecretResolver(catalog: workspace.namedSecrets ?? [])
         let frozen = try ReviewedIdentities(
             requirements: identityRequirements, provider: identities)
         if let load {

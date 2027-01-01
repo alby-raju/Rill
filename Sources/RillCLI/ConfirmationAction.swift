@@ -1,6 +1,7 @@
 /// Labels come from the selected operation. Never infer the action from
 /// project names or other text in the review.
 enum ConfirmationAction: String, Sendable {
+    case downloadSpec = "Load this API spec"
     case request = "Send this request once"
     case collection = "Send these requests once"
     case load = "Start this load test once"
@@ -19,6 +20,7 @@ enum ConfirmationAction: String, Sendable {
 
     var button: String {
         switch self {
+        case .downloadSpec: "Load spec"
         case .request, .collection: "Send once"
         case .load: "Start test"
         case .comparePath: "Compare paths"
@@ -67,6 +69,7 @@ struct ConfirmationDenied: Error {
     var message: String {
         let effect: String
         switch action {
+        case .downloadSpec: effect = "No spec download started."
         case .request, .collection, .load: effect = "No requests sent. The review was consumed."
         case .comparePath: effect = "No paths compared or matches shared."
         case .saveDraft: effect = "No request saved. The save action sent no traffic."

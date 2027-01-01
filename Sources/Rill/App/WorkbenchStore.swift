@@ -7,6 +7,11 @@ import UniformTypeIdentifiers
     @Published var workspace = Workspace() {
         didSet {
             if workspace.requests != oldValue.requests { sidebarCache = nil }
+            if case .collection(let id) = tabFilter,
+                !workspace.collections.contains(where: { $0.id == id })
+            {
+                tabFilter = .all
+            }
             let removedMocks = Set((oldValue.mockProjects ?? []).map(\.id))
                 .subtracting((workspace.mockProjects ?? []).map(\.id))
             if !removedMocks.isEmpty {
@@ -70,6 +75,7 @@ import UniformTypeIdentifiers
     @Published var selection: UUID? {
         didSet {
             guard oldValue != selection else { return }
+            if let selected, !tabFilter.includes(selected) { tabFilter = .all }
             composingDescription = nil
             cancel()
             response = selection.flatMap { id in
@@ -285,6 +291,8 @@ import UniformTypeIdentifiers
     }
 
     @Published var showRunner = false
+    var apiSearchSource: UUID?
+    @Published var showMCPSetup = false
     @Published var showAPITools = false
     @Published var showMocks = false {
         didSet { if !showMocks { mockProjectToReveal = nil } }
@@ -309,7 +317,6 @@ import UniformTypeIdentifiers
     @Published var showBrokers = false
     @Published var showGRPC = false
     @Published var showWorkspaceTools = false
-    @Published var showToolBrowser = false
     @Published var showHelp = false
     var helpTopic: String?
     var helpQuery = ""
@@ -339,6 +346,7 @@ import UniformTypeIdentifiers
     @Published var showHistory = false
     @Published var showCookies = false
     let cookieJar = CookieJar()
+    @Published var showToolBrowser = false
     @Published var showPalette = false
     @Published var persistenceAvailable = true
     @Published var persistenceHealth: PersistenceHealth = .loading
@@ -746,7 +754,7 @@ import UniformTypeIdentifiers
         }
         switch persistenceHealth {
         case .loading: return "Opening workspace…"
-        case .saved: return "All changes saved"
+        case .saved: return "Saved on this Mac"
         case .pending, .saving: return "Saving…"
         case .failed: return "Save failed · edits retained in memory"
         case .conflict: return "Workspace conflict · saving paused"
@@ -930,6 +938,7 @@ import UniformTypeIdentifiers
         selection = request.id
     }
 
+    var importedRequestFocus: (id: UUID, section: String)?
     var reviewTestID: UUID?
     func makeResponseTest() {
         guard canEdit, let selected, let response, !running else { return }
@@ -949,18 +958,25 @@ import UniformTypeIdentifiers
     }
     struct Deletion: Identifiable {
         let id = UUID()
-        let collectionID: UUID?
+        let collectionIDs: Set<UUID>
+        let collectionSummary: String
+        var collectionID: UUID? { collectionIDs.count == 1 ? collectionIDs.first : nil }
         let requestIDs: [UUID]
         let generation: UUID
         let title: String
         let chatSession: UUID?
         var actionTitle: String {
+            if collectionIDs.count > 1 { return "Delete collections" }
             if collectionID != nil { return "Delete collection" }
             return requestIDs.count == 1 ? "Delete request" : "Delete requests"
         }
         var message: String {
             var detail: String
-            if collectionID != nil {
+            if collectionIDs.count > 1 {
+                let members = requestIDs.count == 1 ? "1 request" : "\(requestIDs.count) requests"
+                detail =
+                    "\(collectionSummary)\nThis removes the selected collections and \(members), including hidden requests. Their tabs will close."
+            } else if collectionID != nil {
                 let count = requestIDs.count
                 switch count {
                 case 0: detail = "This will remove the empty collection from this workspace."
@@ -994,9 +1010,31 @@ import UniformTypeIdentifiers
         else { return }
         let ids = workspace.requests.filter { $0.collectionID == current.id }.map(\.id)
         deletion = Deletion(
-            collectionID: current.id, requestIDs: ids, generation: syncGeneration,
+            collectionIDs: [current.id], collectionSummary: "", requestIDs: ids,
+            generation: syncGeneration,
             title: "Delete “\(current.name)”?",
             chatSession: fromChat ? AgentSettings.shared.session : nil)
+    }
+
+    func deleteCollections(_ ids: Set<UUID>) {
+        guard canEdit, !ids.isEmpty else { return }
+        let groups = workspace.collections.filter { ids.contains($0.id) }
+        guard groups.count == ids.count else {
+            error = EditingError.missingItem.localizedDescription
+            return
+        }
+        if groups.count == 1 {
+            deleteCollection(groups[0])
+            return
+        }
+        let names = groups.prefix(3).map { "“\(String($0.name.prefix(50)))”" }.joined(
+            separator: ", ")
+        let summary = names + (groups.count > 3 ? " and \(groups.count - 3) more" : "")
+        deletion = Deletion(
+            collectionIDs: ids, collectionSummary: summary,
+            requestIDs: workspace.requests.filter { $0.collectionID.map(ids.contains) == true }.map(
+                \.id),
+            generation: syncGeneration, title: "Delete \(ids.count) collections?", chatSession: nil)
     }
 
     func confirmDeletion(_ item: Deletion) {
@@ -1019,11 +1057,18 @@ import UniformTypeIdentifiers
             }
         }
         attempt {
-            if let collectionID = item.collectionID {
-                let removed = try WorkspaceOperations.deleteCollection(collectionID, in: &workspace)
-                editor.remove(removed.union(item.requestIDs))
-                editor.removeCollectionTab(collectionID, in: workspace)
-                if focusedCollectionID == collectionID { focusedCollectionID = nil }
+            if !item.collectionIDs.isEmpty {
+                let ids = item.collectionIDs
+                guard
+                    workspace.requests.filter({ $0.collectionID.map(ids.contains) == true }).map(
+                        \.id) == item.requestIDs
+                else {
+                    throw EditingError.missingItem
+                }
+                let removed = try WorkspaceOperations.deleteCollections(ids, in: &workspace)
+                editor.remove(removed)
+                for id in ids { editor.removeCollectionTab(id, in: workspace) }
+                if focusedCollectionID.map(ids.contains) == true { focusedCollectionID = nil }
                 selection = editor.activeID
             } else {
                 try applyRequestBatch(item.requestIDs, action: .delete)
@@ -1075,7 +1120,7 @@ import UniformTypeIdentifiers
             return
         }
         deletion = Deletion(
-            collectionID: nil, requestIDs: ids, generation: syncGeneration,
+            collectionIDs: [], collectionSummary: "", requestIDs: ids, generation: syncGeneration,
             title: requests.count == 1
                 ? "Delete “\(requests[0].name)”?" : "Delete \(requests.count) requests?",
             chatSession: nil)
@@ -1137,12 +1182,22 @@ import UniformTypeIdentifiers
             editor.pinnedTabs.insert(id)
         }
     }
+    @Published private(set) var tabFilter: RequestTabFilter = .all
+    var visibleTabs: [UUID] { editor.visibleTabs(tabFilter, in: workspace) }
+
+    func filterTabs(_ filter: RequestTabFilter) {
+        tabFilter = filter
+        if let selected, !filter.includes(selected) {
+            selection = visibleTabs.first { editor.request($0, in: workspace) != nil }
+        }
+    }
+
     var canCycleTabs: Bool {
-        selection == nil ? !editor.openTabs.isEmpty : editor.openTabs.count > 1
+        selection == nil ? !visibleTabs.isEmpty : visibleTabs.count > 1
     }
     func cycleTab(_ offset: Int) {
         guard canCycleTabs, [-1, 1].contains(offset) else { return }
-        let tabs = editor.openTabs
+        let tabs = visibleTabs
         guard let selection else {
             // Home keeps the tab strip but has no selected tab.
             self.selection = offset > 0 ? tabs.first : tabs.last
@@ -1161,14 +1216,20 @@ import UniformTypeIdentifiers
     }
 
     func closeTabs(_ scope: TabCloseScope, relativeTo anchor: UUID? = nil) {
-        requestClose(editor.tabsToClose(scope, relativeTo: anchor))
+        let visible = Set(visibleTabs)
+        requestClose(editor.tabsToClose(scope, relativeTo: anchor).filter(visible.contains))
     }
 
     private func requestClose(_ targets: [UUID]) {
         guard canEdit, !targets.isEmpty else { return }
         attempt {
             try editor.closeTabs(targets, in: workspace)
-            selection = editor.activeID
+            if editor.openTabs.isEmpty { tabFilter = .all }
+            if let active = editor.activeID, !visibleTabs.contains(active) {
+                selection = visibleTabs.first
+            } else {
+                selection = editor.activeID
+            }
             Task {
                 if await saveWorkspaceNow() { _ = await checkpoint() }
             }
@@ -1457,7 +1518,8 @@ import UniformTypeIdentifiers
                 } else {
                     try await welcomeDemo?.checkEditedDestination(draft, using: mockSessions)
                     exchange = try await WorkflowEngine.execute(
-                        draft, variables: WorkflowEngine.variables(in: environment), budget: budget,
+                        draft, variables: WorkflowEngine.variables(in: environment),
+                        environmentID: environment?.id, budget: budget,
                         profiles: profiles, secrets: secrets, tlsProfiles: tlsProfiles,
                         definitions: definitions, fileTLS: try retry?.configuration(),
                         cookieJar: cookieJar, followRedirects: followSameOriginRedirects,
@@ -1878,7 +1940,10 @@ import UniformTypeIdentifiers
             } catch { self.error = "Export did not complete. " + error.localizedDescription }
         }
     }
-    func applyAPIDefinition(_ definition: APIDefinition, refreshing id: UUID?) async -> Bool {
+    func applyAPIDefinition(
+        _ definition: APIDefinition, refreshing id: UUID?, singleRequest: Bool = false,
+        access: APIImportAccess? = nil
+    ) async -> Bool {
         guard canEdit, persistenceAvailable else { return false }
         importing = true
         cancel()
@@ -1887,10 +1952,21 @@ import UniformTypeIdentifiers
         do {
             let current = workspace
             let plan = try await Task.detached {
-                try APIImportPlan(definition, current: current, refreshing: id)
+                try APIImportPlan(
+                    definition, current: current, refreshing: id, access: access,
+                    checkExamples: id == nil && !singleRequest)
             }.value
+            let accepted = try plan.applying(to: current)
             let decision = await presentRillDialog { finish in
-                DefinitionReview(plan: plan, refreshing: id != nil, finish: finish)
+                if singleRequest, id == nil, definition.operations.count == 1,
+                    let operation = definition.operations.first
+                {
+                    FirstRequestReview(
+                        operation: operation, workspace: accepted,
+                        accessSummary: plan.accessSummary, finish: finish)
+                } else {
+                    DefinitionReview(plan: plan, refreshing: id != nil, finish: finish)
+                }
             }
             guard decision == .OK else { return false }
             let updated = try await persistence.applyAPIPlan(plan, current: workspace)

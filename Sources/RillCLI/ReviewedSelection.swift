@@ -42,7 +42,8 @@ struct ReviewedSelection: Sendable {
     }
 
     private let source: Source
-    private let file: URL
+    private let file: URL?
+    private let specSecrets: (@Sendable () async throws -> NamedSecretResolver)?
     private let snapshot: Data
     private let server: RunServer?
     private let permit = AgentExecutionPermit()
@@ -50,10 +51,12 @@ struct ReviewedSelection: Sendable {
     let preview: Preview
 
     init(
-        native: ReviewedNativeRun, file: URL, snapshot: Data, planID: String,
-        command: String, changes: [String] = [], showOrigins: Bool = true
+        native: ReviewedNativeRun, file: URL?, snapshot: Data, planID: String,
+        command: String, changes: [String] = [], showOrigins: Bool = true,
+        specSecrets: (@Sendable () async throws -> NamedSecretResolver)? = nil
     ) throws {
         source = .native(native)
+        self.specSecrets = specSecrets
         self.file = file
         self.snapshot = snapshot
         server = RunServer.current
@@ -70,6 +73,7 @@ struct ReviewedSelection: Sendable {
 
     init(postman: Postman, file: URL, snapshot: Data, planID: String) throws {
         source = .postman(postman)
+        specSecrets = nil
         self.file = file
         self.snapshot = snapshot
         server = RunServer.current
@@ -130,16 +134,30 @@ struct ReviewedSelection: Sendable {
             throw ReviewError.denied
         }
         try Task.checkCancellation()
-        if let expires, ContinuousClock.now >= expires { throw ReviewError.expired }
-        guard let current = try? BoundedFileInput.read(file, limit: ResourceLimits.workspaceBytes),
-            current == snapshot
-        else { throw ReviewError.changed }
+        func validateRevision() throws {
+            try Task.checkCancellation()
+            if let expires, ContinuousClock.now >= expires { throw ReviewError.expired }
+            if let file {
+                guard
+                    let current = try? BoundedFileInput.read(
+                        file, limit: ResourceLimits.workspaceBytes),
+                    current == snapshot
+                else { throw ReviewError.changed }
+            } else if specSecrets == nil {
+                throw ReviewError.unsupported
+            }
+        }
+        try validateRevision()
+        // A local sign-in dialog can outlive the ticket or the selected file revision.
+        let temporary = try await specSecrets?()
+        if temporary != nil { try validateRevision() }
         return try await ReviewedTraffic.$current.withValue(review.traffic) {
             try await RunServer.$current.withValue(server) {
                 try await RunEvidence.recording {
                     switch source {
                     case .native(let native):
-                        return try await native.run(file: file, snapshot: snapshot)
+                        return try await native.run(
+                            file: file, snapshot: snapshot, temporarySecrets: temporary)
                     case .postman(let selection):
                         try selection.inputs.check()
                         func dispatch(_ files: [String: URL]) async throws

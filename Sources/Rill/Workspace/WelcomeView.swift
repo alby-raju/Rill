@@ -30,14 +30,14 @@ struct WelcomeView: View {
         GeometryReader { viewport in
             let compact = viewport.size.height < 680 || viewport.size.width < 800
             RillScrollView {
-                VStack(alignment: .leading, spacing: compact ? 24 : 34) {
+                VStack(alignment: .leading, spacing: compact ? 18 : 28) {
                     welcome(compact: compact)
                     actions
                     tools
                 }
                 .frame(maxWidth: 860, alignment: .leading)
-                .padding(.horizontal, compact ? 36 : 64)
-                .padding(.vertical, compact ? 24 : 32)
+                .padding(.horizontal, compact ? 24 : 48)
+                .padding(.vertical, compact ? 16 : 28)
                 .frame(maxWidth: .infinity, minHeight: viewport.size.height)
             }
         }
@@ -52,8 +52,8 @@ struct WelcomeView: View {
                     .accessibilityAddTraits(.isHeader)
                 Text(
                     fresh
-                        ? "Try a sample API on your Mac, then ask Rill to explain the response."
-                        : "Ask Rill to plan a test, debug a response or help you edit a request."
+                        ? "Start with an API spec or app URL below. Curious how a test works? Try a local request."
+                        : "Pick up a saved request or start testing a new API."
                 )
                 .font(.system(size: compact ? 15 : 17)).lineSpacing(3)
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
@@ -77,7 +77,7 @@ struct WelcomeView: View {
             Spacer(minLength: 0)
             WelcomeIllustration()
                 .aspectRatio(1.52, contentMode: .fit)
-                .frame(maxWidth: compact ? 310 : 400)
+                .frame(maxWidth: compact ? 264 : 340)
         }
     }
 
@@ -112,97 +112,119 @@ struct WelcomeView: View {
 
     private var actions: some View {
         VStack(alignment: .leading, spacing: 14) {
-            HStack {
-                Text(fresh ? "Start with your own API" : "Quick actions")
-                    .font(.system(size: 20, weight: .semibold, design: .rounded))
-                    .accessibilityAddTraits(.isHeader)
-                RillGuideButton(.home)
-                if !fresh {
-                    Spacer()
-                    sampleAction
-                }
-            }
-            HStack(spacing: 12) {
-                shortcut(
-                    "New request", detail: "Start blank or use a template", icon: "plus",
+            HStack(spacing: 14) {
+                card(
+                    featured: true,
+                    "Test an API spec", detail: "OpenAPI or Swagger",
                     tint: RillPalette.accent
                 ) {
-                    store.chooseNewRequest()
-                }.disabled(!store.canEdit)
-                shortcut(
-                    "Import request", detail: "Paste cURL or HTTPie", icon: "square.and.arrow.down",
-                    tint: Color(nsColor: RillSyntax.sky)
-                ) {
-                    store.showCommandImport = true
+                    SpecIllustration().frame(width: 98, height: 56)
+                } action: {
+                    store.showAPITools = true
                 }
-                shortcut(
-                    "Ask Rill",
-                    detail: fresh ? "Explore your API with AI" : "Plan an API test with AI",
-                    icon: "sparkles", tint: .gray, highlight: true
+                .disabled(!store.canEdit)
+                .rillControlProbe("welcome.spec")
+                card(
+                    featured: true,
+                    "Ask Rill", detail: "Draft or explain a request",
+                    tint: Color(nsColor: RillSyntax.violet)
                 ) {
+                    RillWaveform().frame(maxWidth: 172).frame(height: 48)
+                } action: {
                     store.openAgentHome()
                 }
                 .help("Open Ask Rill (⇧⌘J)")
                 .rillControlProbe("welcome.ask")
             }.fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 14) {
+                card("New request", detail: "Blank or template", tint: RillPalette.accent) {
+                    Image(systemName: "plus")
+                } action: {
+                    store.chooseNewRequest()
+                }
+                .disabled(!store.canEdit)
+                .rillControlProbe("welcome.new")
+                card(
+                    "Import request", detail: "cURL or HTTPie", tint: Color(nsColor: RillSyntax.sky)
+                ) {
+                    Image(systemName: "square.and.arrow.down")
+                } action: {
+                    store.showCommandImport = true
+                }
+                .rillControlProbe("welcome.import")
+                card(
+                    "AI assistants", detail: "Providers and apps",
+                    tint: Color(nsColor: RillSyntax.violet)
+                ) {
+                    Image(systemName: "bubble.left.and.text.bubble.right")
+                } action: {
+                    store.showMCPSetup = true
+                }
+                .help("Choose an AI provider or test APIs from another app")
+                .rillControlProbe("welcome.mcp")
+            }.fixedSize(horizontal: false, vertical: true)
         }
     }
 
     private var tools: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 8) {
             Divider()
-            HStack(spacing: 18) {
+            HStack(spacing: 14) {
                 Button("Explore the guide", systemImage: "book") { store.showHelp = true }
+                RillGuideButton(.home)
                 if fresh {
                     Button("Library", systemImage: "books.vertical") { store.openSpaceTab() }
                 } else {
-                    Button("Response history", systemImage: "clock.arrow.circlepath") {
-                        store.showHistory = true
-                    }
                     Button("Environments", systemImage: "square.stack.3d.up") {
                         store.showEnvironments = true
                     }
-                }
-                Spacer()
-                Button("Browse all tools", systemImage: "square.grid.2x2") {
-                    store.showToolBrowser = true
+                    Spacer(minLength: 0)
+                    sampleAction
                 }
             }
             .font(.callout.weight(.semibold)).foregroundStyle(RillPalette.accent)
-            .buttonStyle(RillInlineButtonStyle()).padding(.vertical, 6)
+            .buttonStyle(RillInlineButtonStyle())
         }
     }
 
-    private func shortcut(
-        _ title: String, detail: String, icon: String, tint: Color, highlight: Bool = false,
-        action: @escaping () -> Void
+    private func card<Art: View>(
+        featured: Bool = false,
+        _ title: String, detail: String, tint: Color,
+        @ViewBuilder art: () -> Art, action: @escaping () -> Void
     ) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 16)
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         return Button(action: action) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Image(systemName: icon)
-                        .foregroundStyle(
-                            highlight ? AnyShapeStyle(RillSpectrum.gradient) : AnyShapeStyle(tint)
-                        )
-                        .font(.system(size: 19, weight: .medium))
-                    if highlight {
-                        RillWaveform().frame(height: 38)
-                    } else {
-                        Spacer()
+                    art().font(.system(size: 21, weight: .medium)).foregroundStyle(tint)
+                        .accessibilityHidden(true)
+                    Spacer(minLength: 4)
+                    if featured {
+                        Image(systemName: "arrow.up.right").font(.headline).foregroundStyle(tint)
+                            .frame(width: 30, height: 30).background(
+                                tint.opacity(0.11), in: Circle())
                     }
-                    Image(systemName: "arrow.up.right").font(.callout).foregroundStyle(.secondary)
-                }.frame(height: 24).padding(.bottom, 6)
-                Text(title).font(.headline)
-                Text(detail).font(.callout).foregroundStyle(.secondary).monospacedDigit()
+                }.frame(height: featured ? 50 : 24)
+                Text(title).font(.system(size: featured ? 20 : 17, weight: .bold, design: .rounded))
+                Text(detail).foregroundStyle(.secondary).fixedSize(
+                    horizontal: false, vertical: true)
             }
-            .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background(highlight ? RillPalette.assistant : RillPalette.response, in: shape)
-            .overlay { RillOutline(shape: shape) }
+            .padding(.horizontal, 18).padding(.vertical, 14)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(
+                LinearGradient(
+                    colors: featured
+                        ? [tint.opacity(0.13), tint.opacity(0.02)] : [.clear, .clear],
+                    startPoint: .topLeading,
+                    endPoint: .bottomTrailing), in: shape
+            )
+            .background(RillPalette.response, in: shape)
+            .overlay { shape.strokeBorder(featured ? tint.opacity(0.24) : RillPalette.line) }
             .contentShape(shape)
         }
         .buttonStyle(ShortcutStyle(tint: tint))
         .accessibilityLabel(title).accessibilityValue(detail)
+        .rillExplain(title)
     }
 }
 
@@ -217,7 +239,7 @@ private struct ShortcutStyle: ButtonStyle {
         let moves = RillMotion.enabled(reduceMotion)
         configuration.label
             .overlay {
-                RoundedRectangle(cornerRadius: 16)
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .strokeBorder(tint.opacity(engaged ? 0.65 : 0), lineWidth: 1.5)
                     .allowsHitTesting(false)
             }

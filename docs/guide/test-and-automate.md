@@ -52,7 +52,7 @@ Use the report to locate the failed step, then confirm its inputs and destinatio
 
 A mock is a server on your Mac that returns a reply you choose. Use it to try requests without contacting a real service.
 
-1. Open **Workspace tools** → **Sessions and testing** → **Local Mocks** → **New project**. Leave Port at 0.
+1. Open **Workspace tools** → **Sessions and testing** → **Local Mocks** → **New project**. Leave Port set to Automatic, or choose Custom, enter a port number from 1 to 65535 and choose Apply.
 2. Choose **Add route**. Set `GET /health`, status 200 and response body `{"ok":true}`.
 3. Choose Start, then **Copy URL**. Close **Local Mocks**. In a GET request, paste the address, append `/health` and send.
 4. Return to **Local Mocks** → Calls to inspect the request. Choose Stop when finished.
@@ -68,9 +68,9 @@ A mock is a server on your Mac that returns a reply you choose. Use it to try re
 
 An API definition describes operations and response shapes. A linked contract checks a prepared request and its reply against that description.
 
-1. Open **Workspace tools** → **Sessions and testing** → **API Definitions and Tools**. Load an OpenAPI 3.x or Swagger 2 JSON or YAML file with local references.
-2. Review operations and warnings. Generate editable examples or mock routes, then inspect the generated values.
-3. Link the intended operation and check the response against its schema. Review unsupported assertions separately.
+1. Choose Test an API spec on Home. Open a Swagger 2.0 or OpenAPI 3.x file with local references, paste text or enter an application or spec URL.
+2. Choose Check example to try one operation offline. To import the entire spec, choose Set up all requests, review the server and sign-in settings, then choose Review and save.
+3. Review generated values and setup notes before importing. Only **Send** contacts the API to run the request. Check the response against its schema.
 4. When the definition changes, preview the differences before applying a refresh.
 
 > [!NOTE]

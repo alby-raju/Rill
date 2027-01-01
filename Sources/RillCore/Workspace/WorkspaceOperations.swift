@@ -31,12 +31,21 @@ public enum WorkspaceOperations {
     @discardableResult public static func deleteCollection(
         _ id: UUID, in workspace: inout Workspace
     ) throws -> Set<UUID> {
-        guard workspace.collections.contains(where: { $0.id == id }) else {
+        try deleteCollections([id], in: &workspace)
+    }
+
+    @discardableResult public static func deleteCollections(
+        _ ids: Set<UUID>, in workspace: inout Workspace
+    ) throws -> Set<UUID> {
+        guard !ids.isEmpty, ids.isSubset(of: Set(workspace.collections.map(\.id))) else {
             throw EditingError.missingItem
         }
-        let removed = Set(workspace.requests.filter { $0.collectionID == id }.map(\.id))
+        let removed = Set(
+            workspace.requests.compactMap { request in
+                request.collectionID.map(ids.contains) == true ? request.id : nil
+            })
         workspace.requests.removeAll { removed.contains($0.id) }
-        workspace.collections.removeAll { $0.id == id }
+        workspace.collections.removeAll { ids.contains($0.id) }
         return removed
     }
     public static func duplicate(_ id: UUID, in workspace: inout Workspace) throws -> RequestDraft {
@@ -282,10 +291,12 @@ public struct WorkspaceSearchResult: Identifiable, Sendable {
 public enum WorkspaceSearch {
     public static func results(_ query: String, in workspace: Workspace) -> [WorkspaceSearchResult]
     {
-        var results = workspace.requests.map {
-            WorkspaceSearchResult(
-                kind: .request, targetID: $0.id, title: $0.name,
-                detail: "\($0.method.rawValue) \($0.url)")
+        var results = workspace.requests.map { draft in
+            let target = draft.method.rawValue + " " + draft.url
+            let operation = draft.apiLink?.operationKey
+            return WorkspaceSearchResult(
+                kind: .request, targetID: draft.id, title: draft.name,
+                detail: operation.map { $0 + " · " + target } ?? target)
         }
         results += workspace.collections.map {
             WorkspaceSearchResult(

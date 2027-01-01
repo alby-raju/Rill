@@ -150,7 +150,9 @@ class Client:
 
     def check_form(self, question, tool):
         titles = {
+            "open_spec": "Load this API spec",
             "execute_request": "Send this request once",
+            "execute_requests": "Send these requests once",
             "run_collection": "Send these requests once",
             "run_load_test": "Start this load test once",
             "check_path_value": "Compare saved paths offline",
@@ -195,13 +197,29 @@ class Client:
 
 
 @contextmanager
-def session(cli, project, *, forms=True, version="2025-11-25", native=False, private=()):
-    arguments = [cli, "mcp", "--project", project]
+def session(
+    cli,
+    project,
+    *,
+    forms=True,
+    version="2025-11-25",
+    native=False,
+    private=(),
+    spec=False,
+    api=False,
+    options=(),
+    env=None,
+):
+    arguments = (
+        [cli, "mcp", "--api"] if api else [cli, "mcp", "--spec" if spec else "--project", project]
+    )
+    arguments.extend(options)
     if native:
         arguments.append("--native-approval")
     with subprocess.Popen(
         arguments,
         cwd=project.parent,
+        env=env,
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -796,12 +814,623 @@ def verify_postman(cli, project, origin, calls):
     check(calls[before:] == [LOOKUP, LOOKUP], "wrong Postman selection")
 
 
+def verify_spec(cli, path):
+    calls = []
+
+    class Service(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_POST(self):
+            calls.append((self.path, self.rfile.read(int(self.headers["Content-Length"]))))
+            body = b'{"count":"wrong-type-marker"}' if len(calls) == 1 else b'{"count":4}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Service) as http:
+        thread = threading.Thread(target=http.serve_forever, daemon=True)
+        thread.start()
+        origin = f"http://127.0.0.1:{http.server_port}"
+        spec = {
+            "openapi": "3.0.3",
+            "info": {"title": "Inventory"},
+            "servers": [{"url": origin}],
+            "components": {"securitySchemes": {"token": {"type": "http", "scheme": "bearer"}}},
+            "paths": {
+                "/stock": {
+                    "post": {
+                        "operationId": "createStock",
+                        "requestBody": {
+                            "required": True,
+                            "content": {
+                                "application/json": {
+                                    "example": {"value": "synthetic-body-marker"},
+                                    "schema": {"type": "object"},
+                                }
+                            },
+                        },
+                        "responses": {
+                            "200": {
+                                "description": "OK",
+                                "content": {
+                                    "application/json": {
+                                        "example": {"count": 4},
+                                        "schema": {
+                                            "type": "object",
+                                            "required": ["count"],
+                                            "properties": {"count": {"type": "integer"}},
+                                        },
+                                    }
+                                },
+                            }
+                        },
+                    }
+                },
+                "/secure": {
+                    "get": {
+                        "operationId": "secure",
+                        "security": [{"token": []}],
+                        "responses": {"204": {"description": "OK"}},
+                    }
+                },
+            },
+        }
+        original = json.dumps(spec).encode()
+        path.write_bytes(original)
+        try:
+            with session(cli, path, spec=True, private=("wrong-type-marker",)) as client:
+                names = {tool["name"] for tool in client.rpc("tools/list")["result"]["tools"]}
+                check(
+                    names
+                    == {
+                        "list_targets",
+                        "check_example",
+                        "forget_sign_in",
+                        "preview_requests",
+                        "execute_requests",
+                        "preview_request",
+                        "execute_request",
+                        "cancel_plan",
+                        "reload_project",
+                        "findings",
+                    },
+                    "unexpected spec tools",
+                )
+                targets = {row["name"]: row for row in client.call("list_targets")["requests"]}
+                check(targets["secure"]["authenticationRequired"], "lost auth requirement")
+                client.call(
+                    "preview_request", requestID=targets["secure"]["requestID"], failed=True
+                )
+                request_id = targets["createStock"]["requestID"]
+                check(targets["createStock"]["bodySource"] == "example", "lost example provenance")
+                offline = client.call("check_example", requestID=request_id)
+                check(offline["passed"] and not offline["sendsRequests"], "offline example check")
+                client.call("preview_request", requestID=request_id, url=origin, failed=True)
+                ticket = client.review("preview_request", requestID=request_id)
+                client.call("cancel_plan", reviewID=ticket)
+                client.call("execute_request", reviewID=ticket, failed=True)
+                check(not calls, "spec setup or cancellation sent a request")
+                for failed in (True, False):
+                    ticket = client.review("preview_request", requestID=request_id)
+                    req, form = client.prompt("execute_request", ticket, origin)
+                    client.answer(form)
+                    result = client.tool_result(req, failed=failed)
+                    check(result["passed"] is not failed, "HTTP 200 schema verdict")
+                    finding = result["outcomes"][0]["finding"]
+                    check(
+                        ("count expected integer" in finding["summary"]) == failed, "schema detail"
+                    )
+                    saved = client.call("findings", reviewID=ticket)
+                    check(saved["outcomes"][0]["finding"] == finding, "lost finding on follow-up")
+                    client.call("execute_request", reviewID=ticket, failed=True)
+                check(path.read_bytes() == original, "MCP edited the spec")
+                ticket = client.review("preview_request", requestID=request_id)
+                req, form = client.prompt("execute_request", ticket, origin)
+                path.write_bytes(original + b" ")
+                client.answer(form)
+                client.tool_result(req, failed=True)
+                client.call("reload_project")
+                client.call("preview_request", requestID=request_id, failed=True)
+                check(
+                    len(calls) == 2
+                    and all(
+                        url == "/stock" and json.loads(body) == {"value": "synthetic-body-marker"}
+                        for url, body in calls
+                    ),
+                    "spec traffic or example changed",
+                )
+        finally:
+            http.shutdown()
+            thread.join(timeout=5)
+
+
+def load_remote(client, origin, *, denied=False, **args):
+    request = client.start("tools/call", name="open_spec", arguments=args)
+    prompt = client.receive()
+    client.check_form(prompt, "open_spec")
+    check(origin in prompt["params"]["message"], "download approval omitted destination")
+    client.answer(prompt["id"], confirmed=not denied)
+    return client.tool_result(request, failed=denied)
+
+
+def send_example(client, origin, request_id, **args):
+    ticket = client.review("preview_request", requestID=request_id, **args)
+    request, form = client.prompt("execute_request", ticket, origin)
+    client.answer(form)
+    result = client.tool_result(request)
+    check(result["passed"], "reviewed API call failed")
+    client.call("execute_request", reviewID=ticket, failed=True)
+    return result
+
+
+def verify_setup(cli, root):
+    folder = root / "Team's API tests"
+    command = [cli, "mcp", "--setup", "--folder", folder]
+    system = dict(os.environ, RILL_MCP_TOKEN=PRIVATE[0])
+    output = subprocess.check_output(command, env=system)
+    check(b"bob chat" in output and b"ChatGPT" in output, "missing client steps")
+    redacted(output)
+    bob = folder / ".bob/mcp.json"
+    desktop = folder / ".codex/config.toml"
+    contents = [p.read_bytes() for p in (bob, desktop)]
+    redacted(b"".join(contents))
+    entry = json.loads(contents[0])["mcpServers"]["rill"]
+    lines = contents[1].decode().splitlines()
+    check(lines[0] == "[mcp_servers.rill]", "wrong desktop project")
+    table = dict(line.split(" = ", 1) for line in lines[1:])
+    check({k: json.loads(v) for k, v in table.items()} == entry, "different launch options")
+    check(
+        entry == {"command": str(cli), "args": ["mcp", "--api", "--native-approval"]},
+        "unsafe defaults",
+    )
+    with session(entry["command"], folder / "unused", api=True, native=True) as client:
+        names = {tool["name"] for tool in client.rpc("tools/list")["result"]["tools"]}
+        check({"open_spec", "preview_requests", "execute_requests"} <= names, "no API tools")
+    subprocess.check_output(command)
+    desktop.write_text("# user settings")
+    for args in (
+        [],
+        ["--auth", "bearer"],
+        ["--server", "https://user:secret@example.invalid"],
+        ["--ca", bob],
+    ):
+        run = subprocess.run([*command, *args], capture_output=True)
+        check(run.returncode == 2, "conflicting or invalid setup accepted")
+        check(
+            desktop.read_text() == "# user settings" and bob.read_bytes() == contents[0],
+            "setup overwrote settings",
+        )
+        check(b"secret@" not in run.stderr, "setup echoed credentials")
+    alias = root / "alias"
+    alias.symlink_to(folder)
+    check(
+        subprocess.run([*command[:-1], alias], capture_output=True).returncode == 2,
+        "followed symlink",
+    )
+    if os.getenv("RILL_TEST_TLS_URL"):
+        private = root / "Private"
+        ca = Path(os.environ["RILL_TEST_TLS_DIR"]) / "ca.pem"
+        origin = os.environ["RILL_TEST_TLS_URL"]
+        subprocess.check_output([*command[:-1], private, "--server", origin + "/app", "--ca", ca])
+        args = json.loads((private / ".bob/mcp.json").read_bytes())["mcpServers"]["rill"]["args"]
+        check(args[-4:] == ["--server", origin, "--ca", str(ca)], "private trust binding")
+        # Use the generated connection for discovery and consent. No local sign-in is
+        # expected until a user accepts a run. Exercise dispatch with a synthetic host token.
+        for signed_in in (False, True):
+            token = "fixture-issued-token"
+            binding = ["--auth", "bearer", "--scheme", "staff"] if signed_in else []
+            with session(
+                cli,
+                private / "unused",
+                api=True,
+                native=True,
+                options=[*args[3:], *binding],
+                env=dict(os.environ, RILL_MCP_TOKEN=token) if signed_in else None,
+                private=(token,),
+            ) as client:
+                load_remote(client, origin, url=origin + "/mcp-app", mode="application")
+                rows = {
+                    r["name"]: {"requestID": r["requestID"]}
+                    for r in client.call("list_targets")["requests"]
+                }
+                client.call(
+                    "preview_requests", requests=[rows["summary"], rows["another"]], failed=True
+                )
+                checks = [rows[name] for name in ("public", "summary", "delivery")]
+                review = client.call("preview_requests", requests=checks)
+                message = review["summary"]
+                check(
+                    "private CA" in message and "staff" in message and "public" in message,
+                    "review did not identify trust and sign-in",
+                )
+                request, form = client.prompt("execute_requests", review["reviewID"], origin)
+                client.answer(form, confirmed=signed_in)
+                result = client.tool_result(request, failed=not signed_in)
+                if signed_in:
+                    check(
+                        result["passed"] and result["attempts"] == 3,
+                        "one sign-in across application checks",
+                    )
+                else:
+                    check(result["code"] == "denied", "sign-in before approval")
+
+
+def verify_groups(cli, path):
+    calls = []
+    spec = {"openapi": "3.0.3", "paths": {}}
+
+    class Service(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            calls.append((self.path, self.headers.get("Authorization")))
+            body = json.dumps(
+                spec
+                if self.path == "/openapi.json"
+                else {"count": "wrong-type-marker"}
+                if self.path == "/delivery/42"
+                else {"count": 2}
+            ).encode()
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), Service) as http:
+        origin = f"http://127.0.0.1:{http.server_port}"
+        for name in ("summary", "delivery", "write", "remote"):
+            operation = {
+                "operationId": name,
+                "parameters": [
+                    {"name": "id", "in": "path", "required": True, "schema": {"type": "integer"}}
+                ],
+                "responses": {
+                    "200": {
+                        "content": {
+                            "application/json": {
+                                "schema": {
+                                    "type": "object",
+                                    "properties": {"count": {"type": "integer"}},
+                                }
+                            }
+                        }
+                    }
+                },
+            }
+            if name == "remote":
+                operation["servers"] = [{"url": "https://elsewhere.invalid"}]
+            spec["paths"]["/" + name + "/{id}"] = {"post" if name == "write" else "get": operation}
+        thread = threading.Thread(target=http.serve_forever, daemon=True)
+        thread.start()
+        try:
+            with session(
+                cli, path, api=True, native=True, private=("wrong-type-marker",)
+            ) as client:
+                load_remote(client, origin, url=origin)
+                targets = {
+                    row["name"]: {"requestID": row["requestID"], "path": {"id": "42"}}
+                    for row in client.call("list_targets")["requests"]
+                }
+                a, b = targets["delivery"], targets["summary"]
+                for bad in (
+                    [],
+                    [a],
+                    [a, a],
+                    [a] * 11,
+                    [a, targets["write"]],
+                    [b, targets["remote"]],
+                    [a, {**b, "token": "secret"}],
+                ):
+                    client.call("preview_requests", requests=bad, failed=True)
+
+                def group():
+                    return client.review("preview_requests", requests=[a, b])
+
+                ticket = group()
+                client.call("cancel_plan", reviewID=ticket)
+                client.call("execute_requests", reviewID=ticket, failed=True)
+                ticket = group()
+                client.call("execute_request", reviewID=ticket, failed=True)
+                client.call("execute_requests", reviewID=ticket, failed=True)
+                ticket = group()
+                req, form = client.prompt("execute_requests", ticket, origin)
+                client.answer(form, confirmed=False)
+                check(
+                    client.tool_result(req, failed=True)["code"] == "denied",
+                    "ignored group refusal",
+                )
+                client.call("execute_requests", reviewID=ticket, failed=True)
+                ticket = group()
+                client.call("forget_sign_in")
+                client.call("execute_requests", reviewID=ticket, failed=True)
+                check(calls == [("/openapi.json", None)], "unapproved traffic")
+                review = client.call("preview_requests", requests=[a, b])
+                check(
+                    review["nextTool"] == "execute_requests" and not review["sendsRequests"],
+                    "group review metadata",
+                )
+                ticket = review["reviewID"]
+                req = client.start(
+                    "tools/call", name="execute_requests", arguments={"reviewID": ticket}
+                )
+                form = client.receive()
+                client.check_form(form, "execute_requests")
+                message = form["params"]["message"]
+                check(
+                    message == review["summary"]
+                    and message.index("delivery") < message.index("summary")
+                    and origin in message,
+                    "incomplete group confirmation",
+                )
+                client.answer(form["id"])
+                result = client.tool_result(req, failed=True)
+                check(
+                    [r["state"] for r in result["outcomes"]] == ["failed", "passed"],
+                    "lost outcomes after mismatch",
+                )
+                check(
+                    "count expected integer" in result["outcomes"][0]["finding"]["summary"],
+                    "group diagnosis",
+                )
+                client.call("execute_requests", reviewID=ticket, failed=True)
+                check(
+                    client.call("findings", reviewID=ticket)["outcomes"] == result["outcomes"],
+                    "group findings",
+                )
+                check(
+                    calls
+                    == [("/openapi.json", None), ("/delivery/42", None), ("/summary/42", None)],
+                    "wrong group traffic",
+                )
+        finally:
+            http.shutdown()
+            thread.join(timeout=5)
+
+
+def verify_api(cli, path):
+    calls = []
+    spec = {
+        "openapi": "3.0.3",
+        "info": {"title": "App"},
+        "paths": {
+            "/things/{id}": {
+                "get": {
+                    "operationId": "getThing",
+                    "parameters": [
+                        {
+                            "name": "id",
+                            "in": "path",
+                            "required": True,
+                            "schema": {"type": "string"},
+                        },
+                        {
+                            "name": "view",
+                            "in": "query",
+                            "required": True,
+                            "schema": {"type": "string"},
+                        },
+                    ],
+                    "responses": {"200": {"description": "OK"}},
+                }
+            }
+        },
+    }
+
+    class App(BaseHTTPRequestHandler):
+        def log_message(self, *args):
+            pass
+
+        def do_GET(self):
+            calls.append((self.path, self.headers.get("Authorization")))
+            body = json.dumps(spec).encode() if self.path == "/app/openapi.json" else b"{}"
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    with ThreadingHTTPServer(("127.0.0.1", 0), App) as http:
+        thread = threading.Thread(target=http.serve_forever, daemon=True)
+        thread.start()
+        origin = f"http://127.0.0.1:{http.server_port}"
+        try:
+            with session(cli, path, api=True) as client:
+                client.call("list_targets", failed=True)
+                client.call("open_spec", path=str(path), failed=True)
+                client.call("open_spec", url="file:///tmp/file", failed=True)
+                client.call("open_spec", url=origin, downloadBearer=True, failed=True)
+                client.call("open_spec", url=origin, token=PRIVATE[0], failed=True)
+                load_remote(client, origin, url=origin + "/app/", denied=True)
+                check(not calls, "invalid or denied lookup sent traffic")
+                result = load_remote(client, origin, url=origin + "/app", mode="application")
+                check(result["operations"] == 1, "discovery failed")
+                row = client.call("list_targets")["requests"][0]
+                check(
+                    row["pathInputs"] == ["id"] and row["queryInputs"] == ["view"],
+                    "missing public inputs",
+                )
+                args = {
+                    "requestID": row["requestID"],
+                    "path": {"id": "a b"},
+                    "query": {"view": "short"},
+                }
+                client.call("preview_request", requestID=row["requestID"], failed=True)
+                client.call("preview_request", **{**args, "query": {"other": "value"}}, failed=True)
+                ticket = client.review("preview_request", **args)
+                check(calls == [("/app/openapi.json", None)], "discovery sent unintended requests")
+                req, form = client.prompt("execute_request", ticket, origin)
+                client.answer(form)
+                client.tool_result(req)
+                check(
+                    calls[-1] == ("/things/a%20b?view=short", None),
+                    "wrong API destination or inputs",
+                )
+                ticket = client.review("preview_request", **args)
+                client.call("open_spec", document=json.dumps(spec))
+                client.call("execute_request", reviewID=ticket, failed=True)
+                client.call("preview_request", **args, failed=True)
+                check(
+                    client.call("list_targets")["requests"][0]["needsServer"],
+                    "missing address hidden",
+                )
+                client.call("open_spec", document=json.dumps(spec), server=origin + "/test")
+                row = client.call("list_targets")["requests"][0]
+                check(not row["needsServer"], "attached server ignored")
+                args["requestID"] = row["requestID"]
+                ticket = client.review("preview_request", **args)
+                client.call("forget_sign_in")
+                client.call("execute_request", reviewID=ticket, failed=True)
+                check(len(calls) == 2, "attached document triggered traffic")
+        finally:
+            http.shutdown()
+            thread.join(timeout=5)
+
+
+def verify_api_tls(cli, path):
+    origin = os.environ["RILL_TEST_TLS_URL"]
+    ca = Path(os.environ["RILL_TEST_TLS_DIR"]) / "ca.pem"
+    private = (
+        "fixture-issued-token",
+        "fixture-download-only",
+        "private-basic-marker",
+        "private-key-marker",
+    )
+    env = dict(
+        os.environ,
+        RILL_MCP_TOKEN=private[0],
+        RILL_MCP_SPEC_TOKEN=private[1],
+        RILL_MCP_USERNAME="tester",
+        RILL_MCP_PASSWORD=private[2],
+        RILL_MCP_API_KEY=private[3],
+    )
+    common = ["--server", origin, "--ca", ca]
+    with session(
+        cli,
+        path,
+        api=True,
+        private=private,
+        env=env,
+        options=[*common, "--auth", "bearer", "--spec-bearer"],
+    ) as client:
+        client.call("open_spec", url="https://other.invalid/openapi.json", failed=True)
+        load_remote(
+            client, origin, url=origin + "/private/spec", mode="document", downloadBearer=True
+        )
+        row = client.call("list_targets")["requests"][0]
+        check(row["signInOptions"][0]["available"], "sign-in missing")
+        for _ in range(2):
+            send_example(client, origin, row["requestID"])
+        client.call("preview_request", requestID=row["requestID"], token=private[0], failed=True)
+    for method, scheme, endpoint in [
+        ("basic", {"type": "http", "scheme": "basic"}, "/mcp/basic"),
+        ("api-key", {"type": "apiKey", "in": "header", "name": "X-Partner"}, "/mcp/key"),
+        ("bearer", {"type": "http", "scheme": "bearer"}, "/oauth/protected"),
+    ]:
+        spec = {
+            "openapi": "3.1.0",
+            "components": {"securitySchemes": {"team": scheme, "other": scheme}},
+            "security": [{"team": []}],
+            "paths": {
+                endpoint: {"get": {"operationId": "protected", "responses": {"200": {}}}},
+                "/mcp/public": {
+                    "get": {"operationId": "public", "security": [], "responses": {"200": {}}}
+                },
+                "/other": {
+                    "get": {
+                        "operationId": "other",
+                        "security": [{"other": []}],
+                        "responses": {"200": {}},
+                    }
+                },
+                "/trap": {
+                    "get": {
+                        "operationId": "different",
+                        "servers": [{"url": "https://other.invalid"}],
+                        "responses": {"200": {}},
+                    }
+                },
+            },
+        }
+        if method == "bearer":
+            spec["paths"]["/mcp/second"] = {
+                "get": {"operationId": "second", "responses": {"200": {}}}
+            }
+        path.write_text(json.dumps(spec))
+        options = [*common, "--auth", method, "--scheme", "team"]
+        with session(cli, path, spec=True, private=private, env=env, options=options) as client:
+            targets = {row["name"]: row for row in client.call("list_targets")["requests"]}
+            for name in ("other", "different"):
+                client.call("preview_request", requestID=targets[name]["requestID"], failed=True)
+            for name in ("protected", "public"):
+                send_example(client, origin, targets[name]["requestID"])
+            if method == "bearer":
+                send_example(client, origin, targets["second"]["requestID"])
+            group = [
+                {"requestID": targets[name]["requestID"]}
+                for name in (
+                    ["protected", "public", "second"]
+                    if method == "bearer"
+                    else ["protected", "public"]
+                )
+            ]
+            ticket = client.review("preview_requests", requests=group)
+            request, form = client.prompt("execute_requests", ticket, origin)
+            client.answer(form)
+            check(client.tool_result(request)["attempts"] == len(group), "group auth isolation")
+            ticket = client.review("preview_requests", requests=group)
+            req, form = client.prompt("execute_requests", ticket, origin)
+            path.write_bytes(path.read_bytes() + b" ")
+            client.answer(form)
+            check(client.tool_result(req, failed=True)["code"] == "changed", "stale sign-in used")
+    # A missing secret cannot affect target discovery or review. Denial wins over lookup.
+    with session(
+        cli, path, spec=True, private=private, env={**env, "RILL_MCP_TOKEN": ""}, options=options
+    ) as client:
+        row = next(
+            row for row in client.call("list_targets")["requests"] if row["name"] == "protected"
+        )
+        for accepted in (False, True):
+            ticket = client.review("preview_request", requestID=row["requestID"])
+            req, form = client.prompt("execute_request", ticket, origin)
+            client.answer(form, confirmed=accepted)
+            issue = client.tool_result(req, failed=True)
+            check(
+                issue["code"] == ("specSetup" if accepted else "denied"),
+                "credential read before approval or consent ignored",
+            )
+            client.call("execute_request", reviewID=ticket, failed=True)
+    print(
+        "PASS API source selection, local credentials, separate download token, scoped trust and single-use approval"
+    )
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--cli", required=True, type=Path)
     cli = parser.parse_args().cli.resolve()
+    proposal = json.loads(subprocess.check_output([cli, "mcp", "--print-config"]))
+    check(
+        proposal
+        == {
+            "mcpServers": {
+                "rill": {"command": str(cli), "args": ["mcp", "--api", "--native-approval"]}
+            }
+        },
+        "wrong local client configuration",
+    )
     with tempfile.TemporaryDirectory(prefix="rill-mcp-") as directory, fixture() as api:
         origin, calls, redirect = api
+        verify_setup(cli, Path(directory))
+        verify_groups(cli, Path(directory) / "group.json")
+        verify_spec(cli, Path(directory) / "spec.json")
+        verify_api(cli, Path(directory) / "attached.json")
+        if os.getenv("RILL_TEST_TLS_URL"):
+            verify_api_tls(cli, Path(directory) / "private.json")
         verify_native(cli, Path(directory) / "customers.json", origin, calls, redirect)
         verify_changed_origin(cli, Path(directory) / "stale.json", origin, calls)
         verify_active_cancellation(cli, Path(directory) / "cancel.json")

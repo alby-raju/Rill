@@ -46,7 +46,8 @@ public struct FrozenClientRequest: Sendable {
             size += file.byteCount
         }
         let (frozen, fields) = try SnippetHeaders.freeze(
-            prepared, profiles: profiles, secrets: secrets, includeCredentials: includeCredentials,
+            prepared, environmentID: inputEnvironment?.id, profiles: profiles, secrets: secrets,
+            includeCredentials: includeCredentials,
             forClient: true)
         defer { frozen.removeTemporaryBody() }
         try Task.checkCancellation()

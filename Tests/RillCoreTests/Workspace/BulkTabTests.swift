@@ -14,6 +14,35 @@ final class BulkTabTests: XCTestCase {
         for request in workspace.requests { try editor.open(request.id) }
         return (workspace, editor)
     }
+    func testTabFilterPreservesDraftsMembershipOrderAndNonRequestTabs() throws {
+        var (workspace, editor) = try fixture()
+        let a = RequestCollection(name: "First")
+        let b = RequestCollection(name: "Second")
+        workspace.collections = [a, b]
+        let ids = editor.openTabs
+        for index in 0..<4 {
+            workspace.requests[index].collectionID = index.isMultiple(of: 2) ? a.id : b.id
+            workspace.requests[index].inheritsCollectionAuth = true
+        }
+        var draft = workspace.requests[4]
+        draft.body = "unsaved"
+        draft.collectionID = b.id
+        try editor.update(draft, savedIn: workspace)
+        let space = try editor.openSpace()
+        let collection = try editor.openCollection(a.id, in: workspace)
+        let original = editor
+        XCTAssertEqual(
+            editor.visibleTabs(.collection(a.id), in: workspace),
+            [ids[0], ids[2], space, collection])
+        XCTAssertEqual(
+            editor.visibleTabs(.collection(b.id), in: workspace),
+            [ids[1], ids[3], ids[4], space, collection])
+        XCTAssertEqual(editor.visibleTabs(.unfiled, in: workspace), [space, collection])
+        XCTAssertEqual(editor.visibleTabs(.all, in: workspace), ids + [space, collection])
+        XCTAssertEqual(editor, original)
+        XCTAssertNil(workspace.requests[4].collectionID)
+    }
+
     func testRelativeClosuresUseVisualOrderAndKeepAnchorAndRequests() throws {
         let (workspace, original) = try fixture()
         let ids = original.openTabs

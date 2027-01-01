@@ -1,5 +1,5 @@
-export const rillVersion = "1.3.1";
-export const rillBuild = "19";
+export const rillVersion = "1.4.0";
+export const rillBuild = "20";
 
 // The browser keeps UI state separate from the Codable workspace shared with macOS.
 export const uuid = () => crypto.randomUUID().toUpperCase();

@@ -132,15 +132,18 @@ def main():
         or not project.resolve().match("rill-reviews-*/*/customers.json")
     ):
         raise SystemExit(2)
+    run([cli, "mcp", "--project", project], project, replace_on_review=True)
+
+
+def run(command, project, *, replace_on_review=False):
     flags = os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW
     fd = os.open(project.with_name("events.jsonl"), flags, 0o600)
     with (
         os.fdopen(fd, "a") as log,
-        subprocess.Popen(
-            [cli, "mcp", "--project", project], stdin=subprocess.PIPE, stdout=subprocess.PIPE
-        ) as server,
+        subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as server,
     ):
         observer = Observer(project, log)
+        observer.first_form = replace_on_review
         try:
             signal.signal(signal.SIGHUP, disconnect)
             signal.signal(signal.SIGTERM, disconnect)

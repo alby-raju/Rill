@@ -260,13 +260,35 @@ extension RillTerm {
         .init(
             "mocks", "Port",
             "The number after the host in a local server address. It tells Rill which service should receive the request.",
-            "Leave the mock server port at 0 to choose an available port automatically. Copy its URL after starting."
+            "Choose Automatic to use a free port, or Custom to keep the same port. Copy the URL after starting."
         ),
         .init(
             "mocks", "Routes",
             "Rules that match an incoming request to a mock response.",
             "Create a GET route for /health and return status 200 to test a health check.",
             aliases: ["mock server", "route settings"]),
+        .init(
+            "basics", "Search Rill",
+            "Press ⌘K to find requests, tools, settings and help on this Mac.",
+            "Type cookies and press Return to open Cookie Manager."),
+        .init(
+            "basics", "Workspace tools", "Browse tools by category and read what each one does.",
+            "Choose Sessions and testing to find Local Mocks or Cookie Manager."),
+        .init(
+            "api", "Spec locations", "Documentation paths on the same server, checked in order.",
+            "Select /swagger.json to fill in the address. Load spec starts the download."),
+        .init(
+            "api", "Private API access",
+            "Optional sign-in and certificate settings for downloading the spec.",
+            "Choose the exact HTTPS spec URL before using a token or client certificate."),
+        .init(
+            "api", "Server certificate",
+            "macOS checks that you are connecting to the intended server.",
+            "If your team runs a private certificate authority, use its CA file to verify the server."
+        ),
+        .init(
+            "api", "Sign in to download", "Credentials for the document download.",
+            "A documentation token can be different from the credentials used to send requests."),
         .init(
             "api", "OpenAPI",
             "A document describing an HTTP API, including paths, operations and expected data.",

@@ -3,6 +3,81 @@ import XCTest
 @testable import RillCore
 
 @MainActor final class APIDefinitionTests: XCTestCase {
+    func testSwaggerMultiQueryValidatesTheWholeArray() throws {
+        let source = """
+            swagger: '2.0'
+            host: pets.example.test
+            paths:
+              /pets:
+                get:
+                  parameters:
+                    - name: status
+                      in: query
+                      type: array
+                      required: true
+                      collectionFormat: multi
+                      maxItems: 2
+                      items: {type: string, enum: [available, pending]}
+                  responses: {'200': {description: OK}}
+            """
+        let api = try APIDefinitionLoader.parse(Data(source.utf8), location: "pets.yaml")
+        let context = try APIContractContext(
+            root: JSONValueParser(api.source.snapshot).parse(), operationKey: "GET /pets")
+        func accepted(_ query: String) throws -> Bool {
+            let request = URLRequest(
+                url: try XCTUnwrap(URL(string: "https://pets.example.test/pets?" + query)))
+            return try context.requestChecks(request).allSatisfy(\.passed)
+        }
+        XCTAssertTrue(try accepted("status=available&status=pending"))
+        XCTAssertFalse(try accepted("status=available&status=invalid"))
+        XCTAssertFalse(try accepted("status=available&status=pending&status=available"))
+        XCTAssertFalse(try accepted("status=available,pending"))
+        XCTAssertFalse(try accepted("other=available"))
+    }
+
+    func testSwaggerTransportAndResponseHints() throws {
+        func parse(_ schemes: [String]) throws -> APIDefinition {
+            let spec: [String: Any] = [
+                "swagger": "2.0", "info": ["title": "Pets", "version": "1"],
+                "host": "pets.example.test", "basePath": "/v2", "schemes": schemes,
+                "paths": [
+                    "/pet": [
+                        "post": ["responses": ["405": ["description": "Invalid input"]]],
+                        "get": [
+                            "responses": [
+                                "404": ["description": "Missing"], "200": ["description": "OK"],
+                            ]
+                        ],
+                    ]
+                ],
+            ]
+            return try APIDefinitionLoader.parse(
+                JSONSerialization.data(withJSONObject: spec),
+                location: "https://pets.example.test/v2/swagger.json")
+        }
+        let api = try parse(["http", "https"])
+        let post = try XCTUnwrap(api.operations.first { $0.key == "POST /pet" })
+        XCTAssertEqual(
+            post.servers, ["https://pets.example.test/v2", "http://pets.example.test/v2"])
+        XCTAssertEqual(post.soleResponseCode, 405)
+        XCTAssertTrue(post.request.expectedStatus.isEmpty)
+        let get = try XCTUnwrap(api.operations.first { $0.key == "GET /pet" })
+        XCTAssertNil(get.soleResponseCode)
+        XCTAssertEqual(get.request.expectedStatus, "200")
+        var setup = APIRequestSetup(post)
+        XCTAssertEqual(try setup.destination(), "https://pets.example.test/v2/pet")
+        setup.authProfileID = UUID()
+        setup.tlsProfileID = UUID()
+        setup.server = post.servers[1]
+        XCTAssertNil(setup.authProfileID)
+        XCTAssertNil(setup.tlsProfileID)
+        XCTAssertEqual(try setup.destination(), "http://pets.example.test/v2/pet")
+        XCTAssertTrue(
+            try parse(["http"]).operations.allSatisfy {
+                $0.servers == ["http://pets.example.test/v2"]
+            })
+    }
+
     func definition(
         server: String = "https://example.test", responseType: String = "string",
         summary: String = "Get pet"

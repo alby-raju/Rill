@@ -60,7 +60,7 @@ struct AuthenticationManager: View {
             if !empty { footer.disabled(store.oauthRunning) }
         }.padding(.horizontal, RillSpacing.sheet)
             .padding(.vertical, empty ? 16 : RillSpacing.sheet)
-            .rillSheetFrame(width: 850, height: 620, empty: empty)
+            .rillSheetFrame(width: empty ? 580 : 850, height: empty ? 424 : 620)
             .rillToolControls()
             .disabled(store.importing)
             .onAppear {

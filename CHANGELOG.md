@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.0 · Build 20
+
+- Open a Swagger 2.0 or OpenAPI 3.x file, paste text or look up a spec by URL from **Test an API spec**. Check examples offline, then set up all requests together or choose one operation.
+- Review generated inputs and sign-in requirements by request. Choose which new requests can share credentials on the reviewed HTTPS server. Review the destination before sending.
+- Find tools, requests and saved specs with **Search Rill** (⌘K). Open Cookie Manager and Collection Runner from the sidebar. Response History stays available in Workspace tools and search.
+- Select multiple collections with Command-click or Shift-click. Right-click the selection to review deletion. Imports from separate sources now distinguish collections with the same name.
+- In Local Mocks, switch directly between Automatic and Custom. Enter a custom port below the selector and choose Apply. Restart a running mock to use the new port.
+- Set up compatible assistants from Home or the CLI. Review API examples and prepare requests from a spec using the local MCP connection.
+
 ## 1.3.1 · Build 19 · 1 January 2027
 
 - Mark unexpected HTTP errors as failures in native runs. Keep explicit negative status tests and run report exports available. Encoding and writing now run off the UI thread.

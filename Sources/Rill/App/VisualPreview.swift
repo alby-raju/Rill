@@ -117,7 +117,12 @@ import SwiftUI
                     "mock-json", "mock-calls", "mock-project", "mock-routes",
                     "environment-editor", "tls-profiles", "authentication-profiles",
                     "authentication-secrets",
-                    "api-operations", "api-mocks", "api-inspection", "folder-sync", "sharing",
+                    "api-sample", "assistant-setup", "assistant-ready", "assistant-other",
+                    "api-operations", "api-setup", "api-import-review", "api-locations",
+                    "api-mocks", "mock-port",
+                    "search-matches", "search-short",
+                    "api-inspection",
+                    "folder-sync", "sharing",
                     "extensions",
                 ].contains(argument("--ui-state") ?? "")
         }
@@ -447,7 +452,8 @@ import SwiftUI
                 {
                     // A command-line preview can start with activation prohibited. A second
                     // sheet must regain focus after cancelling the first, just like in the app.
-                    if (checkingTools || checkingDeviceChat)
+                    if (checkingTools || checkingDeviceChat
+                        || argument("--ui-state") == "tabs-menu-close")
                         && NSApp.activationPolicy() == .prohibited
                     {
                         NSApp.setActivationPolicy(.regular)
@@ -502,6 +508,12 @@ import SwiftUI
                 }
                 if argument("--ui-state") == "control-sizes" {
                     try verifyControlSizes()
+                }
+                if argument("--ui-state") == "response-colors", let store = previewStore,
+                    let request = store.selected, let root = window.contentView
+                {
+                    try await verifyResponseInteraction(
+                        store, root: root, window: window, request: request)
                 }
                 if argument("--ui-state") == "response-resize" {
                     try await verifyTabResizing(window)
@@ -715,6 +727,17 @@ import SwiftUI
                         "settings-gemini": .agents,
                     ]
                     if let host = toolSurface(state, store: store) {
+                        showSurface(host, size: host.fittingSize)
+                        view = host
+                    } else if [
+                        "assistants", "assistant-setup", "assistant-ready", "assistant-other",
+                        "assistant-connection",
+                    ].contains(state) {
+                        let folder = URL(fileURLWithPath: path).deletingLastPathComponent()
+                            .appendingPathComponent("Rill API Tests", isDirectory: true)
+                        let host = NSHostingView(
+                            rootView: MCPSetupView(folder: folder) { _ in }.preferredColorScheme(
+                                scheme))
                         showSurface(host, size: host.fittingSize)
                         view = host
                     } else if state == "api-schema" {
@@ -962,6 +985,9 @@ import SwiftUI
                             model * 1000, layout * 1000))
                 }
                 if argument("--ui-state") == "tabs-menu-close", let store = previewStore {
+                    // Let pending layout and appearance changes settle before tracking the menu.
+                    view.layoutSubtreeIfNeeded()
+                    try await Task.sleep(for: .milliseconds(250))
                     func findMenu(_ root: NSView) -> RequestTabMenu.MenuView? {
                         if let menu = root as? RequestTabMenu.MenuView, !menu.visibleRect.isEmpty {
                             return menu
@@ -969,7 +995,7 @@ import SwiftUI
                         return root.subviews.lazy.compactMap { findMenu($0) }.first
                     }
                     guard let menuView = findMenu(view) else {
-                        preconditionFailure("Tab menu overlay missing")
+                        throw fail("Tab menu overlay missing")
                     }
                     let driver = MenuDiagnosticDriver(store: store, menuView: menuView)
                     let timer = Timer(
@@ -978,14 +1004,18 @@ import SwiftUI
                     )
                     driver.timer = timer
                     RunLoop.main.add(timer, forMode: .eventTracking)
-                    menuView.openDiagnosticMenu()
-                    timer.invalidate()
-                    precondition(
-                        driver.ticks == 30, "Menu diagnostic must exercise every live update")
+                    do {
+                        defer { timer.invalidate() }
+                        try menuView.openDiagnosticMenu()
+                    }
+                    if let failure = driver.failure { throw fail(failure) }
+                    guard driver.ticks == 30 else {
+                        throw fail("Menu dismissed after \(driver.ticks) of 30 live updates")
+                    }
                     try await Task.sleep(for: .milliseconds(100))
-                    precondition(
-                        store.editor.openTabs.isEmpty && store.selection == nil,
-                        "Menu Close All must close every tab")
+                    guard store.editor.openTabs.isEmpty && store.selection == nil else {
+                        throw fail("Menu Close All must close every tab")
+                    }
                     print(
                         "Stable tab menu: 30 live state updates, one menu build, Close All action passed (100 tabs)"
                     )
@@ -2427,7 +2457,8 @@ import SwiftUI
         @MainActor private final class MenuDiagnosticDriver: NSObject {
             let store: WorkbenchStore
             let menuView: RequestTabMenu.MenuView
-            var timer: Timer?
+            weak var timer: Timer?
+            var failure: String?
             var ticks = 0
             init(store: WorkbenchStore, menuView: RequestTabMenu.MenuView) {
                 self.store = store
@@ -2440,18 +2471,24 @@ import SwiftUI
                     timer?.invalidate()
                     timer = nil
                     guard let menu = menuView.diagnosticMenu else {
-                        preconditionFailure("Menu dismissed before diagnostic action")
+                        failure = "Menu dismissed before diagnostic action"
+                        return
                     }
-                    precondition(
-                        menu.numberOfItems == 9 && menuView.diagnosticBuildCount == 1
+                    defer { menu.cancelTracking() }
+                    let closeAll = menu.indexOfItem(withTag: RequestTabMenu.Action.all.rawValue)
+                    guard menu.items.indices.contains(closeAll),
+                        menu.numberOfItems == 10 && menuView.diagnosticBuildCount == 1
+                            && menu.item(withTag: RequestTabMenu.Action.move.rawValue)?.title
+                                == "Move to collection…"
                             && menu.item(withTag: RequestTabMenu.Action.askRill.rawValue)?.title
                                 == "Test in Ask Rill"
                             && menu.item(withTag: RequestTabMenu.Action.duplicate.rawValue)
-                                != nil,
-                        "Live state updates must not rebuild the active menu")
-                    menu.performActionForItem(
-                        at: menu.indexOfItem(withTag: RequestTabMenu.Action.all.rawValue))
-                    menu.cancelTracking()
+                                != nil
+                    else {
+                        failure = "Live updates changed the tab menu or its actions"
+                        return
+                    }
+                    menu.performActionForItem(at: closeAll)
                 }
             }
         }
@@ -2659,7 +2696,47 @@ import SwiftUI
             let row = #"{"id":12,"name":"sample"}"#
             large.body = Data(("[" + String(repeating: row + ",", count: 12000) + row + "]").utf8)
             store.recordResponse(large, context: context)
-            _ = try await waitForBody(pretty: true)
+            func coloredBody(_ phase: String) async throws -> NSTextView {
+                let text = try await waitForBody(pretty: true)
+                let string = text.string as NSString
+                let tokens = [
+                    ("\"id\"", RillSyntax.key), ("12", RillSyntax.violet),
+                    ("\"sample\"", RillSyntax.value),
+                ]
+                let checks = tokens.map { (string.range(of: $0.0).location, $0.1) }
+                for _ in 0..<40 {
+                    if let layout = text.layoutManager,
+                        checks.allSatisfy({ index, expected in
+                            guard index != NSNotFound, index < string.length else { return false }
+                            return
+                                (layout.temporaryAttribute(
+                                    .foregroundColor, atCharacterIndex: index, effectiveRange: nil)
+                                as? NSColor) == expected
+                        })
+                    {
+                        return text
+                    }
+                    try await Task.sleep(for: .milliseconds(25))
+                }
+                throw fail("Missing JSON colors in \(text.visibleRect) during \(phase)")
+            }
+            var body = try await coloredBody("initial display")
+            let initial =
+                preferences.string(forKey: "requestLayout") == "horizontal"
+                ? "horizontal" : "vertical"
+            for orientation in [initial == "horizontal" ? "vertical" : "horizontal", initial] {
+                preferences.set(orientation, forKey: "requestLayout")
+                for _ in 0..<60 where findText(root) === body {
+                    try await Task.sleep(for: .milliseconds(25))
+                }
+                let next = try await coloredBody("switch to " + orientation)
+                guard next !== body, store.response?.id == large.id else {
+                    throw fail("Layout did not rebuild the body for the same exchange")
+                }
+                body = next
+            }
+            print("RILL_LAYOUT_COLORS_OK \(initial) round-trip")
+            if argument("--ui-state") == "response-colors" { return }
             responseFormatting.send(false)
             _ = try await waitForBody(pretty: false)
             // Simulate a second completion for the same request, even if the running

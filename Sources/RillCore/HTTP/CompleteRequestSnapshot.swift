@@ -23,7 +23,8 @@ public struct CompleteRequestSnapshot: Sendable {
             draft, variables: WorkflowEngine.variables(in: environment))
         let frozen = try RequestEngine.freeze(
             prepared.request,
-            environment: WorkflowEngine.environment(prepared.variables), profiles: profiles,
+            environment: WorkflowEngine.environment(prepared.variables, id: environment?.id),
+            profiles: profiles,
             secrets: secrets)
         defer { frozen.removeTemporaryBody() }
         try Task.checkCancellation()

@@ -96,7 +96,9 @@ struct APIContractContext {
         }
     }
 
-    func requestChecks(_ request: URLRequest, review: Review? = nil) throws -> [CheckResult] {
+    func requestChecks(_ request: URLRequest, review: Review? = nil, exampleForm: [Field]? = nil)
+        throws -> [CheckResult]
+    {
         var checks: [CheckResult] = []
         func check(_ name: String, _ passed: Bool) {
             checks.append(CheckResult(title: "Contract " + name, passed: passed))
@@ -132,11 +134,7 @@ struct APIContractContext {
                 throw SchemaError.invalid
             }
             let required = parameter["required"]?.bool == true || place == "path"
-            if ["body", "formData"].contains(place) {
-                if place == "formData" {
-                    check("form representation unsupported", false)
-                    continue
-                }
+            if place == "body" {
                 if let body = request.httpBody {
                     check(
                         "request body",
@@ -150,6 +148,18 @@ struct APIContractContext {
             }
             let values: [String]
             switch place {
+            case "formData":
+                // Only the offline example supplies the original text fields.
+                // A wire request still needs its own representation check.
+                guard let exampleForm else {
+                    check("form representation unsupported", false)
+                    continue
+                }
+                if parameter["type"]?.string == "file" {
+                    if required { check("required file missing from offline example", false) }
+                    continue
+                }
+                values = exampleForm.filter { $0.enabled && $0.name == name }.map(\.value)
             case "query":
                 values = (components.queryItems ?? []).filter { $0.name == name }.map {
                     $0.value ?? ""
@@ -208,8 +218,19 @@ struct APIContractContext {
                 check("parameter representation unsupported", false)
                 continue
             }
-            for value in values {
-                check(place + " schema", try schema(scalar(value, schema: rule), against: rule))
+            // Swagger multi encodes one array as repeated query items. Validate
+            // the collection as a unit so item and array constraints both apply.
+            if root["swagger"]?.string == "2.0", place == "query",
+                parameter["collectionFormat"]?.string == "multi",
+                rule["type"]?.string == "array", let item = rule["items"]
+            {
+                guard values.count <= 1000 else { throw SchemaError.limit }
+                let array = try values.map { try scalar($0, schema: item) }
+                check("query schema", try schema(.array(array), against: rule))
+            } else {
+                for value in values {
+                    check(place + " schema", try schema(scalar(value, schema: rule), against: rule))
+                }
             }
         }
         if let raw = operation["requestBody"] {
@@ -285,7 +306,62 @@ struct APIContractContext {
         value?.split(separator: ";", maxSplits: 1).first?.trimmingCharacters(in: .whitespaces)
             .lowercased() ?? ""
     }
-    func responseChecks(_ response: Exchange) -> [CheckResult] {
+    /// Only quote short, declared schema identifiers. Additional properties can be user data.
+    private func typeHint(_ finding: SchemaFinding, rule: JSONValue) throws -> String? {
+        guard finding.keyword == "type" else { return nil }
+        let fields = finding.path.split(separator: "/", omittingEmptySubsequences: false)
+            .dropFirst()
+        guard fields.count <= 8 else { return nil }
+        var current = try resolve(rule)
+        var label = ""
+        for part in fields {
+            if let child = current["properties"]?[String(part)] {
+                guard !part.isEmpty, part.utf8.count <= 48,
+                    part.allSatisfy({
+                        $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_" || $0 == "-")
+                    }),
+                    !HTTPEncoding.isSensitiveField(String(part))
+                else { return nil }
+                label += (label.isEmpty ? "" : ".") + part
+                current = try resolve(child)
+            } else if current["type"]?.string == "array", let child = current["items"],
+                let index = Int(part), index >= 0
+            {
+                label += "[\(index)]"
+                current = try resolve(child)
+            } else {
+                return nil
+            }
+        }
+        guard let type = current["type"]?.string, label.utf8.count <= 120,
+            ["object", "array", "string", "integer", "number", "boolean", "null"].contains(type)
+        else { return nil }
+        return (label.isEmpty ? "body" : label) + " expected " + type
+    }
+
+    /// Only the schema walker can produce this detail. Never copy arbitrary check titles into evidence.
+    struct TypeMismatch: Encodable, Equatable, Sendable {
+        let hint: String
+        fileprivate init(_ hint: String) { self.hint = hint }
+    }
+
+    func responseChecks(_ response: Exchange, trace: AttemptTrace? = nil) -> [CheckResult] {
+        var mismatch: TypeMismatch?
+        let checks = evaluateResponse(response, mismatch: &mismatch)
+        if let trace {
+            // The response body schema, when present, is always the final check.
+            for check in checks {
+                trace.check(
+                    .contract, check.passed,
+                    mismatch: check.id == checks.last?.id ? mismatch : nil)
+            }
+        }
+        return checks
+    }
+
+    private func evaluateResponse(_ response: Exchange, mismatch: inout TypeMismatch?)
+        -> [CheckResult]
+    {
         do {
             guard let responses = operation["responses"]?.object else { throw SchemaError.invalid }
             let status = String(response.status)
@@ -336,10 +412,17 @@ struct APIContractContext {
                 let value =
                     type.contains("json")
                     ? try JSONValueParser(response.body).parse() : .string(response.body)
-                checks.append(
-                    CheckResult(
-                        title: "Contract response schema", passed: try schema(value, against: rule))
-                )
+                let validation = try JSONSchema.validate(value, schema: rule, root: root)
+                var title = "Contract response schema"
+                if !validation.unsupported.isEmpty {
+                    title += " · unsupported rules"
+                } else if let finding = validation.findings.first(where: { $0.keyword == "type" }),
+                    let hint = try? typeHint(finding, rule: rule)
+                {
+                    title += " · " + hint
+                    mismatch = TypeMismatch(hint)
+                }
+                checks.append(CheckResult(title: title, passed: validation.valid))
             }
             return checks
         } catch {

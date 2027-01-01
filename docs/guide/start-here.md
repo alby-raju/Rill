@@ -4,13 +4,13 @@
 
 [← Handbook](../README.md) · [Mac walkthrough](../WORKBENCH-TOOLS.md#send-a-first-request) · [Release notes](../../CHANGELOG.md)
 
-[First request](start-here.md#send-your-first-request) · [Installation](start-here.md#install-rill-on-a-mac) · [API basics](start-here.md#what-is-rill) · [What’s new in 1.3.1](start-here.md#whats-new-in-131)
+[First request](start-here.md#send-your-first-request) · [Installation](start-here.md#install-rill-on-a-mac) · [API basics](start-here.md#what-is-rill) · [What’s new in 1.4.0](start-here.md#whats-new-in-140)
 
 ## Send your first request
 
 Run a local API on your Mac. A check compares the HTTP status you expect with the one the server returns.
 
-1. Go Home with the wave icon. Choose **Send sample request**. If you have saved requests, look beside **Quick actions**.
+1. Go Home with the wave icon. Choose **Send sample request**. If you have saved requests, look below the action cards.
 2. Rill sends `GET /health`. The response opens on **Body** with the JSON reply. Choose **Checks** in the response pane to see that the server returned the expected status of 200.
 3. Choose **Try 201**, then **Send**. In the response pane, open **Checks** to see why the check failed. The server still returned 200.
 4. Choose **Use 200**, then **Send**. Open **Checks** in the response pane to see the passing result.
@@ -21,7 +21,7 @@ Run a local API on your Mac. A check compares the HTTP status you expect with th
 <details>
 <summary>Screenshot · Find the sample in an existing workspace</summary>
 
-[![Home shows Open Library at the top and Send sample request beside Quick actions.](../images/home-returning.png)](../images/home-returning.png)
+[![Home shows Open Library at the top and Send sample request below the action cards.](../images/home-returning.png)](../images/home-returning.png)
 
 </details>
 
@@ -63,22 +63,21 @@ Rill is an API workbench. An API is a way for two programs to exchange data. Use
 
 **Related**　[Send your first request](start-here.md#send-your-first-request) · [Create or switch a workspace](organize-work.md#create-or-switch-a-workspace) · [Create a collection](organize-work.md#create-a-collection)
 
-## What’s new in 1.3.1
+## What’s new in 1.4.0
 
-Collection Runner now flags unexpected HTTP errors. A successful login on localhost can carry its session into the next request on the same HTTP port.
+Start with a spec on Home, try an example offline and set up one request or the full API.
 
-1. Run a collection or environment matrix. A 401 or 404 fails unless you explicitly check for that status. A body check alone cannot make it pass.
-2. Choose None under Inherited authentication to turn off the collection profile for all inheriting requests. Requests with their own authentication keep it.
-3. Open Cookie Manager to check whether the session matches the next URL. Clear all cookies removes cookies for the whole workspace after confirmation.
-4. Review the warning when assigning an insecure TLS profile. Rill remembers your choice for that request and HTTPS destination on this Mac.
-5. Inspect large JSON objects and arrays even when the server labels them as plain text. Switch between a collection and its requests without moving the tab bar.
+1. Choose Test an API spec. Open a file, paste text or enter an application or spec URL. Check the example before sending.
+2. Press ⌘K to find requests, saved specs, tools and Help. Open Cookie Manager directly from the sidebar.
+3. Command-click collection names or Shift-click a range. Right-click the selection to review deletion.
+4. In **Local Mocks**, choose Automatic or Custom. Enter a fixed port beside the selector and choose Apply.
 
 > [!NOTE]
-> The CLI can preview MCP setup, find inputs in large projects and reload an edited project. Reloading clears pending reviews and drafts.
+> Open AI assistants on Home to connect a local coding agent. Review the proposed requests before approving a run.
 
 **Example for the chat preview**　“What’s new in this release?”
 
-**Related**　[Run a collection](test-and-automate.md#run-a-collection) · [Inspect cookies](send-and-inspect.md#inspect-cookies) · [Fix certificate and mutual TLS errors](send-and-inspect.md#fix-certificate-and-mutual-tls-errors)
+**Related**　[Check an API definition](test-and-automate.md#check-an-api-definition) · [Build a local mock API](test-and-automate.md#build-a-local-mock-api) · [Rename, move or copy requests](organize-work.md#rename-move-or-copy-requests)
 
 ---
 

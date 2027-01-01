@@ -187,7 +187,6 @@ private struct WorkbenchCommands: Commands {
                             || store.composingDescription != nil)
                     Button("Cancel Request") { store.cancel() }.keyboardShortcut(".")
                         .disabled(!store.running)
-                    Button("Find Request") { store.showPalette = true }.keyboardShortcut("k")
                     Divider()
                     Menu("Tabs") {
                         Button("New Request Tab") { store.newRequest() }.keyboardShortcut("t")
@@ -244,8 +243,8 @@ private struct WorkbenchCommands: Commands {
         CommandMenu("Workspace") {
             if let store = focused?.store {
                 Group {
-                    Button("Browse Tools…") { store.showToolBrowser = true }.disabled(
-                        !store.canEdit)
+                    Button("Workspace tools…") { store.showToolBrowser = true }
+                    Button("Search Rill…") { store.showPalette = true }.keyboardShortcut("k")
                     Divider()
                     ForEach(WorkspaceTool.groups) { group in
                         Menu(group.title) {
@@ -326,6 +325,7 @@ private struct WorkbenchWindow: View {
             ) {
                 RillUpdateView(discovery: discovery)
             }
+            .task { await discovery.confirmInstallation() }
             .task(id: discovery.automatic) { await discovery.schedule() }
             #if DEBUG
                 .background(AppearanceProbe(.workbench))
@@ -400,8 +400,9 @@ private struct WorkbenchWindow: View {
     weak var updates: ReleaseDiscovery?
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         let stores = windows.allObjects.map(\.store) + Array(finishing.values)
-        guard !stores.isEmpty else { return .terminateNow }
-        if let store = stores.first(where: { $0.importing }) {
+        guard !stores.isEmpty || updates?.staged != nil else { return .terminateNow }
+        if let store = stores.first(where: { $0.importing || $0.loading }) {
+            updates?.cancelRestart()
             store.error = "Wait for the workspace operation to finish before quitting."
             return .terminateCancel
         }
@@ -418,8 +419,20 @@ private struct WorkbenchWindow: View {
                 if !(await store.flushPendingChanges()) { saved = false }
             }
             if saved {
-                await updates?.finishAtCleanQuit()
-                sender.reply(toApplicationShouldTerminate: true)
+                let ready = await updates?.finishAtCleanQuit() ?? true
+                if !ready { for store in stores { store.closing = false } }
+                sender.reply(toApplicationShouldTerminate: ready)
+                return
+            }
+            if updates?.restartRequested == true {
+                updates?.cancelRestart()
+                for store in stores { store.closing = false }
+                await showRillNotice(
+                    "Restart canceled",
+                    message:
+                        "Couldn’t save all workspaces. Retry saving before installing. Your update is still staged."
+                )
+                sender.reply(toApplicationShouldTerminate: false)
                 return
             }
             let quit = await confirmRillActionAsync(

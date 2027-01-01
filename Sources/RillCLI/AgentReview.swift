@@ -74,7 +74,8 @@ struct AgentReview: Sendable {
             traffic = try ReviewedTraffic(steps: steps, limit: attempts, load: load)
         } catch { throw ReviewError.unsupported }
 
-        action = load ? .load : (collection != nil || isFolder ? .collection : .request)
+        let group = requests.count > 1 && collection == nil && postmanPointer == nil
+        action = load ? .load : (group || collection != nil || isFolder ? .collection : .request)
         var lines = [
             "\(action.rawValue)? Rill may read credentials and change server data."
         ]
@@ -83,6 +84,14 @@ struct AgentReview: Sendable {
                 selector.split(separator: "/").allSatisfy({ $0 == "item" || Int($0) != nil })
             else { throw ReviewError.unsupported }
             lines.append("Postman \(isFolder ? "folder" : "request") \(selector)")
+        } else if group {
+            lines.append("\(requests.count) API checks in order, once each.")
+            for (index, request) in requests.enumerated() {
+                let access = request.auth == .none ? "public" : "local sign-in"
+                lines.append(
+                    "\(index + 1). \(request.method.rawValue) \(Self.label(request.name, request.id)) · \(access)"
+                )
+            }
         } else {
             if let collection {
                 lines.append("Collection \(Self.label(collection.name, collection.id))")

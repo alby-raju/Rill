@@ -307,7 +307,7 @@ struct AgentApplication {
             Destination("openWorkspaceTools", "Workspace tools", "Browse all workspace tools.") {
                 $0.showToolBrowser = true
             },
-            Destination("openSearch", "Find Request", "Search the workspace.") {
+            Destination("openSearch", "Search Rill", "Find workspace items, tools and help.") {
                 $0.showPalette = true
             },
             Destination("openNewRequest", "New request", "Choose a blank request or template.") {

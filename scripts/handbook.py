@@ -115,7 +115,7 @@ IMAGES = {
     "welcome": (
         "home-returning",
         "Find the sample in an existing workspace",
-        "Home shows Open Library at the top and Send sample request beside Quick actions.",
+        "Home shows Open Library at the top and Send sample request below the action cards.",
     ),
     "collection": (
         "collection-dark",

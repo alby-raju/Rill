@@ -1,6 +1,7 @@
 import CoreFoundation
 import Darwin
 import Foundation
+import RillCore
 import Synchronization
 
 /// Local, per-invocation confirmation. The caller supplies a complete, redacted review
@@ -167,5 +168,63 @@ enum LocalRunConsent {
         }
         try Task.checkCancellation()
         return decision
+    }
+}
+
+extension LocalRunConsent {
+    /// CFUserNotification keeps the secret off stdin, the MCP form and the model's transcript.
+    static func specSignIn(target: String, method: APISignIn, download: Bool) async throws
+        -> APIAccessInput
+    {
+        let basic = method.kind == .basic
+        let labels =
+            basic
+            ? ["Username", "Password"] : [method.kind == .apiKey ? "API key" : "Access token"]
+        let result = Mutex<APIAccessInput?>(nil)
+        let message =
+            target + "\n" + method.title + "\n"
+            + (download
+                ? "For this spec download only."
+                : "Reuse for matching requests in this API session. Approve each run separately, including grouped checks.")
+        let decision = try await confirm(message) { pending in
+            let fields: [CFString: Any] = [
+                kCFUserNotificationAlertHeaderKey: "Rill · Sign in locally",
+                kCFUserNotificationAlertMessageKey: message,
+                kCFUserNotificationTextFieldTitlesKey: labels,
+                kCFUserNotificationDefaultButtonTitleKey: "Cancel",
+                kCFUserNotificationAlternateButtonTitleKey: "Sign in",
+            ]
+            var error: Int32 = 0
+            let flags =
+                CFOptionFlags(kCFUserNotificationCautionAlertLevel)
+                | CFUserNotificationSecureTextField(basic ? 1 : 0)
+            guard
+                let dialog = CFUserNotificationCreate(
+                    nil, Double(timeout), flags, &error, fields as CFDictionary), error == 0
+            else { return .failure(.unavailable) }
+            while pending() {
+                var response: CFOptionFlags = 0
+                let status = CFUserNotificationReceiveResponse(dialog, 0.1, &response)
+                if status == MACH_RCV_TIMED_OUT { continue }
+                guard status == 0, response & 3 == kCFUserNotificationAlternateResponse else {
+                    CFUserNotificationCancel(dialog)
+                    return .failure(.dismissed)
+                }
+                func field(_ index: CFIndex) -> String {
+                    (CFUserNotificationGetResponseValue(
+                        dialog, kCFUserNotificationTextFieldValuesKey, index) as String?) ?? ""
+                }
+                var input = APIAccessInput()
+                input.username = basic ? field(0) : ""
+                input.value = field(basic ? 1 : 0)
+                result.withLock { $0 = input }
+                return .success(())
+            }
+            CFUserNotificationCancel(dialog)
+            return .failure(.timedOut)
+        }
+        try (download ? ConfirmationAction.downloadSpec : .request).require(decision)
+        guard let input = result.withLock({ $0 }) else { throw ReviewError.denied }
+        return input
     }
 }

@@ -36,9 +36,9 @@ extension RillGuide {
         "mocks",
         "How do I test without a backend?",
         "A mock server returns a reply you define on this Mac.",
-        "Choose New project, leave Port at 0 and add a GET route for /health. Set status to 200.",
+        "Choose New project, then Add route. Set GET /health and a 200 response. Rill picks a free port.",
         "Choose Start, then Copy URL. In a GET request, paste the URL and append /health.",
-        "Send it and look in Calls. Choose Stop when finished. Closing this window leaves the server running."
+        "Send it, go back to Routes and open Calls. Choose Stop when finished. Closing this window leaves the server running."
     )
 
     static let history = RillGuide(
@@ -113,9 +113,10 @@ extension RillGuide {
         "api",
         "Where do I start with OpenAPI?",
         "An API definition describes the operations, inputs and responses a service supports.",
-        "Choose Load OpenAPI for a local file. Fetch URL contacts the specified server.",
-        "Review operations, parameters and import warnings. Inspect generated examples before use.",
-        "Check the selected server and authentication before running a test.")
+        "Drop a JSON or YAML file, paste the text or enter an address. Try the sample to explore offline.",
+        "Pick a request and choose Check example to test the sample response offline.",
+        "Choose Set up this request or Set up all requests. Review the server, sign in if needed and save. Choose Send when ready."
+    )
 
     static let schema = RillGuide(
         "api",
@@ -130,7 +131,7 @@ extension RillGuide {
         "How do I turn examples into routes?",
         "Mock routes let you exercise an API definition with sample responses on your Mac.",
         "Start a new project here or generate one from an operation in Definitions.",
-        "Check generated paths, status codes and response bodies in Local Mocks.",
+        "Choose a route to check its path, status code and response body.",
         "Start the mock project and send a test request to its local address.")
 
     static let inspection = RillGuide(

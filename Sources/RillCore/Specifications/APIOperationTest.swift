@@ -11,6 +11,17 @@ public struct APIOperationTest: Sendable {
 }
 
 extension APIDefinition {
+    /// Import only the prepared operations, sharing a single snapshot and preserving
+    /// the original IDs used by the assistant. Nothing is written to the user's workspace.
+    package func reviewedExamples(_ samples: [APIOperation]) throws -> Workspace {
+        guard !samples.isEmpty, Set(samples.map(\.key)).count == samples.count else {
+            throw ContractError.requestRejected
+        }
+        let selected = APIDefinition(source: source, operations: samples, warnings: [])
+        let empty = Workspace()
+        return try APIImportPlan(selected, current: empty).applying(to: empty)
+    }
+
     /// A one-request import must never act as a refresh: an omitted operation would be seen
     /// as removed. Retain the whole source for local references and give the copy new IDs.
     public func exampleImport(for key: String) throws -> APIDefinition {
@@ -23,7 +34,10 @@ extension APIDefinition {
         draft.id = UUID()
         let sample = APIOperation(
             key: key, group: operation.group, operationID: operation.operationID,
-            request: draft, gaps: operation.gaps, fingerprint: operation.fingerprint)
+            request: draft, bodySource: operation.bodySource,
+            needsAuthentication: operation.needsAuthentication, gaps: operation.gaps,
+            fingerprint: operation.fingerprint, signIns: operation.signIns,
+            original: operation.original)
         return APIDefinition(
             source: copy, operations: [sample],
             warnings: [
@@ -39,8 +53,15 @@ extension APIDefinition {
         guard let operation = operations.first(where: { $0.key == key }) else {
             throw ContractError.missingSource
         }
-        let context = try APIContractContext(
-            root: JSONValueParser(source.snapshot).parse(), operationKey: key)
+        return try checkOperation(
+            operation, root: JSONValueParser(source.snapshot).parse(), response: response)
+    }
+
+    func checkOperation(_ operation: APIOperation, root: JSONValue, response: Exchange? = nil)
+        throws -> APIOperationTest
+    {
+        let key = operation.key
+        let context = try APIContractContext(root: root, operationKey: key)
         var checks: [CheckResult] = []
         var status: Int?
         if let response {
@@ -52,11 +73,26 @@ extension APIDefinition {
             // Never provide credentials or resolve local variables. Check required auth as
             // absent, including Basic auth where the generated username is a placeholder.
             draft.auth = .none
+            draft.authProfileID = nil
+            draft.tlsProfileID = nil
             var environment = Environment(name: "Example")
             environment.variables = [Field(name: "base_url", value: "https://example.invalid")]
             do {
+                var exampleForm: [Field]?
+                if draft.bodyMode == .multipart {
+                    // Check the generated fields without staging an upload or
+                    // opening files. Required file inputs remain unresolved.
+                    exampleForm = (draft.multipartParts ?? []).compactMap { part in
+                        guard part.enabled, part.kind == .text else { return nil }
+                        return Field(name: part.name, value: part.value)
+                    }
+                    draft.bodyMode = RequestBodyMode.none
+                    draft.multipartParts = nil
+                } else if draft.bodyMode == .form {
+                    exampleForm = draft.formFields
+                }
                 let request = try RequestEngine.prepare(draft, environment: environment)
-                checks = try context.requestChecks(request)
+                checks = try context.requestChecks(request, exampleForm: exampleForm)
             } catch is CancellationError {
                 throw CancellationError()
             } catch {
@@ -67,7 +103,7 @@ extension APIDefinition {
             }
             try Task.checkCancellation()
             let scoped = APIDefinition(source: source, operations: [operation], warnings: [])
-            if let sample = try DefinitionMocks.routes(scoped).first {
+            if let sample = try DefinitionMocks.routes(scoped, root: root).first {
                 status = sample.status
                 let response = Exchange(
                     requestID: draft.id, requestName: draft.name, method: draft.method,

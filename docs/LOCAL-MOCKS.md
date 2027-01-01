@@ -19,9 +19,9 @@ sequenceDiagram
 <details>
 <summary>Find the route editor in Local Mocks</summary>
 
-[![The Routes tab shows a GET route with a path field, Add route and a Start button.](images/mock-routes.png)](images/mock-routes.png)
+[![Local Mocks shows the port selector, saved routes and the Start button.](images/mock-routes.png)](images/mock-routes.png)
 
-Select a project, then **Routes**. The example below uses `/health` in place of the default `/`. Scroll down to set the response.
+Select a project, then **Routes**. Choose a route to edit its path and response. **Automatic** chooses a free port each time you start the server. For a fixed port, choose **Custom**, enter a number from 1 to 65535 and choose **Apply**. **Cancel** restores the saved setting.
 
 </details>
 
@@ -44,8 +44,8 @@ You can [set up a mock by hand](WORKBENCH-TOOLS.md#set-up-a-mock-by-hand) in the
 ```
 
 1. Open **Workspace tools → Sessions and testing → Local Mocks**.
-2. Choose **Import → Import project**, select the file and click **Start**. Port `0` asks for a free port.
-3. Choose **Copy URL**, then **Done**. Create a blank GET request, paste the URL and append `/health`. **Send** should return **200** and `{"ok":true}`.
+2. Choose **Import → Import project**, select the file and click **Start**. The file’s `0` means **Automatic**.
+3. Choose **Copy URL**, then close Local Mocks. Create a blank GET request, paste the URL and append `/health`. **Send** should return **200** and `{"ok":true}`.
 4. Back in **Local Mocks**, open **Calls** to see the request. **Stop** shuts down that server. Closing the editor leaves it running until you stop it, delete the project, switch workspaces or quit Rill.
 
 The **JSON** tab edits only the array inside `routes`. **Apply JSON** replaces the routes. **Restart** applies route or port changes to a running server. Copy the address again after restarting. Rill saves unapplied drafts locally. **Export project** includes only applied settings. Servers never start automatically.

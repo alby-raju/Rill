@@ -316,16 +316,62 @@
             try await Task.sleep(for: .milliseconds(300))
             let saved = store.workspace.requests
             guard saved.count == 2, store.selection == nil else { throw fail("returning Home") }
-            for name in ["welcome.library", "welcome.ask", "welcome.send"] {
+            guard GlobalSearchResult.results("  ", in: store).isEmpty else {
+                throw fail("Blank search must not display the catalog")
+            }
+            let short = GlobalSearchResult.results("h", in: store).map { $0.id }
+            guard short.contains("home"), short.contains("openResponseHistory"),
+                !short.contains("openAuthenticationAndSecrets"),
+                GlobalSearchResult.results("cookies", in: store).first?.id == "openCookieManager"
+            else { throw fail("short word matches and session tools") }
+            let mixed = GlobalSearchResult.results("customers", in: store)
+            guard mixed.contains(where: { $0.kind == "Request" && $0.title == "List customers" }),
+                GlobalSearchResult.results("Store API", in: store).contains(where: {
+                    $0.kind == "Collection"
+                }),
+                GlobalSearchResult.results("TLS", in: store).contains(where: { $0.kind == "Help" })
+            else { throw fail("workspace and help search") }
+            for name in [
+                "welcome.library", "welcome.ask", "welcome.send", "welcome.spec", "welcome.mcp",
+                "welcome.new", "welcome.import",
+            ] {
                 guard let action = find(name, in: window.contentView),
                     action.visibleRect.contains(action.bounds.insetBy(dx: 1, dy: 1))
                 else { throw fail("missing Home action " + name) }
             }
+            try await click("rail.search", in: window)
+            try await Task.sleep(for: .milliseconds(350))
+            guard let finder = window.attachedSheet,
+                let field = finder.firstResponder as? NSTextView,
+                field.isFieldEditor
+            else { throw fail("search focus with requests") }
+            field.insertText("List ", replacementRange: field.selectedRange())
+            try await Task.sleep(for: .milliseconds(180))
+            try await key("\u{F701}", 125, in: finder, throughApplication: true)
+            try await key("\r", 36, in: finder)
+            try await Task.sleep(for: .milliseconds(400))
+            guard store.selection == saved[1].id, !store.showPalette, !store.running else {
+                throw fail("Down then Return should open the second matching request")
+            }
+            store.closeTab(saved[1].id)
+            try await Task.sleep(for: .milliseconds(350))
+            print("RILL_GLOBAL_SEARCH_REQUEST_OK keyboard second draft-preserved")
             try await click("welcome.ask", in: window)
             guard store.agentChatVisible, store.selection == nil, store.agentChat.prompt.isEmpty
             else { throw fail("Ask Rill should open without starting a task") }
             store.closeAgentChat()
             try await Task.sleep(for: .milliseconds(350))
+            try await click("welcome.mcp", in: window)
+            guard let assistant = window.attachedSheet else { throw fail("assistant choices") }
+            try await click("assistant.providers", in: assistant)
+            for _ in 0..<30 where store.settingsSection == nil {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            guard store.settingsSection == .agents, !store.showMCPSetup else {
+                throw fail("assistant provider settings")
+            }
+            store.settingsSection = nil
+            try await Task.sleep(for: .milliseconds(550))
             try await click("welcome.library", in: window)
             guard let tab = store.editor.spaceTabID, store.selection == tab else {
                 throw fail("Open Library should select the workspace tab")
@@ -386,8 +432,9 @@
 
         private static func verifyHomeRail(in window: NSWindow) throws {
             let labels = [
-                "Rill Home", "Workspace tools", "Response history", "Collection runner",
-                "Cookie Manager", "Help", "Settings",
+                "Rill Home", "Search Rill (⌘K)", "Workspace tools", "Cookie Manager",
+                "Collection runner",
+                "Help", "Settings",
             ]
             // SwiftUI and AppKit expose the same accessibility selectors on different types.
             var buttons = [String]()
@@ -420,6 +467,39 @@
                 action.visibleRect.contains(action.bounds.insetBy(dx: 1, dy: 1))
             else { throw fail("missing Home action") }
             try verifyHomeRail(in: window)
+            for (term, id) in [
+                ("mock", "openLocalMocks"), ("  Mock  Server ", "openLocalMocks"),
+                ("tls", "openTLSProfiles"), ("swagger", "openAPIDefinitionsAndTools"),
+                ("response limits", "settings-Response limits"),
+                ("Gemini", "openAskRill"), ("Apple Intelligence", "openAskRill"),
+                ("ChatGPT", "connectAssistants"), ("MCP", "connectAssistants"),
+            ] {
+                guard GlobalSearchResult.results(term, in: store).first?.id == id else {
+                    throw fail("search ranking for " + term)
+                }
+            }
+            try await click("rail.search", in: window)
+            try await Task.sleep(for: .milliseconds(350))
+            guard let finder = window.attachedSheet,
+                let field = finder.firstResponder as? NSTextView,
+                field.isFieldEditor
+            else { throw fail("search keyboard focus") }
+            field.insertText("tls", replacementRange: field.selectedRange())
+            try await Task.sleep(for: .milliseconds(180))
+            try await key("\r", 36, in: finder)
+            for _ in 0..<30 where !store.showTLS { try await Task.sleep(for: .milliseconds(50)) }
+            guard store.showTLS, !store.showPalette, store.workspace.requests.isEmpty,
+                !store.running
+            else { throw fail("search to TLS in an empty workspace") }
+            store.showTLS = false
+            try await Task.sleep(for: .milliseconds(550))
+            print("RILL_GLOBAL_SEARCH_OK empty keyboard TLS mock Swagger settings")
+            try await click("welcome.spec", in: window)
+            guard store.showAPITools, store.workspace.requests.isEmpty, !store.running else {
+                throw fail("opening a spec should only present the source picker")
+            }
+            store.showAPITools = false
+            try await Task.sleep(for: .milliseconds(450))
 
             func check(passed: Bool, previousID: UUID? = nil, review: Bool = true) async throws
                 -> UUID
