@@ -4,13 +4,13 @@
 
 <!-- BEGIN published release -->
 
-**[Download for Mac](https://github.com/alby-raju/Rill/releases/download/v1.3.1/Rill-1.3.1-arm64.dmg)** · [Standalone CLI](https://github.com/alby-raju/Rill/releases/download/v1.3.1/RillCLI-1.3.1-arm64.zip) · [Handbook](docs/README.md) · [Release notes](https://github.com/alby-raju/Rill/releases/tag/v1.3.1)
+**[Download for Mac](https://github.com/alby-raju/Rill/releases/download/v1.4.0/Rill-1.4.0-arm64.dmg)** · [Standalone CLI](https://github.com/alby-raju/Rill/releases/download/v1.4.0/RillCLI-1.4.0-arm64.zip) · [Handbook](docs/README.md) · [Release notes](https://github.com/alby-raju/Rill/releases/tag/v1.4.0)
 
-**Rill 1.3.1 · Build 19**　Apple silicon · macOS 15 or later
+**Rill 1.4.0 · Build 20**　Apple silicon · macOS 15 or later
 
 <!-- END published release -->
 
-See [what’s new in 1.3.1](docs/FEATURES.md#new-in-131) and [what’s next](ROADMAP.md).
+See [what’s new in 1.4.0](docs/FEATURES.md#new-in-140) and [what’s next](ROADMAP.md).
 
 [Install](#install-rill-on-mac) · [First request](#send-your-first-request) · [Visual tour](#build-and-organize-requests) · [Ask Rill](#ask-rill) · [Terminal](#use-terminal) · [MCP](#connect-a-coding-agent-over-mcp) · [Support](#feedback-and-support)
 
@@ -133,7 +133,7 @@ The **Rill CLI for Mac** lets [IBM Bob Shell](docs/CLI-AGENTS.md#ibm-bob-shell) 
 
 ## Feedback and support
 
-**Help improve Ask Rill for [1.4.0](ROADMAP.md#4-make-ask-rill-reliable-across-follow-ups).** If a follow-up went wrong, [report it](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml) with your Rill version, provider and a short exchange using made-up names. Include what you expected and what Rill did. We also welcome [ideas for chat](https://github.com/alby-raju/Rill/discussions/categories/ideas).
+**Help improve [Ask Rill follow-ups](ROADMAP.md#reliable-ask-rill-follow-ups).** If a follow-up went wrong, [report it](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml) with your Rill version, provider and a short exchange using made-up names. Include what you expected and what Rill did. We also welcome [ideas for chat](https://github.com/alby-raju/Rill/discussions/categories/ideas).
 
 [Get help](SUPPORT.md) · [Ask a question](https://github.com/alby-raju/Rill/discussions/categories/q-a) · [Report a bug](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml) · [Request a feature](https://github.com/alby-raju/Rill/issues/new?template=feature_request.yml) · [Report a vulnerability privately](https://github.com/alby-raju/Rill/security/advisories/new)
 
