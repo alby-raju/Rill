@@ -2,6 +2,10 @@ name: Verify signed Mac app and CLI
 on:
   workflow_dispatch:
     inputs:
+      source_commit:
+        description: Signed source SHA (leave blank for current main)
+        required: false
+        type: string
       team:
         description: Expected Apple Developer ID team (10 uppercase letters or digits)
         required: true
@@ -22,26 +26,49 @@ on:
         description: Reviewed Apple silicon ZIP SHA-256 (lowercase hex)
         required: true
         type: string
-permissions:
-  contents: read
+permissions: {}
 jobs:
   verify:
     if: github.repository == 'alby-raju/Rill' && github.ref == 'refs/heads/main'
+    # GitHub restricts unpublished assets to writers. Only the download step
+    # receives the token. Keep this job free of third-party actions.
+    permissions:
+      contents: write
     name: Signed app and CLI (arm64)
     runs-on: macos-15
     timeout-minutes: 25
     env:
       ARCH: arm64
+      SOURCE_COMMIT: ${{ inputs.source_commit || github.sha }}
       TEAM: ${{ inputs.team }}
       EXPECTED_SHA256: ${{ inputs.arm64_sha256 }}
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
+      - name: Check out the signed source without credentials
+        id: source
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_COMMIT" =~ ^[0-9a-f]{40}$ ]] || exit 1
+          git init -q
+          git fetch --no-tags --depth=2 https://github.com/alby-raju/Rill.git "$GITHUB_SHA"
+          if [[ "$SOURCE_COMMIT" != "$GITHUB_SHA" ]]; then
+            # A workflow repair must not change the app, tests or verifier.
+            [[ "$SOURCE_COMMIT" == "$(git rev-parse "$GITHUB_SHA^1")" ]] || exit 1
+            git diff --exit-code --name-only "$SOURCE_COMMIT" "$GITHUB_SHA" -- . \
+              ':(exclude).github/workflows/verify-stable.yml' \
+              ':(exclude)docs/TESTING.md' ':(exclude)docs/RELEASE.md'
+          fi
+          git checkout --quiet --detach "$SOURCE_COMMIT"
+          echo "Verifying signed source $(git rev-parse HEAD)"
+          version=$(sed -nE 's/^ +public static let number = "([0-9.]+)"$/\1/p' Sources/RillCore/Support/RillVersion.swift)
+          [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]] || exit 1
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "archive=RillCLI-$version-$ARCH" >> "$GITHUB_OUTPUT"
       - name: Download the draft assets by ID
-        id: download
         env:
           GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.source.outputs.version }}
+          ARCHIVE: ${{ steps.source.outputs.archive }}
           DMG_ID: ${{ inputs.dmg_asset }}
           ASSET_IDS: ${{ inputs.arm64_assets }}
         shell: bash
@@ -55,30 +82,25 @@ jobs:
           triple='^[1-9][0-9]* [1-9][0-9]* [1-9][0-9]*$'
           [[ "$ASSET_IDS" =~ $triple ]] || fail 'Expected three numeric asset IDs'
           read -r zip_id checksum_id provenance_id <<< "$ASSET_IDS"
-          version=$(sed -nE 's/^ +public static let number = "([0-9.]+)"$/\1/p' Sources/RillCore/Support/RillVersion.swift)
-          [[ "$version" =~ ^[0-9]+[.][0-9]+[.][0-9]+$ ]] || fail 'Invalid source version'
-          archive="RillCLI-$version-$ARCH"
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          echo "archive=$archive" >> "$GITHUB_OUTPUT"
           cd "$RUNNER_TEMP"
           download_asset() {
             gh api -H 'Accept: application/octet-stream' "repos/alby-raju/Rill/releases/assets/$1" > "$2"
           }
-          download_asset "$DMG_ID" "Rill-$version-$ARCH.dmg"
-          download_asset "$zip_id" "$archive.zip"
-          download_asset "$checksum_id" "$archive.zip.sha256"
-          download_asset "$provenance_id" "$archive.provenance.json"
+          download_asset "$DMG_ID" "Rill-$VERSION-$ARCH.dmg"
+          download_asset "$zip_id" "$ARCHIVE.zip"
+          download_asset "$checksum_id" "$ARCHIVE.zip.sha256"
+          download_asset "$provenance_id" "$ARCHIVE.provenance.json"
       - name: Verify the signed disk image and launch the relocated app
         env:
-          VERSION: ${{ steps.download.outputs.version }}
+          VERSION: ${{ steps.source.outputs.version }}
           DIGEST: ${{ inputs.dmg_sha256 }}
         run: |
           python3 scripts/stable-release.py verify-download "v$VERSION" \
-            --team "$TEAM" --commit "$GITHUB_SHA" --sha256 "$DIGEST" \
+            --team "$TEAM" --commit "$SOURCE_COMMIT" --sha256 "$DIGEST" \
             --image "$RUNNER_TEMP/Rill-$VERSION-$ARCH.dmg"
       - name: Check the reviewed digest, Developer ID, mTLS and bundled demo
         env:
-          ARCHIVE: ${{ steps.download.outputs.archive }}
+          ARCHIVE: ${{ steps.source.outputs.archive }}
         shell: bash
         run: |
           set -euo pipefail
@@ -86,7 +108,7 @@ jobs:
           printf '%s  %s.zip\n' "$EXPECTED_SHA256" "$ARCHIVE" | cmp -s - "$ARCHIVE.zip.sha256"
           shasum -a 256 -c "$ARCHIVE.zip.sha256"
           python3 "$GITHUB_WORKSPACE/scripts/verify-installed-cli-tls.py" \
-            --source-commit "$GITHUB_SHA" --team "$TEAM" "$ARCHIVE.zip"
+            --source-commit "$SOURCE_COMMIT" --team "$TEAM" "$ARCHIVE.zip"
           folder="$(mktemp -d)"
           ditto -x -k "$ARCHIVE.zip" "$folder"
           cd "$folder/$ARCHIVE"
