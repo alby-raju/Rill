@@ -7,7 +7,7 @@
     "keywords": "sample demo local health check beginner first request getting started tutorial quick start 200 201",
     "body": "Run a local API on your Mac. A check compares the HTTP status you expect with the one the server returns.",
     "steps": [
-      "Go Home with the wave icon. Choose Send sample request. If you have saved requests, look beside Quick actions.",
+      "Go Home with the wave icon. Choose Send sample request. If you have saved requests, look below the action cards.",
       "Rill sends GET /health. The response opens on Body with the JSON reply. Choose Checks in the response pane to see that the server returned the expected status of 200.",
       "Choose Try 201, then Send. In the response pane, open Checks to see why the check failed. The server still returned 200.",
       "Choose Use 200, then Send. Open Checks in the response pane to see the passing result."
@@ -150,7 +150,7 @@
     "body": "Use the sidebar to organize several requests at once, even across collections.",
     "steps": [
       "Double-click a request or collection name or select one row and press Return. Type the new name. Return saves it and Escape cancels.",
-      "Command-click individual requests or Shift-click a range.",
+      "Command-click individual requests or Shift-click a range. To remove collections, select collection rows the same way, right-click the selection and choose Delete collections… Review the total before confirming.",
       "Drag a selected row onto a collection or Unfiled to move the group.",
       "Right-click the selection for Move to collection… or Copy to collection… You can create a destination there."
     ],
@@ -497,7 +497,7 @@
     "keywords": "history response compare diff retention snapshot snapshots previous past saved replies",
     "body": "Response history records API results separately from chat history. The default keeps responses for the session.",
     "steps": [
-      "Choose the clock in the left rail to open Response History.",
+      "Press ⌘K, type Response History and open the tool.",
       "Find the two exchanges you want to compare. Check their method and destination.",
       "Select one reply, choose Compare JSON with and select the second. Complete JSON bodies let you compare individual values.",
       "Use Settings to configure bounded snapshots and decide whether to retain bodies."
@@ -518,7 +518,7 @@
     "keywords": "cookie cookies jar login session reuse expiry",
     "body": "Workbench reuses matching cookies during the current session. Approved Ask Rill runs of saved requests and collections can use and update them on the original HTTPS or loopback destinations.",
     "steps": [
-      "Open Workspace tools → Sessions and testing → Cookie Manager or press ⌘K and type cookies. Search by domain or name. Choose Current request to see matching cookies, or All cookies to see the full list.",
+      "Choose Cookie Manager in the sidebar or press ⌘K and type cookies. Search by domain or name. Choose Current request to see matching cookies, or All cookies to see the full list.",
       "Check the domain, path, HTTPS requirement and expiry against the destination URL.",
       "Remove unwanted cookies. Look for an explicit Cookie header if the result still differs.",
       "For a collection login, turn on Use run-local cookies in Collection Runner.",
@@ -849,7 +849,7 @@
     "keywords": "mock mocks server local route simulate api health listening restart port get har sample start project",
     "body": "A mock is a server on your Mac that returns a reply you choose. Use it to try requests without contacting a real service.",
     "steps": [
-      "Open Workspace tools → Sessions and testing → Local Mocks → New project. Leave Port set to Automatic, or choose Custom, enter a port number from 1 to 65535 below the selector and choose Apply.",
+      "Open Workspace tools → Sessions and testing → Local Mocks → New project. Leave Port set to Automatic, or choose Custom, enter a port number from 1 to 65535 and choose Apply.",
       "Choose Add route. Set GET /health, status 200 and response body {\"ok\":true}.",
       "Choose Start, then Copy URL. Close Local Mocks. In a GET request, paste the address, append /health and send.",
       "Return to Local Mocks → Calls to inspect the request. Choose Stop when finished."
@@ -876,9 +876,9 @@
     "keywords": "openapi swagger contract schema drift inspection generate examples mocks api definitions specification",
     "body": "An API definition describes operations and response shapes. A linked contract checks a prepared request and its reply against that description.",
     "steps": [
-      "Open Workspace tools → Sessions and testing → API Definitions and Tools. Load an OpenAPI 3.x or Swagger 2 JSON or YAML file with local references.",
-      "Review operations and warnings. Generate editable examples or mock routes, then inspect the generated values.",
-      "Link the intended operation and check the response against its schema. Review unsupported assertions separately.",
+      "Choose Test an API spec on Home. Open a Swagger 2.0 or OpenAPI 3.x file with local references, paste text or enter an application or spec URL.",
+      "Choose Check example to try one operation offline. To import the entire spec, choose Set up all requests, review the server and sign-in settings, then choose Review and save.",
+      "Review generated values and setup notes before importing. Only Send contacts the API to run the request. Check the response against its schema.",
       "When the definition changes, preview the differences before applying a refresh."
     ],
     "note": "Passive inspection sends no traffic. Active checks require a target and use limited GET or HEAD requests. Confirm authorization first.",

@@ -681,6 +681,21 @@
                     throw fail("invalid port was accepted")
                 }
                 editor.insertText("8080", replacementRange: NSRange(location: 0, length: 5))
+                try await Task.sleep(for: .milliseconds(300))
+                var lastFrame: NSRect?
+                for key in ["assignment", "number", "range", "applyPort", "cancelPort"] {
+                    guard let control = find("mock." + key, in: window.contentView) else {
+                        throw fail("missing port control " + key)
+                    }
+                    let frame = control.convert(control.bounds, to: nil)
+                    if let previous = lastFrame {
+                        guard previous.maxX <= frame.minX, abs(previous.midY - frame.midY) < 3
+                        else {
+                            throw fail("port control placement " + key)
+                        }
+                    }
+                    lastFrame = frame
+                }
                 if state == "mock-port" { return }
                 try await click("mock.applyPort", in: window)
                 guard store.workspace.mockProjects?.first?.port == 8080 else {

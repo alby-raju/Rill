@@ -951,44 +951,53 @@ private struct MockPortEditor: View {
     var body: some View {
         let automatic = choice.wrappedValue.automatic
         let invalid = !choice.wrappedValue.number.isEmpty && choice.wrappedValue.proposed == nil
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 10) {
-                Text("Port").font(.headline).rillExplain("Port")
-                RillGuideButton(.mockPort)
-                RillSegments(
-                    title: "Port assignment", selection: choice.automatic,
-                    options: [(true, "Automatic"), (false, "Custom")]
-                )
-                .frame(width: 190)
-                .help("Choose a free port automatically or enter a fixed number.")
-                .rillControlProbe("mock.assignment")
-                Spacer(minLength: 0)
-                if draft != nil {
-                    Button("Cancel") { draft = nil }
-                        .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
-                        .rillControlProbe("mock.cancelPort")
-                    Button("Apply", action: apply)
-                        .buttonStyle(RillButtonStyle(emphasis: .primary, size: .compact))
-                        .disabled(draft?.proposed == nil)
-                        .help("Save the port for the next start or restart.")
-                        .rillControlProbe("mock.applyPort")
-                }
-            }
+        HStack(spacing: 10) {
+            Text("Port").font(.headline).rillExplain("Port")
+            RillGuideButton(.mockPort)
+            RillSegments(
+                title: "Port assignment", selection: choice.automatic,
+                options: [(true, "Automatic"), (false, "Custom")]
+            )
+            .frame(width: 190)
+            .help("Choose a free port on this Mac automatically or enter a fixed number.")
+            .rillControlProbe("mock.assignment")
             if automatic {
-                Text("Rill chooses a free port on this Mac each time the server starts.")
-                    .font(.callout).foregroundStyle(.secondary)
+                ViewThatFits(in: .horizontal) {
+                    Text("Choose a free port at each start.")
+                    Text("Free port at startup")
+                }.font(.callout).foregroundStyle(.secondary).lineLimit(1)
             } else {
-                HStack(spacing: 10) {
-                    Text("Port number").font(.callout).rillExplain("Port")
-                    TextField("8080", text: choice.number).monospacedDigit().frame(width: 86)
-                        .accessibilityLabel("Custom port").focused($focused)
-                        .onAppear { focused = draft != nil }.onSubmit(apply)
-                        .help("Enter a port from 1 to 65535.")
-                        .rillControlProbe("mock.number")
-                    Text(invalid ? "Enter a number from 1 to 65535." : "1–65535 · Only on this Mac")
-                        .font(.callout)
-                        .foregroundStyle(invalid ? RillPalette.destructive : Color.secondary)
+                TextField("8080", text: choice.number).monospacedDigit().frame(width: 86)
+                    .accessibilityLabel("Custom port").focused($focused)
+                    .accessibilityHint("Enter a port from 1 to 65535.")
+                    .onAppear { focused = draft != nil }.onSubmit(apply)
+                    .help("Enter a port from 1 to 65535.")
+                    .rillControlProbe("mock.number")
+                HStack(spacing: 4) {
+                    if invalid { Image(systemName: "exclamationmark.circle.fill") }
+                    Text("1–65535").monospacedDigit()
                 }
+                .font(.caption.weight(.medium)).fixedSize()
+                .foregroundStyle(invalid ? RillPalette.destructive : Color.secondary)
+                .padding(.horizontal, 9).padding(.vertical, 5)
+                .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8))
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(
+                    invalid ? "Invalid port. Enter 1 to 65535." : "Port range 1 to 65535"
+                )
+                .help("Choose a whole number from 1 to 65535 for this Mac.")
+                .rillControlProbe("mock.range")
+            }
+            Spacer(minLength: 0)
+            if draft != nil {
+                Button("Apply", action: apply)
+                    .buttonStyle(RillButtonStyle(emphasis: .primary, size: .compact))
+                    .disabled(draft?.proposed == nil)
+                    .help("Save the port for the next start or restart.")
+                    .rillControlProbe("mock.applyPort")
+                Button("Cancel") { draft = nil }
+                    .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
+                    .rillControlProbe("mock.cancelPort")
             }
         }
         .padding(12).background(.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 14))
