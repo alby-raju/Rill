@@ -237,17 +237,22 @@ Keep the JSON evidence with each local build. [Development release](../.github/w
 
 ### Verify the standalone release
 
-Run [Verify signed Mac app and CLI](../.github/workflows/verify-stable.yml) on the exact reviewed `main` commit. Use these inputs from the signing records and the [stable draft](RELEASE.md#prepare-the-draft).
+Run [Verify signed Mac app and CLI](../.github/workflows/verify-stable.yml) from `main` on the signed source revision. Use these inputs from the signing records and the [stable draft](RELEASE.md#prepare-the-draft).
 
 | Input | Value |
 |---|---|
+| `source_commit` | Leave blank for the current `main` commit. For a verification repair, supply the full 40-character signed source SHA as described below. |
 | `team` | Apple Developer ID team ID, 10 uppercase letters or digits |
 | `dmg_asset` | Numeric GitHub asset ID of the Apple silicon disk image |
 | `dmg_sha256` | SHA-256 of the locally signed DMG, in lowercase hexadecimal |
 | `arm64_assets` | Three space-separated numeric GitHub asset IDs in order — the CLI ZIP, its checksum and its provenance JSON |
 | `arm64_sha256` | SHA-256 of the locally signed CLI ZIP, in lowercase hexadecimal |
 
-The workflow checks both digests before use. On a fresh Apple silicon runner it verifies the DMG and app signatures, notarization, Gatekeeper assessments and source commit. It launches a relocated copy and exercises the signed CLI with mutual TLS. Only the download step receives the token. Compare the reported revision and archive digest with the signing records. A failed download or skipped job leaves the release unverified.
+If the draft predates a workflow repair, the signed revision must be the dispatched commit’s first parent. Only `.github/workflows/verify-stable.yml`, `docs/TESTING.md` and `docs/RELEASE.md` may differ. The workflow checks out the original revision and checks both downloads against that SHA. Any other change requires a new build and verification.
+
+GitHub restricts [access to draft releases](https://docs.github.com/en/rest/releases/releases#list-releases) to writers. Only this manual job on the upstream repository’s `main` branch requests `contents: write`. It uses anonymous Git checkout and supplies the token only to the shell step that downloads the four assets by numeric ID. Keep repository scripts, downloaded programs and third-party actions out of that step.
+
+The workflow checks both digests before use. On a fresh Apple silicon runner it verifies the DMG and app signatures, notarization, Gatekeeper assessments and source commit. It launches a relocated copy and exercises the signed CLI with mutual TLS. Compare the reported revision and archive digest with the signing records. A failed download or skipped job leaves the release unverified.
 
 To test a draft locally on Apple silicon, quit Rill and place the trusted ZIP, `.zip.sha256` and `.provenance.json` files in `dist/stable/$TAG/`. The example below uses the filenames from the published 1.3.0 release. For a new draft, substitute its version and tag throughout. From the release checkout, use the reviewed commit and Apple team ID to repeat the 600-request mTLS check on the final archive.
 
