@@ -225,12 +225,12 @@ public enum CollectionRunner {
                     request, variables: values, profiles: profiles, secrets: secrets,
                     tlsProfiles: tlsProfiles, identities: identities, definitions: definitions,
                     cookieJar: cookieJar)
-                if configuration.requireSuccessWhenUnchecked == true {
-                    if ReviewedTraffic.current != nil {
-                        result.requireReviewedStatus(request)
-                    } else {
-                        result.requireSuccessWhenUnchecked()
-                    }
+                // Custom executors (including imported scripts) own their verdicts.
+                // Native runs require success unless they explicitly test a status.
+                if configuration.requireSuccessWhenUnchecked != false
+                    || ReviewedTraffic.current != nil
+                {
+                    result.requireReviewedStatus(request)
                 }
                 return result
             }

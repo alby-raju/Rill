@@ -66,7 +66,9 @@ package struct ReviewedNativeRun: Sendable {
             let (draft, step) = pair
             let tls = try TLSProfiles.selected(
                 draft.tlsProfileID, from: workspace.tlsProfiles ?? [])
-            guard !step.insecureTLS, !step.upload else { throw ReviewedSessionError.unsupported }
+            guard !step.insecureTLS, !AgentCapabilityCatalog.requiresFile(draft) else {
+                throw ReviewedSessionError.unsupported
+            }
             if let tls {
                 guard let origin = step.origin, origin.hasPrefix("https://")
                 else { throw ReviewedSessionError.unsupported }

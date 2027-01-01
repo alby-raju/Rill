@@ -50,7 +50,7 @@ struct MockWorkbenchContent: View {
                 RillToolFooter {
                     projectActions
                     if let project {
-                        Button("Export project…", systemImage: "square.and.arrow.up") {
+                        Button("Export project", systemImage: "square.and.arrow.up") {
                             exportProject(project)
                         }.rillControlProbe("mock.export").disabled(busy)
                         Spacer()
@@ -74,7 +74,7 @@ struct MockWorkbenchContent: View {
                     RillToolStart(
                         title: "Create a local mock",
                         detail:
-                            "Start a new project or import a response, HAR file or saved project. The server runs only after you choose Start and stays on when you close this window.",
+                            "Create a project or import a response, HAR file or project. Once you choose Start, closing this window won’t stop the server.",
                         artwork: .mock
                     ) {
                         projectActions
@@ -172,13 +172,13 @@ struct MockWorkbenchContent: View {
             .disabled(busy || projects.count >= 16)
 
         RillMenu {
-            Button("From a failing check…", systemImage: "checkmark.seal") {
+            Button("From a failing check", systemImage: "checkmark.seal") {
                 showingNegativeExamples = true
             }.disabled(store.selected == nil)
-            Button("From response…", systemImage: "arrow.turn.down.right") { responseFixture() }
+            Button("From response", systemImage: "arrow.turn.down.right") { responseFixture() }
                 .disabled(store.response == nil)
-            Button("From HAR…", systemImage: "doc.text") { importProject(recording: true) }
-            Button("Import project…", systemImage: "square.and.arrow.down") { importProject() }
+            Button("From HAR", systemImage: "doc.text") { importProject(recording: true) }
+            Button("Import project", systemImage: "square.and.arrow.down") { importProject() }
         } label: {
             Label("Import", systemImage: "square.and.arrow.down")
         }
@@ -342,7 +342,7 @@ struct MockWorkbenchContent: View {
                 move(route.id, in: project, offset: 1)
             }.disabled(project.wrappedValue.routes.last?.id == route.id)
             Divider()
-            Button("Delete route…", systemImage: "trash", role: .destructive) {
+            Button("Delete route", systemImage: "trash", role: .destructive) {
                 pendingRouteDeletion = route
             }
         }
@@ -891,7 +891,7 @@ private struct NegativeMockReview: View {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
-        .rillDialogFrame(.form)
+        .rillDialogFrame(selected == nil ? .decision : .editor)
         .task {
             let result = await Task.detached { [request] in
                 MockResponseFixture.negativeExamples(for: request)

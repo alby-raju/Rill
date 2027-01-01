@@ -15,11 +15,19 @@ public enum AgentCapabilityCatalog {
     public static let reviewedConcurrency = 1...10
     public static let reviewedRampMilliseconds = LoadConfiguration.rampRange
 
-    package static func supportsReview(_ draft: RequestDraft) -> Bool {
+    package static func requiresFile(_ draft: RequestDraft) -> Bool {
+        draft.bodyMode == .binary || draft.binaryFile != nil
+            || (draft.multipartParts ?? []).contains { $0.file != nil || $0.kind == .file }
+    }
+
+    package static func supportsReview(_ draft: RequestDraft, hostAttachment: Bool = false) -> Bool
+    {
         draft.preHook == nil && draft.postHook == nil && (draft.extractions ?? []).isEmpty
             && (draft.foreignScripts ?? []).isEmpty && draft.binaryFile == nil
-            && (draft.multipartParts ?? []).isEmpty && draft.bodyMode != .binary
-            && draft.bodyMode != .multipart
+            && !(draft.multipartParts ?? []).contains {
+                $0.file != nil || (!hostAttachment && $0.kind == .file)
+            }
+            && (hostAttachment || draft.bodyMode != .binary)
     }
 
     /// The local file is chosen by the host. Only the CLI needs a file argument.

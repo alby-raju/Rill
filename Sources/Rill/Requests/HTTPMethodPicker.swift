@@ -13,7 +13,7 @@ struct HTTPMethodPicker: View {
         RillChoiceButton(
             title: "HTTP method", selection: $method, options: choices.map { ($0, $0.rawValue) },
             optionColor: methodColor,
-            extra: (isCustom ? "Edit custom method…" : "Custom method…", { editing = true })
+            extra: (isCustom ? "Edit custom method" : "Custom method", { editing = true })
         ) {
             HStack(spacing: 4) {
                 Text(method.rawValue).font(.system(.body, design: .monospaced).bold())
@@ -108,7 +108,7 @@ private struct CustomMethodEditor: View {
                 Button("Cancel", role: .cancel) { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
-        }.rillDialogFrame()
+        }.rillDialogFrame(.form)
     }
 
     private func colorButton(_ swatch: MethodSwatch, selected: Bool) -> some View {

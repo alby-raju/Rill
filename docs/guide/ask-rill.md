@@ -50,7 +50,7 @@ On a compatible Mac with macOS 26 or later, Apple Intelligence can answer questi
 IBM Bob is an optional external provider in the chat preview. A saved selection alone grants no permission to send messages.
 
 1. Check your team’s policy before using an external provider. Inspect the settings under Rill → Settings → **AI agents** → IBM Bob.
-2. For an approved Bob Shell installation, use `command -v bob` in Terminal to locate the executable. Select it with Choose…
+2. For an approved Bob Shell installation, use `command -v bob` in Terminal to locate the executable. Select it with Choose.
 3. An inference key belongs in the API key field. A general key also needs the Team ID. Choose Enable IBM Bob for this session.
 4. Review the sharing prompt. Choose Keep local to decline, Share once for one turn or Share for this chat. Stop sharing restores prompts.
 

@@ -1,6 +1,24 @@
 import RillCore
 import SwiftUI
 
+private extension RequestImportFinding {
+    var repair: String? {
+        switch self {
+        case .missingUpload, .uploadReference: "Select the local file in Body before sending."
+        case .scriptsDisabled, .scriptsOmitted:
+            "Review script behavior and recreate required checks in Checks or Workflow."
+        case .hooksDisabled: "Review each operation in Workflow before enabling it."
+        case .transportOmitted: "Check redirect settings and choose verified trust in Auth."
+        case .credentialOmitted: "Choose a local profile in Auth."
+        case .credentialStaged: "Review the destination before applying credentials."
+        case .clientIdentity: "Select a Keychain identity in TLS profiles."
+        case .examplesOmitted: "Keep the original export for response examples."
+        case .introspectionOff: "Review the endpoint before fetching the GraphQL schema."
+        case .remapped, .sourceRemapped: nil
+        }
+    }
+}
+
 struct DefinitionReview: View {
     let plan: APIImportPlan
     let refreshing: Bool
@@ -104,7 +122,7 @@ struct DefinitionReview: View {
                 Button("Cancel") { finish(.cancel) }.keyboardShortcut(.cancelAction)
             }
         }
-        .rillDialogFrame(.review, scrolling: true, onClose: { finish(.cancel) })
+        .rillDialogFrame(.review, onClose: { finish(.cancel) })
     }
 }
 
@@ -166,7 +184,7 @@ struct ImportReview: View {
             }
         }
         .rillDialogFrame(
-            preview.requestNames.isEmpty ? .form : .review, scrolling: true,
+            preview.requestNames.isEmpty && preview.warnings.isEmpty ? .decision : .review,
             onClose: { finish(false) })
     }
 
@@ -198,6 +216,13 @@ struct ImportReview: View {
                                     )
                                     .font(.caption).foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
+                                    ForEach(preview.requestFindings[index], id: \.rawValue) {
+                                        finding in
+                                        if let repair = finding.repair {
+                                            Text(repair).font(.callout).fixedSize(
+                                                horizontal: false, vertical: true)
+                                        }
+                                    }
                                 }
                             }
                         }

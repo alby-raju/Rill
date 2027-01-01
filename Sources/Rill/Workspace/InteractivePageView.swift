@@ -65,7 +65,9 @@ struct InteractivePageView: View {
                 }
             }
         }
-        .rillDialogFrame(.review, scrolling: true)
+        .rillDialogFrame(
+            approved == nil && InteractivePage(address, includeQuery: includeQuery) == nil
+                ? .decision : .review)
     }
 
     private var close: some View {

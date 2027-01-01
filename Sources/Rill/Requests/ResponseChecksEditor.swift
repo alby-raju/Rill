@@ -30,7 +30,7 @@ struct ResponseChecksEditor: View {
                             Text("Response checks").font(.headline).accessibilityAddTraits(
                                 .isHeader)
                             Spacer(minLength: 0)
-                            expandButton("Expand…")
+                            expandButton("Expand")
                                 .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
                         }
                     }
@@ -45,7 +45,7 @@ struct ResponseChecksEditor: View {
                     ViewThatFits(in: .horizontal) {
                         HStack {
                             if short {
-                                expandButton("Expand…")
+                                expandButton("Expand")
                             } else {
                                 hint.fixedSize()
                             }
@@ -62,7 +62,7 @@ struct ResponseChecksEditor: View {
 
                 // Very short panes still offer the full editor without moving the divider.
                 HStack {
-                    expandButton("Edit response checks…")
+                    expandButton("Edit response checks")
                     if wide {
                         Spacer()
                         workflowLink
@@ -214,6 +214,6 @@ struct ResponseChecksEditor: View {
                     .rillControlProbe("checks.close")
             }
         }
-        .rillDialogFrame(.review, scrolling: true, onClose: { expanded = false })
+        .rillDialogFrame(.review, onClose: { expanded = false })
     }
 }

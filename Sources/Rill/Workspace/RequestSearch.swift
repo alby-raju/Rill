@@ -9,8 +9,19 @@ struct RequestSearch: View {
     @FocusState private var focused: Bool
     var body: some View {
         let results = store.searchResults(query)
+        if query.isEmpty && results.isEmpty {
+            RillNoticeDialog(
+                title: "Nothing to search yet",
+                message: "Create a request or import a collection to get started.",
+                dismiss: { dismiss() })
+        } else {
+            search(results)
+        }
+    }
+
+    private func search(_ results: [WorkspaceSearchResult]) -> some View {
         let selected = results.first { $0.id == selectedID } ?? results.first
-        VStack(alignment: .leading, spacing: 10) {
+        return VStack(alignment: .leading, spacing: 10) {
             RillDialogHeading(
                 title: "Find request", detail: "Requests, collections, environments and history",
                 icon: "magnifyingglass", artwork: .search, guide: .find)
@@ -40,10 +51,8 @@ struct RequestSearch: View {
             .overlay {
                 if results.isEmpty {
                     RillToolEmpty(
-                        title: query.isEmpty ? "Nothing to search yet" : "No matches",
-                        detail: query.isEmpty
-                            ? "Create a request or import a collection to get started."
-                            : "Try a different name, URL or status code.",
+                        title: "No matches",
+                        detail: "Try a different name, URL or status code.",
                         icon: "magnifyingglass")
                 }
             }
@@ -57,7 +66,7 @@ struct RequestSearch: View {
                 .keyboardShortcut(.defaultAction)
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-        }.rillDialogFrame(.form, scrolling: true)
+        }.rillDialogFrame(.form)
             .onAppear { focused = true }
     }
 

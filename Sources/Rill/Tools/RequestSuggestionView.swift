@@ -148,7 +148,7 @@ struct RequestSuggestionView: View {
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
-        .rillDialogFrame(.review, scrolling: true)
+        .rillDialogFrame(.review)
         .onAppear {
             let defaults = RillPreview.preferences
             let kind = defaults.string(forKey: Self.key + "Kind")

@@ -1311,6 +1311,47 @@ import UniformTypeIdentifiers
         send(retry: retry.target)
     }
 
+    private var localTrust: LocalTLSConsent {
+        LocalTLSConsent(directory: directory, preferences: preferences)
+    }
+
+    func chooseTLSProfile(_ id: UUID?, for request: RequestDraft) {
+        guard canEdit, selected == request, request.tlsProfileID != id else { return }
+        var edited = request
+        edited.tlsProfileID = id
+        guard let profile = workspace.tlsProfiles?.first(where: { $0.id == id }),
+            profile.mode == .insecure
+        else {
+            localTrust.replace(edited)
+            update(edited)
+            return
+        }
+        let context = ExecutionContext(request: request, environment: environment)
+        let revision = syncGeneration
+        let origin = AgentMessageInput.currentOrigin(request, environment: environment)
+        let destination = origin?.lowercased().hasPrefix("https://") == true ? origin : nil
+        let window = NSApp.keyWindow
+        Task { @MainActor [weak self, weak window] in
+            guard let window, let self,
+                await confirmRillActionAsync(
+                    "Use insecure TLS?",
+                    message:
+                        "“\(RunConsole.label(profile.name))” skips certificate and hostname checks. Someone could intercept your data. Use this only for development. Rill remembers this choice for this request and HTTPS destination.",
+                    action: "Use insecure TLS", icon: "certificate", destructive: true,
+                    detail: destination, in: window),
+                self.canEdit, self.syncGeneration == revision,
+                context.matches(request: self.selected, environment: self.environment)
+            else { return }
+            self.update(edited)
+            guard self.selected?.tlsProfileID == id else { return }
+            self.localTrust.replace(edited)
+            if var origin = destination {
+                if origin.hasSuffix(":443") { origin.removeLast(4) }
+                self.localTrust.replace(edited, origin: origin)
+            }
+        }
+    }
+
     /// Capture the originating window before the request starts preparing. The same task owns
     /// both the sheet and network operation, so cancelling or editing invalidates the decision.
     private func tlsApproval(for context: ExecutionContext) -> WorkflowEngine.InsecureTLSApproval {
@@ -1326,6 +1367,7 @@ import UniformTypeIdentifiers
                     && context.matches(request: self.selected, environment: self.environment)
             }
             guard current() else { return false }
+            if self.localTrust.matches(context.request, origin: origin) { return true }
             // Only requests resolving to HTTPS reach this prompt. Keep the previous
             // response available if presentation fails or cancellation ends the task.
             if let previousResponseID,
@@ -1349,10 +1391,11 @@ import UniformTypeIdentifiers
             let approved = await confirmRillActionAsync(
                 "Send with insecure TLS?",
                 message:
-                    "The “\(profileName)” profile skips certificate and hostname checks. Rill can’t confirm who will receive this request.",
+                    "The “\(profileName)” profile skips certificate and hostname checks. Rill can’t confirm who will receive this request. Allow future sends to this destination for this request?",
                 action: "Send with Insecure TLS", icon: "certificate", destructive: true,
                 detail: detail, in: window)
             guard approved, current() else { return false }
+            self.localTrust.replace(context.request, origin: origin)
             self.responseIDs[context.request.id] = nil
             self.response = nil
             return true

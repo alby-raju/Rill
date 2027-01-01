@@ -19,7 +19,7 @@ extension RillCLI {
                 "help [COMMAND] [--json | --agent [--output NEW_FILE]]\nDiscover commands and reviewed project workflows. --json prints versioned inputs, argument templates, effects and result types. --agent prints Markdown or saves a new file such as AGENTS.md. Existing files are never replaced.",
             "mcp":
                 MCPProject.usage
-                + "\nStart a local MCP server over standard input and output for one Rill or Postman project up to 8 MiB. Only connect a trusted client. Discover input bindings, review temporary calls and run isolated cookie or Bearer login collections. Operations that send, write or manage mocks require confirmation. --native-approval enables a Mac dialog when the client lacks forms. Restart after editing the file.",
+                + "\nStart a local MCP server over standard input and output for one Rill or Postman project up to 8 MiB. Only connect a trusted client. Discover input bindings, review temporary calls and run isolated cookie or Bearer login collections. Operations that send, write or manage mocks require confirmation. --native-approval enables a Mac dialog when the client lacks forms. Use reload_project after editing the same file. For an offline setup preview, use \(ProjectConnection.usage).",
             "perf":
                 "perf NAME_OR_ID [--workspace FILE] [--environment NAME_OR_ID] [--count N] [--concurrency N] [--ramp MS] [--dry-run [--show-origins]] [--json]\nLoad test one saved request. Count 1–10000, concurrency 1–64, ramp 0–60000 ms. Use --dry-run with --workspace to inspect before sending. JSON includes duration in seconds and the ordered samples array.",
             "install":
@@ -40,7 +40,7 @@ extension RillCLI {
             "project-diff":
                 "project-diff BEFORE AFTER [--json]\nCompare like JSON formats by native or Insomnia ID, otherwise by structural position. Values are omitted. Exit 4 for changes.",
             "contract-run":
-                "contract-run SOURCE_ID [--workspace FILE] [--dry-run [--show-origins]] [--server ORIGIN] [--progress auto|always|never] [--request-id UUID ...] [--environment NAME] [--continue-on-failure] [--report FILE --report-format json|markdown|junit|html|ndjson] [--comparison-output PRIVATE_FILE] [--json|--detail|--quiet]\nRun saved contract-linked requests in workspace order using their configured endpoints. Select exact request IDs or run the source's complete saved selection. Contract checks must be enabled and native hooks must keep execution sequential.",
+                "contract-run SOURCE_ID [--workspace FILE] [--dry-run [--show-origins]] [--server ORIGIN] [--progress auto|always|never] [--request-id UUID ...] [--environment NAME] [--continue-on-failure] [--report FILE --report-format json|markdown|junit|html|ndjson|recipe] [--comparison-output PRIVATE_FILE] [--json|--detail|--quiet]\nRun saved contract-linked requests in workspace order using their configured endpoints. Select exact request IDs or run the source's complete saved selection. Contract checks must be enabled and native hooks must keep execution sequential.",
             "openapi-review":
                 "openapi-review --source FILE [--operation-id NAME | --operation-index N] [--json] [--show-messages]\nList supported local operations by zero-based position, or check one generated request and response offline. Paths and operation IDs require --show-messages. Exit 4 for failed sample checks. No workspace, network or Keychain access.\n\nrill openapi-review SOURCE_ID --source FILE [--workspace FILE] [--format examples|mock --output NEW_FILE] [--json|--quiet] [--show-messages]\nCompare a saved definition with a local candidate and list impacted request IDs and planned refresh actions. Paths are omitted unless explicitly requested. Reads workspace metadata without applying changes, accessing Keychain or sending requests.",
             "report-diff":
@@ -81,6 +81,13 @@ extension RillCLI {
           rill run smoke.json --server https://staging.example.test
           rill run workspace.json --format native --collection Smoke --environment QA
 
+        Reviewed file runs
+          Use --json --dry-run, then replace --dry-run with --expect-plan ID.
+          Postman pointers can bind --environment-file and --iteration-data.
+          Use --review-ca with --ca-cert or --choose-attachment for one local file.
+          For Insomnia and HTTPie, preview collection-import first, then use
+          --format insomnia|httpie --request NAME --accept-import-warnings.
+
         Selection and inputs
           Postman  --folder /Parent/Child | --request /Folder/Name
                    --folder-pointer /item/1 | --request-pointer /item/0/item/1
@@ -102,7 +109,7 @@ extension RillCLI {
         Progress and output
           Watch live in a terminal. Use --detail for each attempt and check.
           --progress auto|always|never   --color auto|always|never   --json | --quiet
-          --report FILE --report-format json|markdown|junit|html|ndjson --allure DIR
+          --report FILE --report-format json|markdown|junit|html|ndjson|recipe --allure DIR
           --config FILE --seed N [--seed-time EPOCH] --github-annotations --overwrite
           --evidence   Redacted JSON diagnostic on stderr in place of live progress
           Private exports may contain secrets. Use --output FILE, --comparison-output
@@ -119,7 +126,7 @@ extension RillCLI {
             --dry-run [--show-origins]  Plan offline with an explicit --workspace FILE
             --server ORIGIN --tls PROFILE --allow-insecure --auth-profile PROFILE --cookies
             --iterations N --retries N --delay MS --retry-delay MS --execution-limit N
-            --continue-on-failure --report FILE --report-format json|ndjson|junit|html|markdown
+            --continue-on-failure --report FILE --report-format json|ndjson|junit|html|markdown|recipe
             --detail | --json | --quiet    --progress auto|always|never    --color auto|always|never
             --evidence   Redacted JSON diagnostic on stderr in place of live progress
             Saved names must be unique. Use list --workspace FILE for IDs. Unchecked responses require HTTP 2xx.

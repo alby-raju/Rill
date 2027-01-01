@@ -74,6 +74,11 @@ extension RillCLI {
             try args.text(
                 "\(comparison.changes.filter(\.changed).count) changed request visits · \(comparison.missingPayloadComparisons) unavailable payloads · \(comparison.missingHeaderComparisons) unavailable headers · \(comparison.missingAssertionComparisons) unavailable check sets · \(comparison.limitedBodyComparisons) bounded comparisons"
             )
+            if let change = comparison.firstObservedDifference {
+                try args.text(
+                    "First observed difference · \(change.requestID) · iteration \(change.iteration) · visit \(change.visit). Repeat the same selection and compare against the baseline."
+                )
+            }
             for change in comparison.changes.filter(\.changed).prefix(100) {
                 try args.text(
                     "\(change.requestID) iteration=\(change.iteration) visit=\(change.visit) status=\(change.statusChanged) checks=\(change.assertionsChanged.map(String.init) ?? "unknown") body=\(change.bodyChanged.map(String.init) ?? "unknown") schema=\(change.schemaChanged.map(String.init) ?? "unknown") latency=\(change.latencyRegression)"

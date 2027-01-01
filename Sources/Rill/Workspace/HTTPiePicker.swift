@@ -64,7 +64,7 @@ struct HTTPiePicker: View {
                 Button("Cancel") { finish(.cancel) }.keyboardShortcut(.cancelAction)
             }
         }
-        .rillDialogFrame(.review, scrolling: true, onClose: { finish(.cancel) })
+        .rillDialogFrame(.review, onClose: { finish(.cancel) })
     }
 
     private func items(_ visible: [HTTPieDesktopDocument.Row], selected: Int) -> some View {

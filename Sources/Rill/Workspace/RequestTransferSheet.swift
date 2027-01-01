@@ -122,7 +122,7 @@ struct RequestTransferSheet: View {
                     Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 }
             }
-        }.rillDialogFrame(.review, scrolling: true)
+        }.rillDialogFrame(.review)
             .onAppear {
                 if sameCollection { choose(source) }
             }

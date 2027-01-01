@@ -145,7 +145,7 @@ struct CommandImportView: View {
                 }
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-        }.rillDialogFrame(.review, scrolling: true)
+        }.rillDialogFrame(.review)
             .disabled(store.importing)
             .onAppear {
                 input = store.commandImportText
@@ -206,7 +206,7 @@ struct CommandImportView: View {
             }
             if let needed {
                 Text(needed.localizedDescription).font(.callout)
-                Button("Select replacement file…") { choose(needed) }
+                Button("Select replacement file") { choose(needed) }
             }
             if !files.isEmpty {
                 HStack(spacing: RillSpacing.controls) {

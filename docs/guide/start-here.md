@@ -4,7 +4,7 @@
 
 [← Handbook](../README.md) · [Mac walkthrough](../WORKBENCH-TOOLS.md#send-a-first-request) · [Release notes](../../CHANGELOG.md)
 
-[First request](start-here.md#send-your-first-request) · [Installation](start-here.md#install-rill-on-a-mac) · [API basics](start-here.md#what-is-rill) · [What changed](start-here.md#what-changed-in-12)
+[First request](start-here.md#send-your-first-request) · [Installation](start-here.md#install-rill-on-a-mac) · [API basics](start-here.md#what-is-rill) · [What’s new in 1.3.1](start-here.md#whats-new-in-131)
 
 ## Send your first request
 
@@ -63,21 +63,22 @@ Rill is an API workbench. An API is a way for two programs to exchange data. Use
 
 **Related**　[Send your first request](start-here.md#send-your-first-request) · [Create or switch a workspace](organize-work.md#create-or-switch-a-workspace) · [Create a collection](organize-work.md#create-a-collection)
 
-## What changed in 1.2
+## What’s new in 1.3.1
 
-Inspect a failed check, see how a change affects requests and compare two examples before applying a new check. These tools work on your Mac without a model.
+Collection Runner now flags unexpected HTTP errors. A successful login on localhost can carry its session into the next request on the same HTTP port.
 
-1. Open a response and read Run evidence. Expand the attempt if available to see the recorded checks and input sources.
-2. When moving a request or changing environments, check Local impact for changed destinations, authentication and unresolved inputs.
-3. In **Checks** or **Workflow**, choose Verify a check… and compare a passing and a failing example.
-4. In Ask Rill, choose Local tools beside the message field. For a new workspace use the sidebar menu. For a new collection use File → **New Collection**.
+1. Run a collection or environment matrix. A 401 or 404 fails unless you explicitly check for that status. A body check alone cannot make it pass.
+2. Choose None under Inherited authentication to turn off the collection profile for all inheriting requests. Requests with their own authentication keep it.
+3. Open Cookie Manager to check whether the session matches the next URL. Clear all cookies removes cookies for the whole workspace after confirmation.
+4. Review the warning when assigning an insecure TLS profile. Rill remembers your choice for that request and HTTPS destination on this Mac.
+5. Inspect large JSON objects and arrays even when the server labels them as plain text. Switch between a collection and its requests without moving the tab bar.
 
 > [!NOTE]
-> The Ask Rill chat preview is off by default. Enable it in AI agents. Offline Help, request reviews and Draft from Description work independently.
+> The CLI can preview MCP setup, find inputs in large projects and reload an edited project. Reloading clears pending reviews and drafts.
 
-**Example for the chat preview**　“What can you do?”
+**Example for the chat preview**　“What’s new in this release?”
 
-**Related**　[Save changes and recover drafts](organize-work.md#save-changes-and-recover-drafts) · [Get help or ask for an action](ask-rill.md#get-help-or-ask-for-an-action) · [Read the license and notices](help-and-support.md#read-the-license-and-notices)
+**Related**　[Run a collection](test-and-automate.md#run-a-collection) · [Inspect cookies](send-and-inspect.md#inspect-cookies) · [Fix certificate and mutual TLS errors](send-and-inspect.md#fix-certificate-and-mutual-tls-errors)
 
 ---
 

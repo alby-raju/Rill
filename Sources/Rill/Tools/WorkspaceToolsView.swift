@@ -97,7 +97,7 @@ struct WorkspaceToolsView: View {
             ) {
                 HStack(spacing: RillSpacing.controls) {
                     TextField("Repository directory", text: $repository).font(.body.monospaced())
-                    Button("Choose…", systemImage: "folder") {
+                    Button("Choose", systemImage: "folder") {
                         chooseDirectory { repository = $0.path }
                     }
                 }
@@ -212,7 +212,7 @@ struct WorkspaceToolsView: View {
             ) {
                 TextField("Share URL to pull", text: $pullURL)
                     .font(.system(.body, design: .monospaced))
-                Button("Pull sanitized copy to a new file…") { pull() }.disabled(
+                Button("Pull sanitized copy to a new file") { pull() }.disabled(
                     busy || pullURL.isEmpty || token.isEmpty)
             }
             Spacer()
@@ -236,7 +236,7 @@ struct WorkspaceToolsView: View {
                 HStack(spacing: RillSpacing.controls) {
                     TextField("Extension directory", text: $pluginDirectory).font(
                         .body.monospaced())
-                    Button("Choose…", systemImage: "folder") {
+                    Button("Choose", systemImage: "folder") {
                         chooseDirectory { pluginDirectory = $0.path }
                     }
                     Button("Discover") { discover() }
@@ -265,7 +265,7 @@ struct WorkspaceToolsView: View {
                                     title: allowed ? "Enabled for this exact content" : "Disabled",
                                     active: allowed)
                                 Spacer()
-                                Button(allowed ? "Revoke" : "Review and enable…") {
+                                Button(allowed ? "Revoke" : "Review and enable") {
                                     enable(plugin)
                                 }.disabled(busy)
                             }
@@ -274,7 +274,7 @@ struct WorkspaceToolsView: View {
                                     Text(service.id + " · " + service.kind.rawValue).font(.caption)
                                     Spacer()
                                     if service.kind == .mockRoutes {
-                                        Button("Export routes…") {
+                                        Button("Export routes") {
                                             exportRoutes(plugin, service: service.id)
                                         }.disabled(busy || !allowed)
                                     }

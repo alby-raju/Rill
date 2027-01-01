@@ -10,6 +10,7 @@ package actor ReviewedMocks {
         case list, inspect(path: String?), calls
         case create(MockProject, Scope), update(name: String?, port: UInt16?)
         case setRoute(UUID?, MockRoute), moveRoute(UUID, Int), deleteRoute(UUID), delete
+        case batch([Operation])
         case start, restart, reset, stop
     }
 
@@ -103,7 +104,13 @@ package actor ReviewedMocks {
                 path == nil || route.path == path ? Route(index, route) : nil
             }
             return Result(
-                receipt: Receipt(mock: Summary(selected, scope, live), routes: routes), updated: nil
+                receipt: Receipt(
+                    mock: Summary(selected, scope, live), routes: routes,
+                    activeRoutes: live.map { listener in
+                        listener.project.routes.enumerated().compactMap { index, route in
+                            path == nil || route.path == path ? Route(index, route) : nil
+                        }
+                    }), updated: nil
             )
         case .calls:
             guard let live else { throw Failure.stopped }
@@ -113,7 +120,7 @@ package actor ReviewedMocks {
         case .start, .restart, .reset, .stop:
             return try await control(
                 action, target, file: file, snapshot: snapshot, confirm: confirm)
-        case .create, .update, .setRoute, .moveRoute, .deleteRoute, .delete:
+        case .batch, .create, .update, .setRoute, .moveRoute, .deleteRoute, .delete:
             return try await edit(
                 action, target, workspace: workspace, file: file, snapshot: snapshot,
                 confirm: confirm)
@@ -189,6 +196,24 @@ package actor ReviewedMocks {
         var project = selected
         let effect: String
         switch action {
+        case .batch(let edits):
+            guard (1...8).contains(edits.count) else { throw Failure.input }
+            var lines = ["Apply \(edits.count) ordered edits to \(projectLabel)?"]
+            for (index, edit) in edits.enumerated() {
+                switch edit {
+                case .update, .setRoute, .moveRoute, .deleteRoute: break
+                default: throw Failure.input
+                }
+                let next = Target(project: project, scope: target.scope, live: target.live)
+                let (updated, summary) = try configurationChange(edit, target: next)
+                guard project != updated else { throw Failure.input }
+                project = updated
+                lines.append("\(index+1). \(summary)")
+            }
+            guard selected != project else { throw Failure.input }
+            try MockServer.validate(project.routes)
+            effect = lines.joined(separator: "\n")
+            guard effect.utf8.count <= 3200 else { throw Failure.input }
         case .create:
             try Self.validateName(selected.name)
             effect = "Create \(projectLabel)?"
@@ -359,6 +384,7 @@ extension ReviewedMocks {
         var mocks: [Summary]?
         var mock: Summary?
         var routes: [Route]?
+        var activeRoutes: [Route]?
         var calls: [Call]?
         var deletedMockID: UUID?
     }
@@ -373,6 +399,7 @@ extension ReviewedMocks {
         let state: String
         let baseURL: URL?
         let requestCount: Int
+        let historyScope: String
         let restartRequired: Bool
 
         init(_ project: MockProject, _ scope: Scope, _ live: MockSessionSnapshot?) {
@@ -385,6 +412,7 @@ extension ReviewedMocks {
             state = live == nil ? "stopped" : live?.starting == true ? "starting" : "listening"
             baseURL = live?.baseURL
             requestCount = live?.requestCount ?? 0
+            historyScope = live == nil ? "unavailable" : "currentListenerOnly"
             restartRequired =
                 live.map { $0.project.routes != project.routes || $0.project.port != project.port }
                 ?? false

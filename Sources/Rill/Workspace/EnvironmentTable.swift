@@ -152,7 +152,7 @@ struct EnvironmentTable: View {
                                     .help(name)
                                 Spacer()
                                 RillMenu {
-                                    Button("Rename everywhere…") { Task { await rename(name) } }
+                                    Button("Rename everywhere") { Task { await rename(name) } }
                                     Button(
                                         protected.contains(name)
                                             ? "Reveal all values" : "Mask all values"

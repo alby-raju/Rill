@@ -28,7 +28,9 @@ extension Arguments {
             }
         }
         if requestSelected || value("secret-env") != nil || folderSelected {
-            guard (run && (value("format") ?? "postman") == "postman") || command == "preflight",
+            guard
+                (run && (value("format") ?? "postman") == "postman") || command == "preflight"
+                    || (foreignReview && supportsPlanCheck),
                 Self.postmanSelectors.intersection(values.keys).count <= 1
             else {
                 throw CLIError.usage(

@@ -71,22 +71,23 @@
     "id": "changes",
     "category": "Start here",
     "icon": "sparkles",
-    "title": "What changed in 1.2",
+    "title": "What’s new in 1.3.1",
     "keywords": "new features changes removed missing save button ollama latest what's release notes changed",
-    "body": "Inspect a failed check, see how a change affects requests and compare two examples before applying a new check. These tools work on your Mac without a model.",
+    "body": "Collection Runner now flags unexpected HTTP errors. A successful login on localhost can carry its session into the next request on the same HTTP port.",
     "steps": [
-      "Open a response and read Run evidence. Expand the attempt if available to see the recorded checks and input sources.",
-      "When moving a request or changing environments, check Local impact for changed destinations, authentication and unresolved inputs.",
-      "In Checks or Workflow, choose Verify a check… and compare a passing and a failing example.",
-      "In Ask Rill, choose Local tools beside the message field. For a new workspace use the sidebar menu. For a new collection use File → New Collection."
+      "Run a collection or environment matrix. A 401 or 404 fails unless you explicitly check for that status. A body check alone cannot make it pass.",
+      "Choose None under Inherited authentication to turn off the collection profile for all inheriting requests. Requests with their own authentication keep it.",
+      "Open Cookie Manager to check whether the session matches the next URL. Clear all cookies removes cookies for the whole workspace after confirmation.",
+      "Review the warning when assigning an insecure TLS profile. Rill remembers your choice for that request and HTTPS destination on this Mac.",
+      "Inspect large JSON objects and arrays even when the server labels them as plain text. Switch between a collection and its requests without moving the tab bar."
     ],
-    "note": "The Ask Rill chat preview is off by default. Enable it in AI agents. Offline Help, request reviews and Draft from Description work independently.",
+    "note": "The CLI can preview MCP setup, find inputs in large projects and reload an edited project. Reloading clears pending reviews and drafts.",
     "related": [
-      "saving",
-      "ask-rill",
-      "license"
+      "runner",
+      "cookies",
+      "tls"
     ],
-    "prompt": "What can you do?"
+    "prompt": "What’s new in this release?"
   },
   {
     "id": "workspace",
@@ -97,7 +98,7 @@
     "body": "A workspace separates a project’s requests, collections, tabs, cookies and history on this Mac. App preferences can apply across workspaces.",
     "steps": [
       "Finish active sends and resolve any save errors.",
-      "Open the workspace name in the sidebar and choose New workspace…",
+      "Open the workspace name in the sidebar and choose New workspace.",
       "Name it, for example Sandbox, then choose Create. You’ll switch to the empty workspace.",
       "Use the same menu to switch back. Default workspace opens your original space."
     ],
@@ -271,8 +272,8 @@
     "steps": [
       "Choose New request. If asked, select a collection or Unfiled, then choose Blank request.",
       "Pick the method and press ⌘L to enter an authorized URL. For the sample, use the listening mock address followed by /health.",
-      "For a custom method, choose Custom method… in the method menu, enter its name, pick a color and choose Apply. Rill remembers the color for that exact name on this Mac. Gray restores the default.",
-      "To change the color, choose Edit custom method…. To remove the method from this request, choose Remove and use GET or pick another method in the menu.",
+      "For a custom method, choose Custom method in the method menu, enter its name, pick a color and choose Apply. Rill remembers the color for that exact name on this Mac. Gray restores the default.",
+      "To change the color, choose Edit custom method. To remove the method from this request, choose Remove and use GET or pick another method in the menu.",
       "Review parameters, Headers, Auth and Body. Use Preview to check the resolved destination.",
       "Send matches the method color. Choose Send or press ⌘Return. Press ⌘. to cancel. Read the status and Body on the response side.",
       "For an optional model draft, choose File → Draft from Description… or start a description with a question mark and a space in the URL field. Review the draft before using it."
@@ -350,7 +351,7 @@
     "body": "A response can satisfy the expected HTTP status and still fail another check. A capture reads a response value for use later in the workflow.",
     "steps": [
       "Open Checks and set the expected status. For the sample use 200. After sending, inspect Run evidence on the response side.",
-      "To test a new rule locally, choose Verify a check… in Checks or Workflow. For JSON equality, set the path to $.ok and the expected value to true.",
+      "To test a new rule locally, choose Verify a check in Checks or Workflow. For JSON equality, set the path to $.ok and the expected value to true.",
       "Use status 200 with {\"ok\":true} as the passing body and {\"ok\":false} as the failing body. Choose Compare examples.",
       "Review the rule and any added status requirement. Choose Apply to draft to keep the change. Check that your work saves before relying on it elsewhere.",
       "For a capture, open Workflow. On the Home sample, use $.status and name the result healthStatus. Values stay in that run."
@@ -380,7 +381,7 @@
       "Open Workspace tools → Request setup → Environments. Choose New Environment, name it Local development and choose Create Environment.",
       "Choose Add Variable. Enter base_url as the key, paste the mock server address without a trailing slash and choose Save Variable.",
       "With Local development selected, choose Review Switch and check the impact before choosing Switch Environment. Set the request URL to {{base_url}}/health and confirm the server in Preview.",
-      "Use All variables… to inspect overrides or rename a variable. No environment leaves out environment variables."
+      "Use All variables to inspect overrides or rename a variable. No environment leaves out environment variables."
     ],
     "note": "A missing value or circular reference can block sending. Masking hides text on screen but ordinary values can still be stored in plain text.",
     "related": [
@@ -407,7 +408,8 @@
       "Open Workspace tools → Request setup → Authentication and Secrets → Secrets.",
       "Choose New secret. Enter a name such as testToken and its value, then Create secret.",
       "In Profiles, choose New profile → Bearer token. Use testToken as the secret name, then close the window.",
-      "In Auth, turn off Use collection authentication if needed, choose the profile and check the HTTPS destination."
+      "In Auth, turn off Use collection authentication if needed, choose the profile and check the HTTPS destination.",
+      "To remove the inherited profile, choose None in the collection overview. Requests with their own authentication keep it."
     ],
     "note": "Enter credentials in the dedicated editor. Keep secrets out of chat, URLs and ordinary fields. A moved request may inherit a different collection profile.",
     "related": [
@@ -451,9 +453,10 @@
     "body": "TLS verifies the server’s identity. Mutual TLS also asks your Mac to present a client identity.",
     "steps": [
       "Check the hostname first. Ask the service owner for the approved CA certificate if the server uses private trust.",
-      "Open Workspace tools → Request setup → TLS Profiles → New profile. Choose Custom trust → Add DER/PEM certificate…",
-      "For mutual TLS, choose Load from Keychain and select your client identity. Import PKCS#12… adds an identity to Keychain.",
-      "Close TLS Profiles. In the request’s Auth tab, select the TLS profile and retry."
+      "Open Workspace tools → Request setup → TLS Profiles → New profile. Choose Custom trust → Add DER/PEM certificate.",
+      "For mutual TLS, choose Load from Keychain and select your client identity. Import PKCS#12 adds an identity to Keychain.",
+      "Close TLS Profiles. In the request’s Auth tab, select the TLS profile and retry.",
+      "For a test server, assigning an insecure profile requires confirmation. Rill can ask again if the HTTPS destination changes or if this Mac has no matching approval. A one-time retry stays separate."
     ],
     "note": "Keep verification enabled. A one-time insecure retry skips certificate and hostname checks for that server. Never attach a private key to chat.",
     "related": [
@@ -496,7 +499,7 @@
     "steps": [
       "Choose the clock in the left rail to open Response History.",
       "Find the two exchanges you want to compare. Check their method and destination.",
-      "Select one reply, choose Compare JSON with… and select the second. Complete JSON bodies let you compare individual values.",
+      "Select one reply, choose Compare JSON with and select the second. Complete JSON bodies let you compare individual values.",
       "Use Settings to configure bounded snapshots and decide whether to retain bodies."
     ],
     "note": "Stored bodies may contain private information. To find an earlier conversation, use the clock inside Ask Rill instead.",
@@ -518,7 +521,8 @@
       "Open Cookie Manager from the tray in the left rail. Search by domain or name. Choose Current request to see matching cookies, or All cookies to see the full list.",
       "Check the domain, path, HTTPS requirement and expiry against the destination URL.",
       "Remove unwanted cookies. Look for an explicit Cookie header if the result still differs.",
-      "For a collection login, turn on Use run-local cookies in Collection Runner."
+      "For a collection login, turn on Use run-local cookies in Collection Runner.",
+      "On HTTP localhost, a Secure cookie received over HTTP can return to the same localhost port. A Secure cookie received over HTTPS still requires HTTPS. Check the cookie path too."
     ],
     "note": "An explicit Cookie header takes precedence. Do not paste session values into chat or support reports.",
     "related": [
@@ -587,7 +591,7 @@
     "body": "IBM Bob is an optional external provider in the chat preview. A saved selection alone grants no permission to send messages.",
     "steps": [
       "Check your team’s policy before using an external provider. Inspect the settings under Rill → Settings → AI agents → IBM Bob.",
-      "For an approved Bob Shell installation, use command -v bob in Terminal to locate the executable. Select it with Choose…",
+      "For an approved Bob Shell installation, use command -v bob in Terminal to locate the executable. Select it with Choose.",
       "An inference key belongs in the API key field. A general key also needs the Team ID. Choose Enable IBM Bob for this session.",
       "Review the sharing prompt. Choose Keep local to decline, Share once for one turn or Share for this chat. Stop sharing restores prompts."
     ],
@@ -768,7 +772,7 @@
     "body": "Start with the last tool result. A failed check, an unapproved run and a missing reply call for different next steps.",
     "steps": [
       "No tools appear? Check the project folder, trust decision, executable and file paths. Restart the connection and ask for the project list again.",
-      "Project changed? Reconnect the Rill MCP server in the client. Check the new destination in a fresh preview. Listing targets in the old session cannot reload the file.",
+      "Project changed? Use reload_project to read the same file again. Run list_targets and check the destination in a fresh preview. Reconnect to switch projects.",
       "Missing input? Select the right collection and request. Use only listed editable fields. If the field is unavailable, stop and update the saved project before previewing again.",
       "Login failed? A 401 alone cannot identify bad credentials. Check the local profile and service logs. For mutual TLS, check the exact HTTPS origin and Keychain access. Keep certificate verification enabled.",
       "No reply after dispatch? Receipt and effects are unknown. Check server state before retrying. A repeat run still omits raw headers and bodies."
@@ -802,7 +806,7 @@
       "When you reopen the runner, Previous run shows evidence from this session. Run again to test the current settings.",
       "Use Environment matrix to compare environments or Load test to repeat requests against an authorized server."
     ],
-    "note": "All requests can include Unfiled. The local review for a saved collection includes all its members, even hidden rows. An unchecked load sample needs HTTP 2xx to pass.",
+    "note": "All requests can include Unfiled. The local review for a saved collection includes all its members, even hidden rows. Native collection, matrix and load steps require HTTP 2xx unless you explicitly test the status. Other checks still have to pass.",
     "related": [
       "collection",
       "checks",

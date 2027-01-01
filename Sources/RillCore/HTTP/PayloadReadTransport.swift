@@ -136,6 +136,7 @@ enum PayloadReadTransport {
                             }
                         }
                     }
+                    jar?.observeLocalCookies(response.http)
                     if [301, 302, 303, 307, 308].contains(status),
                         let location = response.http.value(forHTTPHeaderField: "Location"),
                         let target = URL(string: location, relativeTo: url)?.absoluteURL

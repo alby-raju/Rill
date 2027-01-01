@@ -129,7 +129,7 @@ struct ChatHistoryView: View {
         }
         .buttonStyle(RillInlineButtonStyle(radius: 11))
         .contextMenu {
-            Button("Delete chat…", systemImage: "trash", role: .destructive) {
+            Button("Delete chat", systemImage: "trash", role: .destructive) {
                 removing = chat
             }
         }
@@ -184,7 +184,7 @@ struct ChatHistoryView: View {
                 .toggleStyle(RillSwitchStyle()).controlSize(.small)
                 .rillExplain("Save chats").rillControlProbe("history.chat.toggle")
                 Spacer()
-                Button("Clear history…", systemImage: "trash") { clearing = true }
+                Button("Clear history", systemImage: "trash") { clearing = true }
                     .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
                     .disabled(library.chats.isEmpty && library.issue == nil)
                     .rillControlProbe("history.chat.clear")

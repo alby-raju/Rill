@@ -90,11 +90,7 @@ public enum LoadRunner {
                         before = ProcessInfo.processInfo.systemUptime
                         var result = try await execute(request, values)
                         try Task.checkCancellation()
-                        if ReviewedTraffic.current != nil {
-                            result.requireReviewedStatus(request)
-                        } else {
-                            result.requireSuccessWhenUnchecked()
-                        }
+                        result.requireReviewedStatus(request)
                         return LatencySample(
                             index: index, state: result.passed ? .passed : .failed,
                             duration: ProcessInfo.processInfo.systemUptime - before!,

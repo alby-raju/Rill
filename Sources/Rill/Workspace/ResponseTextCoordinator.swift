@@ -65,7 +65,7 @@ import RillCore
         } else {
             guard !view.visibleRect.isEmpty else { return }
             let glyphs = layout.glyphRange(
-                forBoundingRectWithoutAdditionalLayout: view.visibleRect, in: container)
+                forBoundingRect: view.visibleRect, in: container)
             guard glyphs.location != NSNotFound, glyphs.length > 0 else { return }
             visible = layout.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
             guard visible.location != NSNotFound, visible.length > 0,

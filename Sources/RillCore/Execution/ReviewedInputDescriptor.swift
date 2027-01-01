@@ -2,15 +2,16 @@ import Foundation
 
 /// Publish only editable field names. A fixed route has no implicit variable.
 package struct ReviewedInputDescriptor: Encodable, Sendable {
-    let requestID: UUID
+    package let requestID: UUID
     let location: String
     let name: String
-    let configured: Bool
+    package let configured: Bool
 
     package static func describe(
         _ requests: [RequestDraft], environment: Environment? = nil,
-        maximum: Int = 512
+        maximum: Int = 512, offset: Int = 0
     ) -> [Self] {
+        var skip = offset
         var result: [Self] = []
         let masked = Set((environment?.variables ?? []).filter { $0.isMasked == true }.map(\.name))
         let values = WorkflowEngine.variables(in: environment)
@@ -21,6 +22,10 @@ package struct ReviewedInputDescriptor: Encodable, Sendable {
                 guard result.count < maximum, MissingReviewedInput.canRequest(name),
                     seen.insert(location + "/" + name).inserted
                 else { return }
+                if skip > 0 {
+                    skip -= 1
+                    return
+                }
                 result.append(
                     Self(
                         requestID: request.id, location: location, name: name,

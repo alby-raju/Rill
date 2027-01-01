@@ -53,7 +53,7 @@ struct CompleteRequestPreview: View {
                 }
                 Spacer()
                 if capture != nil {
-                    ProgressView("Preparing…").controlSize(.small)
+                    ProgressView("Preparing").controlSize(.small)
                 } else if snapshot == nil {
                     Button("Read files and credentials, then reveal", systemImage: "eye") {
                         prepare()
@@ -62,7 +62,7 @@ struct CompleteRequestPreview: View {
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
-        .rillDialogFrame(.review, scrolling: true)
+        .rillDialogFrame(.review)
         .onDisappear {
             capture?.cancel()
             capture = nil
@@ -230,20 +230,20 @@ private struct FrozenMessageViewer: View {
                     Label("Copy", systemImage: "doc.on.doc")
                 }
                 RillMenu {
-                    Button("HTTP message…") {
+                    Button("HTTP message") {
                         MessageClipboard.export("request.http") { [snapshot] in snapshot.message }
                     }
-                    Button("Headers…") {
+                    Button("Headers") {
                         MessageClipboard.export("headers.txt") { [snapshot] in
                             Data(snapshot.headers.utf8)
                         }
                     }
-                    Button("Body bytes…") {
+                    Button("Body bytes") {
                         MessageClipboard.export("body.bin") { [snapshot] in snapshot.body ?? Data()
                         }
                     }
                     if let page, rendered == selection {
-                        Button("Displayed text…") {
+                        Button("Displayed text") {
                             MessageClipboard.export("preview.txt") { Data(page.text.utf8) }
                         }
                     }

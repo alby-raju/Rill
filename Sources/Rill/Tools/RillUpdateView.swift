@@ -181,7 +181,10 @@ struct RillUpdateView: View {
                             text: "Update checks and installation are disabled in this preview.",
                             icon: "info.circle")
                     } else if discovery.checking {
-                        ProgressView("Checking public GitHub releases…")
+                        HStack(spacing: RillSpacing.controls) {
+                            ProgressView().controlSize(.small).accessibilityHidden(true)
+                            Text("Checking public GitHub releases…").font(.headline)
+                        }
                     } else {
                         if !discovery.status.isEmpty {
                             Text(discovery.status).font(.headline).textSelection(.enabled)
@@ -198,9 +201,7 @@ struct RillUpdateView: View {
                             MessageClipboard.copy(
                                 RillUpdates.currentTag + " (" + RillVersion.build + ")")
                         }
-                        Link(
-                            "View releases on GitHub",
-                            destination: discovery.release?.url ?? RillUpdates.releases)
+
                     }
                     Toggle("Check automatically once a day", isOn: $discovery.automatic)
                         .disabled(RillPreview.isRendering || InstallationCheck.enabled)
@@ -224,10 +225,9 @@ struct RillUpdateView: View {
                                 "Pending \(transaction.version) · \(transaction.backupFolder.path)"
                             )
                             .font(.caption).textSelection(.enabled)
-                            HStack {
-                                Spacer()
-                                Button("Cancel switch") { discovery.cancel() }
-                            }
+                            Button("Cancel switch", systemImage: "xmark.circle") {
+                                discovery.cancel()
+                            }.buttonStyle(RillButtonStyle(emphasis: .secondary))
                         } else if discovery.worker != nil {
                             HStack {
                                 ProgressView().controlSize(.small)
@@ -244,7 +244,7 @@ struct RillUpdateView: View {
                                     }
                                 }
                                 if discovery.recoveryID != nil {
-                                    Button("Restore previous app…") { confirmRecovery = true }
+                                    Button("Restore previous app") { confirmRecovery = true }
                                         .rillConfirmationDialog(
                                             "Switch back at the next clean quit?",
                                             message: "Your workspace will not be rolled back.",
@@ -264,6 +264,11 @@ struct RillUpdateView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(3)
             }
             RillToolFooter {
+                Link(destination: discovery.release?.url ?? RillUpdates.releases) {
+                    Label("View releases", systemImage: "arrow.up.right.square")
+                }
+                .buttonStyle(RillButtonStyle(emphasis: .secondary))
+                .help("View releases on GitHub")
                 Spacer()
                 Button("Check for Updates") {
                     Task { await discovery.check() }
@@ -274,6 +279,6 @@ struct RillUpdateView: View {
                         || discovery.worker != nil || discovery.staged != nil)
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-        }.rillDialogFrame(.form, scrolling: true).disabled(discovery.installing)
+        }.rillDialogFrame(.form).disabled(discovery.installing)
     }
 }

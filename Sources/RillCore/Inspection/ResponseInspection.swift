@@ -43,17 +43,18 @@ public enum ResponseInspection {
         if mime.contains("json") { return .json }
         if mime.contains("html") { return .html }
         if mime.contains("xml") { return .xml }
+        // Some servers return JSON as text/plain. Inspect only the bounded prefix,
+        // which can end in the middle of a UTF-8 character or JSON token.
+        let payload = data.dropFirst(data.starts(with: [239, 187, 191]) ? 3 : 0)
+        let tokens = payload.lazy.filter { ![9, 10, 13, 32].contains($0) }.prefix(2)
+        if let first = tokens.first, first == 123 || first == 91 {
+            let next = tokens.dropFirst().first
+            let starts = first == 123 ? "\"}" : "\"]{[-0123456789tfn"
+            if next.map({ starts.utf8.contains($0) }) ?? true { return .json }
+        }
         if mime.hasPrefix("text/") { return .text }
         guard let text = String(data: data, encoding: .utf8) else { return .binary }
-        if mime.contains("json")
-            || text.trimmingCharacters(in: .whitespacesAndNewlines).first.map({
-                $0 == "{" || $0 == "["
-            }) == true
-        {
-            return .json
-        }
-        if mime.contains("html") { return .html }
-        if mime.contains("xml") || text.hasPrefix("<?xml") { return .xml }
+        if text.hasPrefix("<?xml") { return .xml }
         return .text
     }
     public static func hex(_ data: Data) -> String {

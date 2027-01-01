@@ -1,12 +1,12 @@
 # Run a project from a coding agent
 
-With the **Rill 1.3.0 CLI for Mac**, you can inspect a project, review proposed traffic and run checks from [IBM Bob Shell](#ibm-bob-shell) or [ChatGPT desktop](#chatgpt-desktop-with-a-local-codex-project). Rill’s desktop can stay closed. No Ask Rill provider setup is needed.
+With the **Rill 1.3.1 CLI for Mac**, you can inspect a project, review proposed traffic and run checks from [IBM Bob Shell](#ibm-bob-shell) or [ChatGPT desktop](#chatgpt-desktop-with-a-local-codex-project). Rill’s desktop can stay closed. No Ask Rill provider setup is needed.
 
 ## Connect a local MCP client
 
 The client starts `rill mcp --project FILE` over standard input and output (stdio). Each connection opens one trusted **Rill workspace** or **Postman v2 collection** up to 8 MiB. MCP needs no listening port. A local mock opens a separate loopback listener after approval.
 
-**Get the executable path.** If Rill is in Applications, use `/Applications/Rill.app/Contents/Helpers/rill`. If you [installed the command](CLI.md#installation-and-discovery), run `command -v rill` in Terminal and copy the absolute path. Run the chosen executable with `--version` to check that you have Rill 1.3.0 or later.
+**Get the executable path.** If Rill is in Applications, use `/Applications/Rill.app/Contents/Helpers/rill`. If you [installed the command](CLI.md#installation-and-discovery), run `command -v rill` in Terminal and copy the absolute path. Run the chosen executable with `--version` to check that you have Rill 1.3.1 or later.
 
 For a source build, run these commands from the repository and copy the printed path.
 
@@ -56,7 +56,17 @@ Ask in the new chat, with Rill’s desktop closed.
 
 Look for `list_targets` in the tool history. Its result should match your project and show `sendsRequests: false`. For a native project, check the environments too. If the tool is missing, check the folder, project trust and both absolute paths. To check file discovery locally, run `"/absolute/path/to/RillCLI" project-inspect "/absolute/path/to/customers.json" --targets --json` in Terminal. Keep the output private.
 
-After editing the file outside MCP or switching projects, reconnect the server and repeat this check. A successful save through MCP refreshes the session automatically and clears earlier previews and drafts.
+After an external edit, call `reload_project` with no arguments, then repeat discovery. Reload discards pending reviews, temporary drafts and saved findings. Reconnect to switch files, formats or whether the project has environments. A successful save through MCP refreshes the session automatically and clears earlier previews and drafts.
+
+### Preview local setup
+
+Run `rill help mcp --json --project "Example project.json"` locally. The preview lists named suites with exact IDs or pointers and proposes one server entry. It reads only named files, starts no server and grants no approval. The path and suite names may be private. If several suites match, ask which one to use.
+
+Add `--instructions AGENTS.md` to compare the versioned block with existing instructions and `--mcp-config settings.json` for a JSON host with an `mcpServers` object. Review the proposed block and server entry locally. Preserve other rules and servers. Resolve conflicts by hand. Use the host’s own format for TOML or other settings.
+
+For a native project, pass one `requestID` or `collectionID` to `list_targets`. While `moreInputs` is true, repeat the same selection with `inputOffset` set to `nextInputOffset`. Each page contains up to 512 editable fields. Complete selections of up to 64 requests include counts of editable and unconfigured fields. These counts cannot establish what a server requires.
+
+Use `findings` with the latest saved run’s `reviewID` and optionally a native `requestID` or Postman `source` pointer. Pass `nextOffset` as `offset` for another page of up to 25 retained outcomes. This does not repeat traffic or recover omitted results.
 
 ### Review an action
 
@@ -110,7 +120,7 @@ Adapt these prompts to your project. Start with a preview. Use public test data 
 | `postman-request` | `preview_request` | `pointer` | `execute_request` |
 | `postman-folder` | `preview_collection` | `pointer` | `run_collection` |
 
-**Limits for both MCP and reviewed CLI runs.** Use fixed HTTPS destinations or HTTP on loopback. A masked header can stay private. A URL that depends on a masked value cannot be reviewed. Redirects are disabled. File uploads, hooks, general response extraction and insecure TLS are unsupported. Native runs support a saved private CA and a saved Keychain client identity scoped to one HTTPS origin. Keychain access requires approval. Never paste a certificate key or credential into a tool argument. A run can have up to 500 steps. Load tests require GET or HEAD. Supply whole numbers for count (1–500), concurrency (1–10) and ramp (0–60,000 milliseconds).
+**Limits for both MCP and reviewed CLI runs.** Use fixed HTTPS destinations or HTTP on loopback. A masked header can stay private. A URL that depends on a masked value cannot be reviewed. Redirects are disabled. Project-selected files, hooks, general response extraction and insecure TLS are unsupported. For one Postman file, use [terminal selection](#review-local-files). Native runs support a saved private CA and a saved Keychain client identity scoped to one HTTPS origin. Keychain access requires approval. Never paste a certificate key or credential into a tool argument. A run can have up to 500 steps. Load tests require GET or HEAD. Supply whole numbers for count (1–500), concurrency (1–10) and ramp (0–60,000 milliseconds).
 
 **Stopping a run.** In the tested Bob Shell and ChatGPT desktop chats, focus the active chat and press **Esc** once to interrupt a running collection. A request that has already reached the service may still take effect. Check its outcome before asking for another run. Use `cancel_plan` only while the preview is pending.
 
@@ -150,7 +160,37 @@ Use this path when a person can review and respond directly in a terminal. For c
 3. Fill in the workflow's `previewArguments` and append `--show-origins` with permission to disclose hostnames. Omit `--environment` and its value in both steps for projects without environments. Check the destination, traffic and credential requirements. Preview reads no Keychain or process secrets. If the destination is unresolved or `planID` is missing, stop and check `planCheckUnavailable`.
 4. Use the matching `arguments` with `--expect-plan` and the preview's `planID`. Keep the same working directory, file and options. The ID detects changes to the file and options. **Each invocation needs a fresh terminal confirmation.** Read the review on stderr and type the exact one-time phrase within 60 seconds. Standard input and stderr must share an interactive terminal. Stdout remains available for JSON. A stale plan, missing terminal or refusal exits 2 without sending.
 
-For saved runs the default total attempt budget equals the selected step count. Use `--execution-limit N` on supported saved runs or `--continue-on-failure` on collections. For Postman, declare process secrets with `--secret-env KEY=ENV_NAME` and an explicit destination with `--server ORIGIN` when needed. Use identical options for preview and execution. Keep secret values out of chat and arguments. Extra input files, inline OAuth, raw exports and report destinations fall outside the reviewed workflows. Never remove a protection to get a plan ID.
+For saved runs the default total attempt budget equals the selected step count. Use `--execution-limit N` on supported saved runs or `--continue-on-failure` on collections. For Postman, declare process secrets with `--secret-env KEY=ENV_NAME` and an explicit destination with `--server ORIGIN` when needed. Use identical options for preview and execution. Keep secret values out of chat and arguments. Unlisted input files, inline OAuth, raw exports and report destinations fall outside the reviewed workflows. Never remove a protection to get a plan ID.
+
+### Review local files
+
+These terminal workflows require the 1.3.1 CLI. The MCP server still opens one native or Postman project. A tool cannot choose an upload path.
+
+**Postman dependencies.** Start with a structural pointer. This example reviews a request for every row, with a local environment file and one private HTTPS origin. The CA is the only trust anchor. Remove both CA options if the server uses system trust.
+
+```sh
+rill run collection.json --request-pointer /item/0 --json --dry-run \
+  --environment-file environment.json --iteration-data rows.csv \
+  --ca-cert local-ca.pem --review-ca
+```
+
+Use JSON or CSV for iteration data. A preview with `--review-ca` reads and validates the CA. Ordinary dry runs defer loading it. Each step needs a single fixed origin across rows. The total limit is 500 attempts. Check the local destination with `--show-origins` before approving. Remove that flag and replace `--dry-run` with `--expect-plan ID` using the returned plan ID. A change to the collection, environment, rows or CA requires a new preview.
+
+**Uploads.** Text-only multipart needs no file. For one Postman attachment slot, add `--choose-attachment` to both commands. A preview with `requiresTerminalFile` has no file yet. Enter an absolute path at the terminal yourself and review the slot and byte count before approving. The limit is 8 MiB. Rill stages a private copy as `upload.bin` and discards it after the run. Replacing the original during approval stops dispatch. Never supply a path in chat. The ordinary `--attachments` manifest is separate from this workflow.
+
+**Insomnia and HTTPie Desktop.** Preview the conversion before deciding whether its limitations are acceptable. Substitute `httpie` for `insomnia` in both commands for an HTTPie export.
+
+```sh
+rill collection-import export.json --format insomnia --workspace review.json
+rill run export.json --format insomnia --request 'Example' \
+  --accept-import-warnings --json --dry-run
+```
+
+Use an existing disposable native workspace for import preview. Omit `--apply` to leave it unchanged. The second command reads only the export and needs one exact request name. Original tests, scripts and transport settings do not run. For a simple self-contained request, use the same plan ID procedure as above. For scripts, attachments, imported authentication, ambiguous names or missing variables, review and repair a separate native copy first.
+
+**Mock reviews.** Use `inspect_mock` to compare the saved routes with `activeRoutes` and check `historyScope` after reconnecting. One `update_mock` can contain one to eight ordered `edits` for one mock. Actions are `rename`, `replace`, `append`, `move` and `remove`. A refusal or stale project applies none of them. Restart, traffic, history reset and deletion of the mock each require separate decisions.
+
+**Changed inputs.** If a preview returns `inputsApplied: false`, the IDs in `unchangedReviewIDs` still cover their previous inputs. Cancel obsolete reviews with `cancel_plan`. Never execute an older review for a changed request.
 
 ## Explain the outcome
 

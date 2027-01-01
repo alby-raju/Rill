@@ -28,7 +28,7 @@ In a new chat with no request or collection selected, **Get started** shows the 
 
 In 1.2.0, creating a workspace or collection by typing in chat requires a model. To do this offline, use the following controls.
 
-1. Finish any active sends. Open the workspace menu in the sidebar and choose **New workspace…**.
+1. Finish any active sends. Open the workspace menu in the sidebar and choose **New workspace**.
 2. Enter a fresh name such as Sandbox and choose **Create**. Switching workspaces stops local mock servers and closes the active chat.
 3. Use **File → New Collection** and enter a name such as Receipts. [Add a request](WORKBENCH-TOOLS.md#run-a-saved-collection) and inspect the destination before sending.
 
@@ -44,7 +44,7 @@ Ask which collections you have, then ask about the requests in one of them. The 
 
 The live reply stays in this chat even when saving is paused. Local inventory rows are left out of saved conversations. Opening a saved transcript cannot restore a pending action. The model may still misunderstand a short question, a correction or a negative instruction. If a review looks wrong, cancel it.
 
-For collection removal, check the collection name and request count. **Review in Workbench…** opens the app's separate confirmation. You can cancel there. Neither a chat message nor opening that confirmation deletes anything.
+For collection removal, check the collection name and request count. **Review in Workbench** opens the app's separate confirmation. You can cancel there. Neither a chat message nor opening that confirmation deletes anything.
 
 ### Continue a task
 
@@ -77,7 +77,7 @@ Pausing or clearing the archive leaves the current conversation open. **New chat
 
 Open the request. In Ask Rill choose **Explain request** or **Local tools → Explain selected request**. The local summary describes the method and relevant settings, including explicit checks. It omits query values and masks unfamiliar path segments. Confirm the purpose of an operation against its API documentation.
 
-Edit the method, URL, authentication, body and checks in Workbench. Use [Verify a check…](WORKBENCH-TOOLS.md#verify-a-check-before-applying-it) to compare examples without sending a request. Check [automatic saving](WORKBENCH-TOOLS.md#automatic-saving) before closing the workspace.
+Edit the method, URL, authentication, body and checks in Workbench. Use [Verify a check](WORKBENCH-TOOLS.md#verify-a-check-before-applying-it) to compare examples without sending a request. Check [automatic saving](WORKBENCH-TOOLS.md#automatic-saving) before closing the workspace.
 
 With chat enabled and a collection named **Practice**, try `Create a GET request called Health in Practice.` In **Create request**, check the collection, name, method, URL and any inherited authentication before choosing **Apply change**. A blank draft defaults to **GET** with a unique name based on **New request**. Requests without a collection go to **Unfiled**. The new request stays unsent.
 
@@ -174,7 +174,7 @@ Typed keys clear on quit. **Clear** removes the typed key. If Rill received the 
 IBM Bob uses external processing through a local executable. Review your organization’s policy before configuring it. The selected executable receives the inference key and shared input.
 
 1. Use a trusted [Bob Shell installation](https://bob.ibm.com/docs/shell/getting-started/install-and-setup). In Terminal, `command -v bob` displays the path.
-2. Open **AI settings → IBM Bob**. Use **Choose…** to select the executable named `bob`. **Clear** removes the path while keeping the key.
+2. Open **AI settings → IBM Bob**. Use **Choose** to select the executable named `bob`. **Clear** removes the path while keeping the key.
 3. Enter an [inference API key](https://bob.ibm.com/docs/shell/account/api-keys) in **API key**. A general key also needs a **Team ID**. Interactive login alone is insufficient. Choose **Enable IBM Bob**, then [test a live turn](#test-a-live-provider-on-your-mac).
 
 ![Bob Shell path, API key and Team ID in AI agents](images/ai-bob.png)
@@ -199,7 +199,7 @@ Use an empty disposable workspace. Create two collections and save two credentia
 
 1. Greet Rill, then ask what collections exist. Expect both names and accurate sizes in the chat. Check **Last turn diagnostics** for local reads.
 2. Ask about the populated collection by name. Follow up without repeating the name. Verify both request names and methods against Workbench. Ask about the empty one and check that the older answers remain visible.
-3. Ask to open a collection. Check the intended tab and cancel the review. Ask how removal works, then explicitly ask to remove one collection. Verify the target and impact. Choose **Review in Workbench…** only for the disposable collection and cancel the native confirmation. Check both collections and the server count.
+3. Ask to open a collection. Check the intended tab and cancel the review. Ask how removal works, then explicitly ask to remove one collection. Verify the target and impact. Choose **Review in Workbench** only for the disposable collection and cancel the native confirmation. Check both collections and the server count.
 4. Try a correction, an unrelated question, a refusal to act and a question with no clear subject. Record wrong or unnecessary reviews even if you cancelled them. Repeat with another provider after starting a new chat.
 
 ### Verify a reviewed run on your Mac

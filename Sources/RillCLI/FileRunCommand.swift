@@ -3,6 +3,25 @@ import RillCore
 
 extension RillCLI {
     static func runFile(_ input: Arguments) async throws {
+        if input.foreignReview {
+            guard input.supportsPlanCheck, input.flags.contains("dry-run") else {
+                throw CLIError.usage(
+                    "Use run FILE --format insomnia|httpie --request NAME --json --dry-run before --expect-plan. To review unsupported features use collection-import first."
+                )
+            }
+            let file = URL(fileURLWithPath: try input.operand())
+            do {
+                let data = try BoundedFileInput.read(file, limit: ResourceLimits.workspaceBytes)
+                guard let id = try input.checkedPlanID(for: data) else { throw ReviewError.input }
+                let selection = try input.foreignSelection(file: file, data: data, id: id)
+                try input.json(selection.preview)
+            } catch is CancellationError { throw CancellationError() } catch {
+                throw CLIError.usage(
+                    "Preview collection-import and review the conversion notices. Direct selection requires --accept-import-warnings and a single exact name without imported credentials, scripts, drafts or attached files. Otherwise repair a copy before running. No requests sent."
+                )
+            }
+            return
+        }
         let tlsOptions = try FileTLSOptions(input)
         let attachments = try AttachmentOptions(input)
         var resolved = input
@@ -42,7 +61,7 @@ extension RillCLI {
             )
         }
         guard
-            ["json", "markdown", "junit", "html", "ndjson"].contains(
+            ["json", "markdown", "junit", "html", "ndjson", "recipe"].contains(
                 args.value("report-format") ?? "json")
         else { throw CLIError.usage("Unknown report format. No requests sent.") }
         let format = args.value("format") ?? "postman"
@@ -97,6 +116,14 @@ extension RillCLI {
             throw CLIError.usage("--timeout must be between 1 and 300 seconds.")
         }
         if !dryRun { try validateFileRunOutputs(args) }
+        let inputs: ReviewedFiles
+        do { inputs = dryRun ? try ReviewedFiles(args) : .init() } catch is CancellationError {
+            throw CancellationError()
+        } catch {
+            throw CLIError.usage(
+                "Cannot review the environment, iteration data or CA file. Check file formats and sizes. No requests sent."
+            )
+        }
         let iterationData: IterationData?
         let iterationFormat: IterationData.Format?
         if let path = args.value("iteration-data") {
@@ -109,10 +136,12 @@ extension RillCLI {
                 )
             }
             do {
-                let data = try IterationData(
-                    data: BoundedFileInput.read(
-                        URL(fileURLWithPath: path), limit: IterationData.maximumBytes),
-                    format: format)
+                let data =
+                    try inputs.iterationData
+                    ?? IterationData(
+                        data: BoundedFileInput.read(
+                            URL(fileURLWithPath: path), limit: IterationData.maximumBytes),
+                        format: format)
                 iterationData = data
                 iterationFormat = format
                 config.iterations = data.rows.count
@@ -126,13 +155,13 @@ extension RillCLI {
             iterationFormat = nil
         }
         let planningTLS = dryRun ? try tlsOptions.planningTLS(args) : nil
-        let fileTLS = dryRun ? nil : try tlsOptions.load(args)
+        let fileTLS = dryRun ? inputs.tls : try tlsOptions.load(args)
         let plan: FileRunPlan
         let planID: String?
         do {
             let data = try BoundedFileInput.read(
                 URL(fileURLWithPath: args.operands[0]), limit: ResourceLimits.workspaceBytes)
-            planID = try args.checkedPlanID(for: data)
+            planID = try args.checkedPlanID(for: data, inputs: inputs)
             if format == "native" {
                 plan = .native(
                     try NativeFileRun.prepare(
@@ -147,10 +176,11 @@ extension RillCLI {
                 plan = .postman(
                     try PostmanFileRun.prepare(
                         collection: data,
-                        environment: try args.value("environment-file").map {
-                            try BoundedFileInput.read(
-                                URL(fileURLWithPath: $0), limit: ResourceLimits.workspaceBytes)
-                        }, overrides: args.variableOverrides(), folder: args.value("folder"),
+                        environment: try inputs.environment
+                            ?? args.value("environment-file").map {
+                                try BoundedFileInput.read(
+                                    URL(fileURLWithPath: $0), limit: ResourceLimits.workspaceBytes)
+                            }, overrides: args.variableOverrides(), folder: args.value("folder"),
                         folderPointer: args.value("folder-pointer"),
                         request: args.value("request"),
                         requestPointer: args.value("request-pointer"),
@@ -242,9 +272,12 @@ extension RillCLI {
             var output = plan.preview(
                 args, format: format, configuration: config,
                 tlsInputsDeferred: planningTLS?.identityDeclared == true
-                    || args.value("ca-cert") != nil || args.value("oauth-ca-cert") != nil)
+                    || (args.value("ca-cert") != nil && inputs.ca == nil)
+                    || args.value("oauth-ca-cert") != nil)
             let validation = try args.validateReview(planID) { id in
-                guard !output.dynamicOrder, output.attachments == nil, !output.tlsInputsDeferred
+                guard !output.dynamicOrder,
+                    (output.attachments?.count ?? 0) == (inputs.chooseAttachment ? 1 : 0),
+                    !output.tlsInputsDeferred
                 else { throw ReviewError.unsupported }
                 return try AgentReview(
                     planID: id,
@@ -252,10 +285,15 @@ extension RillCLI {
                     isFolder: args.folderSelected, requests: requests,
                     origins: output.steps.map { $0.origins?.count == 1 ? $0.origins?.first : nil },
                     environment: nil, attempts: output.baseSteps,
-                    stopOnFailure: output.stopOnFailure)
+                    stopOnFailure: output.stopOnFailure, hostAttachment: inputs.chooseAttachment,
+                    details: try inputs.details(output.steps.map { $0.origins?.first }))
             }
             if !args.flags.contains("show-origins") {
                 for index in output.steps.indices { output.steps[index].origins = nil }
+            }
+            if inputs.chooseAttachment, validation.id != nil {
+                output.passed = true
+                output.requiresTerminalFile = true
             }
             output.planID = validation.id
             output.planCheckUnavailable = validation.reason

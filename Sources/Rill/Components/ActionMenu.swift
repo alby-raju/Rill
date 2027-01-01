@@ -18,6 +18,7 @@ extension View {
 /// Share the same placement and row metrics for command menus and value pickers.
 /// Menu bar and secondary-click actions retain the system's contextual menu.
 struct RillMenu<Content: View, Label: View>: View {
+    var width: CGFloat = 296
     @ViewBuilder var content: () -> Content
     @ViewBuilder var label: () -> Label
     @SwiftUI.Environment(\.rillMenuSize) private var size
@@ -51,7 +52,7 @@ struct RillMenu<Content: View, Label: View>: View {
             .environment(\.rillExpanded, showing)
             .accessibilityHint("Show actions")
             .rillDropdown(isPresented: $showing) { limit, close in
-                ActionList(limit: limit, close: close, content: content)
+                ActionList(limit: limit, width: width, close: close, content: content)
             }
         }
     }
@@ -178,6 +179,7 @@ private struct MenuRowStyle: PrimitiveButtonStyle {
         return Button(action: action.perform) {
             configuration.label
                 .font(.body.weight(.medium)).lineLimit(nil).multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
                 .rillActionLabel(destructive: configuration.role == .destructive)
                 .foregroundStyle(Color.primary)
                 .padding(.horizontal, 9).padding(.vertical, 4)

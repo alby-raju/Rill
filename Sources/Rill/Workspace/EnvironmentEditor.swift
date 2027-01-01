@@ -62,10 +62,10 @@ struct EnvironmentEditor: View {
                         "Group variables for a server or project. Choose which environment your requests use when you’re ready.",
                     artwork: .environments
                 ) { newEnvironmentButton }
-                .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+                .padding(.horizontal, 20).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .rillSheetFrame(width: sets.isEmpty ? 660 : 980, height: sets.isEmpty ? 420 : 680)
+        .rillSheetFrame(width: 980, height: 680, empty: sets.isEmpty)
         .rillToolControls()
         .sheet(item: $creation) { form in
             EnvironmentForm(creation: form) { id in
@@ -429,30 +429,29 @@ struct EnvironmentEditor: View {
 
     private func reviewSwitch(_ item: RillCore.Environment) -> some View {
         let next: UUID? = active == item.id ? nil : item.id
-        return VStack(alignment: .leading, spacing: 16) {
-            RillDialogHeading(
+        return ImpactReview(change: .environment(next)) { status in
+            RillConfirmation(
                 title: next == nil
                     ? "Stop using this environment?" : "Switch to \(RunConsole.label(item.name))?",
+                message: status.reviewed ? "Local impact · " + status.message : status.message,
+                icon: "square.stack.3d.up",
                 detail: "Current environment · "
-                    + RunConsole.label(store.environment?.name ?? "None"),
-                icon: "square.stack.3d.up")
-            ImpactPreview(change: .environment(next), summaryHeight: 178) { reviewed in
-                RillToolFooter {
-                    Spacer()
-                    Button(next == nil ? "Use No Environment" : "Switch Environment") {
-                        guard reviewed, store.canEdit, sets.contains(item) else { return }
-                        previewSelection = false
-                        store.workspace.selectedEnvironmentID = next
-                        store.persist()
-                    }.buttonStyle(RillButtonStyle(emphasis: .primary)).disabled(
-                        !reviewed || !store.canEdit
-                    )
-                    .rillControlProbe(reviewed ? "environment.approve" : "environment.pending")
-                    Button("Cancel") { previewSelection = false }.keyboardShortcut(.cancelAction)
-                        .rillControlProbe("environment.cancelSwitch")
-                }
+                    + RunConsole.label(store.environment?.name ?? "None")
+            ) {
+                Spacer()
+                Button(next == nil ? "Use No Environment" : "Switch Environment") {
+                    guard status.reviewed, store.canEdit, sets.contains(item) else { return }
+                    previewSelection = false
+                    store.workspace.selectedEnvironmentID = next
+                    store.persist()
+                }.buttonStyle(RillButtonStyle(emphasis: .primary)).disabled(
+                    !status.reviewed || !store.canEdit
+                )
+                .rillControlProbe(status.reviewed ? "environment.approve" : "environment.pending")
+                Button("Cancel") { previewSelection = false }.keyboardShortcut(.cancelAction)
+                    .rillControlProbe("environment.cancelSwitch")
             }
-        }.rillDialogFrame(.form, scrolling: true)
+        }
     }
 
     @discardableResult

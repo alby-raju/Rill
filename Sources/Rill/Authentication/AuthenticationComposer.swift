@@ -50,8 +50,10 @@ struct AuthenticationComposer: View {
         let paired = width >= 2 * selectorWidth + 32
         let inlineHint = width >= 665
         return VStack(alignment: .leading, spacing: 10) {
-            heading("Authentication", icon: "key.horizontal", manage: "Manage profiles and secrets")
-            {
+            heading(
+                "Authentication", icon: "key.horizontal", buttonTitle: "Manage auth",
+                manage: "Manage profiles and secrets"
+            ) {
                 store.showAuthentication = true
             }
             if let group = store.workspace.collections.first(where: {
@@ -61,7 +63,7 @@ struct AuthenticationComposer: View {
                     Toggle(
                         "Use collection authentication",
                         isOn: Binding(
-                            get: { request.usesCollectionAuth },
+                            get: { group.authProfileID != nil && request.usesCollectionAuth },
                             set: { enabled in
                                 var edited = request
                                 edited.inheritsCollectionAuth = enabled
@@ -69,8 +71,9 @@ struct AuthenticationComposer: View {
                                 request = edited
                             })
                     ).toggleStyle(RillSwitchStyle()).controlSize(.small)
+                        .disabled(group.authProfileID == nil)
                         .rillExplain("Use collection authentication")
-                    if request.usesCollectionAuth {
+                    if group.authProfileID != nil && request.usesCollectionAuth {
                         let name =
                             group.authProfileID.map { id in
                                 store.workspace.authProfiles?.first(where: { $0.id == id })?.name
@@ -81,7 +84,9 @@ struct AuthenticationComposer: View {
                     }
                 }
             }
-            if request.collectionID == nil || !request.usesCollectionAuth {
+            if request.collectionID == nil || !request.usesCollectionAuth
+                || request.authProfileID == nil
+            {
                 line(horizontal: paired) {
                     profileSelector(size: size).frame(width: paired ? selectorWidth : nil)
                     if request.authProfileID == nil {
@@ -189,7 +194,7 @@ struct AuthenticationComposer: View {
                 }
                 Divider()
             }
-            Button("Manage profiles and secrets…") { store.showAuthentication = true }
+            Button("Manage profiles and secrets") { store.showAuthentication = true }
         } label: {
             Image(systemName: "curlybraces").foregroundStyle(.secondary)
         }
@@ -215,7 +220,7 @@ struct AuthenticationComposer: View {
             heading(
                 "TLS profile",
                 icon: profile?.mode == .insecure ? "exclamationmark.shield" : "checkmark.shield",
-                manage: "Manage TLS profiles"
+                buttonTitle: "Manage TLS", manage: "Manage TLS profiles"
             ) {
                 store.showTLS = true
             }
@@ -224,7 +229,10 @@ struct AuthenticationComposer: View {
                     title: "TLS profile",
                     value: request.tlsProfileID == nil
                         ? "System trust" : profile?.name ?? "Missing TLS profile",
-                    selection: $request.tlsProfileID, icon: "shield", size: .standard,
+                    selection: Binding(
+                        get: { request.tlsProfileID },
+                        set: { store.chooseTLSProfile($0, for: request) }), icon: "shield",
+                    size: .standard,
                     options: options,
                     optionColor: { id in
                         profiles.first { $0.id == id }?.mode == .insecure
@@ -275,7 +283,8 @@ struct AuthenticationComposer: View {
             Label {
                 Text(
                     custom
-                        ? "Uses custom trust certificates." : "Uses the system certificate store."
+                        ? "Checks the hostname against \(profile?.anchors.count ?? 0) trusted certificate(s)\(profile?.includeSystemRoots == true ? " and system roots" : ""). Manage certificates to replace an expired CA."
+                        : "Uses the system certificate store."
                 )
                 .foregroundStyle(.secondary)
             } icon: {
@@ -285,16 +294,17 @@ struct AuthenticationComposer: View {
     }
 
     private func heading(
-        _ title: String, icon: String, manage: String, action: @escaping () -> Void
+        _ title: String, icon: String, buttonTitle: String, manage: String,
+        action: @escaping () -> Void
     ) -> some View {
         HStack(spacing: 4) {
             Image(systemName: icon).foregroundStyle(RillPalette.info).frame(width: 22)
                 .accessibilityHidden(true)
             Text(title).font(.headline).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
-            Button("Manage…", systemImage: "slider.horizontal.3", action: action)
+            Button(buttonTitle, systemImage: "slider.horizontal.3", action: action)
                 .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
-                .accessibilityLabel(manage).help(manage)
+                .fixedSize().accessibilityLabel(manage).help(manage)
         }
     }
 

@@ -294,7 +294,7 @@ private struct EnvironmentVariableForm: View {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
-        .rillDialogFrame(.form, scrolling: true)
+        .rillDialogFrame(.form)
         .onAppear {
             // Never persist an inherited credential by pre-filling an override.
             let parent = draft.parent

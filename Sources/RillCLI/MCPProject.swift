@@ -21,6 +21,40 @@ actor MCPProject {
     private var drafts: [UUID: MCPDraft] = [:]
     private var pending: [UUID: Ticket] = [:]
     private static let ttl = 300
+    private var lastRun: (id: UUID, rows: [ReviewedRunResult.Outcome])?
+
+    private func findings(_ object: JSONValue) throws -> Data {
+        guard let lastRun, let fields = object.object,
+            Set(fields.keys).isSubset(of: ["reviewID", "requestID", "source", "offset"]),
+            try MCPSelection(object: object).id("reviewID") == lastRun.id,
+            object["requestID"] == nil || object["source"] == nil
+        else { throw ReviewError.input }
+        var rows = lastRun.rows
+        if object["requestID"] != nil {
+            let request = try MCPSelection(object: object).id("requestID")
+            rows = rows.filter { $0.requestID == request }
+        } else if let source = object["source"] {
+            guard let pointer = source.string, RunSources.valid(pointer) else {
+                throw ReviewError.input
+            }
+            rows = rows.filter { $0.source == pointer }
+        }
+        var offset = 0
+        if let field = object["offset"] {
+            guard case .number(let raw) = field, let n = Int(raw), (0...rows.count).contains(n)
+            else { throw ReviewError.input }
+            offset = n
+        }
+        struct Page: Encodable {
+            let outcomes: [ReviewedRunResult.Outcome]
+            let nextOffset: Int?
+            let sendsRequests = false
+        }
+        let page = Array(rows.dropFirst(offset).prefix(25))
+        let end = offset + page.count
+        return try JSONEncoder().encode(
+            Page(outcomes: page, nextOffset: end < rows.count ? end : nil))
+    }
 
     private init(file: URL) throws {
         let bytes = try BoundedFileInput.read(
@@ -71,6 +105,7 @@ actor MCPProject {
     private func invalidateReviews() {
         pending.removeAll()
         drafts.removeAll()
+        lastRun = nil
     }
 
     private func checkFile() throws {
@@ -107,12 +142,33 @@ actor MCPProject {
                 }
                 return (result.data, result.failed)
             }
-            if name == "list_targets" {
+            if name == "findings" {
+                try checkFile()
+                return (try findings(object), false)
+            }
+            if name == "reload_project" {
                 guard object.object?.isEmpty == true else { throw ReviewError.input }
+                invalidateReviews()
+                let bytes = try BoundedFileInput.read(
+                    file, limit: AgentCapabilityCatalog.discovery.maximumBytes)
+                let latest = try ProjectAudit.targets(bytes)
+                // The MCP tool schemas are fixed at initialization.
+                guard latest.format == targets.format,
+                    latest.environments.isEmpty == targets.environments.isEmpty
+                else { throw WorkspaceError.conflict }
+                targets = latest
+                snapshot = bytes
+                return (try encoder.encode(["reloaded": true, "sendsRequests": false]), false)
+            }
+            if name == "list_targets" {
                 try checkFile()
                 if targets.format == "native" {
-                    return (try encoder.encode(MCPTargets(targets, snapshot: snapshot)), false)
+                    return (
+                        try encoder.encode(MCPTargets(targets, snapshot: snapshot, filter: object)),
+                        false
+                    )
                 }
+                guard object.object?.isEmpty == true else { throw ReviewError.input }
                 return (try encoder.encode(targets), false)
             }
             if name == "check_path_value", targets.format == "native" {
@@ -146,9 +202,14 @@ actor MCPProject {
             return (try encoder.encode(MCPToolFailure.changedProject), true)
         } catch {
             let offline =
-                name.hasPrefix("preview_") || name == "save_draft"
-                || name == "check_path_value" || name == "list_targets"
-            let failure = MCPToolFailure.describe(error, offline: offline)
+                name.hasPrefix("preview_") || name == "save_draft" || name == "findings"
+                || name == "check_path_value" || name == "list_targets" || name == "reload_project"
+            var failure = MCPToolFailure.describe(error, offline: offline)
+            if error is MCPInputUnavailable {
+                failure.pendingReviewCount = pending.count
+                failure.unchangedReviewIDs = pending.keys.sorted { $0.uuidString < $1.uuidString }
+                failure.inputsApplied = false
+            }
             return (try encoder.encode(failure), true)
         }
     }
@@ -249,6 +310,9 @@ actor MCPProject {
                 drafts.removeValue(forKey: oldest.key)
             }
             drafts[draft.request.id] = draft
+        }
+        if case .run(let report) = result {
+            lastRun = (id, ReviewedRunResult(report).outcomes)
         }
         return try result.output()
 

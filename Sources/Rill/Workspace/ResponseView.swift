@@ -356,8 +356,7 @@ struct ResponseView: View {
                         }
                     }
                     .padding(14).rillToolPanel()
-                    Button("Export redacted prepared request…", systemImage: "square.and.arrow.up")
-                    {
+                    Button("Export redacted prepared request", systemImage: "square.and.arrow.up") {
                         exportPrepared(summary)
                     }.buttonStyle(RillButtonStyle(size: .compact))
                 }
@@ -428,15 +427,15 @@ struct ResponseView: View {
                 MessageClipboard.copyBytes { exchange.responseMessage }
             }
             Divider()
-            Button("Export status and headers…") {
+            Button("Export status and headers") {
                 MessageClipboard.export("response-headers.txt") {
                     Data(exchange.responseHeaderText.utf8)
                 }
             }
-            Button("Export retained response with headers…") {
+            Button("Export retained response with headers") {
                 MessageClipboard.export("response.http") { exchange.responseMessage }
             }
-            Button("Export retained body…") { export(exchange) }
+            Button("Export retained body") { export(exchange) }
             if exchange.bodyWasTruncated == true { Text("Only retained bytes are available.") }
         } label: {
             Image(systemName: "ellipsis.circle")

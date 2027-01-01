@@ -246,7 +246,7 @@ struct AgentEditReviewView: View {
                     selection: $review.selection,
                     options: choices.map { (Optional($0.id), review.profileTitle($0)) })
             }
-            Button("Manage TLS profiles…") {
+            Button("Manage TLS profiles") {
                 cancel()
                 store.showTLS = true
             }.buttonStyle(.link)

@@ -67,6 +67,7 @@ struct CollectionSettingsMenu: View {
     let store: WorkbenchStore
     let collection: RequestCollection
     var showOpen = true
+    var nativeMenu = false
 
     var body: some View {
         if showOpen {
@@ -74,9 +75,11 @@ struct CollectionSettingsMenu: View {
                 store.openCollectionTab(collection.id)
             }
         }
-        Button("New request…", systemImage: "plus") { store.chooseNewRequest(in: collection.id) }
+        Button(nativeMenu ? "New request…" : "New request", systemImage: "plus") {
+            store.chooseNewRequest(in: collection.id)
+        }
         Divider()
-        Button("Rename and edit…", systemImage: "pencil") {
+        Button(nativeMenu ? "Rename and edit…" : "Rename and edit", systemImage: "pencil") {
             store.renameCollection(collection)
         }
         Button("Duplicate collection", systemImage: "doc.on.doc") {
@@ -92,7 +95,10 @@ struct CollectionSettingsMenu: View {
         }
         .disabled(store.workspace.collections.last?.id == collection.id)
         Divider()
-        Button("Delete collection…", systemImage: "trash", role: .destructive) {
+        Button(
+            nativeMenu ? "Delete collection…" : "Delete collection", systemImage: "trash",
+            role: .destructive
+        ) {
             store.deleteCollection(collection)
         }
     }

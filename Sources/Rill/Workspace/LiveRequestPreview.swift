@@ -138,15 +138,15 @@ struct LiveRequestPreview: View {
             if let draft = input.request, !draft.url.isEmpty {
                 HStack(spacing: 3) {
                     Button(
-                        representation == nil ? "Code snippets…" : "Generate code…",
+                        representation == nil ? "Code snippets" : "Generate code",
                         systemImage: "chevron.left.forwardslash.chevron.right"
                     ) { store.showCommandExport = true }
                     .help("Generate a command or client with options")
                     if representation == nil {
-                        Button("Cookies…", systemImage: "tray.full") { store.showCookies = true }
+                        Button("Cookies", systemImage: "tray.full") { store.showCookies = true }
                             .help("Cookies")
                     }
-                    Button("Complete request…", systemImage: "lock.open") {
+                    Button("Complete request", systemImage: "lock.open") {
                         complete = CompleteRequestPreview.Input(
                             request: draft, environment: input.environment,
                             profiles: input.profiles,
@@ -163,7 +163,7 @@ struct LiveRequestPreview: View {
                 )
                 .fixedSize()
                 Divider().frame(height: 16)
-                Button("Expand…", systemImage: "arrow.up.left.and.arrow.down.right") {
+                Button("Expand", systemImage: "arrow.up.left.and.arrow.down.right") {
                     expanded = true
                 }
                 .labelStyle(.iconOnly)
@@ -202,7 +202,7 @@ struct LiveRequestPreview: View {
                         Label("Check the request", systemImage: "exclamationmark.circle.fill")
                             .font(.headline).foregroundStyle(.orange)
                         Spacer(minLength: 0)
-                        Button("Manage variables…", systemImage: "curlybraces") {
+                        Button("Manage variables", systemImage: "curlybraces") {
                             store.showEnvironments = true
                         }
                     }
@@ -302,7 +302,7 @@ struct LiveRequestPreview: View {
             CopyButton("Copy", systemImage: "doc.on.doc") {
                 MessageClipboard.copy(content.text)
             }.disabled(content.text.isEmpty).help("Copy preview")
-            Button("Export…", systemImage: "square.and.arrow.up") {
+            Button("Export", systemImage: "square.and.arrow.up") {
                 MessageClipboard.export("preview.txt") { Data(content.text.utf8) }
             }.help("Export preview")
         }
@@ -463,6 +463,7 @@ struct VariableNavigator: View {
         .rillControlProbe("variables.browse")
         .sheet(isPresented: $expanded, onDismiss: openDestination) {
             let environment = store.environment
+            let empty = editing == nil && environment?.variables.isEmpty != false
             VStack(alignment: .leading, spacing: 10) {
                 RillDialogHeading(
                     title: "Environment variables",
@@ -477,20 +478,29 @@ struct VariableNavigator: View {
                                 done: { expanded = false })
                         }.padding(RillSpacing.section).rillToolPanel()
                     }.rillControls(size: .compact)
+                } else if empty {
+                    Text(
+                        "No variables available. Choose an environment with variables or create one in Manage Environments."
+                    )
+                    .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
                 } else {
                     variables(in: environment)
                 }
                 RillToolFooter {
                     Spacer()
                     if editing == nil {
-                        Button("Manage Environments") {
+                        Button("Review environment switch") {
                             destination = .environments
                             expanded = false
-                        }
+                        }.help(
+                            "Select another environment, then choose Review Switch to compare destinations."
+                        )
+
                     }
                     Button("Close") { expanded = false }.keyboardShortcut(.cancelAction)
                 }
-            }.rillDialogFrame(.form, scrolling: true)
+            }.rillDialogFrame(empty ? .decision : .form)
         }
     }
 
@@ -509,10 +519,8 @@ struct VariableNavigator: View {
         }
         if fields.isEmpty {
             RillToolEmpty(
-                title: filter.isEmpty ? "No variables available" : "No matching variables",
-                detail: filter.isEmpty
-                    ? "Choose an environment with variables or create one in Manage Environments."
-                    : "Try another variable name.",
+                title: "No matching variables",
+                detail: "Try another variable name.",
                 icon: "curlybraces"
             ).rillToolPanel()
         } else {
@@ -562,7 +570,10 @@ struct VariableNavigator: View {
                 destination = .definition(name)
                 expanded = false
             }
-            .help("Go to definition").accessibilityLabel("Go to definition of \(name)")
+            .help(
+                "Open the source environment for \(name) without changing the active environment."
+            )
+            .accessibilityLabel("Go to definition of \(name)")
             .fixedSize()
         }
         .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))

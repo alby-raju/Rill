@@ -384,6 +384,17 @@ extension ProjectAudit {
         public let requests: [Request]
         public let environments: [Group]
         public let selectedEnvironmentID: UUID?
+
+        package func scoped(to ids: Set<UUID>, filter: Bool) -> Self {
+            guard filter else { return self }
+            let selected = requests.filter { $0.id.map(ids.contains) == true }
+            let groups = Set(selected.compactMap(\.collectionID))
+            return Self(
+                format: format,
+                collections: collections.filter { $0.id.map(groups.contains) == true },
+                requests: selected, environments: environments,
+                selectedEnvironmentID: selectedEnvironmentID)
+        }
     }
 
     public static func targets(_ data: Data) throws -> TargetInventory {

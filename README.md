@@ -10,7 +10,7 @@
 
 <!-- END published release -->
 
-See [what’s new in 1.3.0](docs/FEATURES.md#new-in-130) and [what’s next](ROADMAP.md).
+See [what’s new in 1.3.1](docs/FEATURES.md#new-in-131) and [what’s next](ROADMAP.md).
 
 [Install](#install-rill-on-mac) · [First request](#send-your-first-request) · [Visual tour](#build-and-organize-requests) · [Ask Rill](#ask-rill) · [Terminal](#use-terminal) · [MCP](#connect-a-coding-agent-over-mcp) · [Support](#feedback-and-support)
 
@@ -120,7 +120,7 @@ Look for `sendsRequests` set to `false`. To make a real call on your Mac, [start
 
 ## Connect a coding agent over MCP
 
-The **Rill 1.3.0 CLI for Mac** lets [IBM Bob Shell](docs/CLI-AGENTS.md#ibm-bob-shell) or [ChatGPT desktop in a local Codex project](docs/CLI-AGENTS.md#chatgpt-desktop-with-a-local-codex-project) work with one project while Rill stays closed. For the executable path, use `/Applications/Rill.app/Contents/Helpers/rill` or run `command -v rill` if you installed the command.
+The **Rill CLI for Mac** lets [IBM Bob Shell](docs/CLI-AGENTS.md#ibm-bob-shell) or [ChatGPT desktop in a local Codex project](docs/CLI-AGENTS.md#chatgpt-desktop-with-a-local-codex-project) work with one project while Rill stays closed. For the executable path, use `/Applications/Rill.app/Contents/Helpers/rill` or run `command -v rill` if you installed the command.
 
 [Check the connection offline](docs/CLI-AGENTS.md#verify-the-connection-offline), then [try a preview, a login regression or a local mock](docs/CLI-AGENTS.md#mcp-use-cases). In the Mac app, choose **Help → Rill Offline Help → MCP** for [setup and troubleshooting](docs/guide/mcp.md).
 

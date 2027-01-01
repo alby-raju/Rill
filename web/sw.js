@@ -1,5 +1,5 @@
 // Only the static workbench shell is available offline. Never cache API traffic.
-const version = "rill-shell-build-18";
+const version = "rill-shell-build-19";
 const assets = [
     "/",
     "/app.js",

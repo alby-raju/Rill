@@ -105,12 +105,28 @@ enum ImpactChange: Equatable, Sendable {
     }
 }
 
-struct ImpactPreview<Controls: View>: View {
+enum ImpactStatus {
+    case pending, unavailable, ready(String)
+
+    var reviewed: Bool {
+        if case .ready = self { return true }
+        return false
+    }
+
+    var message: String {
+        switch self {
+        case .pending: "Comparing local settings…"
+        case .unavailable: "Impact unavailable. Check your selection and try again."
+        case .ready(let summary): summary
+        }
+    }
+}
+
+/// A change is approvable only while its comparison still matches all current inputs.
+struct ImpactReview<Content: View>: View {
     @EnvironmentObject private var store: WorkbenchStore
-    let change: ImpactChange?
-    /// Bound long reports inside a fixed-size sheet without moving its decision buttons.
-    var summaryHeight: CGFloat? = nil
-    @ViewBuilder var controls: (Bool) -> Controls
+    let change: ImpactChange
+    @ViewBuilder var content: (ImpactStatus) -> Content
     @ViewState private var revision = 0
     @ViewState private var result: (Input, String)?
     @ViewState private var failed: Input?
@@ -123,34 +139,18 @@ struct ImpactPreview<Controls: View>: View {
     }
 
     var body: some View {
-        if let change {
-            let input = Input(
-                change: change, revision: revision, generation: store.syncGeneration,
-                credentials: store.secretRevision)
-            VStack(alignment: .leading, spacing: 8) {
-                if let result, result.0 == input {
-                    Label("Local impact", systemImage: "arrow.triangle.branch")
-                        .font(.caption.weight(.semibold)).foregroundStyle(RillPalette.info)
-                    let summary = Text(verbatim: result.1).font(.caption)
-                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                    if let summaryHeight {
-                        RillScrollView {
-                            summary.frame(maxWidth: .infinity, alignment: .leading)
-                                .padding(12)
-                        }
-                        .frame(height: summaryHeight).rillToolPanel()
-                    } else {
-                        summary
-                    }
-                } else if failed == input {
-                    Text("Impact unavailable. Check your selection and try again.").font(.caption)
-                        .foregroundStyle(RillPalette.destructive)
-                } else {
-                    Text("Comparing local settings…").font(.caption).foregroundStyle(.secondary)
-                }
-                if summaryHeight != nil, case .environment = change { Spacer(minLength: 0) }
-                controls(result?.0 == input)
+        let input = Input(
+            change: change, revision: revision, generation: store.syncGeneration,
+            credentials: store.secretRevision)
+        let status: ImpactStatus =
+            if let result, result.0 == input {
+                .ready(result.1)
+            } else if failed == input {
+                .unavailable
+            } else {
+                .pending
             }
+        content(status)
             .onReceive(store.$editor.dropFirst()) { _ in revision &+= 1 }
             .onReceive(store.$workspace.dropFirst()) { _ in revision &+= 1 }
             .task(id: input) {
@@ -159,7 +159,7 @@ struct ImpactPreview<Controls: View>: View {
                     let snapshot = store.workspace
                     let editor = store.editor
                     let historical = store.response?.evidence
-                    let task = Task.detached(priority: .userInitiated) {
+                    let task = Task.detached(priority: .userInitiated) { [change] in
                         try await change.summary(
                             workspace: snapshot, editor: editor, historical: historical)
                     }
@@ -172,6 +172,40 @@ struct ImpactPreview<Controls: View>: View {
                     result = (input, text)
                 } catch {
                     if !Task.isCancelled { failed = input }
+                }
+            }
+    }
+}
+
+struct ImpactPreview<Controls: View>: View {
+    let change: ImpactChange?
+    var summaryHeight: CGFloat? = nil
+    @ViewBuilder var controls: (Bool) -> Controls
+
+    var body: some View {
+        if let change {
+            ImpactReview(change: change) { status in
+                VStack(alignment: .leading, spacing: 8) {
+                    if case .ready(let text) = status {
+                        Label("Local impact", systemImage: "arrow.triangle.branch")
+                            .font(.caption.weight(.semibold)).foregroundStyle(RillPalette.info)
+                        let summary = Text(verbatim: text).font(.caption)
+                            .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                        if let summaryHeight {
+                            RillScrollView {
+                                summary.frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(12)
+                            }
+                            .frame(height: summaryHeight).rillToolPanel()
+                        } else {
+                            summary
+                        }
+                    } else if case .unavailable = status {
+                        Text(status.message).font(.caption).foregroundStyle(RillPalette.destructive)
+                    } else {
+                        Text(status.message).font(.caption).foregroundStyle(.secondary)
+                    }
+                    controls(status.reviewed)
                 }
             }
         } else {

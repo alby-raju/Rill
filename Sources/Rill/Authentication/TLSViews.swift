@@ -118,7 +118,7 @@ struct TrustProfileSetup: View {
                 Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
             }
         }
-        .rillDialogFrame(.form, scrolling: true, onClose: cancel)
+        .rillDialogFrame(.form, onClose: cancel)
     }
 
     private func chooseCertificate() {
@@ -167,6 +167,7 @@ private struct IdentityPasswordPrompt: View {
             Text(
                 "Your identity and private key will be added to your default Keychain. The password is used only for this import."
             )
+            .font(.callout).fixedSize(horizontal: false, vertical: true)
             SecureField("Certificate bundle password", text: $password)
                 .privacySensitive()
                 .focused($focused).onAppear { focused = true }
@@ -176,7 +177,7 @@ private struct IdentityPasswordPrompt: View {
                     .buttonStyle(RillButtonStyle(emphasis: .primary))
                 Button("Cancel") { finish(nil) }.keyboardShortcut(.cancelAction)
             }
-        }.rillDialogFrame(.prompt, scrolling: true, onClose: { finish(nil) })
+        }.rillDialogFrame(.prompt, onClose: { finish(nil) })
     }
 }
 
@@ -186,6 +187,7 @@ struct TLSManagerView: View {
     @ViewState<UUID?> private var selection: UUID?
     @FocusState private var nameFocus: UUID?
     @ViewState private var pendingDeletion: TLSProfile?
+    @ViewState private var warnInsecure = false
     @ViewState<[TLSIdentityChoice]> private var identities = []
     @ViewState private var identityFeedback = ""
     @ViewState private var certificateFeedback = ""
@@ -373,12 +375,30 @@ struct TLSManagerView: View {
                                 Text("Verification").rillExplain(original.mode.rawValue)
                                 RillSelect(
                                     title: "Verification", value: original.mode.rawValue,
-                                    selection: profile.mode,
+                                    selection: Binding(
+                                        get: { profile.wrappedValue.mode },
+                                        set: { mode in
+                                            if mode == .insecure {
+                                                warnInsecure = true
+                                            } else {
+                                                profile.wrappedValue.mode = mode
+                                            }
+                                        }),
                                     options: TLSMode.allCases.map { ($0, $0.rawValue) },
                                     optionColor: {
                                         $0 == .insecure ? RillPalette.destructive : .primary
                                     }
                                 )
+                                .rillConfirmationDialog(
+                                    "Disable server verification?",
+                                    message:
+                                        "Every request using this profile will skip certificate and hostname checks. Data could be intercepted. Use custom trust for a private CA.",
+                                    icon: "exclamationmark.shield", isPresented: $warnInsecure,
+                                    actionTitle: "Disable verification", role: .destructive
+                                ) {
+                                    guard selectedProfile == original else { return }
+                                    profile.wrappedValue.mode = .insecure
+                                }
                             }
                         }
                         if original.mode == .system {
@@ -389,7 +409,7 @@ struct TLSManagerView: View {
                             .font(.callout).foregroundStyle(.secondary)
                         } else if original.mode == .insecure {
                             Label(
-                                "This profile skips certificate and hostname checks.\nRill asks for confirmation before sending each HTTPS request.",
+                                "This profile skips certificate and hostname checks.\nUse only for development. Choose Custom trust to verify a private CA.",
                                 systemImage: "exclamationmark.triangle.fill"
                             )
                             .font(.callout.weight(.medium)).foregroundStyle(RillPalette.destructive)
@@ -409,7 +429,7 @@ struct TLSManagerView: View {
                             TLSAnchorList(anchors: profile.anchors)
                         }
                         HStack(spacing: RillSpacing.controls) {
-                            Button("Add DER/PEM certificate…", systemImage: "plus") {
+                            Button("Add DER/PEM certificate", systemImage: "plus") {
                                 guard let window = NSApp.keyWindow, !busy else { return }
                                 certificateFeedback = ""
                                 busy = true
@@ -497,7 +517,7 @@ struct TLSManagerView: View {
                                 }
                             }
                         }
-                        Button("Import PKCS#12…", systemImage: "square.and.arrow.down") {
+                        Button("Import PKCS#12", systemImage: "square.and.arrow.down") {
                             guard let window = NSApp.keyWindow else { return }
                             identityFeedback = ""
                             busy = true
@@ -600,7 +620,7 @@ private struct TLSAnchorList: View {
             if anchors.count > 1 {
                 HStack {
                     Spacer()
-                    Button("Remove all certificates…", role: .destructive) {
+                    Button("Remove all certificates", role: .destructive) {
                         pending = Removal(id: nil, name: "", snapshot: anchors)
                     }
                 }

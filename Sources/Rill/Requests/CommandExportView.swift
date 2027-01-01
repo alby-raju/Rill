@@ -55,7 +55,7 @@ struct CommandExportView: View {
                 .disabled(generating || store.selected == nil)
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-        }.rillDialogFrame(.review, scrolling: true)
+        }.rillDialogFrame(.review)
             .onChange(of: target) { _, _ in clear() }
             .onChange(of: clientTarget) { _, _ in clear() }
             .onChange(of: clientSnippet) { _, _ in clear() }

@@ -239,7 +239,7 @@ struct GraphQLComposer: View {
                 }
                 Button("Done") { details = false }.keyboardShortcut(.cancelAction)
             }
-        }.rillDialogFrame(.form, scrolling: true, onClose: { details = false })
+        }.rillDialogFrame(.form, onClose: { details = false })
     }
 
     private var schemaTools: some View {
@@ -248,7 +248,7 @@ struct GraphQLComposer: View {
                 Button(loading ? "Loading…" : "Introspect endpoint") {
                     introspect(automatic: false)
                 }.disabled(loading || request.graphql == nil)
-                Button("Load JSON…", systemImage: "folder") { loadOffline() }
+                Button("Load JSON", systemImage: "folder") { loadOffline() }
                     .help("Load schema JSON offline").disabled(loading)
             }
             Toggle(
@@ -404,7 +404,7 @@ struct GraphQLComposer: View {
                 Spacer()
                 Button("Done") { details = false }.keyboardShortcut(.cancelAction)
             }
-        }.rillDialogFrame(.form, scrolling: true, onClose: { details = false })
+        }.rillDialogFrame(.form, onClose: { details = false })
     }
     private func binding<T>(_ key: WritableKeyPath<GraphQLConfiguration, T>) -> Binding<T> {
         Binding(

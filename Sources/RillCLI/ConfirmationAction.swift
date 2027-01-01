@@ -52,7 +52,8 @@ struct ConfirmationDenied: Error {
 
         var explanation: String {
             switch self {
-            case .declined: "The confirmation was declined."
+            case .declined:
+                "The confirmation was declined. The client may have blocked it before showing a form. Rill cannot identify who decided."
             case .dismissed: "The confirmation was dismissed."
             case .timedOut: "The confirmation timed out."
             case .unavailable: "Rill received no valid confirmation."

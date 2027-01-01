@@ -124,6 +124,36 @@ public struct RunEvidence: Sendable {
     public var findings: [RunFinding] { attempts.map(\.finding) }
 }
 
+/// A later binding read is observable. Whether it caused the later verdict is not.
+public struct CaptureImpact: Encodable, Sendable {
+    public let attemptID: UUID
+    public let skippedSlots: [Int]
+    public let observedReaderIDs: [UUID]
+    public let incomplete: Bool
+    public let guidance =
+        "These later attempts read a binding after its capture was skipped. A changed verdict is a possible effect. Repeat the same selection with the producing check fixed and compare again."
+}
+
+extension RunEvidence {
+    public func impact(of id: UUID) -> CaptureImpact? {
+        guard let index = attempts.firstIndex(where: { $0.id == id }) else { return nil }
+        let slots = Set(
+            attempts[index].captures.filter { $0.decision == .skippedAfterFailedCheck }.map(\.slot))
+        guard !slots.isEmpty else { return nil }
+        let readers = attempts.dropFirst(index + 1).filter {
+            $0.reads.contains { $0.skippedCaptureAttemptID == id && slots.contains($0.slot) }
+        }
+        return CaptureImpact(
+            attemptID: id, skippedSlots: slots.sorted(), observedReaderIDs: readers.map(\.id),
+            incomplete: omittedAttempts > 0 || attempts[index...].contains(where: \.incomplete))
+    }
+
+    var firstSkippedCapture: CaptureImpact? {
+        attempts.first { $0.captures.contains { $0.decision == .skippedAfterFailedCheck } }.flatMap
+        { impact(of: $0.id) }
+    }
+}
+
 extension RunReport {
     public var evidence: RunEvidence? {
         guard outcomes.first?.evidence != nil else { return nil }
@@ -205,7 +235,9 @@ public struct RunFinding: Encodable, Equatable, Identifiable, Sendable {
             code = .incomplete
             messages.append("The report omitted checks. Their outcome is unknown.")
         } else if failedChecks > 0 {
-            if let expected = rule?.expectedStatus {
+            if rule?.kind == .loginPrerequisite {
+                code = .failedCheck
+            } else if let expected = rule?.expectedStatus {
                 code = .statusMismatch
                 messages.append("The status check expected \(expected).")
             } else if rule?.kind == .graphQLErrors {
@@ -217,10 +249,14 @@ public struct RunFinding: Encodable, Equatable, Identifiable, Sendable {
                     messages.append("First failing rule · \(rule.label).")
                 }
             }
-            if let loginPrerequisite, rule?.kind != .loginPrerequisite {
+            if let loginPrerequisite {
                 messages.append(
                     "\(failedChecks) of \(checks) checks failed in one login step, including Rill’s safeguard. \(loginPrerequisite.label)."
                 )
+                if status == 401 {
+                    messages.append(
+                        "The status alone cannot identify which credentials the service evaluated.")
+                }
             } else {
                 messages.append("\(failedChecks) of \(checks) checks failed.")
             }

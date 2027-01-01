@@ -18,6 +18,7 @@ struct RunnerView: View {
     @ViewState<LoadObservation?> private var previousLoad: LoadObservation?
     @ViewState<String?> private var loadComparison: String?
     @ViewState<Bool> private var running = false
+    @ViewState private var exportTask: Task<Void, Never>?
     @ViewState private var activity: RunnerActivity?
     @ViewState<String?> private var error: String?
     @ViewState<Task<Void, Never>?> private var task: Task<Void, Never>?
@@ -181,7 +182,7 @@ struct RunnerView: View {
                     } else {
                         Button(runAction, systemImage: "play.fill") { start() }
                             .buttonStyle(RillButtonStyle(emphasis: .primary))
-                            .disabled(setupIssue != nil)
+                            .disabled(setupIssue != nil || exportTask != nil)
                             .rillControlProbe("runner.run")
                     }
                 }
@@ -218,14 +219,17 @@ struct RunnerView: View {
                     Text("Run again to test the current settings.")
                         .font(.callout).foregroundStyle(.secondary)
                 }
-                if hasResults && !running {
+                if exportTask != nil {
+                    ProgressView().controlSize(.small)
+                    Button("Cancel export") { exportTask?.cancel() }
+                } else if hasResults && !running {
                     RillMenu("Export results") {
                         if report != nil || matrix != nil {
                             ForEach(RunReportFormat.allCases, id: \.self) { format in
                                 Button("Redacted " + format.rawValue) { export(format) }
                             }
                         }
-                        if load != nil { Button("Load metrics") { exportLoad() } }
+                        if load != nil { Button("Load metrics") { export(nil) } }
                     }.rillMenu(size: .compact).rillControlProbe("runner.export")
                 }
             }.frame(minHeight: RillControlSize.compact.height)
@@ -238,13 +242,17 @@ struct RunnerView: View {
             .onChange(of: collectionID) {
                 if !requests.contains(where: { $0.id == requestID }) { requestID = nil }
             }
-            .onChange(of: target) { error = nil }
+            .onChange(of: target) {
+                exportTask?.cancel()
+                error = nil
+            }
             .onChange(of: store.workspace.environments.map(\.id)) { _, ids in
                 environmentIDs.formIntersection(ids)
             }
             .onDisappear {
                 generation = UUID()
                 task?.cancel()
+                exportTask?.cancel()
             }
     }
 
@@ -521,58 +529,31 @@ struct RunnerView: View {
             } catch { if generation == id { self.error = error.localizedDescription } }
         }
     }
-    private func export(_ format: RunReportFormat) {
-        do {
-            let reports = report.map { [$0] } ?? matrix?.runs.map(\.report) ?? []
-            var files: [String: Data] = [:]
-            for (index, report) in reports.enumerated() {
-                var instructions = reproduction
-                if let matrix { instructions?.environmentID = matrix.runs[index].environmentID }
-                for (name, data) in try RunReportExporter.files(
-                    report, format: format, reproduction: instructions)
-                {
-                    files[reports.count == 1 ? name : "environment-\(index + 1)-" + name] = data
+    private func export(_ format: RunReportFormat?) {
+        guard exportTask == nil else { return }
+        let source = RunnerExport(
+            report: report, matrix: matrix, load: load, reproduction: reproduction)
+        exportTask = Task {
+            defer { exportTask = nil }
+            do {
+                let files = try await source.files(format)
+                try Task.checkCancellation()
+                let panel: NSSavePanel
+                if files.count == 1, let name = files.keys.first {
+                    panel = NSSavePanel()
+                    panel.nameFieldStringValue = name
+                } else {
+                    let folder = NSOpenPanel()
+                    folder.canChooseDirectories = true
+                    folder.canChooseFiles = false
+                    folder.prompt = "Export here"
+                    panel = folder
                 }
-            }
-            guard !files.isEmpty, files.values.reduce(0, { $0 + $1.count }) <= 32 * 1024 * 1024
-            else { throw WorkflowError.limit }
-            if files.count == 1, let file = files.first {
-                let panel = NSSavePanel()
-                panel.nameFieldStringValue = file.key
-                if panel.runModal() == .OK, let url = panel.url {
-                    try RunReportExporter.write(file.value, to: url)
-                }
-            } else {
-                let panel = NSOpenPanel()
-                panel.canChooseDirectories = true
-                panel.canChooseFiles = false
-                panel.prompt = "Export here"
-                guard panel.runModal() == .OK, let parent = panel.url else { return }
-                let stage = parent.appendingPathComponent(".rill-report-" + UUID().uuidString)
-                try FileManager.default.createDirectory(
-                    at: stage, withIntermediateDirectories: false,
-                    attributes: [.posixPermissions: 0o700])
-                defer { try? FileManager.default.removeItem(at: stage) }
-                for (name, data) in files {
-                    try RunReportExporter.write(data, to: stage.appendingPathComponent(name))
-                }
-                try FileManager.default.moveItem(
-                    at: stage, to: parent.appendingPathComponent("Rill-report-" + UUID().uuidString)
-                )
-            }
-        } catch { self.error = error.localizedDescription }
-    }
-    private func exportLoad() {
-        guard let load else { return }
-        do {
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
-            let data = try encoder.encode(load)
-            let panel = NSSavePanel()
-            panel.nameFieldStringValue = "rill-load.json"
-            if panel.runModal() == .OK, let url = panel.url {
-                try RunReportExporter.write(data, to: url)
-            }
-        } catch { self.error = error.localizedDescription }
+                guard panel.runModal() == .OK, let destination = panel.url else { return }
+                try await source.write(files, to: destination)
+            } catch is CancellationError {
+                return
+            } catch { self.error = error.localizedDescription }
+        }
     }
 }

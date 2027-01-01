@@ -45,7 +45,7 @@ struct APIOperationBrowser: View {
                     .help(
                         "Create a local project with editable routes for documented 2xx responses.")
                 Button(
-                    refreshing == nil ? "Review full import…" : "Review full refresh…",
+                    refreshing == nil ? "Review full import" : "Review full refresh",
                     action: reviewAll)
             }
             HStack(alignment: .top, spacing: 12) {
@@ -237,7 +237,7 @@ struct APIOperationBrowser: View {
             }
         } else if refreshing == nil {
             HStack(spacing: RillSpacing.controls) {
-                Button("Review one request…") { reviewOne(item.key) }
+                Button("Review one request") { reviewOne(item.key) }
                 Text(
                     "Apply to open it in the Workbench with contract checks. The full source is saved."
                 )

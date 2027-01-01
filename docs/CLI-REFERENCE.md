@@ -53,6 +53,8 @@ rill completion fish > ~/.config/fish/completions/rill.fish
 
 For zsh, add `~/.zfunc` to `fpath` before `compinit`. For bash, source the generated file from your shell configuration. Fish loads its completions directory automatically. The standalone archive includes the same files in `completions`. Completions list commands/options and local files without invoking Rill during tab completion or accessing credentials. Option lists come from the parser. Value suggestions are intentionally generic file suggestions. Bash completion supports macOS's bundled Bash 3.2.
 
+For terminal review of Postman dependencies, an operator-selected file or an Insomnia or HTTPie export, see [review local files](CLI-AGENTS.md#review-local-files). To share an expected result without a private snapshot, use [a run recipe](RUN-INVESTIGATION.md#share-a-reproduction-recipe).
+
 See [coding agent workflows](CLI-AGENTS.md) for the development command `rill mcp --project FILE [--native-approval]`, target discovery and redacted results. CLI workflows using `--expect-plan` require fresh confirmation on an interactive terminal for every run.
 
 ## Workspace commands

@@ -26,7 +26,8 @@ import RillCore
                     let selection = try RunServer.$current.withValue(arguments.serverOverride()) {
                         try arguments.reviewedSelection()
                     }
-                    let result = try await selection.execute(confirm: LocalRunConsent.terminal)
+                    let result = try await selection.execute(
+                        chooseFile: LocalRunConsent.chooseFile, confirm: LocalRunConsent.terminal)
                     let (data, _) = try result.output()
                     try FileHandle.standardOutput.write(contentsOf: data + Data([10]))
                     switch result {

@@ -22,7 +22,7 @@ struct RillAboutView: View {
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
-        .rillDialogFrame(.decision, scrolling: true)
+        .rillDialogFrame(.decision)
         .sheet(item: $document) { LegalDocumentView(document: $0) }
     }
 }

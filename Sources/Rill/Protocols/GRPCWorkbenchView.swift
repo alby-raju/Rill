@@ -200,8 +200,8 @@ struct GRPCWorkbenchView: View {
     private var definitionControls: some View {
         VStack(alignment: .leading) {
             HStack(spacing: RillSpacing.controls) {
-                Button("Load schema…") { load() }.disabled(running || busy)
-                Button("Add import folder…") { addRoot() }.disabled(
+                Button("Load schema") { load() }.disabled(running || busy)
+                Button("Add import folder") { addRoot() }.disabled(
                     running || busy || roots.count >= 8)
             }
             Text("\(roots.count) additional import folders · \(schema?.methods.count ?? 0) methods")

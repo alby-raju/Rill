@@ -215,7 +215,7 @@ struct AgentSettingsView: View {
                     HStack(spacing: RillSpacing.controls) {
                         program.rillControlProbe("bob.program")
                         Button(action: chooseProgram) {
-                            Text("Choose…").frame(minWidth: 60)
+                            Text("Choose").frame(minWidth: 60)
                         }
                         .fixedSize()
                         .accessibilityLabel("Choose Bob Shell executable")
