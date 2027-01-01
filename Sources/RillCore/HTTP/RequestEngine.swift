@@ -147,7 +147,8 @@ public enum RequestEngine {
         if upload { draft.bodyMode = RequestBodyMode.none }
         var deferred = false
         let prepared = try prepare(
-            draft, environment: WorkflowEngine.environment(outcome.variables), profiles: profiles
+            draft, environment: WorkflowEngine.environment(outcome.variables, id: environment?.id),
+            profiles: profiles
         ) { name in
             try NamedSecretResolver.validateName(name)
             deferred = true
@@ -202,6 +203,8 @@ public enum RequestEngine {
         review: ReviewedInput.Policy? = nil,
         resolveSecret: @escaping (String) throws -> String
     ) throws -> URLRequest {
+        try input.importedAccess?.check(
+            URL(string: input.url), collection: input.collectionID, environment: environment?.id)
         let draft = try AuthenticationProfiles.applying(to: input, profiles: profiles)
         let variables =
             environment?.variables.filter { $0.enabled && !$0.name.isEmpty }.reduce(
@@ -231,6 +234,12 @@ public enum RequestEngine {
             ["http", "https"].contains(components.scheme?.lowercased() ?? ""),
             components.host?.isEmpty == false, components.user == nil, components.password == nil
         else { throw RillError.invalidURL }
+        if let access = input.importedAccess {
+            var destination = components
+            try RunServer.current?.apply(to: &destination)
+            try access.check(
+                destination.url, collection: input.collectionID, environment: environment?.id)
+        }
         // Preserve the caller's existing percent-encoded query byte-for-byte.
         // New fields encode literal plus, spaces, Unicode and delimiters independently.
         var query = components.percentEncodedQuery
@@ -260,6 +269,8 @@ public enum RequestEngine {
         guard draft.timeout.isFinite, (1...300).contains(draft.timeout) else {
             throw RillError.invalidTimeout
         }
+        try input.importedAccess?.check(
+            url, collection: input.collectionID, environment: environment?.id)
         var request = URLRequest(url: url)
         request.httpMethod = draft.method.rawValue
         request.timeoutInterval = draft.timeout
@@ -373,7 +384,9 @@ public enum RequestEngine {
                 using: .utf8)!.base64EncodedString()
             request.setValue("Basic \(token)", forHTTPHeaderField: "Authorization")
         }
-        if RunServer.current != nil, request.value(forHTTPHeaderField: "Host") != nil {
+        if RunServer.current != nil || input.importedAccess != nil,
+            request.value(forHTTPHeaderField: "Host") != nil
+        {
             throw RunServer.Failure.conflictingHost
         }
         try OAuthAuthorization.current?.validate(request, auth: draft.auth)
@@ -497,6 +510,8 @@ public enum RequestEngine {
         // A one-time exception must neither expose stored cookies nor let an
         // unverified Set-Cookie affect later verified requests.
         let cookieJar = retry == nil ? cookieJar : nil
+        try draft.importedAccess?.check(
+            URL(string: draft.url), collection: draft.collectionID, environment: environment?.id)
         let selectedProfile = try TLSProfiles.selected(
             draft.tlsProfileID, from: tlsProfiles,
             fileIdentityAvailable: fileTLS?.hasClientIdentity == true)
@@ -767,22 +782,28 @@ public enum RequestEngine {
                 Exchange(
                     requestID: draft.id, requestName: draft.name, method: draft.method,
                     url: http.url?.absoluteString ?? "", status: http.statusCode, duration: 0,
-                    headers: headers, body: data, checks: []))
-            if let trace = AttemptTrace.current {
-                for check in contractChecks { trace.check(.contract, check.passed) }
-            }
+                    headers: headers, body: data, checks: []),
+                trace: AttemptTrace.current)
             checks += contractChecks
         }
         var summary = PreparedRequestSummary(request)
         summary.maskPathParameters(of: draft)
-        if (try? AuthenticationProfiles.applying(to: draft, profiles: profiles).auth) == .apiKey {
+        let effective = try? AuthenticationProfiles.applying(to: draft, profiles: profiles)
+        var reportedURL = http.url ?? request.url!
+        if effective?.auth == .apiKey && effective?.apiKeyLocation == .query,
+            var parts = URLComponents(url: reportedURL, resolvingAgainstBaseURL: false)
+        {
+            parts.percentEncodedQuery = nil
+            if let safe = parts.url { reportedURL = safe }
+        }
+        if effective?.auth == .apiKey || draft.importedAccess?.extraHeaders.isEmpty == false {
             for index in summary.headers.indices { summary.headers[index].value = "[redacted]" }
         }
         summary.tlsPolicy = tlsProfile?.mode.rawValue ?? TLSMode.system.rawValue
         let elapsed = ProcessInfo.processInfo.systemUptime - start
         return Exchange(
             requestID: draft.id, requestName: draft.name, method: draft.method,
-            url: http.url?.absoluteString ?? request.url!.absoluteString, status: http.statusCode,
+            url: reportedURL.absoluteString, status: http.statusCode,
             duration: elapsed, headers: headers, body: data, checks: checks,
             preparedRequest: summary, previewLimit: budget.previewBytes,
             downloadLimit: budget.downloadBytes,

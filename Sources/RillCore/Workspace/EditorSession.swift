@@ -1,5 +1,17 @@
 import Foundation
 
+public enum RequestTabFilter: Hashable, Sendable {
+    case all, unfiled, collection(UUID)
+
+    public func includes(_ request: RequestDraft) -> Bool {
+        switch self {
+        case .all: true
+        case .unfiled: request.collectionID == nil
+        case .collection(let id): request.collectionID == id
+        }
+    }
+}
+
 public enum TabCloseScope: Sendable { case all, left, right }
 
 public enum RequestBatchAction: Sendable {
@@ -97,6 +109,14 @@ public struct EditorSessionState: Codable, Equatable, Sendable {
             activeID = openTabs.isEmpty ? nil : openTabs[min(index, openTabs.count - 1)]
         }
     }
+    public func visibleTabs(_ filter: RequestTabFilter, in workspace: Workspace) -> [UUID] {
+        guard filter != .all else { return openTabs }
+        return openTabs.filter { id in
+            guard let request = request(id, in: workspace) else { return true }
+            return filter.includes(request)
+        }
+    }
+
     public func tabsToClose(_ scope: TabCloseScope, relativeTo anchor: UUID? = nil) -> [UUID] {
         switch scope {
         case .all: return openTabs

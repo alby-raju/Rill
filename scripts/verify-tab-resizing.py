@@ -24,6 +24,7 @@ with preview_app(products / "Rill") as app:
         "RILL_REQUEST_RENAME_OK",
         "RILL_SIDEBAR_INDENT_OK",
         "RILL_BULK_ACTIONS_OK",
+        "RILL_COLLECTION_DELETE_OK",
         "RILL_COLLECTION_ACTIONS_OK",
     ]
     capture(
@@ -44,6 +45,7 @@ with preview_app(products / "Rill") as app:
     print(*sidebar_markers)
     for layout in ["vertical", "horizontal"]:
         expected = "RILL_TAB_RESIZE_OK orientation=" + layout + " cases=252"
+        colors = "RILL_LAYOUT_COLORS_OK " + layout + " round-trip"
         log, _ = capture(
             app,
             "response-resize",
@@ -55,11 +57,12 @@ with preview_app(products / "Rill") as app:
                 "--ui-height",
                 str(options.height),
             ],
-            [expected, "RILL_RESPONSE_RESET_OK", "RILL_RESPONSE_INTERACTION_OK"],
+            [expected, colors, "RILL_RESPONSE_RESET_OK", "RILL_RESPONSE_INTERACTION_OK"],
         )
         for line in log.splitlines():
             if line.startswith("RILL_TAB_RESIZE_VIEWPORT"):
                 print(line)
         print(expected)
+        print(colors)
         print("RILL_RESPONSE_RESET_OK orientation=" + layout)
         print("RILL_RESPONSE_INTERACTION_OK orientation=" + layout)

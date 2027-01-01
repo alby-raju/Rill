@@ -34,7 +34,10 @@
             else { throw fail("wrong context menu: \(probe.titles)") }
 
             func choose(_ index: Int) async throws {
-                try await click("collectionActions.Customers", in: window)
+                guard let button = find("collectionActions.Customers", in: window.contentView)
+                else { throw fail("missing collection actions button") }
+                // Regain focus after the native context menu, just as for a row click.
+                try await sidebarClick(button, x: button.bounds.midX, in: window)
                 let panel = try dropdown("collectionActions.Customers", in: window, actions: true)
                 for _ in 0..<index { try await key("\u{f701}", 125, in: panel) }
                 try await key("\r", 36, in: panel)
@@ -84,12 +87,59 @@
             else { throw fail("template destination or content") }
             try await verifyRequestRename(original, probe: probe, in: window, store: store)
             try await verifyBulkRequestActions(probe: probe, in: window, store: store)
+            try await verifyBulkCollectionDeletion(probe: probe, in: window, store: store)
             print(
                 "RILL_COLLECTION_ACTIONS_OK context=1 keyboard=1 move=1 drop=1 rename=1 template=1 destination=1"
             )
             try await click("newRequest", in: window)
             guard let reopened = window.attachedSheet else { throw fail("reopen request chooser") }
             return reopened
+        }
+
+        private static func verifyBulkCollectionDeletion(
+            probe: CollectionMenuProbe, in window: NSWindow, store: WorkbenchStore
+        )
+            async throws
+        {
+            let before = store.workspace
+            guard let first = find("collection.Orders", in: window.contentView) else {
+                throw fail("missing Orders")
+            }
+            try await sidebarClick(first, x: 72, in: window)
+            guard let second = find("collection.New group", in: window.contentView) else {
+                throw fail("missing New group")
+            }
+            try await sidebarClick(second, x: 72, modifiers: .command, in: window)
+            for action in ["cancel", "accept"] {
+                guard let row = find("collection.New group", in: window.contentView), row.selected
+                else {
+                    throw fail("missing selected collection for context menu")
+                }
+                probe.action = "Delete collections…"
+                try await sidebarClick(row, secondary: true, x: 72, in: window)
+                probe.action = nil
+                guard probe.titles.contains("Delete collections…") else {
+                    throw fail("missing bulk delete in collection context menu")
+                }
+                try await Task.sleep(for: .milliseconds(400))
+                guard let sheet = window.attachedSheet,
+                    let deletion = store.deletion,
+                    deletion.collectionIDs == Set(before.collections.dropFirst().map(\.id)),
+                    Set(deletion.requestIDs) == Set(before.requests.map(\.id))
+                else { throw fail("bulk collection review") }
+                try await click("confirmation." + action, in: sheet)
+                try await Task.sleep(for: .milliseconds(350))
+                if action == "cancel", store.workspace != before {
+                    throw fail("bulk cancel mutated workspace")
+                }
+            }
+            guard store.workspace.collections == Array(before.collections.prefix(1)),
+                store.workspace.requests.isEmpty,
+                store.editor.openTabs.allSatisfy({
+                    store.editor.collectionTab($0, in: store.workspace) != nil
+                })
+            else { throw fail("bulk collection cleanup") }
+            print("RILL_COLLECTION_DELETE_OK")
         }
 
         private static func verifyCollectionClicks(

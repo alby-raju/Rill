@@ -1,12 +1,13 @@
 import SwiftUI
 
-/// Ordered workspace destinations shared by the tools browser and the macOS Workspace menu.
+/// Ordered workspace destinations shared by the catalog, Search Rill and the macOS Workspace menu.
 struct WorkspaceTool: Identifiable {
     let id: String
     let title: String
     let detail: String
     let icon: String
     let example: String
+    var aliases: [String] = []
     var requiresRequest = false
     var shortcut: KeyboardShortcut?
     let open: @MainActor (WorkbenchStore) -> Void
@@ -46,7 +47,8 @@ struct WorkspaceTool: Identifiable {
                     detail: "Configure HTTPS certificate trust and client identities.",
                     icon: "lock.shield",
                     example:
-                        "For an internal test server, create a profile with the certificate authority your team provides. Select it in Auth."
+                        "For an internal test server, create a profile with the certificate authority your team provides. Select it in Auth.",
+                    aliases: ["mTLS", "SSL", "client certificate", "CA certificate"]
                 ) { $0.showTLS = true },
             ]),
         Group(
@@ -64,14 +66,16 @@ struct WorkspaceTool: Identifiable {
                     detail: "Inspect and remove cookies collected in this session.",
                     icon: "tray.full",
                     example:
-                        "After a login request, filter by domain to see which cookies the server set. Values stay hidden until you reveal them."
+                        "After a login request, filter by domain to see which cookies the server set. Values stay hidden until you reveal them.",
+                    aliases: ["cookies"]
                 ) { $0.showCookies = true },
                 WorkspaceTool(
                     id: "openLocalMocks", title: "Local Mocks",
                     detail: "Save mock projects, match requests and inspect calls.",
                     icon: "server.rack",
                     example:
-                        "Create a GET /orders route and give it a sample response to test your app before the real API is ready."
+                        "Create a GET /orders route and give it a sample response to test your app before the real API is ready.",
+                    aliases: ["mock server", "mock API"]
                 ) { $0.showMocks = true },
                 WorkspaceTool(
                     id: "openAskRill", title: "Ask Rill",
@@ -79,6 +83,7 @@ struct WorkspaceTool: Identifiable {
                     icon: "sparkles",
                     example:
                         "Try asking what a response means. Choose Local tools to inspect a request without an AI provider.",
+                    aliases: ["Apple Intelligence", "Gemini", "OpenAI", "IBM Bob"],
                     shortcut: KeyboardShortcut("j", modifiers: [.command, .shift])
                 ) { $0.openAgentHome() },
                 WorkspaceTool(
@@ -94,8 +99,23 @@ struct WorkspaceTool: Identifiable {
                         "Import OpenAPI definitions, validate schemas, create mocks and inspect responses.",
                     icon: "doc.text.magnifyingglass",
                     example:
-                        "Load an OpenAPI document to see the available operations and create a request from one of them."
+                        "Load an OpenAPI document to see the available operations and create a request from one of them.",
+                    aliases: [
+                        "test an API spec", "Swagger", "OpenAPI", "import spec", "API explorer",
+                        "application URL", "localhost", "OpenShift", "paste spec", "import API",
+                        "API docs",
+                    ]
                 ) { $0.showAPITools = true },
+                WorkspaceTool(
+                    id: "connectAssistants", title: "AI assistants",
+                    detail: "Choose an AI provider in Rill or connect another app for API testing.",
+                    icon: "bubble.left.and.text.bubble.right",
+                    example:
+                        "Open the test folder in Bob Shell or ChatGPT desktop and give the assistant your application URL.",
+                    aliases: [
+                        "MCP", "Codex", "ChatGPT", "Bob Shell", "assistant setup", "connect AI",
+                    ]
+                ) { $0.showMCPSetup = true },
             ],
             tint: Color(
                 nsColor: RillSyntax.adaptive(dark: (0.39, 0.79, 0.88), light: (0.03, 0.41, 0.53)))),
@@ -109,6 +129,7 @@ struct WorkspaceTool: Identifiable {
                     icon: "waveform.path",
                     example:
                         "Select a request for an event feed, then choose server-sent events to watch updates arrive.",
+                    aliases: ["server sent events", "server-sent events"],
                     requiresRequest: true
                 ) { $0.showLiveStreams = true },
                 WorkspaceTool(
@@ -167,9 +188,20 @@ struct WorkspaceTool: Identifiable {
             ], tint: .orange),
     ]
 
+    func matchesName(_ query: String) -> Bool {
+        title.localizedCaseInsensitiveContains(query)
+            || aliases.contains { $0.localizedCaseInsensitiveContains(query) }
+    }
+
     func matches(_ query: String) -> Bool {
-        query.isEmpty || title.localizedCaseInsensitiveContains(query)
-            || detail.localizedCaseInsensitiveContains(query)
+        query.isEmpty || matchesName(query) || detail.localizedCaseInsensitiveContains(query)
+    }
+
+    @MainActor static func search(_ query: String) -> [WorkspaceTool] {
+        let tools = groups.flatMap(\.tools)
+        guard !query.isEmpty else { return tools }
+        return tools.filter { $0.matchesName(query) }
+            + tools.filter { !$0.matchesName(query) && $0.matches(query) }
     }
 }
 
@@ -252,7 +284,7 @@ struct WorkspaceToolsBrowser: View {
 
     private func search(resultCount: Int) -> some View {
         RillSearchField(
-            "Find a workspace tool", text: $filter, focus: $searchFocused,
+            "Filter tools", text: $filter, focus: $searchFocused,
             status: filter.isEmpty ? nil : resultCount == 1 ? "1 result" : "\(resultCount) results")
     }
 

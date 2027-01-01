@@ -71,7 +71,8 @@ public enum LoadRunner {
         let execute: CollectionRunner.Executor =
             executor ?? { draft, variables in
                 try await WorkflowEngine.execute(
-                    draft, variables: variables, budget: budget, profiles: profiles,
+                    draft, variables: variables, environmentID: environment?.id, budget: budget,
+                    profiles: profiles,
                     secrets: secrets, tlsProfiles: tlsProfiles, identities: identities,
                     definitions: definitions)
             }

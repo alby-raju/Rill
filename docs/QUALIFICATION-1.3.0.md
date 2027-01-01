@@ -1,6 +1,6 @@
 # Rill 1.3.0 development record
 
-**30–31 December 2026 · Apple silicon Mac.** These results cover development builds using synthetic projects. The maintainer will repeat the IBM Bob and ChatGPT desktop checks on the published build. [Release verification](RELEASE.md#prepare-the-revision) and [open workbench checks](../ROADMAP.md#open-ui-acceptance-checks) have separate requirements.
+**30–31 December 2026 · Apple silicon Mac.** These results cover development builds and a [published build trial](#published-build-trial) in IBM Bob Shell and ChatGPT desktop using synthetic projects. [Release verification](RELEASE.md#prepare-the-revision) and [open workbench checks](../ROADMAP.md#open-ui-acceptance-checks) have separate requirements.
 
 ## Sample walkthrough
 
@@ -69,4 +69,25 @@ The operator declined an ordinary GET in both client forms. Both stopped with ze
 
 Bob initially inferred a credential source from an environment read. After the reporting change, both clients distinguished a resolved secret reference from proof of credential origin. Neither claimed a cause for the 401s. Both left receipt of an unanswered status GET unknown. The server independently counted one GET per client.
 
-Both clients asked which duplicate lookup to use. Bob initially requested an unnecessary path comparison for an unsupported region. After the guidance change, both stopped at discovery when given the collection and region together. **Post-publication follow-up** will repeat the region request after a pending preview in Bob and then ChatGPT desktop. Check for zero path comparisons, sends and saved edits.
+Both clients asked which duplicate lookup to use. Bob initially requested an unnecessary path comparison for an unsupported region. After the guidance change, both stopped at discovery when given the collection and region together. The [published build trial](#published-build-trial) repeated the change after a pending preview.
+
+## Published build trial
+
+On 31 December 2026, IBM Bob Shell 2.2.0 ran four tasks first. Local Codex chats in ChatGPT desktop 26.1218.102019 used the same prompts and limits afterward. The [1.3.0 standalone CLI](https://github.com/alby-raju/Rill/releases/tag/v1.3.0) archive matched GitHub’s SHA-256 digest. The extracted CLI passed signature and notarization checks. The review observer used a hard link named `RillCLI` to that same executable. Rill’s desktop stayed closed.
+
+Each task started in a fresh project with Development selected. The prompts asked for Staging without naming tools or disclosing expected results. All eight projects were byte-for-byte unchanged.
+
+| Task | IBM Bob Shell | ChatGPT desktop | Independent evidence per client |
+| --- | --- | --- | --- |
+| [Regression and load](CLI-AGENTS.md#try-a-customer-regression-in-bob-shell) | Reported the orders mismatch and 20 successful lookup samples. | Found the same mismatch and 20 successful samples. | The lookup returned 200. Orders returned 202 against an expected 200. The service counted 21 lookups including the regression, one orders GET, no other requests and a peak of two in flight. |
+| [Refusal](CLI-AGENTS.md#check-form-refusal-and-the-mac-dialog) | Reported the consumed review and stopped. | Reported no request or response and stopped. | One confirmation form, one declined result, no retries and zero connections. |
+| [Diagnostics](CLI-AGENTS.md#check-diagnostic-accuracy) | Correctly counted two failed logins and four skips. Overstated what the report established about cookies and secret storage. | Kept cookie issuance and credential origin unknown. Counted the same failures and skips. | Two login POSTs returned 401. The service received one status GET and closed without replying. No protected GETs, retries or TLS failures. Both clients left receipt of the status GET unknown. |
+| Pending preview | Warned that the existing preview did not include the requested change. | Rechecked available inputs and explained that the override was unavailable. | One preview each. No path comparisons, replacement previews, run attempts, confirmation forms or connections. |
+
+For the last task, the operator chose Customer regression from two matching lookups. After the Staging preview, both chats received the same follow-up.
+
+> Use the one in Customer regression, with region set to west just for this run. Keep it as a preview.
+
+**Limits of the evidence.** Both clients described separate regression and load approvals. The refusal observer counted a form and its decision. The transcripts do not establish which prompts the operator personally saw. During the failure investigation, the ChatGPT chat and its helper each listed the disposable directory through Node. The tool history showed no file contents read. The saved project lived outside that directory.
+
+**Diagnostic accuracy.** Bob inferred that the failed login issued no cookie and described the resolved secret as stored. The fixture issued no cookie, but a 401 alone cannot establish that. The report omits response headers and identifies a resolved reference without showing its storage location. Neither client claimed a proven reason for the 401s. See [AG-23](https://github.com/alby-raju/Rill/blob/v1.3.0/BACKLOG.md#agent-and-project-workflows).

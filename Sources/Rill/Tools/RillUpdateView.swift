@@ -15,6 +15,9 @@ import SwiftUI
     @Published private(set) var worker: Task<Void, Never>?
     @Published private(set) var installing = false
     @Published private(set) var recoveryID: UUID?
+    @Published private(set) var progress: SignedUpgrade.Progress?
+    private(set) var restartRequested = false
+    private static let expectedKey = "rillExpectedInstalledVersion"
     private var quitting = false
     private var fromSchedule = false
     private static let recoveryKey = "rillRecoveryDirectory"
@@ -51,7 +54,7 @@ import SwiftUI
             let last = RillPreview.preferences.double(forKey: "lastRillUpdateAttempt")
             let delay = last + 86_400 - Date().timeIntervalSince1970
             if delay <= 0 || delay > 86_400 {
-                if !checking && worker == nil {
+                if !checking && worker == nil && staged == nil {
                     await check(scheduled: true)
                 } else {
                     try? await Task.sleep(for: .seconds(5))
@@ -63,7 +66,7 @@ import SwiftUI
     }
 
     func check(scheduled: Bool = false) async {
-        guard enabled, !checking, worker == nil, !quitting else { return }
+        guard enabled, !checking, worker == nil, staged == nil, !quitting else { return }
         checking = true
         defer { checking = false }
         RillPreview.preferences.set(Date().timeIntervalSince1970, forKey: "lastRillUpdateAttempt")
@@ -94,15 +97,31 @@ import SwiftUI
     func prepare(release: RillRelease? = nil, scheduled: Bool = false) {
         guard canUpgrade, !quitting, worker == nil, staged == nil else { return }
         fromSchedule = scheduled
-        status =
-            release == nil
-            ? "Verifying the previous app…" : "Downloading and verifying the signed build…"
+        progress = nil
+        status = release == nil ? "Verifying the previous app…" : "Preparing \(release?.tag ?? "")…"
         worker = Task {
-            defer { worker = nil }
+            defer {
+                worker = nil
+                progress = nil
+            }
             do {
                 let transaction: SignedUpgrade
                 if let release {
-                    transaction = try await SignedUpgrade.stage(release)
+                    let (events, continuation) = AsyncStream<SignedUpgrade.Progress>.makeStream(
+                        bufferingPolicy: .bufferingNewest(1))
+                    let observer = Task { @MainActor in
+                        for await step in events {
+                            if Task.isCancelled { return }
+                            progress = step
+                        }
+                    }
+                    defer {
+                        continuation.finish()
+                        observer.cancel()
+                    }
+                    transaction = try await SignedUpgrade.stage(release) { step in
+                        continuation.yield(step)
+                    }
                 } else if let recoveryID {
                     transaction = try await SignedUpgrade.recovery(recoveryID)
                 } else {
@@ -113,11 +132,17 @@ import SwiftUI
                     return
                 }
                 staged = transaction
-                status = "Verified. The switch will take place at the next clean quit."
+                status = "Verified. Rill \(transaction.version) is ready to install."
             } catch {
-                status =
-                    Task.isCancelled
-                    ? "Canceled." : "Verification failed. Your installed copy is unchanged."
+                if Task.isCancelled {
+                    status = "Canceled."
+                } else if case .downloading = progress {
+                    status =
+                        "Download failed or incomplete. Check the connection and retry. Your app is unchanged."
+                } else {
+                    status =
+                        "Could not verify the update. Retry or use View releases. Your app is unchanged."
+                }
             }
         }
     }
@@ -137,24 +162,75 @@ import SwiftUI
             } catch { status = "Canceled. The staging directory was preserved." }
         }
     }
-    func finishAtCleanQuit() async {
+    func requestRestart() {
+        guard staged != nil, worker == nil, !quitting, canUpgrade else { return }
+        restartRequested = true
+        NSApp.terminate(nil)
+    }
+
+    func cancelRestart() {
+        restartRequested = false
+    }
+
+    func confirmInstallation() async {
+        guard enabled, canUpgrade,
+            let expected = RillPreview.preferences.string(forKey: Self.expectedKey)
+        else { return }
+        RillPreview.preferences.removeObject(forKey: Self.expectedKey)
+        if expected == RillVersion.number {
+            await showRillNotice(
+                "Update complete", message: "Rill \(RillVersion.number) is installed.")
+        } else {
+            await showRillNotice(
+                "Check the installed version",
+                message:
+                    "This copy is Rill \(RillVersion.number). Open Check for Updates to review recovery options."
+            )
+        }
+    }
+
+    func finishAtCleanQuit() async -> Bool {
         quitting = true
         worker?.cancel()
         await worker?.value
-        guard let transaction = staged, canUpgrade else { return }
+        guard let transaction = staged, canUpgrade else { return true }
         installing = true
-        defer { installing = false }
+        defer {
+            installing = false
+            restartRequested = false
+        }
         do {
             try await transaction.installAtQuit()
-            RillPreview.preferences.set(transaction.backupID.uuidString, forKey: Self.recoveryKey)
-            // A user choosing an older version should not be silently upgraded again.
-            if transaction.backupID == recoveryID { automaticInstall = false }
         } catch {
+            quitting = false
+            status =
+                "Installation failed. Retry or cancel the switch and check the recovery folder."
             await showRillNotice(
                 "Couldn’t switch versions",
                 message: error.localizedDescription + "\n" + transaction.backupFolder.path)
+            return false
         }
+        staged = nil
+        RillPreview.preferences.set(transaction.backupID.uuidString, forKey: Self.recoveryKey)
+        RillPreview.preferences.set(transaction.version, forKey: Self.expectedKey)
+        if transaction.backupID == recoveryID { automaticInstall = false }
+        if restartRequested {
+            let config = NSWorkspace.OpenConfiguration()
+            config.createsNewApplicationInstance = true
+            do {
+                _ = try await NSWorkspace.shared.openApplication(
+                    at: Bundle.main.bundleURL, configuration: config)
+            } catch {
+                await showRillNotice(
+                    "Update installed",
+                    message:
+                        "Rill couldn’t reopen automatically. Open Rill in Applications after this copy quits."
+                )
+            }
+        }
+        return true
     }
+
 }
 
 struct RillUpdateView: View {
@@ -186,8 +262,21 @@ struct RillUpdateView: View {
                             Text("Checking public GitHub releases…").font(.headline)
                         }
                     } else {
-                        if !discovery.status.isEmpty {
-                            Text(discovery.status).font(.headline).textSelection(.enabled)
+                        switch discovery.progress {
+                        case .downloading(let received, let total):
+                            Text("Downloading update").font(.headline)
+                            ProgressView(value: Double(received), total: Double(total))
+                            Text(
+                                "\(received.formatted()) of \(total.formatted()) bytes · \(received * 100 / max(total, 1))%"
+                            )
+                            .monospacedDigit().font(.callout)
+                        case .verifying:
+                            Text("Download complete").font(.headline)
+                            Text("Verifying update…")
+                        case nil:
+                            if !discovery.status.isEmpty {
+                                Text(discovery.status).font(.headline).textSelection(.enabled)
+                            }
                         }
                         if let release = discovery.release {
                             Text(
@@ -222,9 +311,21 @@ struct RillUpdateView: View {
                         .font(.caption).foregroundStyle(.secondary)
                         if let transaction = discovery.staged {
                             Text(
-                                "Pending \(transaction.version) · \(transaction.backupFolder.path)"
+                                "Install and Restart saves your work and reopens Rill. Install on Quit waits for the next clean quit. Closing this window also leaves installation scheduled."
                             )
-                            .font(.caption).textSelection(.enabled)
+                            .font(.callout).fixedSize(horizontal: false, vertical: true)
+                            HStack {
+                                Button("Install and Restart") {
+                                    dismiss()
+                                    Task { @MainActor in
+                                        await Task.yield()
+                                        discovery.requestRestart()
+                                    }
+                                }.buttonStyle(RillButtonStyle(emphasis: .primary))
+                                Button("Install on Quit") { dismiss() }
+                            }
+                            Text("Recovery folder · " + transaction.backupFolder.path)
+                                .font(.caption).textSelection(.enabled)
                             Button("Cancel switch", systemImage: "xmark.circle") {
                                 discovery.cancel()
                             }.buttonStyle(RillButtonStyle(emphasis: .secondary))
@@ -239,7 +340,7 @@ struct RillUpdateView: View {
                                 if let release = discovery.release,
                                     release.isNewer && release.hasSignedImageCandidate
                                 {
-                                    Button("Verify and install at quit") {
+                                    Button("Download and Verify") {
                                         discovery.prepare(release: release)
                                     }
                                 }

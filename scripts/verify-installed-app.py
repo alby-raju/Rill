@@ -59,6 +59,9 @@ with tempfile.TemporaryDirectory(prefix="rill-installed-smoke-") as temporary:
                     str(stderr),
                     str(relocated),
                     "--args",
+                    # The disposable check must never restore a user's previous windows.
+                    "-ApplePersistenceIgnoreState",
+                    "YES",
                     "--verify-installation",
                 ],
                 cwd=temporary,

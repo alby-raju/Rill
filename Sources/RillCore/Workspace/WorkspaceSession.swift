@@ -272,7 +272,21 @@ public actor WorkspaceSession {
         var disk = updated
         disk.history = []
         for index in disk.requests.indices { disk.requests[index].credential = "" }
-        self.revision = try repository.commit(disk, expecting: revision)
+        let staging = ImportCredentialStaging()
+        self.revision = try repository.commitWithCompanion(
+            disk, expecting: revision,
+            beforeWrite: {
+                do {
+                    for (id, value) in plan.stagedSecrets {
+                        try Task.checkCancellation()
+                        try staging.write(value, id: id, store: namedCredentialStore)
+                    }
+                    try Task.checkCancellation()
+                } catch {
+                    try staging.rollback()
+                    throw error
+                }
+            }, onWriteFailure: { try staging.rollback() })
         credentials = Dictionary(
             uniqueKeysWithValues: updated.requests.map { ($0.id, $0.credential) })
         return updated

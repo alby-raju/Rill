@@ -45,10 +45,21 @@ enum SnippetHeaders {
     }
 
     static func freeze(
-        _ prepared: HookOutcome, profiles: [AuthenticationProfile], secrets: NamedSecretResolver?,
+        _ prepared: HookOutcome, environmentID: UUID?, profiles: [AuthenticationProfile],
+        secrets: NamedSecretResolver?,
         includeCredentials: Bool, forClient: Bool = false
     ) throws -> (http: PreparedHTTPRequest, headers: [String: [String]]) {
+        try prepared.request.importedAccess?.check(
+            URL(string: prepared.request.url), collection: prepared.request.collectionID,
+            environment: environmentID)
         var draft = try AuthenticationProfiles.applying(to: prepared.request, profiles: profiles)
+        if !includeCredentials, draft.importedAccess != nil {
+            if draft.auth != .none { draft.credential = "[REDACTED]" }
+            let references = Set(draft.importedAccess?.extraHeaders.map(\.value) ?? [])
+            for i in draft.headers.indices where references.contains(draft.headers[i].value) {
+                draft.headers[i].value = "[REDACTED]"
+            }
+        }
         func resolve(_ value: String) throws -> String {
             try VariableExpansion.resolve(value, values: prepared.variables) { name in
                 guard let secrets else { throw AuthenticationError.missingSecret }
@@ -90,7 +101,8 @@ enum SnippetHeaders {
         }
         draft.headers = fields
         let http = try RequestEngine.freeze(
-            draft, environment: WorkflowEngine.environment(prepared.variables), secrets: secrets)
+            draft, environment: WorkflowEngine.environment(prepared.variables, id: environmentID),
+            secrets: secrets)
         var headers: [String: [String]] = [:]
         var bytes = 0
         count = 0
@@ -114,7 +126,14 @@ enum SnippetHeaders {
             bytes += values.reduce(0) { $0 + name.utf8.count + $1.utf8.count }
             guard count <= 1000, bytes <= 256 * 1024 else { throw CommandError.tooLarge }
             headers[name] =
-                !includeCredentials && (masked.contains(key) || key == customKey)
+                !includeCredentials
+                    && (masked.contains(key) || key == customKey
+                        || draft.importedAccess?.extraHeaders.contains(where: {
+                            $0.name.lowercased() == key
+                        }) == true
+                        || fields.contains(where: {
+                            $0.isMasked == true && $0.name.lowercased() == key
+                        }))
                 ? ["[REDACTED]"] : values
         }
         guard extra.isEmpty else { throw CommandError.invalidRequest }

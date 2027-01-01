@@ -54,6 +54,76 @@ final class APIOperationTestTests: XCTestCase {
         return try APIDefinitionLoader.parse(Data(input.utf8), location: "inventory.yaml")
     }
 
+    func testBodySourceAndAuthenticationSurviveSingleOperationImport() throws {
+        let input = """
+            openapi: 3.1.0
+            components:
+              examples:
+                saved: {value: {count: 7}}
+              securitySchemes:
+                key: {type: apiKey, in: header, name: X-API-Key}
+            security: [{key: []}]
+            paths:
+              /stock:
+                post:
+                  requestBody:
+                    content:
+                      application/json:
+                        examples:
+                          a: {externalValue: 'https://example.invalid/example'}
+                          b: {$ref: '#/components/examples/saved'}
+                        schema: {type: object}
+                  responses: {'201': {description: Created}}
+              /generated:
+                post:
+                  security: []
+                  requestBody:
+                    content:
+                      application/json:
+                        schema: {type: integer}
+                  responses: {'200': {description: OK}}
+            """
+        let api = try APIDefinitionLoader.parse(Data(input.utf8), location: "example.yaml")
+        let saved = try XCTUnwrap(api.exampleImport(for: "POST /stock").operations.first)
+        XCTAssertEqual(saved.bodySource, .example)
+        XCTAssertTrue(saved.needsAuthentication)
+        XCTAssertEqual(saved.request.apiKeyName, "X-API-Key")
+        XCTAssertTrue(saved.request.credential.isEmpty)
+        XCTAssertEqual(
+            try JSONDecoder().decode([String: Int].self, from: Data(saved.request.body.utf8)),
+            ["count": 7])
+        let generated = try XCTUnwrap(api.operations.first { $0.key == "POST /generated" })
+        XCTAssertEqual(generated.bodySource, .generated)
+        XCTAssertFalse(generated.needsAuthentication)
+        XCTAssertEqual(generated.request.body, "0")
+    }
+
+    func testSwaggerUsesOperationMediaAndBodyExample() throws {
+        let input = """
+            swagger: '2.0'
+            consumes: [text/plain]
+            paths:
+              /tools/{id}:
+                post:
+                  consumes: [application/json]
+                  parameters:
+                    - {name: id, in: path, required: true, type: integer, default: 3}
+                    - name: payload
+                      in: body
+                      schema: {type: object, example: {count: 4}}
+                  responses: {'200': {description: OK}}
+            """
+        let api = try APIDefinitionLoader.parse(Data(input.utf8), location: "swagger.yaml")
+        let op = try XCTUnwrap(api.operations.first)
+        XCTAssertEqual(op.bodySource, .example)
+        XCTAssertEqual(op.request.contentType, "application/json")
+        let empty = Workspace()
+        let workspace = try APIImportPlan(api, current: empty).applying(to: empty)
+        XCTAssertEqual(
+            WorkspaceSearch.results("POST /tools/{id}", in: workspace).first?.targetID,
+            op.request.id)
+    }
+
     func testOfflineChecksUseOnlyTheSelectedOperationAndLocalReferences() throws {
         let api = try fixture()
         let read = try api.checkOperation("GET /stock")
@@ -66,7 +136,7 @@ final class APIOperationTestTests: XCTestCase {
         XCTAssertFalse(write.passed)
         XCTAssertEqual(
             write.checks.filter { !$0.passed }.map(\.title),
-            ["Contract request schema", "Contract response schema"])
+            ["Contract request schema", "Contract response schema · count expected integer"])
         XCTAssertFalse(write.checks.contains { $0.title.contains("PRIVATE") })
         XCTAssertFalse(try api.checkOperation("GET /secure").passed)
         XCTAssertFalse(try api.checkOperation("GET /unlisted").passed)

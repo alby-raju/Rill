@@ -5,6 +5,15 @@ extension ReviewedMocks {
     /// the fully expanded request offline, without a Keychain or process resolver.
     /// Callers must still bind the active listener and confirm the destination.
     package static func validateRequest(_ draft: RequestDraft, environment: Environment?) throws {
+        try ReviewedInput.validatePublicRequest(draft, environment: environment)
+    }
+}
+
+extension ReviewedInput {
+    /// Shared by mock redirects and credential-free requests from a local API spec.
+    package static func validatePublicRequest(_ draft: RequestDraft, environment: Environment?)
+        throws
+    {
         guard draft.auth == .none, draft.authProfileID == nil,
             draft.inheritsCollectionAuth != true, draft.credential.isEmpty,
             draft.tlsProfileID == nil, draft.extractions?.isEmpty != false,

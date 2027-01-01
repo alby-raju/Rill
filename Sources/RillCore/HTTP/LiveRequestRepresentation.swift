@@ -52,7 +52,8 @@ public struct LiveRequestRepresentation: Sendable {
             if revealValues {
                 let (data, type) = try UploadBody.illustrated(
                     preview.outcome.request,
-                    environment: WorkflowEngine.environment(preview.outcome.variables))
+                    environment: WorkflowEngine.environment(
+                        preview.outcome.variables, id: environment?.id))
                 request.httpBody = data
                 request.setValue(type, forHTTPHeaderField: "Content-Type")
             } else {

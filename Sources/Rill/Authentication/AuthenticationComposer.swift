@@ -12,6 +12,20 @@ struct AuthenticationComposer: View {
             let size: RillControlSize = viewport.size.height < 270 ? .compact : .standard
             RillScrollView {
                 VStack(alignment: .leading, spacing: RillSpacing.section) {
+                    if let scope = request.importedAccess {
+                        let environments = scope.environmentIDs?.map { id in
+                            store.workspace.environments.first { $0.id == id }?.name
+                                ?? "Missing environment"
+                        }.joined(separator: ", ")
+                        Text(
+                            "Imported access · " + scope.origin + " · "
+                                + (environments ?? "Any environment")
+                        )
+                        .font(.callout)
+                        Button("Clear imported access for this request") {
+                            request.clearImportedAccess()
+                        }
+                    }
                     authentication(width: available, size: size)
                     Divider()
                     security(width: available)

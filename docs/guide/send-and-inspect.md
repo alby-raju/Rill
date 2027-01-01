@@ -200,7 +200,7 @@ Response history records API results separately from chat history. The default k
 
 Workbench reuses matching cookies during the current session. Approved Ask Rill runs of saved requests and collections can use and update them on the original HTTPS or loopback destinations.
 
-1. Open Cookie Manager from the tray in the left rail. Search by domain or name. Choose Current request to see matching cookies, or All cookies to see the full list.
+1. Open **Workspace tools** → **Sessions and testing** → Cookie Manager or press ⌘K and type cookies. Search by domain or name. Choose Current request to see matching cookies, or All cookies to see the full list.
 2. Check the domain, path, HTTPS requirement and expiry against the destination URL.
 3. Remove unwanted cookies. Look for an explicit Cookie header if the result still differs.
 4. For a collection login, turn on Use run-local cookies in **Collection Runner**.

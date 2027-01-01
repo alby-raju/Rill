@@ -40,7 +40,8 @@ public actor GraphQLSubscriptionClient {
         operationID = UUID().uuidString
         do {
             try await socket.connect(
-                prepared.request, environment: WorkflowEngine.environment(prepared.variables),
+                prepared.request,
+                environment: WorkflowEngine.environment(prepared.variables, id: environment?.id),
                 subprotocol: "graphql-transport-ws", profiles: profiles, secrets: secrets,
                 tlsProfiles: tlsProfiles,
                 onRecord: { [weak self] record in await self?.received(record, generation: id) })

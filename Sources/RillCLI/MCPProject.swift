@@ -4,7 +4,8 @@ import RillCore
 /// Own the trusted file, revision and session-limited review tickets. Adapters
 /// decode inputs, Core validates and executes, and only the host can approve.
 actor MCPProject {
-    static let usage = "mcp --project FILE [--native-approval]"
+    static let usage =
+        "mcp (--project FILE | --spec FILE | --api) [--server URL] [--auth bearer|basic|api-key] [--scheme NAME] [--spec-bearer] [--ca FILE] [--native-approval]"
     private struct MockDestinationChanged: Error {}
     private struct Ticket {
         let tool: String
@@ -13,10 +14,15 @@ actor MCPProject {
         let draft: MCPDraft?
         let destination: ReviewedMocks.Destination?
     }
-    private let file: URL
+    private let file: URL?
     private var snapshot: Data
     private let mocks = MCPMocks()
-    private var targets: ProjectAudit.TargetInventory
+    private enum Source {
+        case project(ProjectAudit.TargetInventory)
+        case spec(MCPSpec)
+        case empty(MCPSpecSettings)
+    }
+    private var source: Source
     private let catalog: MCPToolCatalog
     private var drafts: [UUID: MCPDraft] = [:]
     private var pending: [UUID: Ticket] = [:]
@@ -56,25 +62,67 @@ actor MCPProject {
             Page(outcomes: page, nextOffset: end < rows.count ? end : nil))
     }
 
-    private init(file: URL) throws {
+    private init(settings: MCPSpecSettings) {
+        file = nil
+        snapshot = Data()
+        source = .empty(settings)
+        catalog = .api
+    }
+
+    private init(file: URL, settings: MCPSpecSettings?) throws {
         let bytes = try BoundedFileInput.read(
             file, limit: AgentCapabilityCatalog.discovery.maximumBytes)
-        let inventory = try ProjectAudit.targets(bytes)
         self.file = file
         snapshot = bytes
-        targets = inventory
-        catalog = MCPToolCatalog(inventory)
+        if let settings {
+            source = .spec(
+                try MCPSpec(
+                    APIDefinitionLoader.parse(bytes, location: file.lastPathComponent),
+                    settings: settings))
+            catalog = .specification
+        } else {
+            let inventory = try ProjectAudit.targets(bytes)
+            source = .project(inventory)
+            catalog = MCPToolCatalog(inventory)
+        }
     }
 
     static func serve(_ arguments: [String]) async throws {
-        let native = arguments.last == "--native-approval"
-        guard arguments.count == (native ? 3 : 2), arguments[0] == "--project",
-            !arguments[1].isEmpty, !arguments[1].hasPrefix("-")
+        if arguments.first == "--setup" { return try setup(arguments.dropFirst()) }
+        if arguments == ["--print-config"] {
+            let server = ProjectConnection.Server(
+                command: try RillCLI.executableURL().path,
+                args: MCPSetup.arguments)
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+            try FileHandle.standardOutput.write(
+                contentsOf: encoder.encode(["mcpServers": ["rill": server]]) + Data([10]))
+            return
+        }
+        let native = arguments.contains("--native-approval")
+        let args = arguments.filter { $0 != "--native-approval" }
+        guard let mode = args.first, ["--project", "--api", "--spec"].contains(mode),
+            args.count + (native ? 1 : 0) == arguments.count,
+            mode == "--api" || (args.count >= 2 && !args[1].isEmpty && !args[1].hasPrefix("-")),
+            mode != "--project" || args.count == 2
         else { throw CLIError.usage("Use rill " + usage) }
         let project: MCPProject
         do {
-            project = try MCPProject(file: URL(fileURLWithPath: arguments[1]))
+            if mode == "--api" {
+                project = MCPProject(
+                    settings: try MCPSpecSettings(Array(args.dropFirst()), native: native))
+            } else {
+                let settings =
+                    mode == "--spec"
+                    ? try MCPSpecSettings(Array(args.dropFirst(2)), native: native) : nil
+                project = try MCPProject(file: URL(fileURLWithPath: args[1]), settings: settings)
+            }
         } catch is CancellationError { throw CancellationError() } catch {
+            if mode != "--project" {
+                throw CLIError.usage(
+                    "Use a supported local Swagger or OpenAPI file up to 8 MiB or --api. Local --auth, --spec-bearer and --ca need an HTTPS --server. Use rill "
+                        + usage)
+            }
             throw CLIError.usage(
                 "Choose a readable local Rill or Postman project up to 8 MiB. Check it with project-inspect FILE --targets --json."
             )
@@ -97,7 +145,7 @@ actor MCPProject {
     }
 
     private func updateProject(_ bytes: Data) throws {
-        targets = try ProjectAudit.targets(bytes)
+        source = .project(try ProjectAudit.targets(bytes))
         snapshot = bytes
         invalidateReviews()
     }
@@ -109,6 +157,7 @@ actor MCPProject {
     }
 
     private func checkFile() throws {
+        guard let file else { return }
         guard
             let current = try? BoundedFileInput.read(
                 file, limit: AgentCapabilityCatalog.discovery.maximumBytes),
@@ -133,6 +182,90 @@ actor MCPProject {
         do {
             drafts = drafts.filter { $0.value.expires > .now }
             pending = pending.filter { $0.value.expires > .now }
+            if name == "open_spec", file == nil {
+                let settings: MCPSpecSettings
+                switch source {
+                case .empty(let policy): settings = policy
+                case .spec(let previous): settings = previous.settings
+                case .project: throw ReviewError.input
+                }
+                // Even a failed switch must not leave a previous API ready to send.
+                invalidateReviews()
+                source = .empty(settings)
+                snapshot = Data()
+                let spec = try await settings.open(object, confirm: confirm)
+                try Task.checkCancellation()
+                source = .spec(spec)
+                snapshot = spec.api.source.snapshot
+                struct Loaded: Encodable {
+                    let operations: Int
+                    let downloaded: Bool
+                    let nextTool = "list_targets"
+                }
+                return (
+                    try encoder.encode(
+                        Loaded(
+                            operations: spec.api.operations.count, downloaded: object["url"] != nil)
+                    ), false
+                )
+            }
+            if case .empty = source { throw MCPSpecIssue.noSource }
+            if name == "findings" {
+                try checkFile()
+                return (try findings(object), false)
+            }
+            if name == "reload_project", let file {
+                guard object.object?.isEmpty == true else { throw ReviewError.input }
+                invalidateReviews()
+                let bytes = try BoundedFileInput.read(
+                    file, limit: AgentCapabilityCatalog.discovery.maximumBytes)
+                switch source {
+                case .empty: throw MCPSpecIssue.noSource
+                case .spec(let previous):
+                    source = .spec(
+                        try MCPSpec(
+                            APIDefinitionLoader.parse(bytes, location: file.lastPathComponent),
+                            settings: previous.settings))
+                case .project(let targets):
+                    let latest = try ProjectAudit.targets(bytes)
+                    // The MCP tool schemas are fixed at initialization.
+                    guard latest.format == targets.format,
+                        latest.environments.isEmpty == targets.environments.isEmpty
+                    else { throw WorkspaceError.conflict }
+                    source = .project(latest)
+                }
+                snapshot = bytes
+                return (try encoder.encode(["reloaded": true, "sendsRequests": false]), false)
+            }
+            if case .spec(let spec) = source {
+                if ["execute_request", "execute_requests", "cancel_plan"].contains(name) {
+                    return try await execute(name, object, confirm: confirm)
+                }
+                try checkFile()
+                switch name {
+                case "forget_sign_in":
+                    guard object.object?.isEmpty == true else { throw ReviewError.input }
+                    invalidateReviews()
+                    await spec.forget()
+                    return (
+                        try encoder.encode([
+                            "clearedSessionSignIns": true, "clearedReviews": true,
+                            "sendsRequests": false,
+                        ]), false
+                    )
+                case "list_targets": return (try spec.list(object), false)
+                case "check_example": return try spec.check(object)
+                case "preview_request", "preview_requests":
+                    let grouped = name == "preview_requests"
+                    let selection = try spec.preview(
+                        object, grouped: grouped, file: file, snapshot: snapshot)
+                    return try register(
+                        selection, tool: grouped ? "execute_requests" : "execute_request",
+                        draft: nil, destination: nil)
+                default: throw ReviewError.input
+                }
+            }
+            guard let file, case .project(let targets) = source else { throw ReviewError.input }
             if targets.format == "native", MCPMocks.handles(name) {
                 if name != "stop_mock" { try checkFile() }
                 let result = try await mocks.call(
@@ -141,24 +274,6 @@ actor MCPProject {
                     try updateProject(update)
                 }
                 return (result.data, result.failed)
-            }
-            if name == "findings" {
-                try checkFile()
-                return (try findings(object), false)
-            }
-            if name == "reload_project" {
-                guard object.object?.isEmpty == true else { throw ReviewError.input }
-                invalidateReviews()
-                let bytes = try BoundedFileInput.read(
-                    file, limit: AgentCapabilityCatalog.discovery.maximumBytes)
-                let latest = try ProjectAudit.targets(bytes)
-                // The MCP tool schemas are fixed at initialization.
-                guard latest.format == targets.format,
-                    latest.environments.isEmpty == targets.environments.isEmpty
-                else { throw WorkspaceError.conflict }
-                targets = latest
-                snapshot = bytes
-                return (try encoder.encode(["reloaded": true, "sendsRequests": false]), false)
             }
             if name == "list_targets" {
                 try checkFile()
@@ -195,15 +310,44 @@ actor MCPProject {
             return try await execute(name, object, confirm: confirm)
         } catch is CancellationError { throw CancellationError() } catch is MockDestinationChanged {
             return (try encoder.encode(MCPToolFailure.changedMock), true)
+        } catch let issue as MCPSpecIssue {
+            return (try encoder.encode(issue.failure), true)
+        } catch let issue as APISpecLocation.Problem {
+            return (
+                try encoder.encode(
+                    MCPToolFailure(
+                        code: "specDownload", recovery: "checkSource",
+                        message: issue.localizedDescription)), true
+            )
+        } catch is SchemaError where name == "open_spec" {
+            return (
+                try encoder.encode(
+                    MCPToolFailure(
+                        code: "specFormat", recovery: "checkSource",
+                        message:
+                            "Check the Swagger or OpenAPI file and bundle external references locally."
+                    )), true
+            )
         } catch WorkspaceError.conflict, ReviewError.changed {
             // The revision check may fail before or after confirmation. Act on
             // that observation even if another process restores the original bytes.
             invalidateReviews()
             return (try encoder.encode(MCPToolFailure.changedProject), true)
         } catch {
+            if name == "open_spec", !(error is ConfirmationDenied || error is ReviewError) {
+                return (
+                    try encoder.encode(
+                        MCPToolFailure(
+                            code: "specUnavailable", recovery: "checkSource",
+                            message:
+                                "Check the supplied API address or bundled JSON or YAML document. No API test was run."
+                        )), true
+                )
+            }
             let offline =
                 name.hasPrefix("preview_") || name == "save_draft" || name == "findings"
-                || name == "check_path_value" || name == "list_targets" || name == "reload_project"
+                || name == "check_example" || name == "check_path_value" || name == "list_targets"
+                || name == "reload_project"
             var failure = MCPToolFailure.describe(error, offline: offline)
             if error is MCPInputUnavailable {
                 failure.pendingReviewCount = pending.count
@@ -215,7 +359,7 @@ actor MCPProject {
     }
 
     private func preview(_ object: JSONValue, flow: AgentWorkflow?) async throws -> (Data, Bool) {
-        let encoder = JSONEncoder()
+        guard let file, case .project(let targets) = source else { throw ReviewError.input }
         try checkFile()
         let input = MCPSelection(object: object)
         let destination: ReviewedMocks.Destination?
@@ -250,11 +394,21 @@ actor MCPProject {
             draft = destination == nil ? temporary : nil
             selection = try temporary.selection(file: file, snapshot: snapshot)
         }
+        return try register(
+            selection, tool: flow?.operation.executionTool ?? "execute_request",
+            draft: draft, destination: destination)
+    }
+
+    private func register(
+        _ selection: ReviewedSelection, tool: String, draft: MCPDraft?,
+        destination: ReviewedMocks.Destination?
+    ) throws -> (Data, Bool) {
+        let encoder = JSONEncoder()
         try Task.checkCancellation()
         let id = UUID()
         let expires = ContinuousClock.now.advanced(by: .seconds(Self.ttl))
         let ticket = Ticket(
-            tool: flow?.operation.executionTool ?? "execute_request", selection: selection,
+            tool: tool, selection: selection,
             expires: expires, draft: draft, destination: destination)
         struct Review: Encodable {
             let kind = "rill.review"

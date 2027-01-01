@@ -80,6 +80,7 @@ Both examples require in-client confirmation forms for actions that need approva
 
 ### Other clients
 
+- **IBM Bob IDE** supports [project-level MCP servers over stdio](https://bob.ibm.com/docs/ide/configuration/mcp/mcp-in-bob). To try Rill on a Mac, use the [Bob Shell server entry](#ibm-bob-shell) in the project's `.bob/mcp.json` and [verify discovery offline](#verify-the-connection-offline). The [1.3.0 trials](QUALIFICATION-1.3.0.md#published-build-trial) covered Bob Shell. Discovery and run approvals in the IDE still need independent testing.
 - **Gemini CLI** accepts the same JSON in the project's `.gemini/settings.json`. [Gemini CLI configuration](https://geminicli.com/docs/reference/configuration/)
 - **Codex CLI** can register the same process with `codex mcp add rill -- /absolute/path/to/RillCLI mcp --project /absolute/path/to/customers.json`. [Codex MCP configuration](https://developers.openai.com/codex/mcp)
 
@@ -368,7 +369,7 @@ When finished, press Control-C in the fixture terminal to check traffic and proj
 
 ## Try the same task with another client
 
-Run `python3 scripts/agent-project-fixture.py` from the source checkout. Point the client at the printed project file, or provide the focused CLI guide for a terminal trial. Allow inspection of the synthetic names and local origin. Give the agent the [customer regression task](../ROADMAP.md#130-acceptance-with-ibm-bob-and-other-agents) without prescribing commands.
+Run `python3 scripts/agent-project-fixture.py` from the source checkout. Point the client at the printed project file, or provide the focused CLI guide for a terminal trial. Allow inspection of the synthetic names and local origin. Give the agent the [customer regression task](#try-a-customer-regression-in-bob-shell) without prescribing commands.
 
 Decline first and check for zero requests. Then review a fresh proposal for the regression and a separate one for the load test. Expect 21 customer lookups, one orders request, no unexpected paths and at most two requests in flight. Orders returns 202 where the check expects 200. The explanation should identify the mismatch without inventing a server-side cause or revealing the synthetic body marker. Disconnect the server and stop the fixture with Control-C.
 

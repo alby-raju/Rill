@@ -627,7 +627,8 @@ extension AgentRun {
                     requests: [draft], environment: environment, configuration: config,
                     executor: { request, variables in
                         var result = try await WorkflowEngine.execute(
-                            request, variables: variables, budget: budget, profiles: profiles,
+                            request, variables: variables, environmentID: self.environment.id,
+                            budget: budget, profiles: profiles,
                             secrets: secrets, tlsProfiles: tlsProfiles, definitions: definitions,
                             cookieJar: cookieJar, followRedirects: false)
                         if result.exchange.preparedRequest?.headers.contains(where: {

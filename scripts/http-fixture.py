@@ -211,6 +211,17 @@ class Handler(BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
+        if self.path.startswith("/app/"):
+            if self.path != "/app/v3/api-docs":
+                self.send_error(404)
+                return
+            body = b'{"openapi":"3.1.0","paths":{"/json":{"get":{"responses":{"200":{}}}}}}'
+            self.send_response(200)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+            return
         if self.path.startswith(
             ("/chunked/", "/bytes/", "/unknown/", "/resume", "/echo/payload-other")
         ):

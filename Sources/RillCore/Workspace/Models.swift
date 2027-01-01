@@ -109,6 +109,7 @@ public struct RequestDraft: Codable, Identifiable, Equatable, Sendable {
     public var graphql: GraphQLConfiguration?
     public var inactiveGraphQL: GraphQLConfiguration?
     public var apiLink: APIRequestLink?
+    public var importedAccess: APIAccessScope?
     public var preHook: RequestHook?
     public var postHook: RequestHook?
     public var expectedStatus = ""

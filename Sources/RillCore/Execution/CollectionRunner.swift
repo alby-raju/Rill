@@ -222,7 +222,8 @@ public enum CollectionRunner {
         let execute: Executor =
             executor ?? { request, values in
                 var result = try await WorkflowEngine.execute(
-                    request, variables: values, profiles: profiles, secrets: secrets,
+                    request, variables: values, environmentID: environment?.id, profiles: profiles,
+                    secrets: secrets,
                     tlsProfiles: tlsProfiles, identities: identities, definitions: definitions,
                     cookieJar: cookieJar)
                 // Custom executors (including imported scripts) own their verdicts.

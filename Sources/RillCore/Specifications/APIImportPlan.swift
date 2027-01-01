@@ -26,14 +26,85 @@ public struct APIDriftReview: Sendable {
         public let routeID: UUID
     }
 }
+// Keep operation keys separate from untrusted parameter names and paths. The
+// legacy, bounded diagnostics are still available to text and CLI consumers.
+public struct APIImportReviewNotes: Sendable {
+    public enum Topic: CaseIterable, Sendable {
+        case example, other, authentication, inputs, uploads, status
+        init(_ gap: String) {
+            if gap.hasPrefix("Review generated required ") {
+                self = .inputs
+            } else if gap.hasPrefix("No concrete documented success status") {
+                self = .status
+            } else if gap.hasPrefix("To include ") || gap.hasPrefix("Choose a file for ") {
+                self = .uploads
+            } else if gap.hasPrefix("Configure credentials for security scheme:")
+                || gap.hasPrefix("OAuth/OpenID")
+            {
+                self = .authentication
+            } else {
+                self = .other
+            }
+        }
+    }
+    public struct Entry: Sendable {
+        public let key: String
+        public let details: [String]
+    }
+    public private(set) var entries: [Topic: [Entry]] = [:]
+    public fileprivate(set) var notices: [String] = []
+    public fileprivate(set) var newCollections: [String] = []
+    public fileprivate(set) var renamedCollections = false
+    public private(set) var checkedExamples = 0
+
+    // Evaluate generated examples before access is applied, never a saved or
+    // authenticated request. Parse the snapshot only once for the entire batch.
+    fileprivate mutating func checkExamples(_ definition: APIDefinition) throws {
+        let root = try JSONValueParser(definition.source.snapshot).parse()
+        for operation in definition.operations {
+            try Task.checkCancellation()
+            let details: [String]
+            do {
+                let report = try definition.checkOperation(operation, root: root)
+                // Missing sign-in and missing 2xx examples have dedicated groups.
+                details = report.checks.filter {
+                    !$0.passed && !$0.title.hasPrefix("Contract security presence")
+                        && !$0.title.hasPrefix("Document a concrete 2xx response")
+                }.prefix(9).map { String($0.title.prefix(500)) }
+                checkedExamples += 1
+            } catch is CancellationError {
+                throw CancellationError()
+            } catch {
+                details = [
+                    "Rill could not generate or check this example. Review its schema and parameters."
+                ]
+            }
+            if !details.isEmpty {
+                entries[.example, default: []].append(Entry(key: operation.key, details: details))
+            }
+        }
+    }
+
+    fileprivate mutating func record(_ gaps: [String], key: String) {
+        for (topic, details) in Dictionary(grouping: gaps, by: Topic.init) {
+            entries[topic, default: []].append(Entry(key: key, details: details))
+        }
+    }
+}
 public struct APIImportPlan: Sendable {
+    public let notes: APIImportReviewNotes
     private let baseline: Workspace
     private let updated: Workspace
     public let changes: [APIDriftItem]
     public let review: [APIDriftReview]
     public let warnings: [String]
     public let sourceID: UUID
-    public init(_ definition: APIDefinition, current: Workspace, refreshing sourceID: UUID? = nil)
+    public let accessSummary: [String]
+    let stagedSecrets: [UUID: String]
+    public init(
+        _ definition: APIDefinition, current: Workspace, refreshing sourceID: UUID? = nil,
+        access: APIImportAccess? = nil, checkExamples: Bool = false
+    )
         throws
     {
         try WorkspaceFile.validate(current)
@@ -56,10 +127,20 @@ public struct APIImportPlan: Sendable {
             return snapshotChanged ? .configurationOnly : .unchanged
         }
         var result = current
+        guard access == nil || (sourceID == nil && oldSource == nil) else {
+            throw APIAccessError.stale
+        }
+        let setup = try access?.prepare(definition, workspace: &result)
+        stagedSecrets = setup?.credentials ?? [:]
+        accessSummary = setup?.summary ?? []
         var changes: [APIDriftItem] = []
         var warnings = definition.warnings
+        var notes = APIImportReviewNotes()
+        if checkExamples { try notes.checkExamples(definition) }
+        notes.notices = definition.warnings.filter { $0 != APIDefinitionLoader.sampleNotice }
         var collections: [String: UUID] = [:]
-        for operation in definition.operations {
+        var names = Set(current.collections.map(\.name))
+        for operation in definition.operations where collections[operation.group] == nil {
             let name = definition.source.title + " / " + operation.group
             let reference = current.requests.first {
                 $0.apiLink?.sourceID == id
@@ -79,8 +160,18 @@ public struct APIImportPlan: Sendable {
                     }
             }) {
                 collections[operation.group] = collection.id
-            } else if collections[operation.group] == nil {
-                let collection = RequestCollection(name: name)
+            } else {
+                // An empty folder has no source link. Never inherit an unrelated
+                // folder's access or change its contents on the strength of a name.
+                var distinct = name
+                var suffix = 2
+                while !names.insert(distinct).inserted {
+                    distinct = name + " (\(suffix))"
+                    suffix += 1
+                    notes.renamedCollections = true
+                }
+                notes.newCollections.append(distinct)
+                let collection = RequestCollection(name: distinct)
                 collections[operation.group] = collection.id
                 result.collections.append(collection)
             }
@@ -117,15 +208,47 @@ public struct APIImportPlan: Sendable {
                         sourceID: id, operationKey: key, baseline: try Self.encode(generated))
                     result.requests[index] = generated
                 } else {
+                    // Keep user choices separate from the spec baseline so refresh preserves them.
+                    var baseline = operation.original ?? generated
+                    baseline.collectionID = generated.collectionID
+                    baseline.id = generated.id
+                    if let auth = setup?.auth[key] {
+                        generated.authProfileID = auth
+                        generated.inheritsCollectionAuth = false
+                        for field in setup?.extra[key] ?? [] {
+                            guard
+                                !generated.headers.contains(where: {
+                                    $0.name.caseInsensitiveCompare(field.name) == .orderedSame
+                                })
+                            else { throw APIAccessError.unsafeKey }
+                            generated.headers.append(field)
+                        }
+                    }
+                    if let tls = setup?.tls[key] { generated.tlsProfileID = tls }
+                    if generated.authProfileID != nil || generated.tlsProfileID != nil {
+                        guard let collection = generated.collectionID,
+                            let url = URL(string: generated.url),
+                            let origin = HTTPSOrigin(url: url)?.displayOrigin
+                        else { throw APIAccessError.server }
+                        generated.importedAccess = APIAccessScope(
+                            origin: origin, environmentIDs: access?.selectedEnvironments?.sorted(),
+                            collectionID: collection, authProfileID: generated.authProfileID,
+                            tlsProfileID: generated.tlsProfileID,
+                            extraHeaders: setup?.extra[key] ?? [])
+                    }
                     generated.apiLink = APIRequestLink(
-                        sourceID: id, operationKey: key, baseline: try Self.encode(generated))
+                        sourceID: id, operationKey: key, baseline: try Self.encode(baseline))
                     result.requests.append(generated)
                     changes.append(APIDriftItem(key: key, state: .added))
                 }
+                let gaps = operation.remainingGaps(signedIn: generated.authProfileID != nil)
+                notes.record(gaps, key: key)
                 if warnings.count < 100 {
-                    warnings += operation.gaps.prefix(min(8, 100 - warnings.count)).map {
-                        key + ": " + $0
-                    }
+                    warnings +=
+                        gaps
+                        .prefix(min(8, 100 - warnings.count)).map {
+                            key + ": " + $0
+                        }
                 }
             } else if let index {
                 var existing = result.requests[index]
@@ -136,8 +259,10 @@ public struct APIImportPlan: Sendable {
                 } else {
                     result.requests[index].apiLink = nil
                     changes.append(APIDriftItem(key: key, state: .locallyEdited))
-                    warnings.append(
-                        "Removed operation kept as an unlinked locally edited request: " + key)
+                    let notice =
+                        "Removed operation kept as an unlinked locally edited request: " + key
+                    warnings.append(notice)
+                    notes.notices.append(notice)
                 }
             }
         }
@@ -180,6 +305,7 @@ public struct APIImportPlan: Sendable {
                 captureIDs: (request?.extractions ?? []).filter(\.enabled).map(\.id),
                 mocks: mocks[key] ?? [])
         }
+        self.notes = notes
         self.warnings = Array(warnings.prefix(100))
     }
     private static func positions(_ operations: [APIOperation]) -> [String: Int] {

@@ -249,7 +249,7 @@
     "keywords": "backup backups back up restore export workspace recovery",
     "body": "Use a private backup before a large import or other changes you may need to undo.",
     "steps": [
-      "Open the grid below the wave icon for Workspace tools → Files and integrations → Create Backup.",
+      "Open the grid below Search for Workspace tools → Files and integrations → Create Backup.",
       "Save the file in a private location. Keep your original export too.",
       "To recover, choose Restore Backup and review the selection. Rill keeps a copy of the previous workspace.",
       "Verify your collections and reconfigure credentials locally before sending."
@@ -518,7 +518,7 @@
     "keywords": "cookie cookies jar login session reuse expiry",
     "body": "Workbench reuses matching cookies during the current session. Approved Ask Rill runs of saved requests and collections can use and update them on the original HTTPS or loopback destinations.",
     "steps": [
-      "Open Cookie Manager from the tray in the left rail. Search by domain or name. Choose Current request to see matching cookies, or All cookies to see the full list.",
+      "Open Workspace tools → Sessions and testing → Cookie Manager or press ⌘K and type cookies. Search by domain or name. Choose Current request to see matching cookies, or All cookies to see the full list.",
       "Check the domain, path, HTTPS requirement and expiry against the destination URL.",
       "Remove unwanted cookies. Look for an explicit Cookie header if the result still differs.",
       "For a collection login, turn on Use run-local cookies in Collection Runner.",
@@ -849,7 +849,7 @@
     "keywords": "mock mocks server local route simulate api health listening restart port get har sample start project",
     "body": "A mock is a server on your Mac that returns a reply you choose. Use it to try requests without contacting a real service.",
     "steps": [
-      "Open Workspace tools → Sessions and testing → Local Mocks → New project. Leave Port at 0.",
+      "Open Workspace tools → Sessions and testing → Local Mocks → New project. Leave Port set to Automatic, or choose Custom, enter a port number from 1 to 65535 below the selector and choose Apply.",
       "Choose Add route. Set GET /health, status 200 and response body {\"ok\":true}.",
       "Choose Start, then Copy URL. Close Local Mocks. In a GET request, paste the address, append /health and send.",
       "Return to Local Mocks → Calls to inspect the request. Choose Stop when finished."

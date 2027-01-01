@@ -52,7 +52,7 @@ Use the report to locate the failed step, then confirm its inputs and destinatio
 
 A mock is a server on your Mac that returns a reply you choose. Use it to try requests without contacting a real service.
 
-1. Open **Workspace tools** → **Sessions and testing** → **Local Mocks** → **New project**. Leave Port at 0.
+1. Open **Workspace tools** → **Sessions and testing** → **Local Mocks** → **New project**. Leave Port set to Automatic.
 2. Choose **Add route**. Set `GET /health`, status 200 and response body `{"ok":true}`.
 3. Choose Start, then **Copy URL**. Close **Local Mocks**. In a GET request, paste the address, append `/health` and send.
 4. Return to **Local Mocks** → Calls to inspect the request. Choose Stop when finished.

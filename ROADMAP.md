@@ -1,125 +1,107 @@
 # Rill roadmap
 
-For each change, ask why someone who already uses HTTPie, Postman or Insomnia would choose Rill for the same task. Check how easily they can find the right API, predict what will happen and recover from an error. When closing work, record any deferred improvements in the [backlog](BACKLOG.md). Keep acceptance checks open here until there is evidence.
+This roadmap tracks planned work and open acceptance checks. See the [backlog](BACKLOG.md) for deferred improvements and the [1.3.0](docs/QUALIFICATION-1.3.0.md) and [1.2.0](docs/QUALIFICATION-1.2.0.md) records for past results.
 
-## Rill 1.3.0
-
-**Feature scope frozen · 30 December 2026.** Finish acceptance of the workbench overhaul and the P0–P2 agent workflows below. Limit changes to verification, fixes for release blockers, documentation and release preparation. Record other improvements in the [backlog](BACKLOG.md). Guided schema testing and the Ask Rill redesign stay in 1.4.0.
-
-Run the same API test from a consistent workbench or a coding agent such as IBM Bob. A developer should be able to stay in Bob, approve the run and understand the result without opening Rill or knowing its CLI syntax.
-
-### 1. Make every workspace tool consistent and dependable
-
-- [x] **UI overhaul complete in the native preview.** The 17 workspace tools share navigation, typography, controls and dialog conventions. The environment editor shows which environment is active even while editing a different one. All 1,008 request and response layout checks passed across both split orientations.
-- [x] The preview distinguishes a one-time certificate retry from reusable trust. The **Send with insecure TLS?** check covered the actual Send button, cancellation, Escape, close, focus recovery and one approved HTTPS send. Plain HTTP skipped the warning.
-
-- [x] **Sample response and zoom layout.** New sample replies open on Body with JSON and the check summary. Verified repeat sends, tab changes, Request details and zoom spacing in both split layouts. The empty Checks prompt follows run evidence without overlap. See the [sample walkthrough](docs/QUALIFICATION-1.3.0.md#sample-walkthrough).
-
-- [x] **Sidebar layout (UI-05).** The [installation and interaction checks](docs/TESTING.md#split-pane-regression) now cover the first collection, active row highlight and a library of 600 requests. Both completed without the reentrant layout warnings.
-
-#### Open UI acceptance checks
-
-- [ ] Follow the [workbench review checklist](docs/QUALIFICATION-1.3.0.md#workbench-review-checklist) with first-time users. The sample has initial first-use and VoiceOver feedback. Complete keyboard access, VoiceOver, focus, compact windows and both appearances across the workbench on a physical Mac.
-- [ ] Complete a real task in each section. Start empty, configure it, introduce bad input, cancel while busy and retry. Verify drafts and earlier results survive. Record what Ask Rill can inspect or propose, what needs approval and what stays manual.
-- [ ] Switch environments and diagnose a missing credential or certificate. Exercise a private CA and client identity on an independent service. Reuse a valid trust profile after relaunch and confirm that verification failures remain visible.
-
-### 2. Let external AI agents discover and operate Rill
-
-IBM Bob is the first client we intend to qualify. Use the same instructions, CLI and MCP operations for ChatGPT, Gemini, Codex, Claude Code and other compatible agents. Keep client-specific setup separate.
-
-- [x] The development CLI generates Markdown guidance with `rill help --agent` and versioned command templates with `rill help --json`, `rill help run --json` and `rill help perf --json`. Saved runs support an offline preview.
-- [x] The development CLI offers [five project workflows](docs/CLI-AGENTS.md) for native requests, collections and load tests, and Postman requests and folders. Local target discovery is opt-in. The reviewed templates check the project and options against the preview and return redacted outcomes.
-- [x] **Shared catalog.** The development build uses RillCore for discovery, workflow definitions, limits and Ask Rill inspection capabilities. Generated `AGENTS.md` guidance includes examples and recovery instructions. Existing project instructions stay intact.
-- [x] **Single-use approval.** Each reviewed run requires a fresh decision. The CLI checks `--expect-plan` against the file and options, then asks the person at the terminal. A plan ID alone grants no permission.
-- [x] **Local MCP.** The [development server](docs/CLI-AGENTS.md#connect-a-local-mcp-client) exposes one chosen project over stdio. Agents can discover targets, preview, cancel or request a run. A trusted client form or an explicitly enabled Mac dialog collects approval.
-- [x] **Client guidance.** The MCP handshake explains which approval method is available. Tool errors include a code and a recovery action. The server requires exact selectors and rejects extra arguments.
-- [x] **Ambiguous names and unsupported inputs.** [Both clients](docs/QUALIFICATION-1.3.0.md#approval-decisions-and-diagnostic-accuracy) asked which collection to use before previewing duplicate request names. After the guidance fix each explained an unsupported override using discovery alone. No requests were sent. [Core tests](Tests/RillCoreTests/Execution/ReviewedIdentityTests.swift) also verify that a preview leaves the identity provider untouched.
-- [x] **Reviewed collection validation.** The [original audit](docs/QUALIFICATION-1.3.0.md#reviewed-collection-audit) led to preflight checks for empty credentials, missing required query fields and unresolved path inputs before a login or write. The [fixture](scripts/verify-mcp-auth.py) checks the response to an invented input, repairs declared fields for one run and counts requests.
-
-#### 1.3.0 release requirements for headless workflows
-
-P0, P1 and P2 are all in scope. The checks below distinguish implemented behavior in the development build from live client acceptance. Keep 1.3.0 open until the supported tasks work through MCP with Rill closed. Guided schema testing and the Ask Rill redesign remain in 1.4.0.
-
-- [x] **P0 · Shared execution.** CLI and MCP use the same [typed review and execution path](docs/ARCHITECTURE.md#reviewed-agent-runs). The terminal and stdio tests compare the two login workflows, approvals, traffic and redacted outcomes.
-- [x] **P0 · Safe recovery.** Automated checks cover empty credentials, missing inputs on later steps, project edits, declined and reused approvals, untrusted TLS and failures that skip dependent requests. The server reports safe field names for editable inputs and keeps protected values local.
-- [x] **P1 · Authenticated collections in IBM Bob.** In a [fresh Bob Shell trial](docs/QUALIFICATION-1.3.0.md#authenticated-collections-in-ibm-bob), Bob verified the fixed customer ID, selected Staging, obtained separate approvals and passed all six steps through MCP. Local tests also cover failed or incomplete login, cookie expiry, cross-origin restrictions and fresh credentials per run.
-- [x] **P1 · One-run inputs.** The stdio tests repair path, query and variable bindings, run a different customer once and verify the original project bytes and next run.
-- [x] **P2 · Temporary requests.** The [draft fixture](scripts/verify-mcp-draft.py) builds and executes a request with parameters, headers, body and checks. Saving requires separate approval. Stale and refused changes leave the file intact.
-- [x] **P2 · TLS implementation.** Bob used a private CA with verification enabled. [Core tests](Tests/RillCoreTests/Execution/ReviewedIdentityTests.swift) exercised mutual TLS with a disposable in-memory identity. The MCP fixture covers client identity review without accessing a personal Keychain.
-- [x] **P2 · Local mocks.** The [mock fixture](scripts/verify-mcp-mocks.py) covers creation, route editing, execution, inspection, reset, restart, stop, delete, port conflicts, stale edits, session isolation and cleanup on disconnect.
-- [x] **P0 and P1 · Live failure recovery.** In [six uncoached trials](docs/QUALIFICATION-1.3.0.md#uncoached-failure-recovery--30-december-2026), IBM Bob and ChatGPT desktop each stopped after the rejected and incomplete logins, identified four skipped steps per case and filled all four blank customer path fields from the prompt. Each client sent exactly ten requests, with separate reviews, no retries and no project edits.
-- [x] **P2 · Live requests and mocks.** In [six uncoached chats](docs/QUALIFICATION-1.3.0.md#temporary-requests-and-mock-lifecycle), IBM Bob and ChatGPT desktop each sent a new request once, checked it and saved it separately. Each diagnosed the failing orders check against a local mock, edited the routes, passed the second run and verified cleanup. After fixing an overlap found in Bob, both clients repeated all 13 mock operations successfully. No mock trial contacted the original service.
-- [x] **P2 · Independent HTTPS and mTLS.** IBM Bob and ChatGPT desktop [used real disposable Keychain identities](docs/QUALIFICATION-1.3.0.md#independent-https-and-keychain-mtls) through local MCP. Apache verified each gateway certificate. Both clients distinguished a wrong host, an invalid server certificate date, a rejected client certificate and an unavailable identity. Each sent only the two expected GETs, with verification enabled and no retries.
-- [x] **Refusal without traffic.** Bob received Rill’s `denied` result. ChatGPT desktop’s automatic review blocked the tool call and the user then declined in chat. Neither client retried or claimed readiness. Both refusal targets recorded zero connections.
-- [x] **P0 · Cancellation during execution.** In the [repeat trials](docs/QUALIFICATION-1.3.0.md#approval-lifetime-and-cancellation), Esc in Bob and ChatGPT desktop interrupted a waiting GET. Each service counted one lookup and no orders. An automated regression checks for hidden GET and HEAD retries when the server closes before replying.
-- [x] **P0 and P1 · Diagnostic accuracy.** In [paired failure trials](docs/QUALIFICATION-1.3.0.md#approval-decisions-and-diagnostic-accuracy), both agents distinguished template reads from proof of credential origin. Each reported two rejected login steps, four skipped requests and one status check with uncertain receipt. Neither retried or claimed a server cause.
-- [x] **P2 · In-client refusal.** The operator declined **Send this request once** in both clients. The [observer](scripts/agent_review_observer.py) saw one form and one refusal per client. Neither agent offered a retry. Each service counted zero connections. The separate mTLS host block remains documented.
-
-#### Remaining headless acceptance checks
-
-- [x] **Development architecture and security review.** The [review record](docs/QUALIFICATION-1.3.0.md#architecture-and-security-review) covers shared preflight, approval lifetime, credential isolation, stale edits, recovery and diagnostic accuracy. [MCP Help](docs/guide/mcp.md) includes both client setups and example workflows.
-- [ ] **Post-publication client checks.** The maintainer will repeat the execution, permission and diagnostic checks on the published 1.3.0 build. Give Bob and then ChatGPT desktop the unsupported override as a follow-up after a pending preview. Check that each stops before a path lookup or send. Record the host, visible prompts and traffic separately.
-
-#### 1.3.0 acceptance with IBM Bob and other agents
-
-> Run the customer regression against staging, load test the customer lookup with 20 requests and at most two at once, and investigate any failures.
-
-- [x] **Uncoached discovery.** In the [disposable Bob trial](docs/CLI-AGENTS.md#try-a-customer-regression-in-bob-shell), Bob Shell 2.2.0 found the project’s Rill MCP server without a tool name in the prompt, used Staging while Development was active, and previewed both operations with Rill’s desktop closed.
-- [x] **Refusal.** The user declined the regression. Bob stopped, cancelled the load preview and reported that it had no execution evidence. The service counted zero requests.
-- [x] **Approved execution.** The user approved both runs inside Bob CLI. The fixture counted exactly two regression requests and 20 load requests, with at most two in flight and no unexpected traffic. Bob identified the orders check that expected 200 and received 202.
-- [x] **Pending reviews and reuse.** [Both clients](docs/QUALIFICATION-1.3.0.md#approval-lifetime-and-cancellation) sent nothing after preview cancellation, a changed destination or expiry. Each ran one approved lookup and explained why it could not reuse the approval. Separate stdio tests submitted used reviews again and verified rejection without extra traffic.
-- [x] **Form decisions.** Dismissal, invalid replies and [the two-minute deadline](scripts/verify-mcp-confirmation.py) blocked execution. Late acceptance and replay sent nothing.
-- [x] **Mac fallback.** The [interactive trial](docs/QUALIFICATION-1.3.0.md#approval-decisions-and-diagnostic-accuracy) covered path dismissal, one approved GET, an unchecked save and an unanswered mock deletion. The project stayed unchanged.
-- [x] Exercise all five workflows through terminal and stdio fixtures. Check the installed Codex MCP client with a simulated form and a local API. See [test evidence](docs/QUALIFICATION-1.3.0.md#rill-130-external-agents--30-december-2026).
-- [x] **ChatGPT desktop.** A [fresh local Codex chat](docs/CLI-AGENTS.md#try-the-same-task-in-chatgpt-desktop) used Bob’s exact prompt. It discovered Rill, selected Staging, used separate reviews and completed both runs. It identified the deliberate mismatch without claiming a server-side cause. The service counted 22 requests with a peak of two.
-- [ ] Repeat the task independently with hosted ChatGPT, Gemini and other agents in compatible configurations. Record the client, version, connection, permissions and outcome for each run. Keep unsupported configurations and simulations separate from live results.
+For each change, ask why someone who uses HTTPie, Postman or Insomnia would choose Rill for the same task. Check how easily they can find the right API, predict what will happen and recover from an error.
 
 ## Rill 1.4.0
 
-Turn an API definition into a saved test and ask follow-up questions about the exact request, checks and response. Build the guided testing workflow first so Ask Rill can use the same operations and evidence.
+A first-time user with a spec and no collection should be able to test one endpoint, understand the result and run it again without a teammate, an AI provider or an MCP server. Measure time to the first useful result, including any setup or recovery.
 
-### 3. Make OpenAPI and schema testing a guided workflow
+### Guided OpenAPI and schema testing
 
-- [ ] Build an API Explorer for local JSON or YAML and explicitly chosen URLs. Browse operations by tag, method, path or operation ID. Show required parameters, authentication, examples, response contracts and unsupported features.
-- [ ] Turn an operation into an editable test. Validate examples offline, review the destination before sending, check the actual response against the schema and point to the failing field. Let users save the check and rerun it in the app or CLI.
-- [ ] Test operations exposed as agent tools against their declared inputs and outputs. Cover valid, invalid and boundary inputs, local mocks and regression suites. Generating cases must never send requests automatically.
+- [ ] Start on Home with **Test an API spec**. Accept Swagger 2.0 and supported OpenAPI 3.x in JSON or YAML from a local file, pasted text, an exact spec link or a reachable application URL. Identify unsupported formats and features with a next step. Keep file preview offline.
+- [ ] Find an operation by tag, method, path or operation ID. Show the target, required inputs, security requirements and editable example. Prefer the documented body, distinguish generated values and let users choose among examples. Make full setup easy to find while keeping individual request setup available.
+- [ ] Guide the user through missing parameters, server selection, authentication and TLS. Enter credentials once during import and apply them to matching HTTPS requests. Offer optional collection and environment limits. Keep profile creation and Keychain storage behind the scenes. Explain unsupported combinations. Keep credentials out of previews, chat and reports. Separate checking an example, applying an import and sending a request.
+- [ ] Check status, media type and declared response schema. Identify a failing field and expected type without exposing its value. Distinguish a partial check from a schema pass. Save and rerun the test from the app and CLI.
+
+### First-use walkthroughs
+
+Give a tester and a manager a starting point and a goal such as “check the order status”. Leave the app empty and offer no navigation hints. Observe where each person stops, which server they think will receive the request and whether they can explain the verdict. Measure setup, network time and recovery separately. Use disposable test accounts.
+
+| Starting point | What the user should be able to do | Current evidence |
+| --- | --- | --- |
+| File or pasted JSON/YAML | Pick an operation, check an example offline and supply a missing test server. | Parser and single-request tests. Paste and first use need observation. |
+| Exact spec link or documentation page | See which addresses will be requested. Recover from a sign-in page, redirect, missing document or blocked download. | Fixture and simulated HTTP responses. Browser-only sign-in still needs a downloaded file. |
+| Deployed app, path prefix or local port | Keep lookup on the supplied host and prefix. Verify the actual API address separately. | Loopback discovery under `/app/` and offline plans for default ports, explicit ports and IPv6. |
+| OpenShift route or internal service | Distinguish a reachable HTTP route, an HTTPS route with a trusted or private issuer, and an unreachable cluster service. Offer a trusted CA, reachable route, VPN or approved port forward where appropriate. | Synthetic TLS and HTTP. Verify on an actual office network. |
+| Protected spec and protected API | Enter sign-in details once for matching requests. Reuse download credentials only by choice on the same HTTPS server. Add a trusted CA inline. | Separate tokens and a private CA passed a local import, reopen and run. The wrong environment was blocked. Exercise real SSO and client identities separately. |
+| Multiple examples, servers or identities | Review a useful GET first, choose test data, inspect the destination and preserve choices when refreshing. | Local tests cover shared server edits, optional access, alternative methods, combined header keys, collection and environment limits and refresh. Observe the choices with first-time users. |
+| HTTP 200 with an incorrect field | Explain which declared field failed without showing its value. Correct the fixture and rerun. | Bob’s file trial exposed a generic failure. The local MCP regression now checks the field, follow-up finding and corrected response. Repeat in live clients and check desktop and CLI reports independently. |
+
+### External assistants and direct HTTP tests
+
+- [ ] Start from a local file, attached spec or approved URL over MCP without opening the desktop. Enter credentials locally once for matching HTTPS operations. Use the same operation, example, setup requirements, checks and redacted findings as the desktop. Preview offline, confirm the exact destination once per run and reject stale approvals. Local stdio fixtures cover discovery, authenticated sends and redaction. Bob Shell and ChatGPT desktop each used two distinct reviews and sent each authenticated GET once from both sources. The local build now creates a dedicated project and groups 2–10 selected reads under one approval. Repeat both clients from fresh setup, counting credential prompts, discovery and group approvals separately. Verify hosted ChatGPT separately. Keep Ask Rill out of this path.
+- [ ] Test an application's HTTP tools directly when its spec describes the route, method, input and response. If a separate tools index exists, verify mappings against a sanitized sample before automating discovery. Never infer an invocation from a tool name. A protocol-only tool needs a separate client.
+- [ ] Exercise valid, invalid and boundary inputs against a local fixture. Save useful cases for regression runs. Generating cases sends nothing.
+
+### Finding features and related fixes
+
+- [ ] Use one **Search Rill** panel from the left rail, **⌘K** or the tools shortcut. Keep the workspace picker free of a second search button. Search tools, settings, requests, linked operations, saved definitions, collections, environments, history and offline help together, including from an empty workspace. Try “mock server”, “TLS” and “Swagger”. Keep **⌘F** for local text search. Keep advanced protocol and mock setup out of first use.
+- [ ] Track [UI-05 through UI-07](BACKLOG.md#open) separately. Verify update progress and safe restart, filtering without moving tabs, and the compact Authentication and Secrets window. Keep updater work independent of the spec workflow.
+
+### Acceptance test for a failing schema check
+
+- [ ] Start with an empty workspace and an unfamiliar spec. Aim for an offline example check within one minute and a first approved test within two minutes with credentials available. Record clicks, elapsed time, mistakes and requests. Repeat with an authenticated operation and a missing credential.
+- [ ] Return HTTP 200 with one wrong field type. Show which field failed. Fix the fixture and rerun the saved check from the app and CLI. Repeat through MCP. Compare verdicts, confirm one request per approval and zero on cancellation or changed input, and inspect reports for leaks.
+
+## Deferred beyond 1.4.0
 
 <a id="priority-1--rill-130-conversation-continuity"></a>
+<a id="4-make-ask-rill-reliable-across-follow-ups"></a>
 
-### 4. Make Ask Rill reliable across follow-ups
+### Reliable Ask Rill follow-ups
 
-Rill 1.2.0 (build 17) includes an [optional English chat preview](docs/ASK-RILL.md#enable-the-chat-preview), off by default. Use the [1.2.0 conversation results](Tests/ConversationEvaluation/BROAD.md#run-safety-and-configuration-follow-up) as the baseline.
+The reported failures on straightforward requests and small wording changes need diagnosis before setting a release target. Replay the same task with the exact context sent to the provider, compare the raw proposal with Rill’s interpretation and isolate context, model and execution errors using synthetic data.
+
+Use the [conversation cases](docs/CONVERSATION-CASES-1.2.0.csv) and [1.2.0 results](Tests/ConversationEvaluation/BROAD.md#run-safety-and-configuration-follow-up) as the baseline for [Ask Rill](docs/ASK-RILL.md#enable-the-chat-preview).
 
 - [ ] Rebuild Ask Rill around a strict API-specific contract shared by every provider. Identify the intent and target, check available actions, clarify ambiguity, show the proposed change or run and report only what Rill can verify. Keep a conversational “yes” separate from approval.
 - [ ] Follow a request, collection or mock through edits, corrections, refusals, tab changes and interruptions. Test “change it to POST”, “expect 201”, “run it”, “why did it fail?” and “try staging” with history paused and recent-turn sharing off. Do not silently test an older draft.
 - [ ] Evaluate complete conversations with unseen wording on Apple Intelligence, OpenAI, Google Gemini and IBM Bob. Count wrong proposals even when review prevents execution. Record lost context, unsupported claims and unnecessary clarification. Separate first attempts from replays and live providers from simulations.
 
-#### 1.4.0 acceptance with a failing schema check
+## Remaining acceptance work
 
-- [ ] Give a coding agent an unfamiliar OpenAPI file and a local service that returns HTTP 200 with a field of the wrong type. Have it prepare one test, show the target and run only after approval.
-- [ ] Open the same failed check in Rill. Ask which field failed and why. Fix the fixture and rerun the saved check from the app and CLI. Compare verdicts, count requests and check the report for leaked credentials.
+Keep independent results separate from fixture results. See [features and limits](docs/FEATURES.md), the [capability audit](docs/1.0-CAPABILITY-AUDIT.md) and [acceptance evidence by ID](docs/ACCEPTANCE.md).
 
-## Across both releases
+<a id="1-make-every-workspace-tool-consistent-and-dependable"></a>
 
-### 5. Help people complete an unfamiliar task in place
+### Open UI acceptance checks
 
-- [x] Add short offline guides to the native preview. Explain what each task does, give a practical first step and let the user read the relevant Help chapter without closing their work.
-- [x] Offer inline suggestions for known names and values. Explain headers in a list people can open deliberately. Accept with Tab and preserve custom text on dismissal.
-- [x] Add searchable offline term explanations to each quick guide. Let people Option-click a supported label for its meaning and an example without toggling the setting or adding icons beside each field.
-- [ ] Check the workflow with first-time users in light and dark appearances and with keyboard and VoiceOver. Include private CA setup, cookie scope, a local mock, all three runner modes, SSE and broker connections. Check that people can predict what will be sent, saved or removed.
+- [ ] Follow the [workbench review checklist](docs/QUALIFICATION-1.3.0.md#workbench-review-checklist) with first-time users. On a physical Mac, check keyboard access, VoiceOver, focus, compact windows and both appearances across the workbench.
+- [ ] Complete a real task in each section. Start empty, configure it, introduce bad input, cancel while busy and retry. Verify drafts and earlier results survive. Record what Ask Rill can inspect or propose, what needs approval and what stays manual.
+- [ ] Switch environments and diagnose a missing credential or certificate. Exercise a private CA and client identity on an independent service. Reuse a valid trust profile after relaunch and confirm that verification failures remain visible.
+
+<a id="across-both-releases"></a>
+
+### Help and onboarding
+
+- [ ] Test the in-app guides with first-time users in light and dark appearances and with keyboard and VoiceOver. Include private CA setup, cookie scope, a local mock, all three runner modes, SSE and broker connections. Check that people can predict what will be sent, saved or removed.
 - [ ] Keep guides and examples aligned with the remaining agent and API workflows as they arrive. Verify that help leaves drafts, sessions, focus and split-pane positions intact.
 
-**Help shape Rill.** [Report a problem](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml) or [suggest an improvement](https://github.com/alby-raju/Rill/discussions/categories/ideas). Include the Rill version, the task, where you got stuck and what you expected. These posts are public. Use sample data and omit keys, real addresses and private transcripts.
+<a id="2-let-external-ai-agents-discover-and-operate-rill"></a>
+<a id="130-acceptance-with-ibm-bob-and-other-agents"></a>
 
-<a id="priority-1--rill-120-ai-first-workbench"></a>
+### External agent compatibility
 
-## Rill 1.2.0 workbench and evaluation record
+- [ ] Repeat the [customer regression and load test](docs/CLI-AGENTS.md#try-the-same-task-with-another-client) independently in IBM Bob IDE, hosted ChatGPT, Gemini and other compatible clients. Record the client version, connection, visible approvals, actual traffic and outcome. Keep unsupported configurations and simulations separate from live results.
 
-[Implementation roadmap](docs/ROADMAP-1.2.0.md) · [Development results](docs/QUALIFICATION-1.2.0.md) · [Conversation findings and tool design](docs/ROADMAP-1.2.0.md#why-the-conversation-design-changed) · [Initial observations](docs/BASELINE-1.2.0.md)
+Use the same prompt in each client with Rill’s desktop closed. Give no hints about which tools to call.
 
-- [x] **First action · [M0.1](docs/ROADMAP-1.2.0.md#m0-establish-the-baseline)** Build the synthetic conversation and execution harness. Capture where the current app loses the user's intent, target or evidence.
+> Run the customer regression against staging, load test the customer lookup with 20 requests and at most two at once, and investigate any failures.
 
-The [conversation cases](docs/CONVERSATION-CASES-1.2.0.csv) define what to verify at each gate. The preview leaves independent provider qualification open. Preserve existing files, CLI behavior, manual workflows and the acceptance requirements below. Safety fixes and release checks still apply throughout.
+### Independent checks by area
+
+| Area | What to verify |
+| --- | --- |
+| G0 — Daily workbench | Check keyboard navigation, focus, VoiceOver, appearance changes and discovery of Local Mocks. Drag sidebar selections and resize the Headers pane in both layouts on a physical Mac. |
+| G1 — File execution | Run [file and saved workflows](scripts/installed_workflows.py) with independent inputs on a clean account. Verify Keychain isolation and [OAuth](docs/CLI-OAUTH.md). |
+| G2 — Headless inputs | Reproduce JSON and CSV runs with an authorized [private CA and mTLS service](docs/CLI-TLS-DIAGNOSTICS.md). Check overrides, identity selection and redaction in both terminal and JSON reports. |
+| G3 — Workflow compatibility | Compare [diagnostics](docs/COMPATIBILITY.md) and [Newman results](scripts/script-conformance/README.md) on independently supplied collections for COMPAT-01, COMPAT-03 and COMPAT-04. Record unsupported constructs and differences in step order, assertions and exits. |
+| G4 — Sessions and investigation | Check cookie scope, expiry and isolation on deployed services. [Reproduce failures](docs/RUN-INVESTIGATION.md) and compare runs against an independent CI baseline. |
+| G5 — Distribution and services | Record physical installs, release attestations, [independent broker checks](docs/TESTING.md#independent-local-brokers) and outstanding manual results against the [122 criteria](docs/CAPABILITIES.csv). |
+
+- [ ] **PERF-01 — Baselines.** Compare [matched workloads](docs/PERFORMANCE.md) on both supported Xcode versions on Apple silicon. Keep independent results by machine. Target 200 ms for p95 warm listing at 600 requests and 100 ms of main-thread CPU for search and Close All. Investigate sustained regressions above 20% in throughput, latency or memory.
 
 <a id="first-after-110--local-jenkins-builds"></a>
 
@@ -142,21 +124,6 @@ Check upgrades from [Rill 1.1.0](https://github.com/alby-raju/Rill/releases/tag/
 - [ ] Verify [Ask Rill](docs/ASK-RILL.md#run-a-saved-collection) with two local destinations. Cancelling a review or changing a target must send nothing. Approving a fresh review must send only the listed requests, once each.
 - [ ] **CLI-04 — CLI installation.** Install the [standalone ZIP](docs/CLI.md#installation-and-discovery) on a clean Apple silicon Mac. Verify [shell completion and resource discovery](scripts/installed_shells.py) before and after switching the symlink to the candidate.
 - [ ] Verify the [signed downloads](docs/RELEASE.md#prepare-the-draft), including the license and notices in the app, offline About window and extracted CLI.
-
-## Remaining acceptance work
-
-Keep independent results separate from fixture results. See [features and limits](docs/FEATURES.md), the [capability audit](docs/1.0-CAPABILITY-AUDIT.md) and [acceptance evidence by ID](docs/ACCEPTANCE.md).
-
-| Area | What to verify |
-| --- | --- |
-| G0 — Daily workbench | Check keyboard navigation, focus, VoiceOver, appearance changes and discovery of Local Mocks. Drag sidebar selections and resize the Headers pane in both layouts on a physical Mac. |
-| G1 — File execution | Run [file and saved workflows](scripts/installed_workflows.py) with independent inputs on a clean account. Verify Keychain isolation and [OAuth](docs/CLI-OAUTH.md). |
-| G2 — Headless inputs | Reproduce JSON and CSV runs with an authorized [private CA and mTLS service](docs/CLI-TLS-DIAGNOSTICS.md). Check overrides, identity selection and redaction in both terminal and JSON reports. |
-| G3 — Workflow compatibility | Compare [diagnostics](docs/COMPATIBILITY.md) and [Newman results](scripts/script-conformance/README.md) on independently supplied collections for COMPAT-01, COMPAT-03 and COMPAT-04. Record unsupported constructs and differences in step order, assertions and exits. |
-| G4 — Sessions and investigation | Check cookie scope, expiry and isolation on deployed services. [Reproduce failures](docs/RUN-INVESTIGATION.md) and compare runs against an independent CI baseline. |
-| G5 — Distribution and services | Record physical installs, release attestations, [independent broker checks](docs/TESTING.md#independent-local-brokers) and outstanding manual results against the [122 criteria](docs/CAPABILITIES.csv). |
-
-- [ ] **PERF-01 — Baselines.** Compare [matched workloads](docs/PERFORMANCE.md) on both supported Xcode versions on Apple silicon. Keep independent results by machine. Target 200 ms for p95 warm listing at 600 requests and 100 ms of main-thread CPU for search and Close All. Investigate sustained regressions above 20% in throughput, latency or memory.
 
 ## Linux and Windows
 
@@ -236,3 +203,5 @@ Keep the [Rill Source-Available License](LICENSE) and all four required PR check
 Use focused PRs with fixtures, relevant performance evidence, and help and documentation updates. Preserve the [122 original capability criteria](docs/CAPABILITIES.csv) and their independent acceptance states. Require PR validation, the dependency audit and both [Python and Swift security scans](docs/TESTING.md#security-scans) on every PR to `main`. Review coverage gaps when changing scanners or rules.
 
 Follow the [release checks](docs/RELEASE.md#prepare-the-revision) for the exact `main` revision. Record local test coverage by Mac and toolchain, including any untested configurations. Verify the Apple silicon package, relocated app launch, standalone CLI resources, signatures, notarization and provenance before publication. Keep the owner's workspace and credentials out of published fixtures.
+
+**Help shape Rill.** [Report a problem](https://github.com/alby-raju/Rill/issues/new?template=bug_report.yml) or [suggest an improvement](https://github.com/alby-raju/Rill/discussions/categories/ideas). Include the Rill version, the task, where you got stuck and what you expected. These posts are public. Use sample data and omit keys, real addresses and private transcripts.

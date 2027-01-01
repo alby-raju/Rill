@@ -8,9 +8,14 @@ import RillCore
     private var requestFormat: RequestRepresentation?
     var renderSize: Double?
     private var painted: NSRange?
+    private var tintScheduled = false
 
     func attach(_ view: NSTextView, in scroll: NSScrollView) {
         self.view = view
+        scroll.contentView.postsFrameChangedNotifications = true
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(scheduleTint), name: NSView.frameDidChangeNotification,
+            object: scroll.contentView)
         scroll.contentView.postsBoundsChangedNotifications = true
         NotificationCenter.default.addObserver(
             self, selector: #selector(tintVisibleText), name: NSView.boundsDidChangeNotification,
@@ -32,14 +37,24 @@ import RillCore
         }
         self.highlight = highlight
         self.requestFormat = requestFormat
-        enabled = true
-        if !text.isEmpty {
-            Task { @MainActor [weak self] in
-                await Task.yield()
-                self?.view?.displayIfNeeded()
-                self?.tintVisibleText()
-            }
+        enabled = !text.isEmpty
+        scheduleTint()
+    }
+
+    // A replacement split pane can receive its response before it has a viewport.
+    // Coalesce sizing changes and wait until AppKit has finished the layout pass.
+    @objc private func scheduleTint() {
+        guard enabled, !tintScheduled else { return }
+        tintScheduled = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            tintScheduled = false
+            tintVisibleText()
         }
+    }
+
+    func prepareForDisplay() {
+        if painted == nil { scheduleTint() }
     }
 
     private func clear() {

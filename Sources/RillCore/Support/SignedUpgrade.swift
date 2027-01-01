@@ -169,7 +169,15 @@ public struct SignedUpgrade: Sendable {
         else { throw UpgradeError.unsafeLocation }
     }
 
-    public static func stage(_ release: RillRelease) async throws -> SignedUpgrade {
+    public enum Progress: Sendable, Equatable {
+        case downloading(received: Int64, total: Int64)
+        case verifying
+    }
+
+    public static func stage(
+        _ release: RillRelease,
+        progress: @escaping @Sendable (Progress) -> Void = { _ in }
+    ) async throws -> SignedUpgrade {
         let (current, team) = try installation()
         guard release.isNewer, !release.isPreview, let image = release.image,
             image.version.compare(RillVersion.number, options: .numeric) != .orderedAscending,
@@ -191,7 +199,7 @@ public struct SignedUpgrade: Sendable {
                 try? FileManager.default.removeItem(at: folder)
             }
         }
-        try await image.download(to: dmg)
+        try await image.download(to: dmg, progress: progress)
         try await verify(dmg, team: team, image: true)
         try await run("/usr/bin/hdiutil", ["verify", "-quiet", dmg.path])
         attached = true

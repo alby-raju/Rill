@@ -6,7 +6,11 @@ struct APIToolsView: View {
     @EnvironmentObject private var store: WorkbenchStore
     @SwiftUI.Environment(\.dismiss) private var dismiss
     @ViewState<String> private var section: String
-    @ViewState<String> private var remoteURL = ""
+    @ViewState private var specStatus: String?
+    @ViewState private var sample = false
+    @ViewState private var download: APIDownloadAccess?
+    @ViewState private var denied: String?
+    @ViewState private var showDownloadAccess = false
     @ViewState<UUID?> private var refreshID: UUID?
     @ViewState<APIDefinition?> private var preview: APIDefinition?
     @ViewState<APIOperationTest?> private var operationReport: APIOperationTest?
@@ -26,7 +30,13 @@ struct APIToolsView: View {
     @ViewState<HTTPMethod> private var probeMethod = .GET
     @ViewState<Int> private var sampleCount = 1
 
-    init(initialSection: String = "Definitions", definition: APIDefinition? = nil) {
+    private let savedSourceID: UUID?
+
+    init(
+        initialSection: String = "Definitions", definition: APIDefinition? = nil,
+        savedSourceID: UUID? = nil
+    ) {
+        self.savedSourceID = savedSourceID
         _section = ViewState(initialValue: initialSection)
         _preview = ViewState(initialValue: definition)
     }
@@ -47,28 +57,52 @@ struct APIToolsView: View {
         }
     }
 
+    private var starting: Bool { section == "Definitions" && preview == nil }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: RillSpacing.controls) {
-                RillToolHeading(
-                    title: "API definitions and tools",
-                    subtitle: "Test OpenAPI operations, validate JSON and inspect HTTP responses.",
-                    icon: "doc.text.magnifyingglass", artwork: .specification, guide: guide)
-                Spacer()
+                if section == "Definitions" || section == "Mocks" {
+                    Text(section == "Mocks" ? "Local mocks" : "Test an API spec")
+                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .accessibilityAddTraits(.isHeader)
+                    RillGuideButton(guide)
+                    Spacer()
+                    if !busy {
+                        ForEach(
+                            ["Definitions", "Schema", "Mocks", "Inspection"].filter {
+                                $0 != section
+                            }, id: \.self
+                        ) { tool in
+                            Button(tool) { section = tool }
+                                .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
+                                .rillControlProbe("tab." + tool)
+                        }
+                        Divider().frame(height: 18)
+                    }
+                } else {
+                    RillToolHeading(
+                        title: "API definitions and tools",
+                        subtitle:
+                            "Test OpenAPI operations, validate JSON and inspect HTTP responses.",
+                        icon: "doc.text.magnifyingglass", artwork: .specification, guide: guide)
+                    Spacer()
+                }
                 if busy {
                     ProgressView().controlSize(.small).accessibilityLabel("Working")
                     Button("Cancel") { task?.cancel() }
                 }
                 RillDialogCloseButton { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            RillTabs(
-                titles: ["Definitions", "Schema", "Mocks", "Inspection"], selection: $section,
-                badges: [
-                    "Definitions": store.workspace.apiDefinitions?.count ?? 0,
-                    "Mocks": store.workspace.mockProjects?.count ?? 0,
-                ]
-            )
-            .disabled(busy)
+            if section != "Definitions" && section != "Mocks" {
+                RillTabs(
+                    titles: ["Definitions", "Schema", "Mocks", "Inspection"], selection: $section,
+                    badges: [
+                        "Definitions": store.workspace.apiDefinitions?.count ?? 0,
+                        "Mocks": store.workspace.mockProjects?.count ?? 0,
+                    ]
+                ).disabled(busy)
+            }
             Group {
                 switch section {
                 case "Definitions": definitions
@@ -78,9 +112,18 @@ struct APIToolsView: View {
                 }
             }.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             if let error { ToolProblem(message: error) }
-        }.padding(RillSpacing.sheet).rillSheetFrame(width: 1000, height: 740).rillToolControls()
+        }.padding(RillSpacing.sheet).rillSheetFrame(width: 1000, height: starting ? 640 : 740)
+            .rillToolControls()
             .onAppear {
                 probeURL = store.selected?.url ?? ""
+                if let savedSourceID, preview == nil,
+                    let saved = store.workspace.apiDefinitions?.first(where: {
+                        $0.id == savedSourceID
+                    })
+                {
+                    refreshID = savedSourceID
+                    openSnapshot(saved)
+                }
                 #if DEBUG
                     if RillPreview.isRendering && CommandLine.arguments.contains("api-schema") {
                         section = "Schema"
@@ -104,27 +147,53 @@ struct APIToolsView: View {
     @ViewBuilder private var definitions: some View {
         if let preview {
             APIOperationBrowser(
-                definition: preview, refreshing: refreshID, report: operationReport,
+                definition: preview, sample: sample, refreshing: refreshID, report: operationReport,
+                download: download,
                 changeSource: {
                     self.preview = nil
+                    sample = false
+                    download = nil
                     operationReport = nil
                     error = nil
                 },
-                check: { key, response in
+                clearReport: { operationReport = nil },
+                check: { configured, key, response in
                     operationReport = nil
                     perform {
                         operationReport = try await detached {
-                            try preview.checkOperation(key, response: response)
+                            try configured.checkOperation(key, response: response)
                         }
                     }
                 },
-                reviewOne: { key in
+                review: { configured, single, access in
                     perform {
-                        let example = try preview.exampleImport(for: key)
-                        guard await store.applyAPIDefinition(example, refreshing: nil) else {
+                        guard
+                            await store.applyAPIDefinition(
+                                configured, refreshing: nil,
+                                singleRequest: single, access: access)
+                        else {
+                            if let issue = store.error {
+                                error = issue
+                                store.error = nil
+                            }
                             return
                         }
-                        store.selection = example.operations.first?.request.id
+                        if let op = configured.operations.first(where: { op in
+                            store.workspace.requests.contains {
+                                $0.id == op.request.id && $0.authProfileID != nil
+                            }
+                        }) ?? configured.operations.first,
+                            let request = store.workspace.requests.first(where: {
+                                $0.id == op.request.id
+                            })
+                        {
+                            let needsSignIn = op.needsAuthentication && request.authProfileID == nil
+                            store.importedRequestFocus = (
+                                request.id,
+                                needsSignIn ? "Auth" : op.bodySource == nil ? "Parameters" : "Body"
+                            )
+                            store.selection = request.id
+                        }
                         dismiss()
                     }
                 },
@@ -137,70 +206,67 @@ struct APIToolsView: View {
                     }
                 },
                 createMocks: { generateMocks(preview) }
-            ).disabled(busy)
+            ).disabled(busy).modifier(RillArrival())
         } else {
-            RillScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    RillSection(
-                        title: "Test an OpenAPI definition",
-                        subtitle:
-                            "Choose a JSON or YAML file to find an operation and check its examples offline. You can also compare a response already in the Workbench.",
-                        icon: "doc.text.magnifyingglass"
-                    ) {
-                        HStack(spacing: RillSpacing.controls) {
-                            Button("Load OpenAPI", systemImage: "folder") {
+            HStack(alignment: .top, spacing: 28) {
+                SpecWalkthrough(status: specStatus, sampleEnabled: !busy && refreshID == nil) {
+                    readSpec(SpecWalkthrough.sample, name: "Example orders.yaml", sample: true)
+                }
+                RillScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        if let source {
+                            Label(
+                                "Refreshing " + sourceTitle(source),
+                                systemImage: "arrow.triangle.2.circlepath"
+                            )
+                            .foregroundStyle(RillPalette.accent).lineLimit(2)
+                        }
+                        APISpecSource(
+                            showAccess: $showDownloadAccess, denied: $denied,
+                            choose: {
                                 let panel = NSOpenPanel()
                                 panel.allowedContentTypes = [.json, .yaml]
                                 guard panel.runModal() == .OK, let url = panel.url else { return }
                                 loadFile(url)
-                            }.buttonStyle(RillButtonStyle(emphasis: .primary))
-                            Text("or").foregroundStyle(.secondary)
-                            TextField("https://example.test/openapi.json", text: $remoteURL)
-                                .font(.system(.body, design: .monospaced))
-                            Button("Fetch URL") { fetch() }.disabled(remoteURL.isEmpty)
-                        }
-                        if let source {
-                            Label(
-                                "Reviewing a refresh of " + sourceTitle(source),
-                                systemImage: "arrow.triangle.2.circlepath"
-                            )
-                            .font(.callout).foregroundStyle(.secondary).lineLimit(2)
-                        }
-                    }
-                    if let sources = store.workspace.apiDefinitions, !sources.isEmpty {
-                        RillSection(
-                            title: "Saved definitions",
-                            subtitle:
-                                "Open a snapshot offline or choose it as the source to refresh with a file or URL above.",
-                            icon: "square.stack"
-                        ) {
-                            HStack(spacing: RillSpacing.controls) {
-                                RillSelect(
-                                    title: "Import or refresh",
-                                    value: source.map { sourceTitle($0) }
-                                        ?? "Import as a new source",
-                                    selection: $refreshID,
-                                    options: [(nil, "Import as a new source")]
-                                        + sources.map { (Optional($0.id), sourceTitle($0)) })
-                                Button("Open saved snapshot") {
-                                    guard let source else { return }
-                                    perform {
-                                        preview = try await detached {
-                                            try APIDefinitionLoader.parse(
-                                                source.snapshot, location: source.location,
-                                                sourceID: source.id)
-                                        }
-                                    }
-                                }.disabled(source == nil)
+                            },
+                            drop: loadFile,
+                            parse: { readSpec($0, name: "Pasted spec") }, fetch: fetch)
+                        if let sources = store.workspace.apiDefinitions, !sources.isEmpty {
+                            RillSection(
+                                title: "Saved definitions",
+                                subtitle:
+                                    "Open a snapshot offline or choose it as the source to refresh with a file or URL above.",
+                                icon: "square.stack"
+                            ) {
+                                HStack(spacing: RillSpacing.controls) {
+                                    RillSelect(
+                                        title: "Import or refresh",
+                                        value: source.map { sourceTitle($0) }
+                                            ?? "Import as a new source",
+                                        selection: $refreshID,
+                                        options: [(nil, "Import as a new source")]
+                                            + sources.map { (Optional($0.id), sourceTitle($0)) })
+                                    Button("Open saved snapshot") {
+                                        guard let source else { return }
+                                        openSnapshot(source)
+                                    }.disabled(source == nil)
+                                }
                             }
                         }
                     }
-                    RillNotice(
-                        text:
-                            "Loading a file sends nothing. Fetch URL requests the definition only. External references and remote examples stay unloaded. Review snapshots and examples for secrets before saving."
-                    )
-                }
-            }.disabled(busy)
+                    .padding(.trailing, 12).padding(.vertical, 8)
+                }.disabled(busy)
+            }
+        }
+    }
+
+    private func readSpec(_ input: String, name: String, sample: Bool = false) {
+        perform {
+            specStatus = sample ? "Opening the sample…" : "Reading pasted text…"
+            preview = try await detached {
+                try APIDefinitionLoader.parse(Data(input.utf8), location: name)
+            }
+            self.sample = sample
         }
     }
 
@@ -441,12 +507,60 @@ struct APIToolsView: View {
             }.rillToolPanel()
         }
     }
-    private func loadFile(_ url: URL) {
-        perform { preview = try await detached { try APIDefinitionLoader.load(url) } }
+    private func openSnapshot(_ source: APIDefinitionSource) {
+        perform {
+            preview = try await detached {
+                try APIDefinitionLoader.parse(
+                    source.snapshot, location: source.location, sourceID: source.id)
+            }
+        }
     }
-    private func fetch() {
-        let url = remoteURL
-        perform { preview = try await APIDefinitionLoader.fetch(url) }
+
+    private func loadFile(_ url: URL) {
+        perform {
+            specStatus = "Reading the file…"
+            preview = try await detached { try APIDefinitionLoader.load(url) }
+        }
+    }
+    private func fetch(_ plan: APISpecLocation, access: APIDownloadAccess) {
+        let window = NSApp.keyWindow
+        perform {
+            let authID = access.savedID
+            let tlsID = access.trust.savedID
+            let direct = authID == nil && access.signIn.kind != .none ? access.signIn : nil
+            let auth = store.workspace.authProfiles?.first { $0.id == authID }
+            var tls = store.workspace.tlsProfiles?.first { $0.id == tlsID }
+            guard auth?.id == authID, tls?.id == tlsID else {
+                throw APISpecLocation.Problem.permission
+            }
+            if let ca = access.trust.certificate {
+                var temporary = TLSProfile()
+                temporary.mode = .custom
+                temporary.anchors = [ca]
+                tls = temporary
+            }
+            let catalog = store.workspace.namedSecrets ?? []
+            if auth != nil || direct != nil || tls?.requiresClientIdentity == true
+                || tls?.identityReference != nil
+            {
+                guard
+                    await confirmRillActionAsync(
+                        "Use these credentials to download the spec?",
+                        message: plan.urls[0], action: "Download spec",
+                        detail: [auth?.name ?? direct?.kind.rawValue, tls?.name].compactMap { $0 }
+                            .joined(separator: " · "),
+                        in: window)
+                else { return }
+            }
+            try Task.checkCancellation()
+            specStatus = plan.searches ? "Looking for a spec…" : "Loading the spec…"
+            let definition = try await plan.fetch(
+                profile: auth, tls: tls,
+                secrets: auth == nil ? nil : NamedSecretResolver(catalog: catalog), signIn: direct)
+            try Task.checkCancellation()
+            download = access
+            preview = definition
+        }
     }
     private func detached<T: Sendable>(_ operation: @escaping @Sendable () throws -> T) async throws
         -> T
@@ -474,11 +588,26 @@ struct APIToolsView: View {
             defer {
                 if generation == id {
                     busy = false
+                    specStatus = nil
                     task = nil
                 }
             }
             do { try await operation() } catch is CancellationError {} catch {
-                if generation == id { self.error = error.localizedDescription }
+                if generation == id {
+                    switch error {
+                    case APISpecLocation.Problem.protectedDocument(let url):
+                        denied = url
+                        self.error = error.localizedDescription
+                    case APISpecLocation.Problem.trust, APISpecLocation.Problem.identity:
+                        showDownloadAccess = true
+                        self.error = error.localizedDescription
+                    case SchemaError.invalid:
+                        self.error = APISpecLocation.Problem.invalidSpec.localizedDescription
+                    case SchemaError.unsupported:
+                        self.error = APISpecLocation.Problem.unsupported.localizedDescription
+                    default: self.error = error.localizedDescription
+                    }
+                }
             }
         }
     }

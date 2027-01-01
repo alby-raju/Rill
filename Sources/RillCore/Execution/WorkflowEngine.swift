@@ -39,8 +39,9 @@ public enum WorkflowEngine {
             into: [String: String]()
         ) { $0[$1.name] = $1.value } ?? [:]
     }
-    public static func environment(_ variables: [String: String]) -> Environment {
+    public static func environment(_ variables: [String: String], id: UUID? = nil) -> Environment {
         var environment = Environment(name: "Run-local snapshot")
+        if let id { environment.id = id }
         environment.variables = variables.sorted { $0.key < $1.key }.map {
             Field(name: $0.key, value: $0.value)
         }
@@ -65,7 +66,8 @@ public enum WorkflowEngine {
         return result
     }
     public static func execute(
-        _ request: RequestDraft, variables: [String: String], budget: ResponseBudget = .standard,
+        _ request: RequestDraft, variables: [String: String], environmentID: UUID? = nil,
+        budget: ResponseBudget = .standard,
         profiles: [AuthenticationProfile] = [], secrets: NamedSecretResolver? = nil,
         tlsProfiles: [TLSProfile] = [], identities: any TLSIdentityProvider = SystemTLSIdentities(),
         definitions: [APIDefinitionSource] = [],
@@ -78,7 +80,8 @@ public enum WorkflowEngine {
             let trace = AttemptTrace()
             var result = try await AttemptTrace.$current.withValue(trace) {
                 try await execute(
-                    request, variables: variables, budget: budget, profiles: profiles,
+                    request, variables: variables, environmentID: environmentID, budget: budget,
+                    profiles: profiles,
                     secrets: secrets,
                     tlsProfiles: tlsProfiles, identities: identities, definitions: definitions,
                     fileTLS: fileTLS,
@@ -90,7 +93,8 @@ public enum WorkflowEngine {
         }
         let prepared = try prepare(request, variables: variables)
         var exchange = try await RequestEngine.execute(
-            prepared.request, environment: environment(prepared.variables), budget: budget,
+            prepared.request, environment: environment(prepared.variables, id: environmentID),
+            budget: budget,
             profiles: profiles, secrets: secrets, tlsProfiles: tlsProfiles, identities: identities,
             definitions: definitions, followRedirects: followRedirects,
             fileTLS: fileTLS, cookieJar: cookieJar, headerEdits: [],

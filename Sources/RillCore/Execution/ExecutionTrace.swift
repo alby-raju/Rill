@@ -73,7 +73,8 @@ final class AttemptTrace: Sendable {
 
     func check(
         _ kind: RuleObservation.Kind, _ passed: Bool, assertion: ResponseAssertion? = nil,
-        status: String? = nil, loginPrerequisite: RuleObservation.LoginPrerequisite? = nil
+        status: String? = nil, loginPrerequisite: RuleObservation.LoginPrerequisite? = nil,
+        mismatch: APIContractContext.TypeMismatch? = nil
     ) {
         record.withLock { state in
             // The translated executor replaces the native list, including any default status.
@@ -88,7 +89,7 @@ final class AttemptTrace: Sendable {
                 RuleObservation(
                     kind: kind, passed: passed, id: assertion?.id, assertion: assertion?.kind,
                     expectedStatus: expected.flatMap { (100...599).contains($0) ? $0 : nil },
-                    loginPrerequisite: loginPrerequisite))
+                    loginPrerequisite: loginPrerequisite, mismatch: mismatch))
         }
     }
 }

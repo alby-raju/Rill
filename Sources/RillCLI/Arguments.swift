@@ -500,6 +500,10 @@ let usage = """
       --expect-plan ID                  Check the plan and ask for approval once in a terminal
       help mcp --json --project FILE [--instructions FILE] [--mcp-config FILE]   Preview local setup
       mcp --project FILE [--native-approval]   Serve one local project over MCP stdio
+      mcp --setup                 Connect Bob Shell and ChatGPT desktop in a local test folder
+      mcp --print-config          Print a local MCP connection for API testing
+      mcp --api [--native-approval]  Open an attached spec or application URL over MCP
+      mcp --spec FILE [--native-approval]      Test one local OpenAPI or Swagger spec over MCP
 
       preflight FILE               Offline Postman v2 collection inspection; sends no requests
           --request /Folder/Name   One request by path or --request-pointer /item/0/item/0

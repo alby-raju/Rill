@@ -153,7 +153,7 @@ package struct ReviewedSessionPlan: Sendable {
         config.cookieSession = false
         let executor: CollectionRunner.Executor?
         if let login {
-            let session = ReviewedLoginRun(login)
+            let session = ReviewedLoginRun(login, environmentID: inputs.environment?.id)
             executor = { draft, values in
                 try await session.execute(
                     draft, variables: values, profiles: inputs.profiles, secrets: secrets,

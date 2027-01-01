@@ -30,6 +30,7 @@ struct WorkbenchView: View {
         case empty, unfiled, grouped
     }
     @ViewState private var sidebarLayout = SidebarLayout.empty
+    @ViewState private var bulkCollections = Set<UUID>()
     private var selectedRows: Set<UUID> {
         get { store.selectedRequestRows }
         nonmutating set {
@@ -37,7 +38,8 @@ struct WorkbenchView: View {
         }
     }
     @ViewState private var renaming: WorkspaceRowItem?
-    @ViewState<WorkspaceTool?> private var pendingTool: WorkspaceTool?
+    @ViewState private var assistantDestination: MCPSetupView.Destination?
+    @ViewState<GlobalSearchResult?> private var pendingResult: GlobalSearchResult?
     @AppStorage("collapsedCollectionIDs") private var collapsedCollectionIDs = ""
     @ViewState private var collapsedSearchCollections: Set<UUID> = []
     @AppStorage("requestLayout") private var requestLayout = "automatic"
@@ -135,7 +137,22 @@ struct WorkbenchView: View {
         .sheet(isPresented: $store.showBrokers) { BrokerWorkbenchView().environmentObject(store) }
         .sheet(isPresented: $store.showLiveStreams) { LiveStreamsView().environmentObject(store) }
         .sheet(isPresented: $store.showMocks) { MockWorkbenchView().environmentObject(store) }
-        .sheet(isPresented: $store.showAPITools) { APIToolsView().environmentObject(store) }
+        .sheet(
+            isPresented: $store.showMCPSetup,
+            onDismiss: {
+                switch assistantDestination {
+                case .chat: store.openAgentHome()
+                case .providers: store.settingsSection = .agents
+                case nil: break
+                }
+                assistantDestination = nil
+            }
+        ) {
+            MCPSetupView { assistantDestination = $0 }
+        }
+        .sheet(isPresented: $store.showAPITools, onDismiss: { store.apiSearchSource = nil }) {
+            APIToolsView(savedSourceID: store.apiSearchSource).environmentObject(store)
+        }
         .overlay {
             if store.agentChatVisible {
                 AgentChatOverlay(chat: store.agentChat)
@@ -163,14 +180,19 @@ struct WorkbenchView: View {
             CookieManagerView(
                 jar: store.cookieJar, request: store.selected, environment: store.environment)
         }
-        .sheet(isPresented: $store.showToolBrowser, onDismiss: openPendingTool) {
+        .sheet(isPresented: $store.showHistory) { HistoryView().environmentObject(store) }
+        .sheet(isPresented: $store.showToolBrowser, onDismiss: openPendingResult) {
             WorkspaceToolsBrowser { tool in
-                pendingTool = tool
+                pendingResult = .workspaceTool(tool)
                 store.showToolBrowser = false
             }.environmentObject(store)
         }
-        .sheet(isPresented: $store.showHistory) { HistoryView().environmentObject(store) }
-        .sheet(isPresented: $store.showPalette) { RequestSearch().environmentObject(store) }
+        .sheet(isPresented: $store.showPalette, onDismiss: openPendingResult) {
+            GlobalSearch { result in
+                pendingResult = result
+                store.showPalette = false
+            }.environmentObject(store)
+        }
         .sheet(
             isPresented: Binding(
                 get: { store.error != nil }, set: { if !$0 { store.error = nil } }
@@ -184,8 +206,14 @@ struct WorkbenchView: View {
     private var columns: some View {
         NavigationSplitView {
             sidebar.onChange(of: store.search) { _, _ in collapsedSearchCollections.removeAll() }
+                .onChange(of: store.workspace.collections.map(\.id)) { _, ids in
+                    if !bulkCollections.isSubset(of: ids) { bulkCollections.removeAll() }
+                }
                 .onChange(of: visibleRequestIDs) { _, ids in selectedRows.formIntersection(ids) }
                 .onChange(of: store.selection, initial: true) { _, id in
+                    if selectedCollection.map({ bulkCollections.contains($0.id) }) != true {
+                        bulkCollections.removeAll()
+                    }
                     if id == nil { selector = nil }
                     guard let id, store.selected != nil else {
                         selectedRows.removeAll()
@@ -225,9 +253,15 @@ struct WorkbenchView: View {
                 }
             }
             .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, 10)
-            RillSearchField("Find a request", text: $store.search)
-                .disabled(store.workspace.requests.isEmpty && store.search.isEmpty)
-                .padding(.horizontal, 14)
+            if !store.search.isEmpty {
+                Button {
+                    store.search = ""
+                } label: {
+                    Label(store.search, systemImage: "xmark.circle.fill").lineLimit(1)
+                }
+                .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
+                .help("Clear sidebar filter").padding(.horizontal, 14)
+            }
             HStack {
                 Text("COLLECTIONS").font(.system(size: 10, weight: .semibold)).foregroundStyle(
                     .secondary)
@@ -237,6 +271,14 @@ struct WorkbenchView: View {
                         store.newCollection()
                     }
                     Divider()
+                    Button("Select all collections", systemImage: "folder.badge.checkmark") {
+                        applySidebarSelection(
+                            Set(store.workspace.collections.map { .collection($0.id) }))
+                    }.disabled(
+                        store.workspace.collections.count < 2
+                            || bulkCollections.count == store.workspace.collections.count
+                    )
+                    .help("Command-click individual collections or Shift-click a range.")
                     Button("Select all visible requests", systemImage: "checklist") {
                         selectAllVisibleRequests()
                     }.disabled(
@@ -268,6 +310,7 @@ struct WorkbenchView: View {
                     let item = WorkspaceRowItem.collection(collection.id)
                     SidebarCollectionRow(
                         collection: collection, expanded: expanded, editing: renaming == item,
+                        bulk: bulkCollections,
                         rename: { beginRename(item) }, finish: { finishRename(item, name: $0) }
                     ).tag(item)
                     if ready && expanded.wrappedValue {
@@ -288,7 +331,12 @@ struct WorkbenchView: View {
             }.listStyle(.sidebar).scrollContentBackground(.hidden)
                 .onChange(of: layout, initial: true) { _, value in sidebarLayout = value }
                 .contextMenu(forSelectionType: WorkspaceRowItem.self) { items in
-                    if items.count == 1, case .collection(let id) = items.first,
+                    let folders = collectionIDs(in: items)
+                    if !folders.isEmpty && folders.isSubset(of: bulkCollections) {
+                        Button("Delete collections…", systemImage: "trash", role: .destructive) {
+                            store.deleteCollections(bulkCollections)
+                        }.disabled(!store.canEdit)
+                    } else if items.count == 1, case .collection(let id) = items.first,
                         let collection = store.workspace.collections.first(where: { $0.id == id })
                     {
                         CollectionSettingsMenu(
@@ -314,14 +362,17 @@ struct WorkbenchView: View {
                 }
                 .onDeleteCommand {
                     guard renaming == nil else { return }
-                    if let collection = selectedCollection {
+                    if !bulkCollections.isEmpty {
+                        store.deleteCollections(bulkCollections)
+                    } else if let collection = selectedCollection {
                         store.deleteCollection(collection)
                     } else {
                         store.deleteRequests(visibleRequestIDs.filter(selectedRows.contains))
                     }
                 }
                 .onKeyPress(keys: ["d"], phases: .down) { key in
-                    guard key.modifiers == .command, renaming == nil, store.canEdit
+                    guard key.modifiers == .command, renaming == nil, store.canEdit,
+                        bulkCollections.isEmpty
                     else { return .ignored }
                     if let collection = selectedCollection {
                         store.duplicateCollection(collection)
@@ -348,7 +399,7 @@ struct WorkbenchView: View {
                         ).padding(.top, 22)
                     }
                 }
-            if selectedIDs.count > 1 {
+            if bulkCollections.isEmpty && selectedIDs.count > 1 {
                 Divider()
                 HStack(spacing: RillSpacing.controls) {
                     RillMenu {
@@ -370,10 +421,10 @@ struct WorkbenchView: View {
         }
         .background { RillPalette.chrome.ignoresSafeArea(edges: .top) }
     }
-    private func openPendingTool() {
-        guard let tool = pendingTool else { return }
-        pendingTool = nil
-        if tool.isAvailable(in: store) { tool.open(store) }
+    private func openPendingResult() {
+        guard let result = pendingResult else { return }
+        pendingResult = nil
+        result.open(in: store)
     }
 
     private func collectionExpansion(_ id: UUID) -> Binding<Bool> {
@@ -423,6 +474,9 @@ struct WorkbenchView: View {
     private var sidebarSelection: Binding<Set<WorkspaceRowItem>> {
         Binding(
             get: {
+                if !bulkCollections.isEmpty {
+                    return Set(bulkCollections.map(WorkspaceRowItem.collection))
+                }
                 if let group = selectedCollection {
                     let item = WorkspaceRowItem.collection(group.id)
                     return renaming == item ? [] : [item]
@@ -448,15 +502,29 @@ struct WorkbenchView: View {
             })
     }
 
+    private func collectionIDs(in items: Set<WorkspaceRowItem>) -> Set<UUID> {
+        Set(
+            items.compactMap { item in
+                if case .collection(let id) = item { return id }
+                return nil
+            })
+    }
+
     private func applySidebarSelection(_ items: Set<WorkspaceRowItem>) {
-        if items.count == 1, case .collection(let id) = items.first {
-            guard selectedCollection?.id != id,
-                store.workspace.collections.contains(where: { $0.id == id })
-            else { return }
-            store.openCollectionTab(id)
+        let folders = collectionIDs(in: items)
+        // A range can cross expanded children. Keep the kind of its anchor so
+        // selecting requests never silently includes their parent folders.
+        if !folders.isEmpty && (folders.count == items.count || selectedCollection != nil) {
+            let ordered = store.workspace.collections.map(\.id).filter(folders.contains)
+            guard ordered.count == folders.count, let first = ordered.first else { return }
+            selectedRows.removeAll()
+            bulkCollections = ordered.count > 1 ? folders : []
+            if selectedCollection.map({ folders.contains($0.id) }) != true {
+                store.openCollectionTab(first)
+            }
             return
         }
-        // Shift-select across a collection boundary only selects requests.
+        bulkCollections.removeAll()
         let ordered = visibleRequestIDs.filter { items.contains(.request($0)) }
         selectedRows = Set(ordered)
         if let first = ordered.first, store.selection.map({ !selectedRows.contains($0) }) ?? true {
@@ -469,6 +537,7 @@ struct WorkbenchView: View {
     }
 
     private func clearBulkSelection() {
+        bulkCollections.removeAll()
         selectedRows = Set(store.selected.map { [$0.id] } ?? [])
     }
 
@@ -608,12 +677,8 @@ struct WorkbenchView: View {
                 VStack(spacing: 0) {
                     if store.selection != nil { topbar(inlineRequestTabs: inlineRequestTabs) }
                     if !inlineRequestTabs && !store.editor.openTabs.isEmpty {
-                        if let request = store.selected {
-                            requestTabs(request).padding(.trailing, 16)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        } else {
-                            tabbar
-                        }
+                        requestTabs.padding(.trailing, 16)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
                 }
                 .background { RillPalette.chrome.ignoresSafeArea(edges: .top) }
@@ -634,18 +699,6 @@ struct WorkbenchView: View {
             }
             Divider()
             HStack(spacing: 8) {
-                Circle().fill(
-                    store.failedSave == nil && store.persistenceAvailable
-                        ? accent : RillPalette.destructive
-                )
-                .frame(width: 6, height: 6)
-                Text("LOCAL WORKSPACE").font(
-                    .system(size: 10, weight: .semibold, design: .monospaced))
-                Spacer(minLength: 0)
-                if store.failedSave == nil && store.persistenceAvailable {
-                    ExplanationShortcut()
-                    Spacer(minLength: 0)
-                }
                 if store.failedSave != nil, store.persistenceAvailable {
                     Button("Save failed", systemImage: "exclamationmark.triangle") {
                         store.showSaveFailure = true
@@ -654,10 +707,19 @@ struct WorkbenchView: View {
                     .foregroundStyle(RillPalette.destructive)
                     .rillControlProbe("save.review")
                 } else {
+                    if store.persistenceHealth == .saved && !store.checkpointFailed {
+                        Image(systemName: "checkmark.circle").foregroundStyle(accent)
+                    }
                     Text(store.saveStatus).layoutPriority(1)
                 }
-                Text("·").foregroundStyle(.tertiary)
-                Text("⌘ K  Find request").fixedSize()
+                Spacer(minLength: 0)
+                if store.failedSave == nil && store.persistenceAvailable {
+                    ExplanationShortcut()
+                    Spacer(minLength: 0)
+                }
+                Button("⌘K  Search") { store.showPalette = true }
+                    .buttonStyle(RillInlineButtonStyle()).fixedSize()
+                    .help("Search requests, tools and help").rillExplain("Search Rill")
             }.font(.caption).foregroundStyle(.secondary).padding(.horizontal, 20).padding(
                 .vertical, 9
             )
@@ -687,25 +749,30 @@ struct WorkbenchView: View {
             }
     }
 
-    private func requestTabs(_ request: RequestDraft) -> some View {
-        HStack(spacing: RillSpacing.controls) {
+    private var requestTabs: some View {
+        let options: [(RequestTabFilter, String)] =
+            [(.all, "All collections"), (.unfiled, "Unfiled")]
+            + store.workspace.collections.map { (.collection($0.id), $0.name) }
+        return HStack(spacing: RillSpacing.controls) {
             tabbar.frame(maxWidth: tabStripWidth)
-            RequestChoice(
-                title: "Collection",
-                value: store.workspace.collections.first { $0.id == request.collectionID }?.name
-                    ?? "Unfiled",
-                selection: binding(for: request).collectionID,
-                options: [(nil, "Unfiled")]
-                    + store.workspace.collections.map { (Optional($0.id), $0.name) }
-            ).frame(width: request.collectionID == nil ? 104 : 148)
-            Button {
-                store.testInChat(request.id)
-            } label: {
-                Image(systemName: "flask.fill").foregroundStyle(RillPalette.accent)
+            if store.selected != nil || store.tabFilter != .all {
+                RequestChoice(
+                    title: "Filter open tabs",
+                    value: options.first { $0.0 == store.tabFilter }?.1 ?? "All collections",
+                    selection: Binding(get: { store.tabFilter }, set: { store.filterTabs($0) }),
+                    options: options
+                ).frame(width: 148).disabled(store.running)
             }
-            .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
-            .help("Test with AI").accessibilityLabel("Test with AI")
-            .rillControlProbe("chat.test")
+            if let request = store.selected {
+                Button {
+                    store.testInChat(request.id)
+                } label: {
+                    Image(systemName: "flask.fill").foregroundStyle(RillPalette.accent)
+                }
+                .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
+                .help("Test with AI").accessibilityLabel("Test with AI")
+                .rillControlProbe("chat.test")
+            }
         }
     }
 
@@ -774,10 +841,11 @@ struct WorkbenchView: View {
     }
 
     private var tabbar: some View {
-        ScrollViewReader { proxy in
+        let tabs = store.visibleTabs
+        return ScrollViewReader { proxy in
             ScrollView(.horizontal, showsIndicators: false) {
                 LazyHStack(spacing: 6) {
-                    ForEach(store.editor.openTabs, id: \.self) { id in
+                    ForEach(tabs, id: \.self) { id in
                         HStack(spacing: 0) {
                             if store.selection == id && store.selected != nil {
                                 tabLabel(id)
@@ -805,8 +873,8 @@ struct WorkbenchView: View {
                                     request: store.editor.request(id, in: store.workspace) != nil,
                                     pinned: store.editor.pinnedTabs.contains(id),
                                     canEdit: store.canEdit,
-                                    hasLeft: store.editor.openTabs.first != id,
-                                    hasRight: store.editor.openTabs.last != id
+                                    hasLeft: tabs.first != id,
+                                    hasRight: tabs.last != id
                                 ) { action in
                                     guard store.editor.openTabs.contains(id) else { return }
                                     switch action {
@@ -817,6 +885,9 @@ struct WorkbenchView: View {
                                     case .all: store.closeTabs(.all)
                                     case .askRill: store.testInChat(id)
                                     case .duplicate: store.duplicateRequests([id])
+                                    case .move:
+                                        requestTransfer = RequestTransfer(
+                                            requestIDs: [id], copy: false)
                                     }
                                 }
                             ).id(id).accessibilityAddTraits(
@@ -829,6 +900,8 @@ struct WorkbenchView: View {
                     } action: {
                         tabStripWidth = $0
                     }
+            }.onChange(of: store.tabFilter) {
+                if let id = store.selection { proxy.scrollTo(id, anchor: nil) }
             }.onChange(of: store.selection, initial: true) { _, id in
                 if let id { proxy.scrollTo(id, anchor: nil) }
             }
@@ -840,7 +913,7 @@ struct WorkbenchView: View {
     private func topbar(inlineRequestTabs: Bool) -> some View {
         HStack(spacing: RillSpacing.controls) {
             if inlineRequestTabs {
-                if let request = store.selected { requestTabs(request) } else { tabbar }
+                requestTabs
                 Button {
                     store.openSpaceTab()
                 } label: {
@@ -885,8 +958,8 @@ struct WorkbenchView: View {
                 store.showPalette = true
             } label: {
                 Image(systemName: "command")
-            }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .icon)).help("Find request (⌘K)")
-                .accessibilityLabel("Find request")
+            }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .icon)).help("Search Rill (⌘K)")
+                .accessibilityLabel("Search Rill")
         }.padding(.leading, inlineRequestTabs ? 0 : 20).padding(.trailing, 20)
             .padding(.vertical, inlineRequestTabs ? 12 : 9)
     }
@@ -897,12 +970,14 @@ private struct SidebarCollectionRow: View {
     let collection: RequestCollection
     @Binding var expanded: Bool
     let editing: Bool
+    let bulk: Set<UUID>
     let rename: () -> Void
     let finish: (String?) -> Void
     @ViewState private var targeted = false
 
     private var selected: Bool {
-        !editing && store.selected == nil
+        if !bulk.isEmpty { return !editing && bulk.contains(collection.id) }
+        return !editing && store.selected == nil
             && store.editor.collectionTab(store.selection, in: store.workspace)?.id == collection.id
     }
 
@@ -946,10 +1021,19 @@ private struct SidebarCollectionRow: View {
             .help(
                 editing
                     ? "Return to save · Escape to cancel"
-                    : collection.name + " · Double-click to rename · Drag to reorder"
+                    : collection.name
+                        + " · Command-click to select multiple · Shift-click a range · Double-click to rename · Drag to reorder"
             )
             RillMenu {
-                CollectionSettingsMenu(store: store, collection: collection)
+                if bulk.contains(collection.id) {
+                    Button(
+                        "Delete \(bulk.count) collections", systemImage: "trash", role: .destructive
+                    ) {
+                        store.deleteCollections(bulk)
+                    }
+                } else {
+                    CollectionSettingsMenu(store: store, collection: collection)
+                }
             } label: {
                 Image(systemName: "ellipsis")
             }
@@ -1211,7 +1295,10 @@ struct RequestEditor: View {
             }
         }
         .onAppear {
-            if store.reviewTestID == request.id {
+            if let focus = store.importedRequestFocus, focus.id == request.id {
+                section = focus.section
+                store.importedRequestFocus = nil
+            } else if store.reviewTestID == request.id {
                 section = "Checks"
                 store.reviewTestID = nil
             } else if store.isWelcomeDemo {

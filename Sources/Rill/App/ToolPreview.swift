@@ -38,7 +38,7 @@
                         + name.lowercased().replacingOccurrences(of: " ", with: "-")
                     store.workspace.requests.append(sample)
                 }
-                return host(RequestSearch())
+                return host(GlobalSearch { _ in })
             case "auth-compact":
                 var profile = AuthenticationProfile()
                 profile.name = "Sample service"
@@ -65,6 +65,51 @@
                 local.variables = [Field(name: "base_url", value: "https://example.test")]
                 store.workspace.environments = [local, RillCore.Environment(name: "Staging")]
                 return host(EnvironmentTable().frame(width: 850, height: 530))
+            case "search-short":
+                var health = RequestDraft()
+                health.name = "Local health check"
+                health.url = "https://example.test/health"
+                store.workspace.requests.append(health)
+                store.selection = nil
+                return nil
+            case "api-setup", "api-import-review":
+                let spec = """
+                    swagger: '2.0'
+                    info: {title: Pet API, version: '1'}
+                    host: pets.example.test
+                    basePath: /v2
+                    schemes: [http, https]
+                    securityDefinitions:
+                      petAuth: {type: oauth2, flow: implicit, authorizationUrl: 'https://pets.example.test/auth', scopes: {write: Write}}
+                    paths:
+                      /pet:
+                        post:
+                          summary: Add a new pet to the store
+                          operationId: addPet
+                          tags: [Pet]
+                          security: [{petAuth: [write]}]
+                          parameters:
+                            - {name: body, in: body, required: true, schema: {type: object, properties: {name: {type: string}}}}
+                          responses:
+                            '405': {description: Invalid input}
+                      /pet/{petId}:
+                        get:
+                          summary: Find a pet
+                          tags: [Pet]
+                          parameters:
+                            - {name: petId, in: path, required: true, type: integer}
+                          responses:
+                            '200': {description: Found, schema: {type: object}}
+                    """
+                let api = try? APIDefinitionLoader.parse(
+                    Data(spec.utf8), location: "https://pets.example.test/v2/swagger.json")
+                if state == "api-import-review", let api,
+                    let plan = try? APIImportPlan(api, current: Workspace(), checkExamples: true)
+                {
+                    return host(DefinitionReview(plan: plan, refreshing: false) { _ in })
+                }
+                store.response = nil
+                return host(APIToolsView(definition: api))
             case "api-operations":
                 let spec = """
                     openapi: 3.1.0
@@ -98,8 +143,20 @@
                 let api = try? APIDefinitionLoader.parse(Data(spec.utf8), location: "sample.yaml")
                 store.response = response(for: request, state: "response-passed")
                 return host(APIToolsView(definition: api))
-            case "api-definitions", "api-mocks", "api-inspection":
-                store.workspace.mockProjects = [MockProject()]
+            case "api-definitions", "api-address", "api-locations", "api-private", "api-signin",
+                "mock-port", "api-sample", "api-mocks", "api-inspection":
+                var list = MockRoute()
+                list.path = "/orders"
+                var one = MockRoute()
+                one.path = "/orders/{id}"
+                var create = MockRoute()
+                create.method = .POST
+                create.path = "/orders"
+                create.status = 201
+                store.workspace.mockProjects = [
+                    MockProject(name: "Orders API", routes: [list, one, create]),
+                    MockProject(name: "Sample API", routes: [MockRoute()]),
+                ]
                 return host(APIToolsView())
             case "complete-request":
                 return host(
@@ -198,7 +255,7 @@
                 return
             }
             let actions =
-                prefix == "mock" ? ["new", "import", "export", "delete"] : ["new", "delete"]
+                prefix == "mock" ? ["new", "import", "actions"] : ["new", "delete"]
             var previous: NSRect?
             for action in actions {
                 let name = prefix + "." + action
@@ -382,14 +439,17 @@
                     else { throw fail("unexpected default environment") }
                 }
                 // Each manager presents its destructive action over an existing sheet.
-                if state == "environment-first" {
-                    try await click("environment.actions", in: sheet)
+                if state == "environment-first" || state == "mock-first" {
+                    try await click(prefix + ".actions", in: sheet)
                     guard
                         let panel = sheet.childWindows?.first(where: {
-                            find("environment.delete", in: $0.contentView) != nil
+                            find(prefix + ".delete", in: $0.contentView) != nil
                         })
-                    else { throw fail("environment action menu") }
-                    try await click("environment.delete", in: panel)
+                    else { throw fail(prefix + " action menu") }
+                    if state == "mock-first", find("mock.export", in: panel.contentView) == nil {
+                        throw fail("mock export menu item")
+                    }
+                    try await click(prefix + ".delete", in: panel)
                 } else {
                     try await click(prefix + ".delete", in: sheet)
                 }
@@ -453,6 +513,71 @@
             case "authentication-secrets":
                 try await click("secret.row", in: window)
                 try verifyFooter("secret", in: window)
+            case "api-sample":
+                let original = store.workspace
+                let response = store.response?.id
+                try await click("api.paste", in: window)
+                try await click("api.paste", in: window)
+                try await click("api.sample", in: window)
+                try await click("api.example", in: window)
+                guard find("api.passed", in: window.contentView) != nil,
+                    find("api.row.POST /orders", in: window.contentView) != nil,
+                    !store.workspace.needsSave(comparedTo: original), !store.running,
+                    store.response?.id == response
+                else { throw fail("offline starter spec") }
+                print("RILL_API_SAMPLE_OK")
+            case "assistant-setup", "assistant-ready", "assistant-other":
+                try await click("assistant.ChatGPT desktop", in: window)
+                try await click("assistant.server", in: window)
+                try await click("assistant.back", in: window)
+                try await click("assistant.back", in: window)
+                let other = state == "assistant-other"
+                try await click(
+                    other ? "assistant.Other MCP app" : "assistant.Bob Shell", in: window)
+                guard find("assistant.setup", in: window.contentView) != nil else {
+                    throw fail("missing assistant setup")
+                }
+                if state != "assistant-setup" {
+                    try await click("assistant.setup", in: window)
+                    let board = MessageClipboard.previewBoard
+                    if other {
+                        guard let json = board.string(forType: .string),
+                            let settings = try JSONSerialization.jsonObject(with: Data(json.utf8))
+                                as? [String: [String: [String: Any]]],
+                            settings["mcpServers"]?["rill"]?["args"] as? [String] == [
+                                "mcp", "--api", "--native-approval",
+                            ]
+                        else { throw fail("MCP connection settings") }
+                    } else {
+                        try await click("assistant.command", in: window)
+                        guard board.string(forType: .string)?.hasSuffix(" && bob chat") == true
+                        else {
+                            throw fail("Bob launch command")
+                        }
+                    }
+                    try await click("assistant.prompt", in: window)
+                    guard board.string(forType: .string) == MCPSetup.prompt else {
+                        throw fail("assistant prompt")
+                    }
+                }
+                print("RILL_ASSISTANTS_OK")
+            case "api-setup":
+                let original = store.workspace
+                guard find("api.setupAll", in: window.contentView) != nil,
+                    find("api.example", in: window.contentView) == nil
+                else {
+                    throw fail("undocumented success example")
+                }
+                try await click("api.body", in: window)
+                try await click("api.body", in: window)
+                try await click("api.alternative", in: window)
+                try await click("api.example", in: window)
+                guard find("api.passed", in: window.contentView) != nil,
+                    !store.workspace.needsSave(comparedTo: original), !store.running,
+                    store.response == nil
+                else { throw fail("offline example suggestion") }
+                try await click("api.row.POST /pet", in: window)
+                print("RILL_API_SETUP_OK")
             case "api-operations":
                 let original = store.workspace
                 let captured = store.response?.id
@@ -471,9 +596,111 @@
                     store.response?.id == captured
                 else { throw fail("offline operation example") }
                 print("RILL_API_OPERATIONS_OK")
-            case "api-mocks":
+            case "api-locations":
+                guard find("api.location.3", in: window.contentView) != nil else {
+                    throw fail("missing fourth documentation path")
+                }
+                try await click("explain.Spec locations", in: window, modifiers: .option)
+                guard
+                    let panel = window.childWindows?.first(where: {
+                        $0.isVisible && find("definition.Spec locations", in: $0.contentView) != nil
+                    }), find("api.location.3", in: window.contentView) != nil
+                else {
+                    throw fail("explaining spec locations changed the list")
+                }
+                try await key("\u{1b}", 53, in: panel)
+                guard !panel.isVisible else { throw fail("spec explanation did not close") }
+                // SwiftUI keeps the outgoing controls mounted until the disclosure settles.
+                func switchOptions(_ button: String, showing: String, hiding: String) async throws {
+                    try await click(button, in: window)
+                    for _ in 0..<30 {
+                        if find(showing, in: window.contentView) != nil,
+                            find(hiding, in: window.contentView) == nil
+                        {
+                            return
+                        }
+                        try await Task.sleep(for: .milliseconds(50))
+                    }
+                    throw fail(button + " should show " + showing + " and hide " + hiding)
+                }
+                let path = "api.location.3"
+                let certificate = "explain.Server certificate"
+                try await switchOptions("api.access", showing: certificate, hiding: path)
+                try await switchOptions("api.locations", showing: path, hiding: certificate)
+                print("RILL_SPEC_OPTIONS_OK")
+            case "search-matches", "search-short":
+                try await click("rail.search", in: window)
+                try await Task.sleep(for: .milliseconds(350))
+                guard let finder = window.attachedSheet,
+                    let field = finder.firstResponder as? NSTextView, field.isFieldEditor
+                else { throw fail("search editor") }
+                let height = finder.frame.height
+                let query = state == "search-short" ? "h" : "mock"
+                if state == "search-short" {
+                    guard
+                        GlobalSearchResult.results(query, in: store).first?.subtitle
+                            == "GET   /health"
+                    else {
+                        throw fail("short request match")
+                    }
+                }
+                field.insertText(query, replacementRange: field.selectedRange())
+                try await Task.sleep(for: .milliseconds(550))
+                guard height < 130, finder.frame.height > height else {
+                    throw fail("search sizing \(height) -> \(finder.frame.height)")
+                }
+                print("RILL_SEARCH_SIZING_OK \(height) -> \(finder.frame.height)")
+            case "api-mocks", "mock-port":
                 try await click("tab.Mocks", in: window)
                 try verifyFooter("mock", in: window)
+                let projects = store.workspace.mockProjects
+                guard let first = projects?.first?.routes.first else {
+                    throw fail("sample mock route")
+                }
+                guard let initial = find("mock.assignment", in: window.contentView),
+                    find("mock.number", in: window.contentView) == nil,
+                    find("mock.applyPort", in: window.contentView) == nil
+                else { throw fail("automatic port controls") }
+                try await sidebarClick(initial, x: initial.bounds.width * 0.75, in: window)
+                try await click("mock.cancelPort", in: window)
+                try await Task.sleep(for: .milliseconds(300))
+                guard let assignment = find("mock.assignment", in: window.contentView),
+                    find("mock.number", in: window.contentView) == nil,
+                    store.workspace.mockProjects == projects
+                else { throw fail("cancel custom port") }
+                try await sidebarClick(assignment, x: assignment.bounds.width * 0.75, in: window)
+                try await click("mock.number", in: window)
+                guard let editor = window.firstResponder as? NSTextView, editor.isFieldEditor else {
+                    throw fail("custom port editor focus")
+                }
+                editor.insertText("65536", replacementRange: editor.selectedRange())
+                try await click("mock.applyPort", in: window)
+                guard projects == store.workspace.mockProjects,
+                    find("mock.number", in: window.contentView) != nil
+                else {
+                    throw fail("invalid port was accepted")
+                }
+                editor.insertText("8080", replacementRange: NSRange(location: 0, length: 5))
+                if state == "mock-port" { return }
+                try await click("mock.applyPort", in: window)
+                guard store.workspace.mockProjects?.first?.port == 8080 else {
+                    throw fail("custom port was not applied")
+                }
+                guard let toggle = find("mock.assignment", in: window.contentView),
+                    find("mock.number", in: window.contentView) != nil,
+                    find("mock.applyPort", in: window.contentView) == nil
+                else {
+                    throw fail("saved custom port controls")
+                }
+                try await sidebarClick(toggle, x: toggle.bounds.width * 0.25, in: window)
+                try await click("mock.applyPort", in: window)
+                print("RILL_MOCK_PORT_OK cancelled, invalid, custom, automatic")
+                try await click("mock.route." + first.id.uuidString, in: window)
+                try await click("mock.backToRoutes", in: window)
+                guard projects == store.workspace.mockProjects else {
+                    throw fail("mock navigation changed project")
+                }
+                print("RILL_MOCK_NAVIGATION_OK")
             case "api-inspection": try await click("tab.Inspection", in: window)
             case "folder-sync": try await click("tab.Folder sync", in: window)
             case "sharing": try await click("tab.Read-only sharing", in: window)
@@ -622,7 +849,8 @@
             }
 
             for keyPath in [
-                \WorkbenchStore.showCommandImport, \.showPalette, \.showEnvironments,
+                \WorkbenchStore.showCommandImport, \.showPalette, \.showToolBrowser,
+                \.showEnvironments,
                 \.showCommandExport, \.showTLS, \.showMocks, \.showRunner, \.showLiveStreams,
                 \.showBrokers,
             ] {

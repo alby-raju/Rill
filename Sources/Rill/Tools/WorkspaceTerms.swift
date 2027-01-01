@@ -1,6 +1,63 @@
 extension RillTerm {
     static let workspaceTerms: [RillTerm] = [
         .init(
+            "cookies", "Cookie Manager", "Inspect or remove cookies from this session.",
+            "Choose Current request to check which cookies match the selected URL."),
+        .init(
+            "api", "Operation ID", "The identifier the spec gives this request.",
+            "Search for addPet to find the operation even when the summary changes."),
+        .init(
+            "api", "Sign-in", "How this request proves its identity to the API.",
+            "Choose a saved profile or provide credentials for the reviewed HTTPS server."),
+        .init(
+            "api", "Expected response", "The status the spec documents for a successful request.",
+            "A create request might return 201. Check your API before setting the expected status."),
+        .init(
+            "api", "Offline example", "Check a sample response locally without contacting the API.",
+            "Choose a request with a documented 200 response and select Check example."),
+        .init(
+            "api", "Request body", "The data sent with this request.",
+            "Review generated JSON and replace sample values with test data before sending."),
+        .init(
+            "api", "Server", "The base address Rill uses for this request.",
+            "Choose a listed server or enter a test server with its path prefix."),
+        .init(
+            "basics", "Help", "Read the built-in guide and browse explanations on this Mac.",
+            "Hold Option and click a highlighted label to see an example."),
+        .init(
+            "basics", "Settings", "Change appearance, response limits and workspace preferences.",
+            "Adjust the preview limit to control how much of a large reply appears in the editor."),
+        .init(
+            "welcome", "Rill Home", "Return to the start screen without closing open tabs.",
+            "Use Open Library to pick up a saved request."),
+        .init(
+            "history", "Response history",
+            "Inspect earlier responses and compare saved JSON snapshots.",
+            "Choose two snapshots of the same request to see what changed."),
+        .init(
+            "runner", "Collection runner", "Run a collection of saved requests in sequence.",
+            "Check the environment before starting a run."),
+        .init(
+            "api", "Test an API spec",
+            "Explore the requests described by an OpenAPI or Swagger document.",
+            "Try a sample spec to check an example offline."),
+        .init(
+            "ask-rill", "Ask Rill", "Open Ask Rill with ⇧⌘J to draft a request or explain a reply.",
+            "Try asking for an explanation of an HTTP status code."),
+        .init(
+            "request", "New request", "Start a request from scratch or choose a template.",
+            "Create a GET request and enter a URL before sending."),
+        .init(
+            "request", "Import request", "Turn a command into an editable request.",
+            "Paste a cURL command and review its headers before saving."),
+        .init(
+            "ask-rill", "AI assistants", "Choose a provider or connect another app to Rill.",
+            "Choose Other MCP app to copy settings for a compatible client."),
+        .init(
+            "api", "Application or spec URL",
+            "An app address starts a search. A direct link loads a single document.",
+            "For an app at /orders, choose Application URL to look under that path."),
+        .init(
             "welcome", "Send sample request",
             "Starts a small server on your Mac and asks it for a health check. You can see a real reply without setting up an account.",
             "Open Checks in the response pane, choose Try 201 and send again. The server still returns 200, so you can see what a failed check looks like.",

@@ -256,6 +256,15 @@ struct ResponseTextView: View {
     }
 }
 
+private final class ResponseMessageTextView: MessageTextView {
+    weak var coordinator: ResponseTextCoordinator?
+
+    override func viewWillDraw() {
+        super.viewWillDraw()
+        coordinator?.prepareForDisplay()
+    }
+}
+
 private struct NativeResponseText: NSViewRepresentable {
     let text: String
     let fontSize: Double
@@ -279,7 +288,8 @@ private struct NativeResponseText: NSViewRepresentable {
         scroll.hasVerticalScroller = true
         scroll.drawsBackground = false
         scroll.hasHorizontalScroller = false
-        let view = MessageTextView(frame: .zero)
+        let view = ResponseMessageTextView(frame: .zero)
+        view.coordinator = coordinator
         view.minSize = .zero
         view.maxSize = NSSize(
             width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)

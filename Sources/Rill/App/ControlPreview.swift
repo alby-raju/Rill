@@ -331,8 +331,9 @@
             print("RILL_HOME_TABS_OK")
             try await Task.sleep(for: .milliseconds(300))
             let sheets: [(String, ReferenceWritableKeyPath<WorkbenchStore, Bool>)] = [
-                ("tools", \.showToolBrowser), ("history", \.showHistory), ("runner", \.showRunner),
-                ("cookies", \.showCookies), ("help", \.showHelp),
+                ("search", \.showPalette), ("tools", \.showToolBrowser), ("cookies", \.showCookies),
+                ("runner", \.showRunner),
+                ("help", \.showHelp),
             ]
             for (name, flag) in sheets {
                 try await click("rail." + name, in: window)
@@ -351,7 +352,7 @@
             guard store.selected == request, store.editor.openTabs == tabs else {
                 throw fail("rail changed the current request")
             }
-            print("RILL_RAIL_OK home tools history runner cookies help settings retained-tabs")
+            print("RILL_RAIL_OK home search tools cookies runner help settings retained-tabs")
         }
 
         static func find(_ name: String, in root: NSView?) -> ControlProbe.Marker? {
@@ -459,7 +460,10 @@
             }
             try await Task.sleep(for: .milliseconds(230))
         }
-        static func key(_ character: String, _ code: UInt16, in target: NSWindow) async throws {
+        static func key(
+            _ character: String, _ code: UInt16, in target: NSWindow,
+            throughApplication: Bool = false
+        ) async throws {
             guard
                 let event = NSEvent.keyEvent(
                     with: .keyDown, location: .zero,
@@ -467,7 +471,7 @@
                     windowNumber: target.windowNumber, context: nil, characters: character,
                     charactersIgnoringModifiers: character, isARepeat: false, keyCode: code)
             else { throw fail("key event") }
-            target.sendEvent(event)
+            if throughApplication { NSApp.sendEvent(event) } else { target.sendEvent(event) }
             try await Task.sleep(for: .milliseconds(150))
         }
         static func dropdown(_ title: String, in window: NSWindow, actions: Bool = false) throws

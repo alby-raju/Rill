@@ -19,6 +19,63 @@ private extension RequestImportFinding {
     }
 }
 
+struct FirstRequestReview: View {
+    let operation: APIOperation
+    let workspace: Workspace
+    let accessSummary: [String]
+    let finish: (NSApplication.ModalResponse) -> Void
+
+    var body: some View {
+        let request =
+            workspace.requests.first { $0.id == operation.request.id } ?? operation.request
+        let profile = workspace.authProfiles?.first { $0.id == request.authProfileID }
+        let tls = workspace.tlsProfiles?.first { $0.id == request.tlsProfileID }
+        let signIn = profile == nil && (operation.needsAuthentication || request.auth != .none)
+        VStack(alignment: .leading, spacing: RillSpacing.section) {
+            RillDialogHeading(
+                title: "Save one request?", detail: "Nothing is sent until you choose Send.",
+                icon: "doc.text.magnifyingglass", guide: .api)
+            RillScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(verbatim: request.method.rawValue + " " + request.url)
+                        .font(.body.monospaced()).textSelection(.enabled)
+                    ForEach(accessSummary.indices, id: \.self) { Text(verbatim: accessSummary[$0]) }
+                    if let profile { Label(profile.name, systemImage: "key.horizontal") }
+                    if let tls { Label(tls.name, systemImage: "lock.shield") }
+                    if ![HTTPMethod.GET, .HEAD, .OPTIONS].contains(request.method) {
+                        Label(
+                            "Sending this request could change data. Check that this is a test server.",
+                            systemImage: "exclamationmark.triangle")
+                    }
+                    if signIn {
+                        Text("Auth opens next. Enter the credentials provided by your team.")
+                    }
+                    Text(
+                        "Review the request, choose Send, then open Checks to see whether the response matches the spec."
+                    )
+                    Divider()
+                    Text(
+                        "Rill saves this request and the full spec in your workspace. Examples and ordinary fields are plain text. Keep passwords and tokens in Auth."
+                    )
+                    ForEach(
+                        Array(
+                            operation.remainingGaps(signedIn: profile != nil).filter {
+                                !$0.hasPrefix("Configure credentials for security scheme:")
+                            }.enumerated()), id: \.offset
+                    ) { gap in
+                        Label(gap.element, systemImage: "exclamationmark.triangle")
+                    }
+                }.font(.callout).fixedSize(horizontal: false, vertical: true).padding(4)
+            }
+            RillToolFooter {
+                Button(signIn ? "Save and open Auth" : "Save and open request") { finish(.OK) }
+                    .buttonStyle(RillButtonStyle(emphasis: .primary))
+                Button("Back") { finish(.cancel) }.keyboardShortcut(.cancelAction)
+            }
+        }.rillDialogFrame(.form, onClose: { finish(.cancel) })
+    }
+}
+
 struct DefinitionReview: View {
     let plan: APIImportPlan
     let refreshing: Bool
@@ -69,38 +126,189 @@ struct DefinitionReview: View {
         .accessibilityElement(children: .combine)
     }
 
+    private func guidance(_ topic: APIImportReviewNotes.Topic) -> (
+        title: String, hint: String, icon: String, term: String
+    ) {
+        switch topic {
+        case .example:
+            (
+                "Examples to review",
+                "Open these requests to check the generated data against the spec before sending.",
+                "exclamationmark.circle", "Offline example"
+            )
+        case .authentication:
+            (
+                "Sign-in needed", "Choose credentials in Auth before sending these requests.",
+                "key", "Sign-in"
+            )
+        case .inputs:
+            (
+                "Sample values",
+                "Replace generated IDs, parameters and bodies with your test data.", "text.cursor",
+                "OpenAPI"
+            )
+        case .uploads:
+            (
+                "File uploads", "Choose local files in Body. Optional uploads start turned off.",
+                "paperclip", "Request body"
+            )
+        case .status:
+            (
+                "Success code unspecified",
+                "The spec gives no exact 2xx code. Set the expected status in Checks if you know it.",
+                "checklist", "Expected response"
+            )
+        case .other:
+            (
+                "Manual setup", "Expand to see which settings need your attention before sending.",
+                "slider.horizontal.3", "OpenAPI"
+            )
+        }
+    }
+
+    private func detail(_ text: String) -> String {
+        let credential = "Configure credentials for security scheme: "
+        if text.hasPrefix(credential) {
+            return "Sign-in method · " + text.dropFirst(credential.count)
+        }
+        if text.hasPrefix("OAuth/OpenID") {
+            return "Choose a saved profile or provide an access token."
+        }
+        let generated = "Review generated required "
+        if text.hasPrefix(generated) {
+            let field = String(text.dropFirst(generated.count))
+            if field.hasPrefix("body parameter:") { return "Review the generated request body." }
+            return "Replace the sample value for the " + field
+        }
+        return text
+    }
+
+    private func topicRow(
+        _ topic: APIImportReviewNotes.Topic, entries: [APIImportReviewNotes.Entry]
+    ) -> some View {
+        let info = guidance(topic)
+        return DisclosureGroup {
+            LazyVStack(alignment: .leading, spacing: 10) {
+                ForEach(entries.prefix(300), id: \.key) { entry in
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(verbatim: String(entry.key.prefix(300))).font(
+                            .callout.monospaced().weight(.medium))
+                        if topic != .status {
+                            ForEach(entry.details.indices.prefix(8), id: \.self) { i in
+                                Text(verbatim: String(detail(entry.details[i]).prefix(500))).font(
+                                    .callout
+                                )
+                                .foregroundStyle(.secondary)
+                            }
+                            if entry.details.count > 8 {
+                                Text("Showing the first 8 notes for this request.").font(.caption)
+                            }
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+                if entries.count > 300 { Text("Showing the first 300 matching requests.") }
+            }.padding(.leading, 34).padding(.vertical, 8)
+        } label: {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: info.icon).foregroundStyle(RillPalette.accent)
+                    .frame(width: 26, height: 26)
+                    .background(
+                        RillPalette.accent.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(info.title).font(.headline).rillExplain(info.term)
+                    Text(info.hint).font(.callout).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 4)
+                Text(entries.count == 1 ? "1 request" : "\(entries.count) requests")
+                    .font(.caption.monospacedDigit().weight(.medium)).foregroundStyle(.secondary)
+            }.padding(.vertical, 3)
+        }.help("Show the affected requests and setup details")
+    }
+
+    @ViewBuilder private var setupNotes: some View {
+        let notes = plan.notes
+        if notes.checkedExamples > 0 {
+            Label(
+                "Checked \(notes.checkedExamples) of \(plan.changes.count) requests offline. No sign-in or live API calls.",
+                systemImage: "checklist"
+            )
+            .font(.callout).foregroundStyle(.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .rillExplain("Offline example")
+        }
+        if !notes.newCollections.isEmpty {
+            DisclosureGroup {
+                ForEach(notes.newCollections.prefix(300), id: \.self) { name in
+                    Text(verbatim: String(name.prefix(500))).frame(
+                        maxWidth: .infinity, alignment: .leading)
+                }
+                if notes.newCollections.count > 300 { Text("Showing the first 300 collections.") }
+            } label: {
+                Label(
+                    notes.newCollections.count == 1
+                        ? "1 new collection" : "\(notes.newCollections.count) new collections",
+                    systemImage: "folder.badge.plus"
+                )
+                .font(.headline).rillExplain("Collection")
+            }.help("Show where these requests will be saved")
+            if notes.renamedCollections {
+                Text(
+                    "A name is already in use. New collections get a number to keep access separate. To update existing requests, cancel and choose the saved definition instead."
+                )
+                .font(.callout).fixedSize(horizontal: false, vertical: true)
+            }
+            Divider()
+        }
+        ForEach(notes.notices.indices.prefix(100), id: \.self) { i in
+            Label(String(notes.notices[i].prefix(500)), systemImage: "info.circle")
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        if notes.notices.count > 100 { Text("Showing the first 100 notices.") }
+        ForEach(APIImportReviewNotes.Topic.allCases, id: \.self) { topic in
+            if let entries = notes.entries[topic] {
+                topicRow(topic, entries: entries)
+                Divider()
+            }
+        }
+    }
+
     var body: some View {
         let counts = Dictionary(grouping: plan.changes, by: \.state).map {
             "\(description($0.key)) · \($0.value.count)"
         }.sorted().joined(separator: "   ")
         let uses = Dictionary(uniqueKeysWithValues: plan.review.map { ($0.key, $0) })
         let changes = plan.changes.prefix(300)
-        let warnings = plan.warnings.prefix(30).map { String($0.prefix(500)) }
         VStack(alignment: .leading, spacing: RillSpacing.section) {
             RillToolHeading(
                 title: refreshing ? "Review definition refresh" : "Import API definition",
                 subtitle: counts, icon: "square.and.arrow.down", guide: .api)
-            Text(
-                "Rill keeps your local edits and unlinks edited requests removed from the definition. Source snapshots and examples remain in plain text."
-            )
-            .fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 5) {
+                if refreshing {
+                    Text(
+                        "Local edits are kept. Edited requests removed from the spec will be unlinked."
+                    )
+                } else {
+                    Label(
+                        "Ready to import. Finish setup before sending requests.",
+                        systemImage: "checkmark.circle.fill"
+                    )
+                    .font(.headline).foregroundStyle(RillPalette.accent)
+                }
+                Text("The spec and examples are saved in plain text. Remove secrets before saving.")
+                    .font(.callout).foregroundStyle(.secondary)
+            }.fixedSize(horizontal: false, vertical: true)
             RillScrollView {
                 LazyVStack(alignment: .leading, spacing: 10) {
-                    if !warnings.isEmpty {
-                        Label(
-                            "Review warnings · \(plan.warnings.count)", systemImage: "info.circle"
-                        )
-                        .font(.headline).accessibilityAddTraits(.isHeader)
-                        ForEach(warnings.indices, id: \.self) { index in
-                            Text(verbatim: warnings[index]).lineSpacing(2)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        if warnings.count < plan.warnings.count {
-                            Text("Showing the first \(warnings.count) warnings.")
-                                .font(.callout).foregroundStyle(.secondary)
+                    if !plan.accessSummary.isEmpty {
+                        Label("Access for this import", systemImage: "lock.shield").font(.headline)
+                        ForEach(plan.accessSummary.indices, id: \.self) {
+                            Text(verbatim: plan.accessSummary[$0])
                         }
                         Divider()
                     }
+                    setupNotes
                     Label("Operations · \(plan.changes.count)", systemImage: "list.bullet")
                         .font(.headline).accessibilityAddTraits(.isHeader)
                     if changes.count < plan.changes.count {

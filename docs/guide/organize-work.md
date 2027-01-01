@@ -120,7 +120,7 @@ Choose the format your teammate can open. A Postman collection export includes t
 
 Use a private backup before a large import or other changes you may need to undo.
 
-1. Open the grid below the wave icon for **Workspace tools** → Files and integrations → Create Backup.
+1. Open the grid below Search for **Workspace tools** → Files and integrations → Create Backup.
 2. Save the file in a private location. Keep your original export too.
 3. To recover, choose Restore Backup and review the selection. Rill keeps a copy of the previous workspace.
 4. Verify your collections and reconfigure credentials locally before sending.
