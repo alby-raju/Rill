@@ -15,7 +15,7 @@ Send a request to a local API, see why a check passes or fails, then save the te
 
 ## Send a first request
 
-1. Choose the **wave icon** at the top left to go Home. Choose **Send sample request**. If you see **Open Library**, look beside **Quick actions** for the sample button.
+1. Choose the **wave icon** at the top left to go Home. Choose **Send sample request**. If you see **Open Library**, look below the action cards for the sample button.
 2. Rill starts **Rill sample API** on your Mac and sends `GET /health`. Look for **Local health check** under **Unfiled**. In the request’s **Checks** tab, **Expected status** is `200`.
 3. The response opens on **Body** with the JSON reply `{"status":"ok","message":"Hello from Rill!"}`. Choose **Checks** in the response pane to see **Status equals 200**.
 4. Choose **Try 201**, then **Send**. Open **Checks** in the response pane. The server still returns `200`. The check fails because you expected `201`.
@@ -34,9 +34,9 @@ Rill remembers edits to the expected status. If you customize the request or its
 
 This exercise creates a separate local server. You choose its route and the JSON it returns.
 
-1. Open **Workspace tools → Sessions and testing → Local Mocks**. Choose **New project** and leave **Port** at `0` so Rill picks a free port.
+1. Open **Workspace tools → Sessions and testing → Local Mocks**. Choose **New project** and leave **Port** on **Automatic** so Rill picks a free port. For a fixed address, choose **Custom**, enter a number from 1 to 65535 and choose **Apply**.
 2. Choose **Add route**. Keep **GET**, set the path to `/health` and **Status** to `200`. Enter `{"ok":true}` in the **Response** body.
-3. Choose **Start**. When the project shows **Listening**, choose **Copy URL**, then **Done**. The server keeps running.
+3. Choose **Start**. When the project shows **Listening**, choose **Copy URL**, then close Local Mocks. The server keeps running.
 4. Choose **New request**. If prompted for a collection, choose **Unfiled**. Choose **Blank request**, keep **GET**, paste the copied address and add `/health`.
 5. Check the live preview against the address, including the port. Choose **Send** or press ⌘Return. Expect status **200** and body `{"ok":true}`.
 6. In **Checks**, enter an expected status of `200`. Send again and look for a passing check. Rill saves the request automatically.
@@ -108,7 +108,7 @@ Adding a rule edits the saved request. Send again to test it. Captures from a su
 
 ### Compare two JSON responses
 
-1. Send two requests that return JSON. Open the clock in the left sidebar or choose **Workspace tools → Sessions and testing → Response History**.
+1. Send two requests that return JSON. Press ⌘K and search for Response History or choose **Workspace tools → Sessions and testing → Response History**.
 2. Select the first response. Choose **Compare JSON with**, then select the second by request name and time.
 3. Review the changed paths and values in **Semantic JSON comparison**. A minus sign marks the first response and a plus sign marks the second.
 
@@ -148,7 +148,7 @@ A collection groups requests to repeat together. Use either running `/health` ex
 3. Choose **New request**, select **Practice** in the **Collection** menu and choose **Blank request**. Keep **GET**, paste the full URL and set **Checks → Expected status** to `200`.
 4. Choose the **play icon** on the left to open **Collection Runner**. In **Run and compare**, select the **Collection** tab and choose **Practice**. Check the name before continuing. **All requests** includes unfiled requests and can contact unrelated servers.
 5. Choose **Run selected targets**. Under **Results**, look for a passing health check. **Export results** saves a report. **Cancel** or closing the window stops further work.
-6. When finished, return to **Local Mocks → Stop**. Restarting on port `0` can change the address. Update saved URLs or [use a base URL variable](DESKTOP-EXCHANGE.md#variables-and-paths).
+6. When finished, return to **Local Mocks → Stop**. Restarting with **Automatic** can change the address. Update saved URLs or [use a base URL variable](DESKTOP-EXCHANGE.md#variables-and-paths).
 
 | To test… | Choose |
 | --- | --- |
@@ -160,7 +160,7 @@ For automation, see [CLI collection runs](CLI-COLLECTIONS.md). To diagnose a fai
 
 ## Find your tools
 
-Choose the **grid icon** on the left, **Home → Browse all tools** or **Workspace → Browse Tools…**. Type a tool name or select a category. The clock, play and tray icons open history, the collection runner and cookies directly. Help and Settings are at the bottom left.
+Choose the **grid icon** below Search to browse **Workspace tools** by category. Use **Search Rill** (⌘K) to find a request, saved spec or tool such as Response History. The tray and play icons open Cookie Manager and Collection Runner directly. Help and Settings are at the bottom left.
 
 [![The Workspace tools search field sits above category tabs for Request setup, Sessions and testing, Protocols, and Files and integrations.](images/workspace-tools.png)](images/workspace-tools.png)
 

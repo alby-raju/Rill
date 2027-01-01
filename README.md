@@ -16,7 +16,7 @@ See [what’s new in 1.3.1](docs/FEATURES.md#new-in-131) and [what’s next](ROA
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/welcome-dark.png">
-  <img src="docs/images/welcome-light.png" alt="Rill Home. Send sample request starts a local API. The three shortcuts below create a request, import a command or open Ask Rill.">
+  <img src="docs/images/welcome-light.png" alt="Rill Home. Send sample request starts a local API. The two large cards open Test an API spec and Ask Rill.">
 </picture>
 
 ## Install Rill on Mac
@@ -40,7 +40,7 @@ The one-click sample arrived in 1.1.0. In 1.0.0, [set up a local health check by
 
 ## Send your first request
 
-Choose **Send sample request** on Home. If you see **Open Library**, [look beside Quick actions](docs/images/home-returning.png).
+Choose **Send sample request** on Home. If you see **Open Library**, [look below the action cards](docs/images/home-returning.png).
 
 Rill starts a server on this Mac, saves **Local health check** under **Unfiled** and sends `GET /health`. No account, token or external API is needed.
 
@@ -71,6 +71,7 @@ Keep the server running for another test or choose **Local Mocks → Stop**.
 
 | What you have | Where to start |
 | --- | --- |
+| A Swagger or OpenAPI definition | Choose **Test an API spec** on Home. [Check an example offline or set up all requests](docs/guide/test-and-automate.md#check-an-api-definition). |
 | A URL and a method | Choose **New request**. [Start from a template](docs/images/request-templates-dark.png) or [build a blank request](docs/guide/send-and-inspect.md#build-and-send-a-request). |
 | A cURL command or an existing collection | [Preview the import](docs/DESKTOP-EXCHANGE.md#commands-and-archive-imports). Review omitted settings before applying it. The Mac Postman importer omits scripts and tests. |
 | Different test servers | [Set up an environment](docs/DESKTOP-EXCHANGE.md#variables-and-paths) and reuse `{{base_url}}`. Keep credentials in [authentication profiles](docs/DESKTOP-EXCHANGE.md#add-authentication). |

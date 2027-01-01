@@ -2,11 +2,18 @@
 
 [← Handbook](README.md) · [Mac app](#working-with-requests-and-responses) · [CLI](#ad-hoc-cli-requests) · [Collections](#direct-collection-file-execution) · [Protocols](#live-and-broker-protocols) · [Test coverage](#release-acceptance)
 
-**Source version** · Rill 1.3.1 (build 19)
+**Source version** · Rill 1.4.0 (build 20)
 
 Rill lets you send requests, save working examples and check that an API still behaves as expected. The Mac app and CLI share a request engine. A separate [browser editor](WEB.md) runs on a private server. No account is required for local work.
 
 After [installing Rill](../README.md#install-rill-on-mac), choose **Rill → Copy Rill version** to check your build. See [the changelog](../CHANGELOG.md) for differences between releases.
+
+## New in 1.4.0
+
+- Start with [Test an API spec](guide/test-and-automate.md#check-an-api-definition) on Home. Open a file, paste text or look up a spec by URL. Check local examples before setting up one request or the full API.
+- Search saved requests, specs, tools and Help with ⌘K. Open Cookie Manager from the sidebar. Use Command-click or Shift-click to select collections and right-click to review deletion.
+- Choose [Automatic or Custom](LOCAL-MOCKS.md#make-a-working-example) in Local Mocks. Enter a fixed port next to the selector, then choose **Apply**.
+- [Connect a coding agent](CLI-AGENTS.md#start-with-an-api-spec) to a spec, check examples offline and review several read-only requests together.
 
 ## New in 1.3.1
 

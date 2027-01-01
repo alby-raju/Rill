@@ -71,21 +71,20 @@
     "id": "changes",
     "category": "Start here",
     "icon": "sparkles",
-    "title": "What’s new in 1.3.1",
-    "keywords": "new features changes removed missing save button ollama latest what's release notes changed",
-    "body": "Collection Runner now flags unexpected HTTP errors. A successful login on localhost can carry its session into the next request on the same HTTP port.",
+    "title": "What’s new in 1.4.0",
+    "keywords": "new features changes latest release notes spec openapi swagger search port",
+    "body": "Start with a spec on Home, try an example offline and set up one request or the full API.",
     "steps": [
-      "Run a collection or environment matrix. A 401 or 404 fails unless you explicitly check for that status. A body check alone cannot make it pass.",
-      "Choose None under Inherited authentication to turn off the collection profile for all inheriting requests. Requests with their own authentication keep it.",
-      "Open Cookie Manager to check whether the session matches the next URL. Clear all cookies removes cookies for the whole workspace after confirmation.",
-      "Review the warning when assigning an insecure TLS profile. Rill remembers your choice for that request and HTTPS destination on this Mac.",
-      "Inspect large JSON objects and arrays even when the server labels them as plain text. Switch between a collection and its requests without moving the tab bar."
+      "Choose Test an API spec. Open a file, paste text or enter an application or spec URL. Check the example before sending.",
+      "Press ⌘K to find requests, saved specs, tools and Help. Open Cookie Manager directly from the sidebar.",
+      "Command-click collection names or Shift-click a range. Right-click the selection to review deletion.",
+      "In Local Mocks, choose Automatic or Custom. Enter a fixed port beside the selector and choose Apply."
     ],
-    "note": "The CLI can preview MCP setup, find inputs in large projects and reload an edited project. Reloading clears pending reviews and drafts.",
+    "note": "Open AI assistants on Home to connect a local coding agent. Review the proposed requests before approving a run.",
     "related": [
-      "runner",
-      "cookies",
-      "tls"
+      "api",
+      "mocks",
+      "sidebar"
     ],
     "prompt": "What’s new in this release?"
   },

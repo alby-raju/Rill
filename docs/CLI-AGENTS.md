@@ -1,12 +1,20 @@
 # Run a project from a coding agent
 
-With the **Rill 1.3.1 CLI for Mac**, you can inspect a project, review proposed traffic and run checks from [IBM Bob Shell](#ibm-bob-shell) or [ChatGPT desktop](#chatgpt-desktop-with-a-local-codex-project). Rill’s desktop can stay closed. No Ask Rill provider setup is needed.
+With the **Rill 1.4.0 CLI for Mac**, you can inspect a project, review proposed traffic and run checks from [IBM Bob Shell](#ibm-bob-shell) or [ChatGPT desktop](#chatgpt-desktop-with-a-local-codex-project). Rill’s desktop can stay closed. No Ask Rill provider setup is needed.
+
+## Start with an API spec
+
+Run `rill mcp --print-config` to print a local connection for a trusted stdio client. Review the executable path before saving it in the client. You can also open **AI assistants** on Home for setup.
+
+- Use `rill mcp --api --native-approval` to accept non-secret JSON or YAML up to 512 KiB through `open_spec` or to review an application or spec URL before lookup. For a local file up to 8 MiB, start with `rill mcp --spec FILE --native-approval`. Use `--server URL` to restrict the origin or provide a missing server.
+- Ask the client to list operations and check an example offline. Review the proposed address before sending. Enter credentials only in the local sign-in dialog. Use HTTPS for sign-in.
+- For two to ten GET or HEAD operations on one server, the client can use `preview_requests` and `execute_requests` for one approval. A repeat run needs a fresh review. Use `forget_sign_in` to clear session credentials.
 
 ## Connect a local MCP client
 
 The client starts `rill mcp --project FILE` over standard input and output (stdio). Each connection opens one trusted **Rill workspace** or **Postman v2 collection** up to 8 MiB. MCP needs no listening port. A local mock opens a separate loopback listener after approval.
 
-**Get the executable path.** If Rill is in Applications, use `/Applications/Rill.app/Contents/Helpers/rill`. If you [installed the command](CLI.md#installation-and-discovery), run `command -v rill` in Terminal and copy the absolute path. Run the chosen executable with `--version` to check that you have Rill 1.3.1 or later.
+**Get the executable path.** If Rill is in Applications, use `/Applications/Rill.app/Contents/Helpers/rill`. If you [installed the command](CLI.md#installation-and-discovery), run `command -v rill` in Terminal and copy the absolute path. Run the chosen executable with `--version` to check that you have Rill 1.4.0 or later.
 
 For a source build, run these commands from the repository and copy the printed path.
 
