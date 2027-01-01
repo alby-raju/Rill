@@ -8,19 +8,57 @@ import Synchronization
 enum LocalRunConsent {
     private static let timeout = 60
 
+    private static func readyTerminal() -> Bool {
+        var input = stat()
+        var output = stat()
+        var mode = termios()
+        guard isatty(STDIN_FILENO) == 1, isatty(STDERR_FILENO) == 1,
+            fstat(STDIN_FILENO, &input) == 0, fstat(STDERR_FILENO, &output) == 0,
+            input.st_rdev == output.st_rdev, tcgetattr(STDIN_FILENO, &mode) == 0,
+            mode.c_lflag & tcflag_t(ICANON) != 0, tcflush(STDIN_FILENO, TCIFLUSH) == 0
+        else { return false }
+        return true
+
+    }
+
+    /// Never accept a file name from a project, tool argument or standard input pipe.
+    static func chooseFile(_ message: String) async throws -> URL {
+        let chosen = Mutex<URL?>(nil)
+        let prompt =
+            message + "\nEnter an absolute upload path (8 MiB maximum) or Return to cancel."
+        let result = try await confirm(prompt) { pending in
+            guard readyTerminal() else { return .failure(.unavailable) }
+            do { try FileHandle.standardError.write(contentsOf: Data((prompt + "\n").utf8)) } catch
+            { return .failure(.unavailable) }
+            var inputState = pollfd(fd: STDIN_FILENO, events: Int16(POLLIN), revents: 0)
+            while pending() {
+                let ready = Darwin.poll(&inputState, 1, 100)
+                if ready == 0 || (ready < 0 && errno == EINTR) { continue }
+                guard ready == 1, inputState.revents == Int16(POLLIN) else {
+                    return .failure(.unavailable)
+                }
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                let size = Darwin.read(STDIN_FILENO, &buffer, buffer.count)
+                guard size > 1, buffer[size - 1] == 10,
+                    let path = String(bytes: buffer.prefix(size - 1), encoding: .utf8),
+                    path.hasPrefix("/"), !path.contains("\0")
+                else { return .failure(.declined) }
+                chosen.withLock { $0 = URL(fileURLWithPath: path) }
+                return .success(())
+            }
+            return .failure(.timedOut)
+        }
+        guard case .success = result, let url = chosen.withLock({ $0 }) else {
+            throw ReviewError.denied
+        }
+        return url
+    }
+
     /// Only accept an answer from the terminal displaying this exact challenge.
     /// Standard output remains available for the JSON result.
     static func terminal(_ message: String) async throws -> Bool {
         let decision = try await confirm(message) { pending in
-            var input = stat()
-            var output = stat()
-            var mode = termios()
-            guard isatty(STDIN_FILENO) == 1, isatty(STDERR_FILENO) == 1,
-                fstat(STDIN_FILENO, &input) == 0, fstat(STDERR_FILENO, &output) == 0,
-                input.st_rdev == output.st_rdev, tcgetattr(STDIN_FILENO, &mode) == 0,
-                mode.c_lflag & tcflag_t(ICANON) != 0, tcflush(STDIN_FILENO, TCIFLUSH) == 0
-            else { return .failure(.unavailable) }
-
+            guard readyTerminal() else { return .failure(.unavailable) }
             let phrase = "APPROVE \(Int.random(in: 100_000...999_999))"
             let prompt = """
 
@@ -59,7 +97,9 @@ enum LocalRunConsent {
         let decision = try await confirm(message) { pending in
             let fields: [CFString: Any] = [
                 kCFUserNotificationAlertHeaderKey: "Rill · \(action.rawValue)",
-                kCFUserNotificationAlertMessageKey: message,
+                kCFUserNotificationAlertMessageKey:
+                    "Cancel is the default. To proceed, check the box and choose \(action.button) within \(timeout) seconds.\n\n"
+                    + message,
                 kCFUserNotificationCheckBoxTitlesKey: [
                     "I agree to \(action.rawValue.lowercased())"
                 ],

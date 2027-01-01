@@ -105,7 +105,7 @@ Try one prompt at a time in the connected client. Substitute names from your pro
 Start with the last tool result. A failed check, an unapproved run and a missing reply call for different next steps.
 
 1. No tools appear? Check the project folder, trust decision, executable and file paths. Restart the connection and ask for the project list again.
-2. Project changed? Reconnect the Rill MCP server in the client. Check the new destination in a fresh preview. Listing targets in the old session cannot reload the file.
+2. Project changed? Use reload_project to read the same file again. Run list_targets and check the destination in a fresh preview. Reconnect to switch projects.
 3. Missing input? Select the right collection and request. Use only listed editable fields. If the field is unavailable, stop and update the saved project before previewing again.
 4. Login failed? A 401 alone cannot identify bad credentials. Check the local profile and service logs. For mutual TLS, check the exact HTTPS origin and Keychain access. Keep certificate verification enabled.
 5. No reply after dispatch? Receipt and effects are unknown. Check server state before retrying. A repeat run still omits raw headers and bodies.

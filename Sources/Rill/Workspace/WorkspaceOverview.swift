@@ -438,9 +438,11 @@ private struct OverviewRequestRow: View {
         } actions: {
             TestWithAIButton { store.testInChat(request.id) }
                 .accessibilityLabel("Test \(request.name) in Ask Rill")
-            RillMenu {
-                Button("Duplicate request") { store.duplicateRequests([request.id]) }
-                Button("Delete…", systemImage: "trash", role: .destructive) {
+            RillMenu(width: 188) {
+                Button("Duplicate request", systemImage: "plus.square.on.square") {
+                    store.duplicateRequests([request.id])
+                }
+                Button("Delete request…", systemImage: "trash", role: .destructive) {
                     store.deleteRequests([request.id])
                 }
             } label: {

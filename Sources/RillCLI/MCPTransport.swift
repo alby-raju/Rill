@@ -113,6 +113,7 @@ enum MCPTransport {
                 "Pass only its reviewID to the indicated tool. Only the user may confirm each run.",
                 "Permission to call a tool only opens the review. Rill needs a separate decision to send requests or make changes.",
                 "After a denied confirmation, report the outcome and stop. Do not retry or offer another attempt.",
+                "A 401 is a response. It does not establish whether a cookie was issued or where credentials came from. Never infer credential storage. Contact or receipt after an unanswered dispatch is unknown. Check correlated server records before considering another send. Cancellation cannot undo a write.",
                 approval,
             ]
             return guidance.joined(separator: " ")

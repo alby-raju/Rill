@@ -483,10 +483,13 @@ struct VariableNavigator: View {
                 RillToolFooter {
                     Spacer()
                     if editing == nil {
-                        Button("Manage Environments") {
+                        Button("Review environment switch…") {
                             destination = .environments
                             expanded = false
-                        }
+                        }.help(
+                            "Select another environment, then choose Review Switch to compare destinations."
+                        )
+
                     }
                     Button("Close") { expanded = false }.keyboardShortcut(.cancelAction)
                 }
@@ -562,7 +565,10 @@ struct VariableNavigator: View {
                 destination = .definition(name)
                 expanded = false
             }
-            .help("Go to definition").accessibilityLabel("Go to definition of \(name)")
+            .help(
+                "Open the source environment for \(name) without changing the active environment."
+            )
+            .accessibilityLabel("Go to definition of \(name)")
             .fixedSize()
         }
         .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))

@@ -664,6 +664,7 @@ public enum RequestEngine {
         }
         let (bytes, response) = received
         guard let http = response as? HTTPURLResponse else { throw RillError.invalidURL }
+        cookieJar?.observeLocalCookies(http)
         AttemptTrace.current?.reply(http.statusCode)
         let headersElapsed = ProcessInfo.processInfo.systemUptime - start
         let maximum = budget.downloadBytes
@@ -934,6 +935,7 @@ final class HTTPTransportDelegate: NSObject, URLSessionDataDelegate, @unchecked 
         transport.traceRedirect?(
             HTTPRedirectHop(status: response.statusCode, number: number, decision: decision))
         guard decision == .followed else { return completionHandler(nil) }
+        automaticCookies?.observeLocalCookies(response)
         var next = request
         automaticCookies?.applyCookies(to: &next)
         completionHandler(next)

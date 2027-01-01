@@ -76,6 +76,32 @@ public struct RunReproduction: Sendable {
             uniquingKeysWith: { first, _ in first })
     }
 
+    /// A portable expectation and a template, never an executable import.
+    /// Only the allowlisted options in template() can become command text.
+    public func recipe(for report: RunReport) throws -> Data {
+        try RunReportExporter.validate(report)
+        struct Recipe: Encodable {
+            let kind = "rill.run-recipe"
+            let schemaVersion = 1
+            let version = RillVersion.number
+            let reference: Reference
+            let commandTemplate: String
+            let notes: [String]
+            let expectedPassed: Bool
+            let expectedStates: [RunState]
+            let instructions =
+                "Check the selection and origins offline. Supply fresh local credentials. Run only after review and compare the verdict and ordered attempt states."
+        }
+        let template = try template()
+        let recipe = Recipe(
+            reference: Reference(report: report), commandTemplate: template.command,
+            notes: template.notes, expectedPassed: report.passed,
+            expectedStates: report.outcomes.map(\.state))
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
+        return try encoder.encode(recipe)
+    }
+
     func template() throws -> (command: String, notes: [String]) {
         try configuration.validate()
         guard (0...256).contains(secretBindings), (0...512).contains(configuredOverrides),

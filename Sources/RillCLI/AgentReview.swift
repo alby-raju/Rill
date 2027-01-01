@@ -55,13 +55,14 @@ struct AgentReview: Sendable {
         requests: [RequestDraft], origins: [String?],
         environment: RillCore.Environment?, collection: RequestCollection? = nil, attempts: Int,
         concurrency: Int = 1, ramp: Int = 0,
-        stopOnFailure: Bool? = nil, load: Bool = false, details: [String] = []
+        stopOnFailure: Bool? = nil, load: Bool = false, hostAttachment: Bool = false,
+        details: [String] = []
     ) throws {
         guard requests.count == origins.count,
             AgentCapabilityCatalog.reviewedConcurrency.contains(concurrency),
             AgentCapabilityCatalog.reviewedRampMilliseconds.contains(ramp),
             requests.allSatisfy({ draft in
-                AgentCapabilityCatalog.supportsReview(draft)
+                AgentCapabilityCatalog.supportsReview(draft, hostAttachment: hostAttachment)
                     && !draft.headers.contains(where: {
                         $0.enabled && ReviewedTraffic.blockedHeaders.contains($0.name.lowercased())
                     })
@@ -92,7 +93,9 @@ struct AgentReview: Sendable {
         }
         let groups = Dictionary(grouping: steps) { "\($0.1) \($0.2)" }
         for (key, group) in groups.sorted(by: { $0.key < $1.key }) {
-            lines.append("\(load ? attempts : group.count) × \(key)")
+            lines.append(
+                "\(load ? attempts : group.count * (postmanPointer == nil ? 1 : attempts / requests.count)) × \(key)"
+            )
         }
         let limit = attempts == 1 ? "One attempt." : "Up to \(attempts) attempts."
         lines.append("\(limit) Redirects disabled.")

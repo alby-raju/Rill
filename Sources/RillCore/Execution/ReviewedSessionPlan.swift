@@ -16,7 +16,7 @@ package enum ReviewedSessionError: String, Error {
         case .readTransport:
             "Reviewed GET and HEAD require HTTP/1.1 with identity encoding, Connection close and matching Content-Length. Omit Transfer-Encoding and Proxy-Authorization."
         case .unsupported:
-            "Review needs a static HTTPS or loopback target, no hooks, general captures, uploads or insecure TLS, and at most \(AgentCapabilityCatalog.reviewedCount.upperBound) requests and \(AgentCapabilityCatalog.reviewedConcurrency.upperBound) concurrent. Load tests require GET or HEAD."
+            "Review needs a static HTTPS or loopback target, no hooks, general captures, project-selected files or insecure TLS, and at most \(AgentCapabilityCatalog.reviewedCount.upperBound) requests and \(AgentCapabilityCatalog.reviewedConcurrency.upperBound) concurrent. Load tests require GET or HEAD."
         }
     }
 }
@@ -200,8 +200,16 @@ extension ReviewedSessionPlan {
                 if offline && direct(input) { draft.credential = marker }
                 let prepared: URLRequest
                 do {
+                    var envelope = draft
+                    if draft.bodyMode == .multipart {
+                        guard draft.method != .GET && draft.method != .HEAD else {
+                            throw ReviewedSessionError.unsupported
+                        }
+                        try UploadBody.validate(draft, environment: environment, secrets: nil)
+                        envelope.bodyMode = RequestBodyMode.none
+                    }
                     prepared = try ReviewedInput.prepare(
-                        draft, environment: environment, profiles: profiles, policy: .headless
+                        envelope, environment: environment, profiles: profiles, policy: .headless
                     ) { name in
                         if offline {
                             try NamedSecretResolver.validateName(name)

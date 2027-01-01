@@ -14,6 +14,7 @@ struct Arguments: Sendable {
         "allow-lan", "overwrite", "show-messages", "help", "version", "insecure",
         "fail-fast", "metadata-only", "strict-headers", "github-annotations", "control-stdin",
         "include-system-roots", "cookies", "script-inventory", "translate-scripts", "dry-run",
+        "choose-attachment", "review-ca", "accept-import-warnings",
         "multipart", "offline", "raw-preview", "stdin", "no-follow", "body-stdout", "pretty-json",
         "pretty-xml",
         "headers-stdout", "from-har", "all-saved", "save-drafts", "show-origins", "targets",
@@ -27,6 +28,7 @@ struct Arguments: Sendable {
         "ignore-header", "query-param", "json-field", "header-file", "default-scheme",
         "response-header", "save-test",
         "latency-percent", "latency-floor", "raw-html-diff", "port", "routes", "project", "repo",
+        "mcp-config", "instructions",
         "message",
         "token-file", "destination", "client-id",
         "client-secret-name", "scope", "save-secret", "plugins-dir", "trust-file", "plugin",
@@ -84,6 +86,11 @@ struct Arguments: Sendable {
                 operands.append(item)
             }
             index += 1
+        }
+        if !Set(["mcp-config", "instructions"]).isDisjoint(with: values.keys),
+            command != "help" || operands != ["mcp"] || value("project") == nil || flags != ["json"]
+        {
+            throw CLIError.usage(ProjectConnection.usage)
         }
         if flags.contains("agent"), command != "help" || !foundCommand {
             throw CLIError.usage("Use rill help [COMMAND] --agent.")
@@ -223,6 +230,19 @@ struct Arguments: Sendable {
         if command != "request", value("session") != nil || value("session-key-file") != nil {
             throw CLIError.usage("Persistent cookie sessions require request.")
         }
+        if flags.contains("accept-import-warnings"), !foreignReview {
+            throw CLIError.usage(
+                "--accept-import-warnings requires an Insomnia or HTTPie reviewed file run.")
+        }
+        if !flags.isDisjoint(with: ["choose-attachment", "review-ca"]) {
+            guard command == "run", supportsPlanCheck,
+                flags.contains("dry-run") || value("expect-plan") != nil
+            else {
+                throw CLIError.usage(
+                    "Use --choose-attachment or --review-ca with a reviewed Postman pointer run. --review-ca requires --ca-cert."
+                )
+            }
+        }
         if command != "run", value("attachments") != nil {
             throw CLIError.usage("--attachments requires a Postman file run.")
         }
@@ -269,7 +289,7 @@ struct Arguments: Sendable {
             throw CLIError.usage("Choose --json or --detail.")
         }
         if let format = value("report-format"),
-            !["json", "markdown", "junit", "html", "ndjson"].contains(format)
+            !["json", "markdown", "junit", "html", "ndjson", "recipe"].contains(format)
         {
             throw CLIError.usage("Unknown report format.")
         }
@@ -474,7 +494,11 @@ let usage = """
       help [COMMAND] --json             Discover agent capabilities and argument templates
       help [COMMAND] --agent [--output NEW_FILE]   Print or save an AGENTS.md guide
       help COMMAND                      Show focused command help
+      --accept-import-warnings         Acknowledge conversion limits after import preview
+      --choose-attachment              Select one upload at the terminal before approval
+      --review-ca                      Bind --ca-cert bytes to the reviewed Postman plan
       --expect-plan ID                  Check the plan and ask for approval once in a terminal
+      help mcp --json --project FILE [--instructions FILE] [--mcp-config FILE]   Preview local setup
       mcp --project FILE [--native-approval]   Serve one local project over MCP stdio
 
       preflight FILE               Offline Postman v2 collection inspection; sends no requests
@@ -512,7 +536,7 @@ let usage = """
           --iteration-data FILE    JSON/CSV rows; sets iteration count (cannot use --iterations)
           --iteration-data-format json|csv   Optional override for the file extension
           --iterations N --delay MS --retries N --retry-delay MS --continue-on-failure
-          --report FILE --report-format json|markdown|junit|html|ndjson --allure DIR
+          --report FILE --report-format json|markdown|junit|html|ndjson|recipe --allure DIR
           --config FILE            Versioned option defaults; CLI options take precedence
           --seed UINT64 --seed-time EPOCH   Run-scoped deterministic templates (SplitMix64-v1)
           --deadline SECONDS       Total execution deadline (0.01–86400), including pacing
@@ -622,7 +646,7 @@ let usage = """
       --evidence   Write a redacted, versioned JSON diagnostic to stderr for a file or saved run
       --detail shows individual attempts/checks; --json retains machine-readable output.
       --color auto|always|never (default auto; respects NO_COLOR).
-      --report FILE --report-format json|markdown|junit|html|ndjson --allure DIRECTORY
+      --report FILE --report-format json|markdown|junit|html|ndjson|recipe --allure DIRECTORY
       --output FILE explicitly exports raw response data; it may contain secrets.
     Protocols: --timeout SECONDS, --header name:value (GraphQL, SSE, WS), --metadata name:value (gRPC)
       --proto-include DIRECTORY supplies additional local compiler imports (repeatable).

@@ -2,11 +2,21 @@
 
 [← Handbook](README.md) · [Mac app](#working-with-requests-and-responses) · [CLI](#ad-hoc-cli-requests) · [Collections](#direct-collection-file-execution) · [Protocols](#live-and-broker-protocols) · [Test coverage](#release-acceptance)
 
-**Source version** · Rill 1.3.0 (build 18)
+**Source version** · Rill 1.3.1 (build 19)
 
 Rill lets you send requests, save working examples and check that an API still behaves as expected. The Mac app and CLI share a request engine. A separate [browser editor](WEB.md) runs on a private server. No account is required for local work.
 
 After [installing Rill](../README.md#install-rill-on-mac), choose **Rill → Copy Rill version** to check your build. See [the changelog](../CHANGELOG.md) for differences between releases.
+
+## New in 1.3.1
+
+- Native collection, matrix and load tests fail on unexpected non-2xx responses. For a negative test, add a status check for the exact error you expect.
+- The workbench can reuse a Secure cookie issued over HTTP on the same localhost port. Cookie Manager shows which cookies match the selected request.
+- Clearing a collection profile switches off inherited authentication. Rill remembers confirmed insecure TLS assignments for the same request and HTTPS destination on this Mac.
+- Large JSON responses labeled as plain text get syntax highlighting. Collection and request tabs share a height, menu actions fit their labels and update actions align in the footer.
+- [Review local files](CLI-AGENTS.md#review-local-files), confirm several edits to one mock together and identify pending reviews after an unsupported change.
+- [Share a redacted recipe](RUN-INVESTIGATION.md#share-a-reproduction-recipe) and inspect the first changed request visit or the readers of a skipped capture.
+- [Preview MCP setup](CLI-AGENTS.md#preview-local-setup), narrow input discovery, reload the same project and inspect the latest findings offline.
 
 ## New in 1.3.0
 

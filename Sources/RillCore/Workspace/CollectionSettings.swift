@@ -46,7 +46,10 @@ extension RequestDraft {
             authProfileID = nil
             return
         }
-        if id != nil { inheritsCollectionAuth = true }
+        // Clearing the default must not wake up a dormant request credential.
+        // nil stays eligible for a future default. An explicit opt-out stays false.
+        if id == nil, inheritsCollectionAuth == true { auth = .none }
+        inheritsCollectionAuth = id == nil ? nil : true
         authProfileID = id
     }
 }

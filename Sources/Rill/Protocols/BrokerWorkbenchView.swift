@@ -1,6 +1,19 @@
 import RillCore
 import SwiftUI
 
+struct BrokerRequirement: View {
+    let value: String
+    let instruction: String
+    var body: some View {
+        if value.isEmpty {
+            Label(instruction, systemImage: "exclamationmark.circle")
+                .font(.callout).foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+                .accessibilityElement(children: .combine)
+        }
+    }
+}
+
 struct BrokerWorkbenchView: View {
     @ViewState private var selection = "MQTT / AMQP"
 
@@ -251,6 +264,8 @@ struct MQTTAMQPWorkbenchView: View {
                 TextField("Broker endpoint", text: $configuration.endpoint)
                     .font(.system(.body, design: .monospaced))
             }
+            BrokerRequirement(
+                value: configuration.endpoint, instruction: "Enter a broker endpoint to connect.")
             Text(
                 protocolName == "MQTT"
                     ? "mqtt, tcp and ws use plaintext. mqtts, ssl and wss verify system trust and the hostname. Rill does not redirect or reconnect."
@@ -297,6 +312,10 @@ struct MQTTAMQPWorkbenchView: View {
                 text: $filter
             ).font(.system(.body, design: .monospaced))
         }
+        BrokerRequirement(
+            value: filter,
+            instruction: protocolName == "MQTT"
+                ? "Enter a topic filter to subscribe." : "Enter the queue to consume.")
         if protocolName == "AMQP" {
             RillNotice(
                 text:
@@ -321,6 +340,10 @@ struct MQTTAMQPWorkbenchView: View {
                 text: $topic
             ).font(.system(.body, design: .monospaced))
         }
+        BrokerRequirement(
+            value: topic,
+            instruction: protocolName == "MQTT"
+                ? "Enter a topic to publish." : "Enter the destination queue to publish.")
         if protocolName == "MQTT" {
             qualityOfService
             Text(

@@ -10,7 +10,7 @@
 
 <!-- END published release -->
 
-See [what’s new in 1.3.0](docs/FEATURES.md#new-in-130) and [what’s next](ROADMAP.md).
+See [what’s new in 1.3.1](docs/FEATURES.md#new-in-131) in the source preview and [what’s next](ROADMAP.md).
 
 [Install](#install-rill-on-mac) · [First request](#send-your-first-request) · [Visual tour](#build-and-organize-requests) · [Ask Rill](#ask-rill) · [Terminal](#use-terminal) · [MCP](#connect-a-coding-agent-over-mcp) · [Support](#feedback-and-support)
 

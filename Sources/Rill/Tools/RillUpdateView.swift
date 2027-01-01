@@ -198,9 +198,7 @@ struct RillUpdateView: View {
                             MessageClipboard.copy(
                                 RillUpdates.currentTag + " (" + RillVersion.build + ")")
                         }
-                        Link(
-                            "View releases on GitHub",
-                            destination: discovery.release?.url ?? RillUpdates.releases)
+
                     }
                     Toggle("Check automatically once a day", isOn: $discovery.automatic)
                         .disabled(RillPreview.isRendering || InstallationCheck.enabled)
@@ -224,10 +222,9 @@ struct RillUpdateView: View {
                                 "Pending \(transaction.version) · \(transaction.backupFolder.path)"
                             )
                             .font(.caption).textSelection(.enabled)
-                            HStack {
-                                Spacer()
-                                Button("Cancel switch") { discovery.cancel() }
-                            }
+                            Button("Cancel switch", systemImage: "xmark.circle") {
+                                discovery.cancel()
+                            }.buttonStyle(RillButtonStyle(emphasis: .secondary))
                         } else if discovery.worker != nil {
                             HStack {
                                 ProgressView().controlSize(.small)
@@ -264,6 +261,11 @@ struct RillUpdateView: View {
                 }.frame(maxWidth: .infinity, alignment: .leading).padding(3)
             }
             RillToolFooter {
+                Link(destination: discovery.release?.url ?? RillUpdates.releases) {
+                    Label("View releases", systemImage: "arrow.up.right.square")
+                }
+                .buttonStyle(RillButtonStyle(emphasis: .secondary))
+                .help("View releases on GitHub")
                 Spacer()
                 Button("Check for Updates") {
                     Task { await discovery.check() }

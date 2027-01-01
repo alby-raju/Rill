@@ -32,7 +32,7 @@ struct MCPMocks: Sendable {
             case .create:
                 "Prepare a mock with ordered, synthetic routes. Use temporary scope unless the user requests a saved mock. Does not start a listener."
             case .update:
-                "Change the name or port. A running mock needs restart_mock to serve changes."
+                "Change the name or port, or submit 1–8 ordered edits in one review. Use rename, replace, append, move or remove. Inspect the saved and active routes first. A running mock needs restart_mock to serve changes."
             case .configureRoute:
                 "Append one synthetic route, or replace an entire route by routeID. Inspect before replacing. Order matters. Restart a running listener to apply changes."
             case .moveRoute:
@@ -95,7 +95,26 @@ struct MCPMocks: Sendable {
                         ],
                     ], ["name", "scope"]
                 )
-            case .update: return (["mockID": id, "name": name, "port": port], ["mockID"])
+            case .update:
+                let row: Object = [
+                    "type": "object", "additionalProperties": false,
+                    "required": ["action"],
+                    "properties": [
+                        "action": [
+                            "type": "string",
+                            "enum": ["rename", "replace", "append", "move", "remove"],
+                        ] as Object,
+                        "routeID": id, "name": name, "route": MCPMocks.routeSchema,
+                        "position": ["type": "integer", "minimum": 1, "maximum": 1000] as Object,
+                    ] as Object,
+                ]
+                return (
+                    [
+                        "mockID": id, "name": name, "port": port,
+                        "edits": ["type": "array", "minItems": 1, "maxItems": 8, "items": row]
+                            as Object,
+                    ], ["mockID"]
+                )
             case .configureRoute:
                 return (
                     ["mockID": id, "routeID": id, "route": MCPMocks.routeSchema],
@@ -153,7 +172,38 @@ struct MCPMocks: Sendable {
                     name: name, routes: try MockRouteFile.reviewedRoutes(rows))
                 project.port = try port() ?? 0
                 return (.create(project, scope), nil)
-            case .update: return (.update(name: try text("name"), port: try port()), id)
+            case .update:
+                guard let input = fields["edits"] else {
+                    return (.update(name: try text("name"), port: try port()), id)
+                }
+                guard fields.count == 2, let items = input.array, (1...8).contains(items.count)
+                else { throw ReviewedMocks.Failure.input }
+                let edits = try items.map { item -> ReviewedMocks.Operation in
+                    guard let row = item.object, let kind = row["action"]?.string else {
+                        throw ReviewedMocks.Failure.input
+                    }
+                    let routeID = row["routeID"]?.string.flatMap(UUID.init(uuidString:))
+                    switch kind {
+                    case "rename" where row.count == 2:
+                        if let name = row["name"]?.string { return .update(name: name, port: nil) }
+                    case "remove" where row.count == 2:
+                        if let routeID { return .deleteRoute(routeID) }
+                    case "move" where row.count == 3:
+                        if let routeID, case .number(let n) = row["position"], let index = Int(n) {
+                            return .moveRoute(routeID, index)
+                        }
+                    case "replace" where row.count == 3 && routeID != nil,
+                        "append" where row.count == 2:
+                        if let raw = row["route"],
+                            let route = try MockRouteFile.reviewedRoutes([raw]).first
+                        {
+                            return .setRoute(routeID, route)
+                        }
+                    default: break
+                    }
+                    throw ReviewedMocks.Failure.input
+                }
+                return (.batch(edits), id)
             case .configureRoute:
                 guard let raw = fields["route"],
                     let route = try MockRouteFile.reviewedRoutes([raw]).first
@@ -283,7 +333,7 @@ struct MCPMocks: Sendable {
         } catch ReviewedMocks.Failure.stopped {
             return try failure(
                 "notListening", "inspectMock",
-                "No active listener for this mock in this session. Inspect the mock. If the user wants it running and it is stopped, use start_mock."
+                "No active listener for this mock in this session. Earlier call history is unavailable. This does not tell us why it stopped. Use inspect_mock to compare saved routes and activeRoutes before continuing. If the user wants it running and it is stopped, use start_mock."
             )
         } catch ReviewedMocks.Failure.missing {
             return try failure(

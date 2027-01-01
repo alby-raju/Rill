@@ -3,17 +3,33 @@ import Foundation
 import RillCore
 
 extension Arguments {
-    /// Only issue a review ID for the single-input workflows. A pathname alone cannot pin
-    /// external data, attachments or TLS material. Bind the exact bytes the runner will use.
+    /// Bind each file to its bytes. Only a local operator can supply an upload.
     var supportsPlanCheck: Bool {
-        let allowed: Set<String> = [
+        if foreignReview {
+            return flags.contains("json")
+                && flags.isSubset(of: ["json", "dry-run", "show-origins", "accept-import-warnings"])
+                && Set(values.keys).isSubset(of: ["format", "request", "expect-plan"])
+                && value("request")?.isEmpty == false && operands.count == 1
+        }
+        var allowed: Set<String> = [
             "workspace", "environment", "server", "count", "concurrency", "ramp",
             "request-pointer", "folder-pointer", "secret-env", "expect-plan", "execution-limit",
         ]
+        if command == "run" {
+            guard value("request-pointer") != nil || value("folder-pointer") != nil,
+                flags.contains("review-ca") == (value("ca-cert") != nil),
+                value("iteration-data-format") == nil || value("iteration-data") != nil
+            else { return false }
+            allowed = [
+                "server", "secret-env", "expect-plan", "request-pointer", "folder-pointer",
+                "environment-file", "iteration-data", "iteration-data-format", "ca-cert",
+            ]
+        }
         return (!flags.contains("cookies") || ["run-collection", "run-folder"].contains(command))
             && flags.contains("json")
             && flags.isSubset(of: [
-                "json", "dry-run", "show-origins", "continue-on-failure", "cookies",
+                "json", "dry-run", "show-origins", "choose-attachment", "review-ca",
+                "continue-on-failure", "cookies",
             ])
             && Set(values.keys).isSubset(of: allowed)
             && ((command == "run" && (requestSelected || folderSelected))
@@ -26,7 +42,7 @@ extension Arguments {
 
     func reviewablePlan(_ id: String?, for requests: [RequestDraft]) throws -> String? {
         guard id != nil,
-            requests.contains(where: { $0.bodyMode == .binary || $0.bodyMode == .multipart })
+            requests.contains(where: AgentCapabilityCatalog.requiresFile)
         else {
             return id
         }
@@ -57,7 +73,7 @@ extension Arguments {
     }
 
     /// Verify the exact bytes on every dispatch, before looking up any credentials.
-    func checkedPlanID(for data: Data) throws -> String? {
+    func checkedPlanID(for data: Data, inputs: ReviewedFiles = .init()) throws -> String? {
         let expected = value("expect-plan")
         guard supportsPlanCheck, flags.contains("dry-run") || expected != nil else { return nil }
         struct Selection: Encodable {
@@ -79,7 +95,11 @@ extension Arguments {
         )
         var hash = SHA256()
         hash.update(data: try encoder.encode(selection))
-        hash.update(data: data)
+        for bytes in [data, inputs.environment, inputs.rows, inputs.ca] {
+            var length = (bytes.map { UInt64($0.count) } ?? UInt64.max).bigEndian
+            withUnsafeBytes(of: &length) { hash.update(bufferPointer: $0) }
+            if let bytes { hash.update(data: bytes) }
+        }
         let id = hash.finalize().map { String(format: "%02x", $0) }.joined()
         if let expected, expected != id {
             throw CLIError.usage(
@@ -144,7 +164,11 @@ extension Arguments {
         let file = command == "run" ? try URL(fileURLWithPath: operand()) : workspaceURL
         do {
             let data = try BoundedFileInput.read(file, limit: ResourceLimits.workspaceBytes)
-            guard let id = try checkedPlanID(for: data) else { throw ReviewError.changed }
+            let inputs = try ReviewedFiles(self)
+            guard let id = try checkedPlanID(for: data, inputs: inputs) else {
+                throw ReviewError.changed
+            }
+            if foreignReview { return try foreignSelection(file: file, data: data, id: id) }
             if command == "run" {
                 guard operands.count == 1,
                     let pointer = value("request-pointer") ?? value("folder-pointer")
@@ -153,7 +177,7 @@ extension Arguments {
                     postman: .init(
                         pointer: pointer, folder: folderSelected,
                         stopOnFailure: !flags.contains("continue-on-failure"),
-                        bindings: { try self.secretBindings(readValues: $0) }),
+                        inputs: inputs, bindings: { try self.secretBindings(readValues: $0) }),
                     file: file, snapshot: data, planID: id)
             }
             let workspace = try WorkspaceFile.decode(data)

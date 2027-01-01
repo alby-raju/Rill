@@ -30,6 +30,7 @@ public enum RunReportExporter {
             let kind = "rill.run-evidence"
             let reference: RunReproduction.Reference
             let runID: UUID
+            let firstSkippedCapture: CaptureImpact?
             let attempts: [AttemptEvidence]
             let findings: [RunFinding]
             let omittedAttempts: Int
@@ -41,6 +42,7 @@ public enum RunReportExporter {
         let limit = trace?.attempts.count ?? min(2_000, report.outcomes.count)
         let diagnostic = Diagnostic(
             reference: RunReproduction.Reference(report: report), runID: report.id,
+            firstSkippedCapture: trace?.firstSkippedCapture,
             attempts: trace?.attempts ?? [],
             findings: report.outcomes.prefix(limit).map(\.finding),
             omittedAttempts: report.outcomes.count - limit, cancelled: report.cancelled,

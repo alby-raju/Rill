@@ -2,9 +2,28 @@
 
 [← Handbook](README.md) · [Run a collection](CLI-COLLECTIONS.md) · [Reports and CI](#reports-and-ci) · [Reproduce a run](#reproduce-a-run-from-offline-html) · [Compare reports](#baseline-versus-current)
 
-**Source version** · Rill 1.3.0 (build 18)
+**Source version** · Rill 1.3.1 (build 19)
 
 Rill runs API tests and compares reports locally on macOS. Start with the [CLI practice collection](CLI.md#run-your-first-collection) if you need a test server. Use [offline HTML](#reproduce-a-run-from-offline-html) to repeat a failed run or [compare two runs](#baseline-versus-current) to see which results changed. The native runner does not execute imported JavaScript or upload reports to a hosted service.
+
+## Share a reproduction recipe
+
+Use the 1.3.1 CLI with `--report-format recipe` for a small JSON handoff. This command sends requests. Review the destination and selection with a dry run first.
+
+```sh
+rill run collection.json --request-pointer /item/0 \
+  --secret-env token=MY_TEST_TOKEN --report recipe.json --report-format recipe
+```
+
+The recipe contains the Rill version, a command template with input placeholders, notes, the expected pass or fail verdict and attempt states in order. It omits actual file paths, endpoints, secret bindings, response payloads and header values. Inspect identifiers and seed settings before sharing. A Postman position can refer to a different request after reordering.
+
+On the second machine, use the same project revision. Review the template as text. Supply fresh local bindings and check the selection and destination offline before sending. Compare the result with `expectedPassed` and `expectedStates`. Do not evaluate a received template as a script. The recipe requires no private comparison snapshot.
+
+### Find the first change
+
+In `report-diff --json`, `firstObservedDifference` identifies the first changed visit in current execution order. If only visits disappeared, it shows the first removal in baseline order. The full list remains sorted by ID. A difference alone cannot establish the cause.
+
+Use `--evidence` on the live run to inspect `firstSkippedCapture`. Match `observedReaderIDs` to later attempts and check `incomplete` before drawing conclusions. A later read after a skipped capture can explain a failure. To test that explanation, fix the producing check and repeat the same selection. Ordinary saved reports cannot recover that trace.
 
 ## One reviewed configuration
 

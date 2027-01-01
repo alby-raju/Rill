@@ -14,7 +14,7 @@ enum FileRunOptions {
         "json", "quiet", "detail", "continue-on-failure", "fail-fast", "overwrite",
         "allow-insecure",
         "insecure", "include-system-roots", "cookies", "translate-scripts", "github-annotations",
-        "dry-run",
+        "dry-run", "choose-attachment", "review-ca",
     ]
     static let paths: Set<String> = Set([
         "environment-file", "iteration-data", "globals", "attachments", "report", "allure",

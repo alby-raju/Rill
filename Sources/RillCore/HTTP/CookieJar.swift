@@ -9,6 +9,43 @@ public final class CookieJar: Sendable {
     // jar while a login is in flight must prevent it from repopulating the jar.
     private let revision = Mutex(0)
     private let scope: CookieSessionScope?
+    // Only a Secure cookie issued on this exact localhost HTTP port can return
+    // there. Never downgrade an HTTPS session, or extend this to a LAN host.
+    private let localPorts = Mutex<[Review.Stamp: Int]>([:])
+
+    func observeLocalCookies(_ response: HTTPURLResponse) {
+        guard scope == nil, let url = response.url, let origin = CookieSessionOrigin(url),
+            origin.host == "localhost", let field = response.value(forHTTPHeaderField: "Set-Cookie")
+        else { return }
+        let issued = HTTPCookie.cookies(withResponseHeaderFields: ["Set-Cookie": field], for: url)
+        let live = Set(cookies.map(Review.Stamp.init))
+        localPorts.withLock { ports in
+            ports = ports.filter { live.contains($0.key) }
+            for cookie in issued where cookie.isSecure && cookie.domain.lowercased() == "localhost"
+            {
+                let stamp = Review.Stamp(cookie)
+                guard live.contains(stamp) else { continue }
+                ports[stamp] = origin.scheme == "http" ? origin.port : nil
+            }
+        }
+    }
+
+    private func candidates(for url: URL) -> [HTTPCookie] {
+        var matches = storage?.cookies(for: url) ?? []
+        guard scope == nil, let origin = CookieSessionOrigin(url), origin.host == "localhost",
+            origin.scheme == "http",
+            var parts = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        else { return matches }
+        // Ask Foundation to apply its path, domain, port and expiry rules while
+        // preserving Secure on the stored cookie and HTTP on the actual request.
+        parts.scheme = "https"
+        parts.port = origin.port
+        if let lookup = parts.url {
+            matches.removeAll(where: \.isSecure)
+            matches += (storage?.cookies(for: lookup) ?? []).filter(\.isSecure)
+        }
+        return matches
+    }
     private let requiredLoginCookies = Mutex<Set<String>>([])
 
     public init() { scope = nil }
@@ -62,7 +99,11 @@ public final class CookieJar: Sendable {
         guard let origin = CookieSessionOrigin(url), origin.permits(cookie.domain) else {
             return .differentHost
         }
-        if cookie.isSecure && origin.scheme != "https" { return .requiresHTTPS }
+        if cookie.isSecure && origin.scheme != "https" {
+            guard origin.host == "localhost",
+                localPorts.withLock({ $0[Review.Stamp(cookie)] == origin.port })
+            else { return .requiresHTTPS }
+        }
         let path = url.path(percentEncoded: true)
         let scope = cookie.path
         guard
@@ -75,7 +116,7 @@ public final class CookieJar: Sendable {
     public func match(_ cookie: HTTPCookie, for url: URL) -> Match {
         let result = scopeMatch(cookie, url: url)
         guard result == .eligible else { return result }
-        return storage?.cookies(for: url)?.contains(cookie) == true ? .eligible : .excluded
+        return candidates(for: url).contains(cookie) ? .eligible : .excluded
     }
 
     /// Prepare a fresh header for this URL. Keep URLSession's private store active
@@ -83,7 +124,7 @@ public final class CookieJar: Sendable {
     @discardableResult
     func applyCookies(to request: inout URLRequest) -> [HTTPCookie] {
         guard let url = request.url else { return [] }
-        let matches = (storage?.cookies(for: url) ?? []).filter {
+        let matches = candidates(for: url).filter {
             scopeMatch($0, url: url) == .eligible
         }
         let header = matches.isEmpty ? nil : HTTPCookie.requestHeaderFields(with: matches)["Cookie"]
@@ -103,6 +144,7 @@ public final class CookieJar: Sendable {
     public func remove(_ cookie: HTTPCookie) {
         revision.withLock {
             storage?.deleteCookie(cookie)
+            localPorts.withLock { $0[Review.Stamp(cookie)] = nil }
             $0 &+= 1
         }
     }
@@ -110,6 +152,7 @@ public final class CookieJar: Sendable {
     public func removeAll() {
         revision.withLock {
             for cookie in cookies { storage?.deleteCookie(cookie) }
+            localPorts.withLock { $0.removeAll() }
             $0 &+= 1
         }
     }
@@ -179,6 +222,8 @@ extension CookieJar {
             let (version, cookies) = owner.revision.withLock { ($0, Self.live(owner.cookies)) }
             revision = version
             for cookie in cookies { jar.store(cookie) }
+            let ports = owner.localPorts.withLock { $0 }
+            jar.localPorts.withLock { $0 = ports }
             original = Set(jar.cookies.map(Stamp.init))
         }
 
@@ -205,6 +250,8 @@ extension CookieJar {
                 for cookie in updated where !original.contains(Stamp(cookie)) {
                     owner.storage?.setCookie(cookie)
                 }
+                let ports = jar.localPorts.withLock { $0 }
+                owner.localPorts.withLock { $0 = ports }
                 version &+= 1
                 return true
             }

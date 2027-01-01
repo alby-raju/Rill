@@ -154,7 +154,7 @@ A collection groups requests to repeat together. Use either running `/health` ex
 | --- | --- |
 | A login followed by an authenticated request | **Use run-local cookies** to share cookies across requests and iterations within each run or environment. |
 | The same collection on multiple servers | **Environment matrix** and select the environments. Review each destination before sending. |
-| Repeated requests to one authorized test server | **Load test** and choose the request. An unchecked sample needs HTTP 2xx to pass. To expect an error, add a status check for it. |
+| Repeated requests to one authorized test server | **Load test** and choose the request. Native collection, matrix and load steps require HTTP 2xx unless you explicitly check the status. To expect an error, add a status check for it. |
 
 For automation, see [CLI collection runs](CLI-COLLECTIONS.md). To diagnose a failure, see [Investigate a run](RUN-INVESTIGATION.md).
 

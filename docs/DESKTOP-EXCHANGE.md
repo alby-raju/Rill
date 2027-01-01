@@ -97,6 +97,8 @@ Rill checks the server's certificate and hostname with macOS trust by default. I
 
 An HTTP **401** means the server replied. Check the authentication settings next. For Terminal, see [TLS diagnostics](CLI-TLS-DIAGNOSTICS.md).
 
+When you assign an insecure TLS profile, read the warning before confirming. Rill remembers confirmation on this Mac for that workspace, request, profile and HTTPS origin. Changing the destination or opening an unconfirmed assignment can require a new decision. Switch back to **System trust** when testing is complete.
+
 If a request without a TLS profile fails verification, **Send once without verification** can retry that HTTPS origin. Anyone impersonating the server could read headers, credentials and data. Cancel for unexpected destinations or sensitive requests. The one-time retry skips redirects and workspace cookies. The next send checks the certificate again.
 
 ## Commands and archive imports

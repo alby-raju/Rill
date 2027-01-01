@@ -14,11 +14,14 @@ struct MCPToolFailure: Encodable {
     var name: String?
     var inputs: [ReviewedInputDescriptor]?
     var requestsSent: Int?
+    var pendingReviewCount: Int?
+    var unchangedReviewIDs: [UUID]?
+    var inputsApplied: Bool?
 
     static let changedProject = MCPToolFailure(
         code: "changed", recovery: "reloadProject",
         message:
-            "The project changed or is unavailable. No requests sent. Stop here. Ask the user to reconnect the Rill MCP server in this client. The Rill desktop can stay closed. list_targets cannot reload this session. After reconnecting, preview the destination and get fresh approval."
+            "The project changed or is unavailable. No requests sent. Use reload_project once for the same file. If the format or environment support changed, reconnect the Rill MCP server. list_targets cannot reload this session. Preview the destination and get fresh approval."
     )
 
     static let changedMock = MCPToolFailure(
@@ -46,7 +49,7 @@ struct MCPToolFailure: Encodable {
             failure = MCPToolFailure(
                 code: "inputUnavailable", recovery: "inspectInputs",
                 message:
-                    "This request has no such editable binding. No override applied or request sent. Use only declared inputs. A path comparison cannot verify a named field.",
+                    "This request has no such editable binding. No override applied or request sent. Earlier pending reviews cover only the old inputs. Never execute one for this change. Cancel the obsolete plan and stop. Use only declared inputs. A path comparison cannot verify a named field.",
                 requestID: unavailable.request.id,
                 inputs: ReviewedInputDescriptor.describe(
                     [unavailable.request], environment: unavailable.environment))

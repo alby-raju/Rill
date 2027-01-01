@@ -454,7 +454,7 @@ extension RillCLI {
             output.append(10)
             try FileHandle.standardError.write(contentsOf: output)
         }
-        if let destination = args.value("report") {
+        if let destination = args.value("report"), args.value("report-format") != "recipe" {
             let format: RunReportFormat
             switch args.value("report-format") ?? "json" {
             case "json": format = .json
@@ -470,7 +470,9 @@ extension RillCLI {
         // A bounded report flush has its own cancellation context so an interrupted run can
         // still write its explicitly requested cancelled outcome without restarting traffic.
         try await Task.detached {
-            if let (path, format) = destination {
+            if args.value("report-format") == "recipe", let path = args.value("report") {
+                try args.write(reproduction.recipe(for: report), to: path)
+            } else if let (path, format) = destination {
                 try RunReportExporter.writeReport(
                     report, format: format, to: args.outputDestination(path),
                     overwrite: args.flags.contains("overwrite"), reproduction: reproduction)

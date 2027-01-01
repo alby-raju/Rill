@@ -10,12 +10,17 @@ struct ReviewedSelection: Sendable {
         let pointer: String
         let folder: Bool
         let stopOnFailure: Bool
+        var inputs = ReviewedFiles()
         var bindings: @Sendable (Bool) throws -> [String: String] = { _ in [:] }
 
-        func prepare(_ data: Data, planning: Bool) throws -> PostmanFileRun {
+        func prepare(_ data: Data, planning: Bool, files: [String: URL] = [:]) throws
+            -> PostmanFileRun
+        {
             try PostmanFileRun.prepare(
-                collection: data, folderPointer: folder ? pointer : nil,
-                requestPointer: folder ? nil : pointer, planningOnly: planning,
+                collection: data, environment: inputs.environment,
+                folderPointer: folder ? pointer : nil,
+                requestPointer: folder ? nil : pointer, iterationData: inputs.iterationData,
+                fileTLS: inputs.tls, planningOnly: planning, attachmentFiles: files,
                 boundSecrets: bindings(!planning), showOrigins: planning)
         }
     }
@@ -46,15 +51,17 @@ struct ReviewedSelection: Sendable {
 
     init(
         native: ReviewedNativeRun, file: URL, snapshot: Data, planID: String,
-        command: String, changes: [String] = []
+        command: String, changes: [String] = [], showOrigins: Bool = true
     ) throws {
         source = .native(native)
         self.file = file
         self.snapshot = snapshot
         server = RunServer.current
         review = try AgentReview(native: native, planID: planID, changes: changes)
+        var selection = native.session.preview
+        if !showOrigins { selection.hideOrigins() }
         var plan = SavedPlan(
-            command: command, selection: native.session.preview,
+            command: command, selection: selection,
             configuration: native.configuration, load: native.load, id: planID)
         plan.inputs = ReviewedInputDescriptor.describe(
             native.requests, environment: native.environment)
@@ -67,7 +74,9 @@ struct ReviewedSelection: Sendable {
         self.snapshot = snapshot
         server = RunServer.current
         let plan = try postman.prepare(snapshot, planning: true)
-        guard !plan.scriptsMayChangeOrder, plan.attachmentSlots.isEmpty else {
+        guard !plan.scriptsMayChangeOrder,
+            plan.attachmentSlots.count == (postman.inputs.chooseAttachment ? 1 : 0)
+        else {
             throw ReviewError.unsupported
         }
         let steps = plan.requests.enumerated().map { index, draft in
@@ -81,21 +90,45 @@ struct ReviewedSelection: Sendable {
             planID: planID, postmanPointer: postman.pointer, isFolder: postman.folder,
             requests: plan.requests,
             origins: steps.map { $0.origins?.count == 1 ? $0.origins?.first : nil },
-            environment: nil, attempts: steps.count, stopOnFailure: postman.stopOnFailure)
+            environment: nil, attempts: steps.count * postman.inputs.count,
+            stopOnFailure: postman.stopOnFailure, hostAttachment: postman.inputs.chooseAttachment,
+            details: try postman.inputs.details(steps.map { $0.origins?.first }))
         preview = .postman(
             OfflineRunPlan(
                 planID: planID, stopOnFailure: postman.stopOnFailure, passed: true,
                 inputFormat: "postman", selection: postman.folder ? "folder" : "request",
-                environmentSource: "none", iterations: 1, baseSteps: steps.count, retries: 0,
-                dynamicOrder: false, tlsInputsDeferred: false, attachments: nil, steps: steps))
+                environmentSource: postman.inputs.environment == nil ? "none" : "file",
+                iterations: postman.inputs.count, baseSteps: steps.count * postman.inputs.count,
+                retries: 0,
+                dynamicOrder: false, tlsInputsDeferred: false,
+                attachments: plan.attachmentSlots.isEmpty ? nil : plan.attachmentSlots, steps: steps
+            ))
     }
 
-    func execute(expires: ContinuousClock.Instant? = nil, confirm: Confirm)
+    func execute(
+        chooseFile: (@Sendable (String) async throws -> URL)? = nil,
+        expires: ContinuousClock.Instant? = nil, confirm: Confirm
+    )
         async throws -> ReviewedNativeRun.Result
     {
         try Task.checkCancellation()
         guard permit.claim() else { throw ReviewError.expired }
-        guard try await confirm(review.message) else { throw ReviewError.denied }
+        let attachment: ReviewedAttachment?
+        if case .postman(let plan) = preview, let slot = plan.attachments?.first {
+            guard let chooseFile else { throw ReviewError.unsupported }
+            let url = try await chooseFile(review.message)
+            do {
+                attachment = try ReviewedAttachment(slot: slot.slot, url: url)
+            } catch is CancellationError { throw CancellationError() } catch {
+                throw CLIError.usage(
+                    "Select a readable regular file up to 8 MiB. No requests sent.")
+            }
+        } else {
+            attachment = nil
+        }
+        guard try await confirm(review.message + (attachment.map { "\n" + $0.detail } ?? "")) else {
+            throw ReviewError.denied
+        }
         try Task.checkCancellation()
         if let expires, ContinuousClock.now >= expires { throw ReviewError.expired }
         guard let current = try? BoundedFileInput.read(file, limit: ResourceLimits.workspaceBytes),
@@ -108,11 +141,22 @@ struct ReviewedSelection: Sendable {
                     case .native(let native):
                         return try await native.run(file: file, snapshot: snapshot)
                     case .postman(let selection):
-                        let plan = try selection.prepare(snapshot, planning: false)
-                        var configuration = RunConfiguration()
-                        configuration.executionLimit = plan.requests.count
-                        configuration.stopOnFailure = selection.stopOnFailure
-                        return .run(try await plan.run(configuration: configuration))
+                        try selection.inputs.check()
+                        func dispatch(_ files: [String: URL]) async throws
+                            -> ReviewedNativeRun.Result
+                        {
+                            try Task.checkCancellation()
+                            let plan = try selection.prepare(
+                                snapshot, planning: false, files: files)
+                            var configuration = RunConfiguration()
+                            configuration.iterations = selection.inputs.count
+                            configuration.executionLimit =
+                                plan.requests.count * selection.inputs.count
+                            configuration.stopOnFailure = selection.stopOnFailure
+                            return .run(try await plan.run(configuration: configuration))
+                        }
+                        if let attachment { return try await attachment.withFile(dispatch) }
+                        return try await dispatch([:])
                     }
                 }
             }

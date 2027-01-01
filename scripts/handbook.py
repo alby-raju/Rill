@@ -14,7 +14,6 @@ LABELS = {
     "welcome": "First request",
     "install": "Installation",
     "basics": "API basics",
-    "changes": "What changed",
     "workspace": "Workspaces",
     "collection": "Collections",
     "sidebar": "Move or copy",

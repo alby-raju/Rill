@@ -203,7 +203,7 @@ struct WorkbenchView: View {
                 .overlay {
                     GeometryReader { viewport in
                         detail(
-                            inlineRequestTabs: viewport.size.width >= 875 && store.selected != nil
+                            inlineRequestTabs: viewport.size.width >= 875 && store.selection != nil
                         )
                         .frame(
                             width: viewport.size.width, height: viewport.size.height,
@@ -605,7 +605,7 @@ struct WorkbenchView: View {
                     if store.selection != nil { topbar(inlineRequestTabs: inlineRequestTabs) }
                     if !inlineRequestTabs && !store.editor.openTabs.isEmpty {
                         if let request = store.selected {
-                            requestTabs(request).padding(.trailing, 16).padding(.bottom, 6)
+                            requestTabs(request).padding(.trailing, 16)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         } else {
                             tabbar
@@ -819,7 +819,6 @@ struct WorkbenchView: View {
                                 store.selection == id ? .isSelected : [])
                     }
                 }.padding(.leading, 16).padding(.trailing, store.selected == nil ? 16 : 2)
-                    .padding(.bottom, store.selected == nil ? 6 : 0)
                     .modifier(GlassSelectionGroup(selection: store.selection, radius: 18))
                     .onGeometryChange(for: CGFloat.self) {
                         $0.size.width
@@ -831,13 +830,13 @@ struct WorkbenchView: View {
             }
         }
         // A horizontal lazy stack otherwise competes with the editor for vertical
-        // space. Reserve one compact control, 4 pt above and below, and a 6 pt gap.
+        // space. Reserve the same height for requests and collections.
         .frame(height: RillControlSize.compact.height + 14)
     }
     private func topbar(inlineRequestTabs: Bool) -> some View {
         HStack(spacing: RillSpacing.controls) {
-            if inlineRequestTabs, let request = store.selected {
-                requestTabs(request)
+            if inlineRequestTabs {
+                if let request = store.selected { requestTabs(request) } else { tabbar }
                 Button {
                     store.openSpaceTab()
                 } label: {

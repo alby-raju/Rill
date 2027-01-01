@@ -15,7 +15,8 @@ struct OfflineRunPlan: Encodable {
     var planID: String?
     var planCheckUnavailable: String?
     let stopOnFailure: Bool
-    let passed: Bool
+    var requiresTerminalFile: Bool?
+    var passed: Bool
     let sendsRequests = false
     let inputFormat: String
     let selection: String

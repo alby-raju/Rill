@@ -120,6 +120,7 @@ A reusable profile links a request to a credential in Keychain. A 401 usually ca
 2. Choose New secret. Enter a name such as testToken and its value, then Create secret.
 3. In Profiles, choose New profile → Bearer token. Use testToken as the secret name, then close the window.
 4. In Auth, turn off Use collection authentication if needed, choose the profile and check the HTTPS destination.
+5. To remove the inherited profile, choose None in the collection overview. Requests with their own authentication keep it.
 
 > [!NOTE]
 > Enter credentials in the dedicated editor. Keep secrets out of chat, URLs and ordinary fields. A moved request may inherit a different collection profile.
@@ -152,6 +153,7 @@ TLS verifies the server’s identity. Mutual TLS also asks your Mac to present a
 2. Open **Workspace tools** → Request setup → TLS Profiles → New profile. Choose Custom trust → Add DER/PEM certificate…
 3. For mutual TLS, choose Load from Keychain and select your client identity. Import PKCS#12… adds an identity to Keychain.
 4. Close TLS Profiles. In the request’s Auth tab, select the TLS profile and retry.
+5. For a test server, assigning an insecure profile requires confirmation. Rill can ask again if the HTTPS destination changes or if this Mac has no matching approval. A one-time retry stays separate.
 
 > [!NOTE]
 > Keep verification enabled. A one-time insecure retry skips certificate and hostname checks for that server. Never attach a private key to chat.
@@ -202,6 +204,7 @@ Workbench reuses matching cookies during the current session. Approved Ask Rill 
 2. Check the domain, path, HTTPS requirement and expiry against the destination URL.
 3. Remove unwanted cookies. Look for an explicit Cookie header if the result still differs.
 4. For a collection login, turn on Use run-local cookies in **Collection Runner**.
+5. On HTTP localhost, a Secure cookie received over HTTP can return to the same localhost port. A Secure cookie received over HTTPS still requires HTTPS. Check the cookie path too.
 
 > [!NOTE]
 > An explicit Cookie header takes precedence. Do not paste session values into chat or support reports.

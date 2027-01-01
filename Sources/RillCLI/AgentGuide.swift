@@ -21,7 +21,7 @@ struct AgentGuide: Encodable {
         "For a Rill project without environments, omit --environment and its value from both steps. Never guess staging or silently substitute the active environment. For Postman, use the original request or folder pointer. A folder includes its descendants.",
         "Pass planID as --expect-plan with the same file and options. It detects changes and grants no authority. If absent, read planCheckUnavailable and stop. A person must approve each run at the terminal. Never answer for them, drop the check, or automate confirmation. Credential values may change. Redirects are disabled.",
         "Prefer a trusted MCP host with rill mcp --project FILE. Start with list_targets and the appropriate preview. Pass only the returned reviewID to the matching run tool or cancel_plan. The host must show a fresh confirmation form or use the opt-in Mac fallback. Stop on refusal. A later request, changed file or expired review requires a new preview.",
-        "Reviewed runs require fixed HTTPS or loopback destinations. Use at most \(AgentCapabilityCatalog.reviewedCount.upperBound) attempts and \(AgentCapabilityCatalog.reviewedConcurrency.upperBound) concurrent requests. Load tests require GET or HEAD. Hooks, general captures, uploads and insecure TLS are unsupported. A saved client identity requires a matching HTTPS origin and local Keychain access.",
+        "Reviewed runs require fixed HTTPS or loopback destinations. Use at most \(AgentCapabilityCatalog.reviewedCount.upperBound) attempts and \(AgentCapabilityCatalog.reviewedConcurrency.upperBound) concurrent requests. Load tests require GET or HEAD. Hooks, general captures, project-selected files and insecure TLS are unsupported. For a reviewed Postman upload, only the operator may select one file in the terminal. Never provide the file path or answer a terminal prompt. A saved client identity requires a matching HTTPS origin and local Keychain access.",
         "For a native collection use --cookies in both terminal calls or cookies=true on preview_collection for one same-origin login session. Optionally supply cookieName. For Bearer login use one saved JSON capture on step one and an exact Bearer reference on the protected steps. Stop on login failure. Each run starts fresh.",
         "MCP list_targets includes editable input names for one-run overrides. "
             + MCPTargets.inputGuidance,
@@ -78,6 +78,10 @@ struct AgentGuide: Encodable {
     }
 
     static func printHelp(_ args: Arguments) throws {
+        if args.value("project") != nil {
+            try args.json(ProjectConnection(args))
+            return
+        }
         let markdown = args.flags.contains("agent")
         guard
             (markdown && args.flags == ["agent"] && Set(args.values.keys).isSubset(of: ["output"]))

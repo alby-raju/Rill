@@ -77,7 +77,7 @@ struct CookieManagerView: View {
                 )
                 .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                 Spacer()
-                Button("Clear all…", systemImage: "trash", role: .destructive) {
+                Button("Clear all cookies…", systemImage: "trash", role: .destructive) {
                     confirmingClear = true
                 }.disabled(cookies.isEmpty)
             }

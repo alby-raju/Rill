@@ -19,7 +19,7 @@ The runner sends saved requests in sequence and reports checks. A run can reach 
 7. Use Environment matrix to compare environments or Load test to repeat requests against an authorized server.
 
 > [!NOTE]
-> All requests can include Unfiled. The local review for a saved collection includes all its members, even hidden rows. An unchecked load sample needs HTTP 2xx to pass.
+> All requests can include Unfiled. The local review for a saved collection includes all its members, even hidden rows. Native collection, matrix and load steps require HTTP 2xx unless you explicitly test the status. Other checks still have to pass.
 
 <details>
 <summary>Screenshot · Check the Collection menu before starting</summary>

@@ -113,6 +113,10 @@ public struct RunComparisonReport: Encodable, Sendable {
     public let schemaVersion = 1
     public let kind = "rill.run-comparison"
     public let changes: [RunChange]
+    /// Current run order, then removals in baseline order. The changes array
+    /// retains its original stable sort for consumers that compare JSON.
+    public let firstObservedDifference: RunChange?
+    public let captureImpact: CaptureImpact?
     public let beforePassed: Bool
     public let afterPassed: Bool
     public let metadataOnly: Bool
@@ -131,6 +135,7 @@ public struct RunComparisonReport: Encodable, Sendable {
     public var changed: Bool { beforePassed != afterPassed || changes.contains(where: \.changed) }
     public func encode(to encoder: Encoder) throws {
         enum Key: String, CodingKey {
+            case firstObservedDifference, captureImpact
             case schemaVersion, kind, changes, beforePassed, afterPassed, changed, complete
             case metadataOnly, ignoredJSONPointerCount, ignoredHeaderCount, latencyIncreasePercent,
                 latencyFloorMilliseconds,
@@ -141,6 +146,8 @@ public struct RunComparisonReport: Encodable, Sendable {
         try container.encode(schemaVersion, forKey: .schemaVersion)
         try container.encode(kind, forKey: .kind)
         try container.encode(changes, forKey: .changes)
+        try container.encodeIfPresent(firstObservedDifference, forKey: .firstObservedDifference)
+        try container.encodeIfPresent(captureImpact, forKey: .captureImpact)
         try container.encode(beforePassed, forKey: .beforePassed)
         try container.encode(afterPassed, forKey: .afterPassed)
         try container.encode(metadataOnly, forKey: .metadataOnly)
@@ -203,8 +210,10 @@ public enum RunComparator {
         }
         try RunReportExporter.validate(before)
         try RunReportExporter.validate(after)
-        let lhs = Dictionary(uniqueKeysWithValues: terminal(before))
-        let rhs = Dictionary(uniqueKeysWithValues: terminal(after))
+        let baseline = terminal(before)
+        let current = terminal(after)
+        let lhs = Dictionary(uniqueKeysWithValues: baseline)
+        let rhs = Dictionary(uniqueKeysWithValues: current)
         let keys = Set(lhs.keys).union(rhs.keys).sorted {
             if $0.id != $1.id { return $0.id.uuidString < $1.id.uuidString }
             return $0.iteration != $1.iteration ? $0.iteration < $1.iteration : $0.visit < $1.visit
@@ -320,8 +329,13 @@ public enum RunComparator {
                         $0.failedCheckCount ?? $0.checks.filter { !$0.passed }.count
                     }, bodyDifferenceCount: bodyDifferenceCount))
         }
+        let changed = Dictionary(uniqueKeysWithValues: zip(keys, changes).filter { $0.1.changed })
+        let first =
+            current.first { changed[$0.0] != nil } ?? baseline.first { changed[$0.0] != nil }
+        let impact = first.flatMap { rhs[$0.0]?.id }.flatMap { after.evidence?.impact(of: $0) }
         return RunComparisonReport(
-            changes: changes, beforePassed: before.passed, afterPassed: after.passed,
+            changes: changes, firstObservedDifference: first.flatMap { changed[$0.0] },
+            captureImpact: impact, beforePassed: before.passed, afterPassed: after.passed,
             metadataOnly: options.metadataOnly,
             ignoredJSONPointerCount: options.ignoreJSONPointers.count,
             ignoredHeaderCount: ignoredHeaders.count,

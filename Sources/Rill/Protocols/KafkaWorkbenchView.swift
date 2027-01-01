@@ -94,6 +94,9 @@ struct KafkaWorkbenchView: View {
                 .font(.system(.body, design: .monospaced))
                 .help("Enter a comma-separated list of host:port pairs.")
             }
+            BrokerRequirement(
+                value: configuration.bootstrapServers,
+                instruction: "Enter a bootstrap server to connect.")
             HStack(alignment: .bottom, spacing: 12) {
                 brokerField("Topic") {
                     TextField("Existing topic", text: $configuration.topic)
@@ -103,6 +106,8 @@ struct KafkaWorkbenchView: View {
                         .accessibilityLabel("Partition, blank for all up to 16")
                 }
             }
+            BrokerRequirement(
+                value: configuration.topic, instruction: "Enter an existing topic to inspect.")
             brokerField("Group ID") {
                 TextField("Group ID", text: $configuration.groupID)
             }
