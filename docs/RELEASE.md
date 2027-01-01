@@ -5,23 +5,23 @@
 ## Verify a download
 
 1. Open the [official releases](https://github.com/alby-raju/Rill/releases) and find the version you downloaded. Save the matching `.sha256` file beside the disk image or CLI ZIP. Keep both filenames unchanged.
-2. In Terminal, open that folder and run the command for your file. These examples use the [1.3.0 release](https://github.com/alby-raju/Rill/releases/tag/v1.3.0).
+2. In Terminal, open that folder and run the command for your file. These examples use the [1.3.1 release](https://github.com/alby-raju/Rill/releases/tag/v1.3.1).
 
    **Mac app and bundled CLI**
 
    ```sh
-   shasum -a 256 -c Rill-1.3.0-arm64.dmg.sha256
+   shasum -a 256 -c Rill-1.3.1-arm64.dmg.sha256
    ```
 
    **Standalone CLI**
 
    ```sh
-   shasum -a 256 -c RillCLI-1.3.0-arm64.zip.sha256
+   shasum -a 256 -c RillCLI-1.3.1-arm64.zip.sha256
    ```
 
 3. Look for the filename followed by `OK`. If the check fails, stop and download the file and checksum again from the same release. Keep Gatekeeper enabled. A [first-open confirmation](https://support.apple.com/en-us/102445) can appear on macOS. If you see a security warning, stop and [get help](../SUPPORT.md).
 
-You can also download the [verification kit](../verification/README.md) to exercise the app with local test data.
+The [local setup guide](../verification/README.md) explains how to try the app with sample data from a source checkout.
 
 ## For release maintainers
 
