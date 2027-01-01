@@ -78,7 +78,7 @@
             else { throw fail("The renamed default must be visible and reserved in both windows") }
             second.error = nil
             try await left.createAndSwitch(to: "One", from: first) {}
-            guard second.isPrimaryWindow, second.canEdit, right.activeID == nil,
+            guard !first.importing, second.isPrimaryWindow, second.canEdit, right.activeID == nil,
                 right.entries.map(\.name) == ["One"], left.store.workspace.collections.isEmpty
             else { throw fail("Switch must preserve the other window") }
             try await right.createAndSwitch(to: "Two", from: second) {}
@@ -106,6 +106,24 @@
                 left.menuEntries.map(\.name) == right.menuEntries.map(\.name),
                 await left.store.flushPendingChanges()
             else { throw fail("Imported duplicate names must be distinguishable in the menu") }
+
+            // Begin closing as soon as the candidate opens, just before the last
+            // listener shutdown suspension. The old window must remain the owner.
+            let closing = right.store
+            let original = right.activeID
+            let entries = right.entries.map(\.id)
+            var validations = 0
+            do {
+                try await right.createAndSwitch(to: "Closing", from: closing) {
+                    validations += 1
+                    if validations == 3 { closing.beginWindowClose() }
+                }
+                throw fail("A closed window installed a new workspace")
+            } catch EditingError.unsavedChanges {}
+            guard closing.closing, !closing.importing, right.store === closing,
+                right.activeID == original, right.entries.map(\.id) == entries
+            else { throw fail("Interrupted workspace switch retained its lock or catalog entry") }
+            print("RILL_SWITCH_CLOSE_OK release-lock preserve-selection")
             print(
                 "RILL_WORKSPACE_WINDOWS_OK focus review history pause save checkpoint switch catalog"
             )

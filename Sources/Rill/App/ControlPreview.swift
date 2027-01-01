@@ -330,8 +330,11 @@
             store.closeTab(library)
             print("RILL_HOME_TABS_OK")
             try await Task.sleep(for: .milliseconds(300))
+            _ = try await openSearch(in: window)
+            try await key("\u{1b}", 53, in: window, throughApplication: true)
+            guard !store.showPalette else { throw fail("rail search dismissal") }
             let sheets: [(String, ReferenceWritableKeyPath<WorkbenchStore, Bool>)] = [
-                ("search", \.showPalette), ("tools", \.showToolBrowser), ("cookies", \.showCookies),
+                ("tools", \.showToolBrowser), ("cookies", \.showCookies),
                 ("runner", \.showRunner),
                 ("help", \.showHelp),
             ]
@@ -353,6 +356,53 @@
                 throw fail("rail changed the current request")
             }
             print("RILL_RAIL_OK home search tools cookies runner help settings retained-tabs")
+        }
+
+        /// Exercise the same in-window surface as ⌘K. A sheet would put another
+        /// background and a different corner radius behind the compact glass.
+        static func openSearch(in window: NSWindow, shortcut: Bool = false) async throws
+            -> NSTextView
+        {
+            if shortcut {
+                window.makeKeyAndOrderFront(nil)
+                if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
+                for _ in 0..<40 where !window.isKeyWindow {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                guard window.isKeyWindow else { throw fail("inactive Search test window") }
+                try await key("l", 37, in: window, throughApplication: true, modifiers: .command)
+                guard let address = window.firstResponder as? NSTextView,
+                    address.isFieldEditor, !address.string.isEmpty
+                else { throw fail("request address before search") }
+                // SwiftUI populates this submenu lazily, when AppKit asks for its items.
+                guard let workspace = NSApp.mainMenu?.item(withTitle: "Workspace")?.submenu
+                else { throw fail("Workspace menu") }
+                workspace.delegate?.menuNeedsUpdate?(workspace)
+                workspace.update()
+                guard
+                    let command = NSEvent.keyEvent(
+                        with: .keyDown, location: .zero, modifierFlags: .command,
+                        timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.windowNumber, context: nil, characters: "k",
+                        charactersIgnoringModifiers: "k", isARepeat: false, keyCode: 40),
+                    NSApp.mainMenu?.performKeyEquivalent(with: command) == true
+                else { throw fail("Workspace menu shortcut") }
+                try await Task.sleep(for: .milliseconds(250))
+            } else {
+                try await click("rail.search", in: window)
+            }
+            guard window.attachedSheet == nil,
+                let palette = find("search.palette", in: window.contentView),
+                abs(palette.bounds.height - 68) <= 1, abs(palette.bounds.width - 600) <= 1
+            else { throw fail("compact in-window search") }
+            guard let query = find("search.query", in: window.contentView),
+                let field = window.firstResponder as? NSTextView, field.isFieldEditor,
+                field.string.isEmpty,
+                field.convert(field.bounds, to: nil).intersects(
+                    query.convert(query.bounds, to: nil))
+            else { throw fail("initial keyboard focus") }
+            print("RILL_SEARCH_COMPACT_OK")
+            return field
         }
 
         static func find(_ name: String, in root: NSView?) -> ControlProbe.Marker? {
@@ -425,7 +475,8 @@
             _ name: String, in target: NSWindow, trailing: Bool = false,
             modifiers: NSEvent.ModifierFlags = []
         ) async throws {
-            if checkingTools {
+            let centerClick = checkingTools || name.hasPrefix("confirmation.")
+            if centerClick {
                 NSApp.activate(ignoringOtherApps: true)
                 target.makeKeyAndOrderFront(nil)
                 for _ in 0..<20 where !target.isKeyWindow {
@@ -440,7 +491,7 @@
             let rect = mark.bounds
             let point = mark.convert(
                 NSPoint(
-                    x: trailing ? rect.maxX - 4 : checkingTools ? rect.midX : rect.minX + 4,
+                    x: trailing ? rect.maxX - 4 : centerClick ? rect.midX : rect.minX + 4,
                     y: rect.midY), to: nil)
             if checkingLayout {
                 try await selectorClick(at: point, in: target)
@@ -462,12 +513,12 @@
         }
         static func key(
             _ character: String, _ code: UInt16, in target: NSWindow,
-            throughApplication: Bool = false
+            throughApplication: Bool = false, modifiers: NSEvent.ModifierFlags = []
         ) async throws {
             guard
                 let event = NSEvent.keyEvent(
                     with: .keyDown, location: .zero,
-                    modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                    modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
                     windowNumber: target.windowNumber, context: nil, characters: character,
                     charactersIgnoringModifiers: character, isARepeat: false, keyCode: code)
             else { throw fail("key event") }

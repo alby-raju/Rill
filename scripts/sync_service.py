@@ -19,6 +19,9 @@ from urllib.parse import urlsplit
 from wsgiref.simple_server import WSGIRequestHandler, WSGIServer, make_server
 
 LIMIT = 32 * 1024 * 1024 + 33
+MAX_REQUESTS = 64
+MAX_WAITERS = MAX_REQUESTS - 8
+SPACE_PAGE = 1000
 WEB = Path(__file__).resolve().parent.parent / "web"
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
@@ -40,7 +43,7 @@ CSP = (
 
 class WebServer(ThreadingMixIn, WSGIServer):
     daemon_threads = True
-    slots = threading.BoundedSemaphore(64)
+    slots = threading.BoundedSemaphore(MAX_REQUESTS)
 
     def server_bind(self):
         # Only the numeric loopback address is served. HTTPServer would wait
@@ -148,9 +151,64 @@ def relay(data, allowed):
             ).encode()
 
 
+class RevisionEvents:
+    """Reserve foreground capacity and hold no database connection while idle."""
+
+    def __init__(self, database):
+        self.database = database
+        self.changed = threading.Condition()
+        self.waiters = threading.BoundedSemaphore(MAX_WAITERS)
+
+    def notify(self):
+        with self.changed:
+            self.changed.notify_all()
+
+    def wait(self, account, space, tag):
+        def updated():
+            # Check the account on every wake, including after remote deletion.
+            with closing(sqlite3.connect(self.database)) as db:
+                row = db.execute(
+                    "SELECT tag FROM accounts a LEFT JOIN spaces s "
+                    "ON s.account=a.account AND s.space=? WHERE a.account=?",
+                    (space, account),
+                ).fetchone()
+            if row is None:
+                return "401 Unauthorized"
+            if row[0] is None or row[0] != tag:
+                return "204 No Content"
+            return None
+
+        if not self.waiters.acquire(blocking=False):
+            return "503 Service Unavailable"
+        try:
+            with self.changed:
+                return self.changed.wait_for(updated, timeout=12) or "304 Not Modified"
+        finally:
+            self.waiters.release()
+
+
+def space_page(db, account, after, reply):
+    # Older clients keep their newline-delimited first page. New clients can
+    # resume after its final name without shifting offsets on concurrent inserts.
+    if after is not None and not re.fullmatch(r"[A-Za-z0-9_-]{1,64}", after):
+        return reply("400 Bad Request")
+    names = [
+        row[0]
+        for row in db.execute(
+            "SELECT space FROM spaces WHERE account=? AND space>? ORDER BY space LIMIT ?",
+            (account, after or "", SPACE_PAGE + 1),
+        )
+    ]
+    extra = []
+    if len(names) > SPACE_PAGE:
+        names.pop()
+        extra.append(("X-Rill-Next", names[-1]))
+    return reply("200 OK", "\n".join(names).encode(), extra=extra)
+
+
 def application(database, invite, *, minimum_build=0, tools=None, origins=()):
     allowed = {name: permitted_origin(name) for name in origins}
-    changed = threading.Condition()
+    events = RevisionEvents(database)
     workers = threading.BoundedSemaphore(4)
     if not 0 <= minimum_build <= 999999999:
         raise ValueError("Invalid minimum client build")
@@ -232,6 +290,10 @@ def application(database, invite, *, minimum_build=0, tools=None, origins=()):
             return reply(
                 "426 Upgrade Required", extra=[("X-Rill-Minimum-Build", str(minimum_build))]
             )
+        account = hashlib.sha256(token).digest()
+        event = re.fullmatch(r"/v1/events/([A-Za-z0-9_-]{1,64})", path)
+        if event and method == "GET":
+            return reply(events.wait(account, event.group(1), env.get("HTTP_IF_NONE_MATCH")))
         with closing(sqlite3.connect(database)) as db, db:
             db.execute("PRAGMA foreign_keys=ON")
             if path == "/v1/accounts" and method == "POST":
@@ -240,7 +302,6 @@ def application(database, invite, *, minimum_build=0, tools=None, origins=()):
                 key = secrets.token_urlsafe(32).encode("ascii")
                 db.execute("INSERT INTO accounts VALUES (?)", (hashlib.sha256(key).digest(),))
                 return reply("201 Created", key)
-            account = hashlib.sha256(token).digest()
             if not db.execute("SELECT 1 FROM accounts WHERE account=?", (account,)).fetchone():
                 return reply("401 Unauthorized")
             if path == "/v1/send" and method == "POST":
@@ -266,33 +327,12 @@ def application(database, invite, *, minimum_build=0, tools=None, origins=()):
                 if method == "DELETE":
                     db.execute("DELETE FROM accounts WHERE account=?", (account,))
                     db.commit()
-                    with changed:
-                        changed.notify_all()
+                    events.notify()
                 elif method != "GET":
                     return reply("405 Method Not Allowed")
                 return reply("204 No Content")
             if path == "/v1/spaces" and method == "GET":
-                names = [
-                    row[0]
-                    for row in db.execute(
-                        "SELECT space FROM spaces WHERE account=? ORDER BY space LIMIT 1000",
-                        (account,),
-                    )
-                ]
-                return reply("200 OK", "\n".join(names).encode())
-            events = re.fullmatch(r"/v1/events/([A-Za-z0-9_-]{1,64})", path)
-            if events and method == "GET":
-
-                def updated():
-                    row = db.execute(
-                        "SELECT tag FROM spaces WHERE account=? AND space=?",
-                        (account, events.group(1)),
-                    ).fetchone()
-                    return not row or row[0] != env.get("HTTP_IF_NONE_MATCH")
-
-                with changed:
-                    ready = changed.wait_for(updated, timeout=12)
-                return reply("204 No Content" if ready else "304 Not Modified")
+                return space_page(db, account, env.get("HTTP_X_RILL_AFTER"), reply)
             route = re.fullmatch(r"/v1/spaces/([A-Za-z0-9_-]{1,64})", path)
             if not route:
                 return reply("404 Not Found")
@@ -323,6 +363,9 @@ def application(database, invite, *, minimum_build=0, tools=None, origins=()):
                 return reply("426 Upgrade Required")
             tag = '"' + secrets.token_hex(16) + '"'
             db.execute("BEGIN IMMEDIATE")
+            # Account deletion can commit while a PUT body is still being read.
+            if not db.execute("SELECT 1 FROM accounts WHERE account=?", (account,)).fetchone():
+                return reply("401 Unauthorized")
             row = db.execute(
                 "SELECT tag FROM spaces WHERE account=? AND space=?", identity
             ).fetchone()
@@ -335,8 +378,7 @@ def application(database, invite, *, minimum_build=0, tools=None, origins=()):
                 "INSERT OR REPLACE INTO spaces VALUES (?, ?, ?, ?)", (*identity, tag, content)
             )
             db.commit()
-            with changed:
-                changed.notify_all()
+            events.notify()
             return reply("204 No Content", tag=tag)
 
     return serve

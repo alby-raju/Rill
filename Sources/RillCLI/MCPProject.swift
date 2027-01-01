@@ -241,9 +241,8 @@ actor MCPProject {
                 if ["execute_request", "execute_requests", "cancel_plan"].contains(name) {
                     return try await execute(name, object, confirm: confirm)
                 }
-                try checkFile()
-                switch name {
-                case "forget_sign_in":
+                // Local sign-out must work even when the source is gone or has changed.
+                if name == "forget_sign_in" {
                     guard object.object?.isEmpty == true else { throw ReviewError.input }
                     invalidateReviews()
                     await spec.forget()
@@ -253,6 +252,9 @@ actor MCPProject {
                             "sendsRequests": false,
                         ]), false
                     )
+                }
+                try checkFile()
+                switch name {
                 case "list_targets": return (try spec.list(object), false)
                 case "check_example": return try spec.check(object)
                 case "preview_request", "preview_requests":

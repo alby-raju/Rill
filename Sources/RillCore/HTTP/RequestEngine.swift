@@ -111,6 +111,12 @@ private extension PreparedRequestSummary {
 }
 
 public enum RequestEngine {
+    /// An interactive send can require consent after expansion, before transport dispatch.
+    public typealias InsecureTLSApproval =
+        @Sendable (
+            _ profileName: String, _ displayOrigin: String
+        ) async -> Bool
+
     public static func resolve(_ text: String, variables: [String: String]) throws -> String {
         try VariableExpansion.resolve(text, values: variables)
     }
@@ -139,7 +145,7 @@ public enum RequestEngine {
         snapshot: RequestPreview, prepared: URLRequest, outcome: HookOutcome,
         apiKey: APIKeyLocation?
     ) {
-        let outcome = try WorkflowEngine.prepare(
+        let outcome = try RequestPreparation.prepare(
             input, variables: VariableExpansion.previewValues(environment))
         var draft = outcome.request
         let upload =
@@ -147,7 +153,8 @@ public enum RequestEngine {
         if upload { draft.bodyMode = RequestBodyMode.none }
         var deferred = false
         let prepared = try prepare(
-            draft, environment: WorkflowEngine.environment(outcome.variables, id: environment?.id),
+            draft,
+            environment: RequestPreparation.environment(outcome.variables, id: environment?.id),
             profiles: profiles
         ) { name in
             try NamedSecretResolver.validateName(name)
@@ -497,7 +504,7 @@ public enum RequestEngine {
         fileTLS: FileTLSConfiguration? = nil, cookieJar: CookieJar? = nil,
         headerEdits: [RequestHeaderEdit], download: ResponseFileSink? = nil,
         headersOnly: Bool = false, transport: AdHocHTTPTransport = .init(),
-        approveInsecureTLS: WorkflowEngine.InsecureTLSApproval? = nil
+        approveInsecureTLS: InsecureTLSApproval? = nil
     ) async throws -> Exchange {
         try Task.checkCancellation()
         let retry = fileTLS?.retryTarget

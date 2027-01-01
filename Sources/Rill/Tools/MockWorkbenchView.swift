@@ -53,7 +53,7 @@ struct MockWorkbenchContent: View {
                     HStack(spacing: RillSpacing.controls) {
                         projectActions
                         if let project {
-                            RillMenu {
+                            RillMenu(width: 220, footer: true) {
                                 Button("Export project", systemImage: "square.and.arrow.up") {
                                     exportProject(project)
                                 }.rillControlProbe("mock.export")
@@ -175,7 +175,7 @@ struct MockWorkbenchContent: View {
             .rillControlProbe("mock.new")
             .disabled(busy || projects.count >= 16)
 
-        RillMenu {
+        RillMenu(width: 196, footer: !projects.isEmpty) {
             Button("From a failing check", systemImage: "checkmark.seal") {
                 showingNegativeExamples = true
             }.disabled(store.selected == nil)

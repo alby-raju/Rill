@@ -19,11 +19,11 @@ public struct CompleteRequestSnapshot: Sendable {
         secrets: NamedSecretResolver? = nil, cookies: CookieJar? = nil
     ) throws {
         try Task.checkCancellation()
-        let prepared = try WorkflowEngine.prepare(
-            draft, variables: WorkflowEngine.variables(in: environment))
+        let prepared = try RequestPreparation.prepare(
+            draft, variables: RequestPreparation.variables(in: environment))
         let frozen = try RequestEngine.freeze(
             prepared.request,
-            environment: WorkflowEngine.environment(prepared.variables, id: environment?.id),
+            environment: RequestPreparation.environment(prepared.variables, id: environment?.id),
             profiles: profiles,
             secrets: secrets)
         defer { frozen.removeTemporaryBody() }

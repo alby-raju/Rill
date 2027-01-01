@@ -444,9 +444,88 @@ try {
         .click();
     await click(c, "Clear all drafts");
     assert.equal(await c.locator("#library .request").count(), 1);
-    await c.close();
     console.log(
         "PASS path rename, quick variable definition, collection move and draft clearing",
+    );
+    // Finish each response even after cancellation to exercise the ownership
+    // guard independently of the browser's network cancellation behavior.
+    async function delaySync(label, path, method, body = null) {
+        const control = button(c, label);
+        await control.evaluate(
+            (node, expected) => {
+                const fetch = window.fetch;
+                window.fetch = (url, options) => {
+                    window.fetch = fetch;
+                    if (
+                        url !== expected.path ||
+                        options.method !== expected.method
+                    )
+                        throw Error("Unexpected sync operation");
+                    return new Promise((resolve) => {
+                        window.finishSync = () => {
+                            resolve(
+                                new Response(expected.body, {
+                                    status: expected.body ? 201 : 204,
+                                }),
+                            );
+                            return options.signal?.aborted;
+                        };
+                    });
+                };
+                const start = node.onclick;
+                node.onclick = () => (window.pendingSync = start());
+            },
+            { path, method, body },
+        );
+        await control.click();
+        assert(await control.isDisabled());
+    }
+    async function finishDismissed() {
+        assert(
+            await c.evaluate(async () => {
+                const cancelled = window.finishSync();
+                await window.pendingSync;
+                delete window.finishSync;
+                delete window.pendingSync;
+                return cancelled;
+            }),
+        );
+        assert.equal(await c.locator("#problem").textContent(), "");
+    }
+    const keyLabel = "Invitation or account key";
+    await click(c, "Sync");
+    await input(c, keyLabel).fill(key);
+    await delaySync("Sign in", "/v1/account", "GET");
+    await c.keyboard.press("Escape");
+    await click(c, "Sync");
+    await finishDismissed();
+    assert.equal(await c.locator("#title").textContent(), "Sync");
+    assert.equal(await c.locator("#status").textContent(), "Saved locally");
+    await input(c, keyLabel).fill(invite);
+    await delaySync("Create with invitation", "/v1/accounts", "POST", key);
+    await confirm(c, "Close");
+    await click(c, "Sync");
+    await input(c, keyLabel).fill(key);
+    await confirm(c, "List spaces");
+    await confirm(c, "default");
+    await confirm(c, "Sign in");
+    await button(c, "Review changes").waitFor();
+    await finishDismissed();
+    assert.equal(await c.locator("#title").textContent(), "Account · default");
+    await delaySync("Delete remote account", "/v1/account", "DELETE");
+    await confirm(c, "Close");
+    await c.locator("#spaces").selectOption("0");
+    await click(c, "Sync");
+    await input(c, "Remote space").fill("other");
+    await input(c, keyLabel).fill(key);
+    await confirm(c, "Sign in");
+    await button(c, "Review changes").waitFor();
+    await finishDismissed();
+    assert.equal(await c.locator("#title").textContent(), "Account · other");
+    await confirm(c, "Sign out");
+    await c.close();
+    console.log(
+        "PASS dismissed sign-in, account creation and cross-workspace deletion",
     );
     await click(a, "Settings");
     await input(a, "Loopback model URL").fill(origin + "/model");

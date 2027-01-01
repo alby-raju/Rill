@@ -28,7 +28,8 @@ struct APISpecSource: View {
 
     var body: some View {
         let plan = try? APISpecLocation(address, mode: mode)
-        VStack(alignment: .leading, spacing: 14) {
+        let spacing: CGFloat = 12
+        VStack(alignment: .leading, spacing: spacing) {
             if pasting {
                 HStack {
                     heading("Paste your spec")
@@ -37,7 +38,7 @@ struct APISpecSource: View {
                 }
                 Text("Copy the full OpenAPI or Swagger document here in JSON or YAML.")
                     .foregroundStyle(.secondary)
-                TextEditor(text: $pasted).font(.callout.monospaced()).frame(height: 252)
+                TextEditor(text: $pasted).font(.callout.monospaced()).frame(height: 200)
                     .accessibilityLabel("OpenAPI or Swagger text")
                     .focused($editingSpec).onAppear { editingSpec = true }
                     .padding(8).background(
@@ -49,7 +50,7 @@ struct APISpecSource: View {
                 // Animate only the space above the field. A form-wide transaction
                 // moves the AppKit field and SwiftUI focus ring at different speeds.
                 FileSectionLayout(fraction: address.isEmpty ? 1 : 0) {
-                    VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: spacing) {
                         HStack {
                             heading("Start with a file")
                             Spacer()
@@ -61,7 +62,7 @@ struct APISpecSource: View {
                             Text("or").foregroundStyle(.secondary)
                             RillPalette.line.frame(height: 1)
                         }
-                    }.padding(.bottom, 14)
+                    }.padding(.bottom, spacing)
                 }
                 .clipped()
                 .opacity(address.isEmpty ? 1 : 0)
@@ -72,7 +73,7 @@ struct APISpecSource: View {
                     RillMotion.enabled(reduceMotion) ? .easeInOut(duration: 0.48) : nil,
                     value: address.isEmpty
                 )
-                .padding(.bottom, -14)
+                .padding(.bottom, -spacing)
                 HStack {
                     heading("Use an application or spec URL")
                     Spacer(minLength: 0)
@@ -159,7 +160,6 @@ struct APISpecSource: View {
             ).font(.callout).foregroundStyle(.secondary).fixedSize(
                 horizontal: false, vertical: true
             )
-            .padding(.top, 6)
         }
         .animation(RillMotion.transition(reduceMotion), value: showLocations)
         .animation(RillMotion.transition(reduceMotion), value: showAccess)
@@ -344,18 +344,21 @@ struct APISpecSource: View {
     private var fileTarget: some View {
         let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         return Button(action: choose) {
-            VStack(spacing: 10) {
+            HStack(spacing: 14) {
                 Image(systemName: "square.and.arrow.down")
                     .font(.system(size: 25, weight: .medium)).foregroundStyle(
                         RillPalette.accent)
-                Text("Drop a JSON or YAML file here").font(.headline).foregroundStyle(.primary)
-                Text("OpenAPI 3.x or Swagger 2.0").foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Drop a JSON or YAML file here").font(.headline).foregroundStyle(.primary)
+                    Text("OpenAPI 3.x or Swagger 2.0").foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 0)
                 Label("Choose file", systemImage: "folder")
                     .font(.callout.bold()).padding(.horizontal, 18).frame(height: 34)
                     .foregroundStyle(RillPalette.request).background(
                         RillPalette.accent, in: Capsule())
             }
-            .padding(.vertical, 14).frame(maxWidth: .infinity)
+            .padding(.horizontal, 20).padding(.vertical, 24)
             .background(RillPalette.accent.opacity(targeted ? 0.15 : 0.045), in: shape)
             .overlay {
                 shape.strokeBorder(

@@ -55,6 +55,7 @@ public actor WebSocketClient {
         tlsProfiles: [TLSProfile] = [],
         onRecord: @escaping @Sendable (StreamRecord) async -> Void
     ) async throws {
+        try Task.checkCancellation()
         guard socket == nil else { throw StreamError.busy }
         guard (1...(1024 * 1024 + 65536)).contains(maximumMessageBytes) else {
             throw WorkflowError.limit
@@ -260,16 +261,12 @@ public actor WebSocketClient {
     }
     private func emit(_ record: StreamRecord, generation id: UUID) async {
         guard generation == id else { return }
-        let reserve = record.direction == .system ? 0 : 1024
-        guard records < (record.direction == .system ? 1000 : 999),
-            retainedBytes <= 8 * 1024 * 1024 - reserve - record.data.count
+        // Leave space for the final close or error, including after a budget failure.
+        guard records < 999,
+            retainedBytes <= 8 * 1024 * 1024 - 1024 - record.data.count
         else {
-            if record.direction != .system {
-                await ended(
-                    generation: id, code: "Timeline budget reached", error: WorkflowError.limit)
-            } else {
-                stop()
-            }
+            await ended(
+                generation: id, code: "Timeline budget reached", error: WorkflowError.limit)
             return
         }
         records += 1
@@ -280,11 +277,14 @@ public actor WebSocketClient {
         guard generation == id else { return }
         ready?.resume(throwing: error ?? StreamError.notConnected)
         ready = nil
-        await emit(
+        // Both the reader and the delegate may observe the same close. Retire this
+        // generation before an observer can suspend, send again, or reconnect.
+        let notify = callback
+        let tasks = disconnect()
+        defer { for task in tasks { task.cancel() } }
+        await notify?(
             StreamRecord(
-                direction: .system, kind: error == nil ? .close : .error, data: Data(code.utf8)),
-            generation: id)
-        if generation == id { stop() }
+                direction: .system, kind: error == nil ? .close : .error, data: Data(code.utf8)))
     }
     private func handshakeExpired(_ id: UUID) async {
         if generation == id && ready != nil {
@@ -299,19 +299,24 @@ public actor WebSocketClient {
     }
     private func stopIfCurrent(_ id: UUID) { if generation == id { stop() } }
     public func stop() {
+        for task in disconnect() { task.cancel() }
+    }
+    // The final observer can be running on either task. Delay cancelling it
+    // until delivery completes, without retaining the old transport.
+    private func disconnect() -> [Task<Void, Never>] {
         generation = UUID()
         connected = false
         ready?.resume(throwing: CancellationError())
         ready = nil
-        receiver?.cancel()
+        let tasks = [receiver, deadline].compactMap { $0 }
         receiver = nil
-        deadline?.cancel()
         deadline = nil
         socket?.cancel(with: .normalClosure, reason: nil)
         socket = nil
         session?.invalidateAndCancel()
         session = nil
         callback = nil
+        return tasks
     }
     deinit {
         socket?.cancel(with: .goingAway, reason: nil)

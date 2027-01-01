@@ -9,6 +9,25 @@ public struct RillRelease: Sendable {
     public var hasSignedImageCandidate: Bool { image != nil }
 }
 
+/// Beginning a new lookup retires the previous candidate, including its download URL.
+/// Only a completed lookup can authorize preparation, whether scheduled or manual.
+package enum ReleaseLookup: Sendable {
+    case idle, checking, completed(RillRelease?)
+
+    package var checking: Bool {
+        if case .checking = self { return true }
+        return false
+    }
+    package var release: RillRelease? {
+        guard case .completed(let release) = self else { return nil }
+        return release
+    }
+    package var download: RillRelease? {
+        guard let release, release.isNewer, release.hasSignedImageCandidate else { return nil }
+        return release
+    }
+}
+
 public enum RillUpdates {
     public static let releases = URL(string: "https://github.com/alby-raju/Rill/releases")!
     public static let currentTag = installedTag(
@@ -63,7 +82,7 @@ public enum RillUpdates {
 
     /// Reconstruct links from a strict version grammar and the known repository. A remote
     /// title, URL, asset name or release description may never become an executable instruction.
-    static func parse(
+    package static func parse(
         _ data: Data, installed: String = currentTag, stableOnly: Bool = false,
         requireImage: Bool = false
     ) throws

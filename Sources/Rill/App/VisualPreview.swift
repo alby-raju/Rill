@@ -119,8 +119,8 @@ import SwiftUI
                     "authentication-secrets",
                     "api-sample", "assistant-setup", "assistant-ready", "assistant-other",
                     "api-operations", "api-setup", "api-import-review", "api-locations",
-                    "api-mocks", "mock-port",
-                    "search-matches", "search-short",
+                    "api-mocks", "mock-port", "api-saved",
+                    "find-request", "search-shortcuts", "search-matches", "search-short",
                     "api-inspection",
                     "folder-sync", "sharing",
                     "extensions",
@@ -738,6 +738,15 @@ import SwiftUI
                         let host = NSHostingView(
                             rootView: MCPSetupView(folder: folder) { _ in }.preferredColorScheme(
                                 scheme))
+                        showSurface(host, size: host.fittingSize)
+                        view = host
+                    } else if [
+                        "updates-checking", "updates-current", "updates-download", "updates-failed",
+                    ].contains(state) {
+                        let discovery = try await ReleaseDiscovery.preview(state)
+                        let host = NSHostingView(
+                            rootView: RillUpdateView(discovery: discovery)
+                                .preferredColorScheme(scheme))
                         showSurface(host, size: host.fittingSize)
                         view = host
                     } else if state == "api-schema" {

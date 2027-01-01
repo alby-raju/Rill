@@ -22,100 +22,12 @@ extension RillCLI {
             }
             return
         }
-        let tlsOptions = try FileTLSOptions(input)
-        let attachments = try AttachmentOptions(input)
-        var resolved = input
-        if !input.flags.contains("dry-run") {
-            resolved.referencedRunInputs =
-                tlsOptions.referencedInputs + Array(attachments.files.values)
-        }
-        let args = resolved
-        let dryRun = args.flags.contains("dry-run")
-        if let scope = args.value("export-scope") {
-            guard scope == "environment", args.value("export-environment") != nil,
-                args.flags.contains("translate-scripts"),
-                (args.value("format") ?? "postman") == "postman"
-            else {
-                throw CLIError.usage(
-                    "Use --export-scope environment with --translate-scripts and --export-environment FILE."
-                )
-            }
-        }
-        guard args.operands.count == 1,
-            Set(args.values.keys).isSubset(
-                of: FileRunOptions.values.union(["config", "secret-env", "server", "expect-plan"])
-                    .union(
-                        OAuthOptions.values)),
-            args.flags.isSubset(of: FileRunOptions.flags.union(["show-origins", "evidence"])),
-            args.value("report-format") == nil || args.value("report") != nil
-        else {
-            throw CLIError.usage(
-                "Use run FILE with --format postman|native, supported selection/environment/data/TLS options, pacing/retry and reports. Saved-workspace options are separate."
-            )
-        }
-        guard args.value("iteration-data-format") == nil || args.value("iteration-data") != nil,
-            args.value("iteration-data") == nil || args.value("iterations") == nil
-        else {
-            throw CLIError.usage(
-                "--iteration-data determines the iteration count and cannot be combined with --iterations. --iteration-data-format requires --iteration-data. No requests sent."
-            )
-        }
-        guard
-            ["json", "markdown", "junit", "html", "ndjson", "recipe"].contains(
-                args.value("report-format") ?? "json")
-        else { throw CLIError.usage("Unknown report format. No requests sent.") }
-        let format = args.value("format") ?? "postman"
-        guard ["postman", "native"].contains(format),
-            format != "postman"
-                || (args.value("collection") == nil && args.value("environment") == nil
-                    && !args.flags.contains("allow-insecure")),
-            format != "native"
-                || (!args.folderSelected && !args.requestSelected
-                    && args.value("environment-file") == nil
-                    && args.value("globals") == nil && args.value("attachments") == nil
-                    && !args.flags.contains("translate-scripts"))
-        else {
-            throw CLIError.usage(
-                "Postman runs use --folder/--folder-pointer/--request/--request-pointer/--globals/--environment-file/--attachments. Native runs use --collection/--environment and optional --allow-insecure. Choose --format postman|native explicitly. No requests sent."
-            )
-        }
-        var config = RunConfiguration()
-        config.iterations = try args.integer("iterations", default: 1)
-        config.retries = try args.integer("retries", default: 0)
-        config.delayMilliseconds = try args.integer("delay", default: 0)
-        config.retryDelayMilliseconds = try args.integer("retry-delay", default: 0)
-        guard !args.flags.isSuperset(of: ["fail-fast", "continue-on-failure"]) else {
-            throw CLIError.usage("Choose --fail-fast or --continue-on-failure.")
-        }
-        config.stopOnFailure = !args.flags.contains("continue-on-failure")
-        if let value = args.value("seed") {
-            guard let seed = UInt64(value) else {
-                throw CLIError.usage("--seed requires an unsigned 64-bit integer.")
-            }
-            config.seed = seed
-        }
-        if let value = args.value("seed-time") {
-            guard let epoch = Int64(value) else {
-                throw CLIError.usage("--seed-time requires Unix epoch seconds.")
-            }
-            config.seedTimestamp = epoch
-        }
-        if let value = args.value("deadline") {
-            guard let seconds = Double(value) else {
-                throw CLIError.usage("--deadline requires seconds from 0.01 to 86400.")
-            }
-            config.totalDeadlineSeconds = seconds
-        }
-        if args.value("comparison-output") != nil {
-            config.retainComparisonHeaders = true
-            config.retentionBytes = 8 * 1024 * 1024
-        }
-        do { try config.validate() } catch { throw CLIError.usage("Run limits are invalid.") }
-        let timeout = try args.seconds()
-        guard timeout >= 1 else {
-            throw CLIError.usage("--timeout must be between 1 and 300 seconds.")
-        }
-        if !dryRun { try validateFileRunOutputs(args) }
+        let command = try FileRunParameters(input)
+        let args = command.args
+        let format = command.format
+        let timeout = command.timeout
+        let dryRun = command.dryRun
+        var config = command.config
         let inputs: ReviewedFiles
         do { inputs = dryRun ? try ReviewedFiles(args) : .init() } catch is CancellationError {
             throw CancellationError()
@@ -154,8 +66,69 @@ extension RillCLI {
             iterationData = nil
             iterationFormat = nil
         }
-        let planningTLS = dryRun ? try tlsOptions.planningTLS(args) : nil
-        let fileTLS = dryRun ? inputs.tls : try tlsOptions.load(args)
+        let planningTLS = dryRun ? try command.tlsOptions.planningTLS(args) : nil
+        let fileTLS = dryRun ? inputs.tls : try command.tlsOptions.load(args)
+        let (plan, planID) = try loadFilePlan(
+            command, inputs: inputs, iterationData: iterationData, fileTLS: fileTLS,
+            planningTLS: planningTLS)
+        var requests = plan.requests
+        if args.value("timeout") != nil {
+            for index in requests.indices { requests[index].timeout = timeout }
+        }
+        guard requests.count * config.iterations <= 10_000 else {
+            throw CLIError.usage("Requested run exceeds the execution limit; no requests sent.")
+        }
+        if dryRun {
+            try previewFilePlan(
+                plan, planID: planID, requests: requests, command: command, config: config,
+                inputs: inputs, identityDeclared: planningTLS?.identityDeclared == true)
+            return
+        }
+        if !args.flags.contains("json") {
+            if fileTLS?.profile.mode == .insecure {
+                try args.text(
+                    "TLS: insecure for this run; certificate and hostname verification are disabled."
+                )
+            }
+            let scope =
+                if args.requestSelected { "selected request" } else if args.folderSelected {
+                    "selected folder"
+                } else if args.value("collection") != nil { "selected collection" } else {
+                    "entire file"
+                }
+            if !args.liveProgress {
+                let count = requests.count == 1 ? "1 request" : "\(requests.count) requests"
+                let repeats =
+                    config.iterations == 1 ? "1 iteration" : "\(config.iterations) iterations"
+                try args.text(
+                    "Rill file run · \(format) · \(scope) · \(count) · \(repeats) · \(plan.policy)")
+            }
+        }
+        let environmentExport: CollectionRunner.EnvironmentExport? =
+            args.value("export-environment").map { path in
+                { @Sendable values in
+                    try args.write(try FinalEnvironmentExport.encode(values), to: path)
+                }
+            }
+        config.cookieSession = args.flags.contains("cookies")
+        let report = try await plan.run(
+            configuration: config, timeout: args.value("timeout") == nil ? nil : timeout,
+            activity: args.activity(requests, config, branching: plan.branching),
+            exportEnvironment: environmentExport,
+            environmentOnly: args.value("export-scope") != nil)
+        try await reportFileRun(
+            report, plan: plan, command: command, config: config, requests: requests,
+            fileTLS: fileTLS, iterationFormat: iterationFormat,
+            iterationRows: iterationData?.rows.count)
+    }
+
+    private static func loadFilePlan(
+        _ command: FileRunParameters, inputs: ReviewedFiles, iterationData: IterationData?,
+        fileTLS: FileTLSConfiguration?, planningTLS: (identityDeclared: Bool, overridesTrust: Bool)?
+    ) throws -> (FileRunPlan, String?) {
+        let args = command.args
+        let format = command.format
+        let dryRun = command.dryRun
         let plan: FileRunPlan
         let planID: String?
         do {
@@ -189,7 +162,7 @@ extension RillCLI {
                             try BoundedFileInput.read(
                                 URL(fileURLWithPath: $0), limit: ResourceLimits.workspaceBytes)
                         }, translateScripts: args.flags.contains("translate-scripts"),
-                        planningOnly: dryRun, attachmentFiles: attachments.files,
+                        planningOnly: dryRun, attachmentFiles: command.attachments.files,
                         boundSecrets: args.secretBindings(readValues: !dryRun),
                         showOrigins: (dryRun && planID != nil)
                             || args.flags.contains("show-origins")))
@@ -261,84 +234,63 @@ extension RillCLI {
                 "Could not prepare bounded collection/environment JSON inputs for the selected format; no requests sent; source content omitted."
             )
         }
-        var requests = plan.requests
-        if args.value("timeout") != nil {
-            for index in requests.indices { requests[index].timeout = timeout }
+        return (plan, planID)
+    }
+
+    private static func previewFilePlan(
+        _ plan: FileRunPlan, planID: String?, requests: [RequestDraft],
+        command: FileRunParameters, config: RunConfiguration, inputs: ReviewedFiles,
+        identityDeclared: Bool
+    ) throws {
+        let args = command.args
+        let format = command.format
+        var output = plan.preview(
+            args, format: format, configuration: config,
+            tlsInputsDeferred: identityDeclared
+                || (args.value("ca-cert") != nil && inputs.ca == nil)
+                || args.value("oauth-ca-cert") != nil)
+        let validation = try args.validateReview(planID) { id in
+            guard !output.dynamicOrder,
+                (output.attachments?.count ?? 0) == (inputs.chooseAttachment ? 1 : 0),
+                !output.tlsInputsDeferred
+            else { throw ReviewError.unsupported }
+            return try AgentReview(
+                planID: id,
+                postmanPointer: args.value("request-pointer") ?? args.value("folder-pointer"),
+                isFolder: args.folderSelected, requests: requests,
+                origins: output.steps.map { $0.origins?.count == 1 ? $0.origins?.first : nil },
+                environment: nil, attempts: output.baseSteps,
+                stopOnFailure: output.stopOnFailure, hostAttachment: inputs.chooseAttachment,
+                details: try inputs.details(output.steps.map { $0.origins?.first }))
         }
-        guard requests.count * config.iterations <= 10_000 else {
-            throw CLIError.usage("Requested run exceeds the execution limit; no requests sent.")
+        if !args.flags.contains("show-origins") {
+            for index in output.steps.indices { output.steps[index].origins = nil }
         }
-        if dryRun {
-            var output = plan.preview(
-                args, format: format, configuration: config,
-                tlsInputsDeferred: planningTLS?.identityDeclared == true
-                    || (args.value("ca-cert") != nil && inputs.ca == nil)
-                    || args.value("oauth-ca-cert") != nil)
-            let validation = try args.validateReview(planID) { id in
-                guard !output.dynamicOrder,
-                    (output.attachments?.count ?? 0) == (inputs.chooseAttachment ? 1 : 0),
-                    !output.tlsInputsDeferred
-                else { throw ReviewError.unsupported }
-                return try AgentReview(
-                    planID: id,
-                    postmanPointer: args.value("request-pointer") ?? args.value("folder-pointer"),
-                    isFolder: args.folderSelected, requests: requests,
-                    origins: output.steps.map { $0.origins?.count == 1 ? $0.origins?.first : nil },
-                    environment: nil, attempts: output.baseSteps,
-                    stopOnFailure: output.stopOnFailure, hostAttachment: inputs.chooseAttachment,
-                    details: try inputs.details(output.steps.map { $0.origins?.first }))
-            }
-            if !args.flags.contains("show-origins") {
-                for index in output.steps.indices { output.steps[index].origins = nil }
-            }
-            if inputs.chooseAttachment, validation.id != nil {
-                output.passed = true
-                output.requiresTerminalFile = true
-            }
-            output.planID = validation.id
-            output.planCheckUnavailable = validation.reason
-            if args.flags.contains("json") {
-                try args.json(output)
-            } else {
-                try args.text(output.terminal(detail: args.flags.contains("detail")))
-            }
-            guard output.passed else {
-                throw CLIError.usage("Missing attachment bindings. No requests sent.")
-            }
-            return
+        if inputs.chooseAttachment, validation.id != nil {
+            output.passed = true
+            output.requiresTerminalFile = true
         }
-        if !args.flags.contains("json") {
-            if fileTLS?.profile.mode == .insecure {
-                try args.text(
-                    "TLS: insecure for this run; certificate and hostname verification are disabled."
-                )
-            }
-            let scope =
-                if args.requestSelected { "selected request" } else if args.folderSelected {
-                    "selected folder"
-                } else if args.value("collection") != nil { "selected collection" } else {
-                    "entire file"
-                }
-            if !args.liveProgress {
-                let count = requests.count == 1 ? "1 request" : "\(requests.count) requests"
-                let repeats =
-                    config.iterations == 1 ? "1 iteration" : "\(config.iterations) iterations"
-                try args.text(
-                    "Rill file run · \(format) · \(scope) · \(count) · \(repeats) · \(plan.policy)")
-            }
+        output.planID = validation.id
+        output.planCheckUnavailable = validation.reason
+        if args.flags.contains("json") {
+            try args.json(output)
+        } else {
+            try args.text(output.terminal(detail: args.flags.contains("detail")))
         }
-        let environmentExport: CollectionRunner.EnvironmentExport? =
-            args.value("export-environment").map { path in
-                { @Sendable values in
-                    try args.write(try FinalEnvironmentExport.encode(values), to: path)
-                }
-            }
-        config.cookieSession = args.flags.contains("cookies")
-        let report = try await plan.run(
-            configuration: config, timeout: args.value("timeout") == nil ? nil : timeout,
-            activity: args.activity(requests, config, branching: plan.branching),
-            exportEnvironment: environmentExport,
-            environmentOnly: args.value("export-scope") != nil)
+        guard output.passed else {
+            throw CLIError.usage("Missing attachment bindings. No requests sent.")
+        }
+    }
+
+    private static func reportFileRun(
+        _ report: RunReport, plan: FileRunPlan, command: FileRunParameters,
+        config: RunConfiguration,
+        requests: [RequestDraft], fileTLS: FileTLSConfiguration?,
+        iterationFormat: IterationData.Format?, iterationRows: Int?
+    ) async throws {
+        let args = command.args
+        let format = command.format
+        let timeout = command.timeout
         var reproduction: RunReproduction
         switch plan {
         case .postman(let postman):
@@ -395,7 +347,7 @@ extension RillCLI {
                     folderSelected: args.folderSelected,
                     requestSelected: args.requestSelected,
                     collectionSelected: args.value("collection") != nil, inputFormat: format,
-                    iterationDataRows: iterationData?.rows.count,
+                    iterationDataRows: iterationRows,
                     globalsSupplied: args.value("globals") != nil,
                     tlsPolicy: fileTLS?.overridesTrust == true || format == "postman"
                         ? fileTLS?.profile.mode.rawValue : nil,
@@ -410,47 +362,6 @@ extension RillCLI {
                     live: args.liveProgress))
         }
         try requireSuccessfulRun(report)
-    }
-
-    private static func validateFileRunOutputs(_ args: Arguments) throws {
-        try args.validateRunOutputTypes()
-        guard
-            !args.flags.contains("overwrite") || args.value("report") != nil
-                || args.value("output") != nil || args.value("allure") != nil
-                || args.value("export-environment") != nil || args.value("comparison-output") != nil
-        else {
-            throw CLIError.usage("--overwrite requires a report/output destination.")
-        }
-        let destinations = [
-            args.value("report"), args.value("output"), args.value("export-environment"),
-            args.value("comparison-output"),
-        ].compactMap { $0 }
-        let normalized = destinations.map { URL(fileURLWithPath: $0).resolvingSymlinksInPath() }
-        guard Set(normalized).count == normalized.count,
-            !normalized.contains(where: args.protectsFileRunInput),
-            !normalized.contains(args.workspaceURL.resolvingSymlinksInPath())
-        else {
-            throw CLIError.usage(
-                "Outputs must be distinct and cannot replace run inputs (including data and TLS files) or the desktop workspace."
-            )
-        }
-        for destination in destinations
-        where FileManager.default.fileExists(atPath: destination)
-            && !args.flags.contains("overwrite")
-        {
-            throw CLIError.usage("Output exists; choose a new path or --overwrite.")
-        }
-        if let directory = args.value("allure") {
-            var isDirectory: ObjCBool = false
-            guard !args.protectsFileRunInput(URL(fileURLWithPath: directory)),
-                URL(fileURLWithPath: directory).resolvingSymlinksInPath()
-                    != args.workspaceURL.resolvingSymlinksInPath(),
-                !FileManager.default.fileExists(atPath: directory, isDirectory: &isDirectory)
-                    || isDirectory.boolValue
-            else {
-                throw CLIError.usage("Allure output must be a directory distinct from input files.")
-            }
-        }
     }
 
     static func postmanSelectionUsage(_ error: PostmanFolderSelectionError) -> CLIError {

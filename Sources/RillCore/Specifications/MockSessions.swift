@@ -47,13 +47,16 @@ public actor MockSessions {
                 || entries[project.id].map({ $0.starting || $0.baseURL != nil }) == true
         else { throw WorkflowError.limit }
         let previous = entries[project.id]
-        let server = MockServer()
+        let id = project.id
+        let server = MockServer { [weak self] in
+            await self?.listenerStopped(id, token: token)
+        }
         entries[project.id] = Entry(token: token, server: server, project: project)
         await previous?.server.stop()
         guard entries[project.id]?.token == token else { throw CancellationError() }
         do {
             let url = try await server.start(routes: project.routes, port: project.port)
-            guard entries[project.id]?.token == token else {
+            guard !Task.isCancelled, entries[project.id]?.token == token else {
                 await server.stop()
                 throw CancellationError()
             }
@@ -65,6 +68,10 @@ public actor MockSessions {
             await server.stop()
             throw error
         }
+    }
+    // A late network callback must never remove a replacement listener.
+    func listenerStopped(_ id: UUID, token: UUID) {
+        if entries[id]?.token == token { entries.removeValue(forKey: id) }
     }
     public func stop(_ id: UUID) async {
         guard let entry = entries.removeValue(forKey: id) else { return }
@@ -81,8 +88,9 @@ public actor MockSessions {
     public func runningIDs() -> Set<UUID> {
         Set(entries.filter { $0.value.starting || $0.value.baseURL != nil }.map(\.key))
     }
-    public func reset(_ id: UUID) async { await entries[id]?.server.resetScenarios() }
-    public func clearJournal(_ id: UUID) async { await entries[id]?.server.clearJournal() }
+    func server(for id: UUID) -> MockServer? { entries[id]?.server }
+    public func reset(_ id: UUID) async { await server(for: id)?.resetScenarios() }
+    public func clearJournal(_ id: UUID) async { await server(for: id)?.clearJournal() }
     public func snapshot(_ id: UUID) async -> MockSessionSnapshot? {
         guard let entry = entries[id] else { return nil }
         let records = await entry.server.journal()

@@ -20,12 +20,6 @@ private final class ProcessRunControl: @unchecked Sendable {
     private let lock = NSLock()
     private var process: Process?
     private var failure: Error?
-    private var output = Data(), diagnostics = Data()
-    let outputLimit: Int, diagnosticsLimit: Int
-    init(outputLimit: Int, diagnosticsLimit: Int) {
-        self.outputLimit = outputLimit
-        self.diagnosticsLimit = diagnosticsLimit
-    }
     func start(_ process: Process) throws {
         lock.lock()
         defer { lock.unlock() }
@@ -33,17 +27,8 @@ private final class ProcessRunControl: @unchecked Sendable {
         try process.run()
         self.process = process
     }
-    func append(_ data: Data, diagnostic: Bool) {
-        lock.lock()
-        let used = diagnostic ? diagnostics.count : output.count
-        let limit = diagnostic ? diagnosticsLimit : outputLimit
-        if data.count <= limit - used {
-            if diagnostic { diagnostics += data } else { output += data }
-            lock.unlock()
-        } else {
-            lock.unlock()
-            cancel(ProcessRunError.limit)
-        }
+    func checkCancellation() throws {
+        if let failure = lock.withLock({ failure }) { throw failure }
     }
     func cancel(_ error: Error) {
         lock.lock()
@@ -60,11 +45,74 @@ private final class ProcessRunControl: @unchecked Sendable {
             if process.isRunning { _ = Darwin.kill(process.processIdentifier, SIGKILL) }
         }
     }
-    func result(_ status: Int32) throws -> ProcessRunResult {
-        lock.lock()
-        defer { lock.unlock() }
-        if let failure { throw failure }
-        return ProcessRunResult(status: status, output: output, diagnostics: diagnostics)
+}
+
+/// A descendant may hold any child pipe open after the direct child exits.
+/// One worker owns the parent ends and checks cancellation even without I/O.
+private struct ProcessPipes {
+    let input = Pipe(), output = Pipe(), diagnostics = Pipe()
+    let outputLimit: Int, diagnosticsLimit: Int
+
+    func exchange(_ data: Data, control: ProcessRunControl) throws -> (Data, Data) {
+        let handles = [
+            input.fileHandleForWriting, output.fileHandleForReading,
+            diagnostics.fileHandleForReading,
+        ]
+        defer { for handle in handles { try? handle.close() } }
+        var descriptors = try handles.enumerated().map { index, handle in
+            let fd = handle.fileDescriptor
+            let flags = fcntl(fd, F_GETFL)
+            guard flags >= 0, fcntl(fd, F_SETFL, flags | O_NONBLOCK) == 0,
+                index != 0 || fcntl(fd, F_SETNOSIGPIPE, 1) == 0
+            else { throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO) }
+            return pollfd(fd: fd, events: Int16(index == 0 ? POLLOUT : POLLIN), revents: 0)
+        }
+        func finish(_ index: Int) {
+            descriptors[index].fd = -1
+            try? handles[index].close()
+        }
+        var offset = 0
+        if data.isEmpty { finish(0) }
+        var buffers = [Data(), Data()]
+        let limits = [outputLimit, diagnosticsLimit]
+        var chunk = [UInt8](repeating: 0, count: 65536)
+        while descriptors.contains(where: { $0.fd >= 0 }) {
+            try control.checkCancellation()
+            let count = nfds_t(descriptors.count)
+            guard Darwin.poll(&descriptors, count, 50) >= 0 else {
+                if errno == EINTR { continue }
+                throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+            }
+            for index in descriptors.indices where descriptors[index].revents != 0 {
+                let fd = descriptors[index].fd
+                let transferred: Int
+                if index == 0 {
+                    transferred = data.withUnsafeBytes { bytes in
+                        Darwin.write(
+                            fd, bytes.baseAddress!.advanced(by: offset), data.count - offset)
+                    }
+                } else {
+                    transferred = Darwin.read(fd, &chunk, chunk.count)
+                }
+                if transferred < 0 {
+                    if errno == EINTR || errno == EAGAIN { continue }
+                    throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
+                }
+                if transferred == 0 {
+                    finish(index)
+                } else if index == 0 {
+                    offset += transferred
+                    if offset == data.count { finish(index) }
+                } else {
+                    let stream = index - 1
+                    guard transferred <= limits[stream] - buffers[stream].count else {
+                        throw ProcessRunError.limit
+                    }
+                    buffers[stream].append(chunk, count: transferred)
+                }
+            }
+        }
+        return (buffers[0], buffers[1])
     }
 }
 /// Explicit executable/argv only. No shell, inherited credentials, stdin scripts or hidden PATH lookup.
@@ -82,13 +130,8 @@ public enum BoundedProcess {
             (0...(32 * 1024 * 1024)).contains(outputLimit),
             (0...(1024 * 1024)).contains(diagnosticsLimit)
         else { throw ProcessRunError.configuration }
-        let control = ProcessRunControl(
-            outputLimit: outputLimit, diagnosticsLimit: diagnosticsLimit)
-        let worker = Task.detached {
-            try execute(
-                control, executable: executable, arguments: arguments, directory: directory,
-                input: input, environment: environment)
-        }
+        try Task.checkCancellation()
+        let control = ProcessRunControl()
         let timer = Task {
             do {
                 try await Task.sleep(for: .seconds(timeout))
@@ -98,61 +141,48 @@ public enum BoundedProcess {
         defer { timer.cancel() }
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
-            return try await worker.value
+            return try await withCheckedThrowingContinuation { continuation in
+                DispatchQueue.global().async {
+                    continuation.resume(
+                        with: Result {
+                            try execute(
+                                control, executable: executable, arguments: arguments,
+                                directory: directory, input: input, environment: environment,
+                                pipes: ProcessPipes(
+                                    outputLimit: outputLimit, diagnosticsLimit: diagnosticsLimit))
+                        })
+                }
+            }
         } onCancel: {
             control.cancel(CancellationError())
-            worker.cancel()
         }
     }
     private static func execute(
         _ control: ProcessRunControl, executable: URL, arguments: [String], directory: URL?,
-        input: Data, environment: [String: String]
+        input: Data, environment: [String: String], pipes: ProcessPipes
     ) throws -> ProcessRunResult {
         let process = Process()
-        let standardInput = Pipe()
-        let standardOutput = Pipe()
-        let standardError = Pipe()
         process.executableURL = executable
         process.arguments = arguments
         process.currentDirectoryURL = directory
         process.environment = environment
-        process.standardInput = standardInput
-        process.standardOutput = standardOutput
-        process.standardError = standardError
+        process.standardInput = pipes.input
+        process.standardOutput = pipes.output
+        process.standardError = pipes.diagnostics
         try control.start(process)
-        let group = DispatchGroup()
-        for (handle, diagnostic) in [
-            (standardOutput.fileHandleForReading, false),
-            (standardError.fileHandleForReading, true),
-        ] {
-            group.enter()
-            DispatchQueue.global().async {
-                defer {
-                    try? handle.close()
-                    group.leave()
-                }
-                do {
-                    while let bytes = try handle.read(upToCount: 65536), !bytes.isEmpty {
-                        control.append(bytes, diagnostic: diagnostic)
-                    }
-                } catch { control.cancel(error) }
-            }
-        }
-        group.enter()
-        DispatchQueue.global().async {
-            defer {
-                try? standardInput.fileHandleForWriting.close()
-                group.leave()
-            }
-            do {
-                if !input.isEmpty {
-                    try standardInput.fileHandleForWriting.write(contentsOf: input)
-                }
-            } catch { if process.isRunning { control.cancel(error) } }
+        let streams: (Data, Data)
+        do {
+            streams = try pipes.exchange(input, control: control)
+        } catch {
+            control.cancel(error)
+            process.waitUntilExit()
+            try control.checkCancellation()
+            throw error
         }
         process.waitUntilExit()
-        group.wait()
-        return try control.result(process.terminationStatus)
+        try control.checkCancellation()
+        return ProcessRunResult(
+            status: process.terminationStatus, output: streams.0, diagnostics: streams.1)
     }
 
 }

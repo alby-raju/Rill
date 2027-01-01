@@ -134,14 +134,44 @@ public struct NamedSecretResolver: Sendable {
 
 public actor NamedSecretVault {
     private let credentials: any CredentialStore
+    private var pending = Set<UUID>()
     public init(
         credentials: any CredentialStore = KeychainCredentialStore(service: "app.rill.namedsecrets")
     ) { self.credentials = credentials }
     public func set(_ value: String, for secret: NamedSecret) throws {
+        guard !pending.contains(secret.id) else { throw WorkspaceError.conflict }
         try NamedSecretResolver.validateName(secret.name)
         guard !value.isEmpty else { throw AuthenticationError.missingSecret }
         guard value.utf8.count <= 1024 * 1024 else { throw EditingError.expansionLimit }
         try credentials.write(value, id: secret.id)
     }
-    public func delete(_ secret: NamedSecret) throws { try credentials.write("", id: secret.id) }
+    /// The owner must revalidate the metadata on its own actor before publishing it.
+    /// Keep the previous value inside the vault, including during cancellation.
+    package func set(
+        _ value: String, for secret: NamedSecret,
+        committing publish: @Sendable () async throws -> Void
+    ) async throws {
+        try Task.checkCancellation()
+        guard !pending.contains(secret.id) else { throw WorkspaceError.conflict }
+        let original = try credentials.read(secret.id)
+        try Task.checkCancellation()
+        try set(value, for: secret)
+        pending.insert(secret.id)
+        defer { pending.remove(secret.id) }
+        do {
+            try Task.checkCancellation()
+            try await publish()
+        } catch {
+            // An absent Keychain entry reads as empty. Writing it back deletes a new item.
+            do { try credentials.write(original, id: secret.id) } catch {
+                throw WorkspaceError.companionRollback
+            }
+            throw error
+        }
+    }
+
+    public func delete(_ secret: NamedSecret) throws {
+        guard !pending.contains(secret.id) else { throw WorkspaceError.conflict }
+        try credentials.write("", id: secret.id)
+    }
 }

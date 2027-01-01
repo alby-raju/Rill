@@ -6,7 +6,7 @@ public enum VariableExpansion {
 
     /// Mask before recursive expansion and before pre-hooks, including values reached indirectly.
     public static func previewValues(_ environment: Environment?) -> [String: String] {
-        var values = WorkflowEngine.variables(in: environment)
+        var values = RequestPreparation.variables(in: environment)
         for field in environment?.variables ?? [] where field.enabled && field.isMasked == true {
             values[field.name] = "rill-redacted.invalid"
         }

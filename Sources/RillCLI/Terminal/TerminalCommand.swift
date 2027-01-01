@@ -234,8 +234,8 @@ enum TerminalCommand {
                 try probe.put("Range", "bytes=0-\(file.prefixSize-1)")
                 try probe.put("Accept-Encoding", "identity")
                 let transfer = try TerminalTransfer(
-                    active, request: probe, display: display, deadline: deadline, sink: nil)
-                transfer.comparing = file
+                    active, request: probe, display: display, deadline: deadline, sink: nil,
+                    comparing: file)
                 try transfer.perform()
             }
             var native = URLRequest(url: request.url)

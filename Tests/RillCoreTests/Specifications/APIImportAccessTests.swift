@@ -48,6 +48,30 @@ import XCTest
         return input
     }
 
+    func testSignOutClearsCachedCredentialsAndRejectsLatePrompts() async throws {
+        let session = APISignInSession()
+        let origin = "https://orders.test"
+        let method = APISignIn(name: "staff", kind: .bearer)
+        let initial = input("synthetic-first")
+        _ = try await session.resolver(origin: origin, methods: [method]) { _ in initial }
+        let cached = try await session.resolver(origin: origin, methods: [method]) { _ in
+            throw APIAccessError.incomplete
+        }
+        XCTAssertEqual(try cached.resolve("access_0"), initial.value)
+        await session.forget()
+        do {
+            _ = try await session.resolver(origin: origin, methods: [method]) { _ in
+                await session.forget()
+                return initial
+            }
+            XCTFail("Sign-out left a cached credential or accepted a late sign-in")
+        } catch is CancellationError {}
+        let replacement = input("synthetic-second")
+        let fresh = try await session.resolver(origin: origin, methods: [method]) { _ in replacement
+        }
+        XCTAssertEqual(try fresh.resolve("access_0"), replacement.value)
+    }
+
     private func file() -> URL {
         let directory = FileManager.default.temporaryDirectory.appendingPathComponent(
             UUID().uuidString)

@@ -108,7 +108,7 @@ import UniformTypeIdentifiers
     private var responseIDs: [UUID: UUID] = [:]
     @Published var response: Exchange?
     @Published var error: String?
-    @Published var running = false
+    @Published private(set) var running = false
     struct CertificateRetry: Identifiable {
         let context: ExecutionContext
         let target: TLSRetryTarget
@@ -368,18 +368,21 @@ import UniformTypeIdentifiers
     @Published var closing = false
     @Published private(set) var hasUnsavedChanges = false
     @Published private(set) var checkpointFailed = false
-    private var task: Task<Void, Never>?
+    private lazy var execution = WorkbenchExecution { [weak self] running in
+        self?.running = running
+    }
     private var saveTask: Task<Void, Never>?
     private var receivingWorkspace = false
     private var leftWorkspace = false
-    private var activeContext: UUID?
+    private var retireAfterRecovery: (() -> Void)?
+    private var retryingClose = false
+    var retainedForRecovery: Bool { retireAfterRecovery != nil }
     private var lastFailure: DiagnosticFailure?
     private var applyingWorkspace = false
     private var checkpointNeeded = false
     private var checkpointGeneration = UUID()
     private var checkpointAvailable = true
     private let historyArchive: ExchangeHistory
-    private let secretVault = NamedSecretVault()
     private let persistence: WorkspaceSession
     private let editorPersistence: EditorSessionPersistence
     private let directory: URL
@@ -576,6 +579,7 @@ import UniformTypeIdentifiers
                     receiveDocument(from: windows.peers(of: self).first ?? existing)
                     persistenceAvailable = existing.persistenceAvailable
                     persistenceHealth = existing.persistenceHealth
+                    failedSave = existing.failedSave
                     checkpointAvailable = existing.checkpointAvailable
                     checkpointFailed = existing.checkpointFailed
                     if let id = workspace.requests.first?.id {
@@ -654,7 +658,7 @@ import UniformTypeIdentifiers
         Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
-                guard let self else { return }
+                guard let self, !self.leftWorkspace, !self.retainedForRecovery else { return }
                 if !self.importing && !self.closing && !self.hasUnsavedChanges {
                     _ = await self.checkpoint()
                 }
@@ -671,7 +675,8 @@ import UniformTypeIdentifiers
     }
     var environment: RillCore.Environment? { try? resolvedEnvironment(in: workspace) }
     var dirtyCount: Int { editor.drafts.filter { editor.isDirty($0.id, in: workspace) }.count }
-    var canEdit: Bool { !loading && !importing && !peerBusy && !closing && !oauthRunning }
+    var workspaceReady: Bool { !loading && !importing && !peerBusy && !closing }
+    var canEdit: Bool { workspaceReady && !oauthRunning }
     @Published var isPrimaryWindow = true {
         didSet {
             if isPrimaryWindow && !oldValue {
@@ -712,6 +717,53 @@ import UniformTypeIdentifiers
         }
     }
 
+    /// Close runtime services even when an unsaved document must remain available
+    /// for a peer or a later quit retry. Never mark a failed checkpoint as saved.
+    func beginWindowClose() {
+        closing = true
+        finishRecovery(.cancel)
+        cancelOAuth()
+        agentChat.reset()
+        cancel()
+    }
+
+    func finishWindowClose(onRetire: @escaping () -> Void) async {
+        for await opening in $loading.values { if !opening { break } }
+        for await working in $importing.values { if !working { break } }
+        guard await flushPendingChanges() else {
+            retireAfterRecovery = onRetire
+            windows.refreshAvailability()
+            return
+        }
+        leaveWorkspace()
+        onRetire()
+    }
+
+    /// A surviving window can repair the shared document. Keep this store alive
+    /// until its own draft obligations are also satisfied.
+    private func retryRetirement() {
+        guard let retireAfterRecovery, !hasUnsavedChanges, !retryingClose else { return }
+        retryingClose = true
+        Task {
+            defer { retryingClose = false }
+            guard await checkpoint(), !hasUnsavedChanges else { return }
+            leaveWorkspace()
+            self.retireAfterRecovery = nil
+            retireAfterRecovery()
+        }
+    }
+
+    func flushPendingChanges() async -> Bool {
+        await stopLocalListeners()
+        return await savePendingChanges()
+    }
+
+    func savePendingChanges() async -> Bool {
+        await agentChat.library.flush()
+        guard await saveWorkspaceNow() else { return false }
+        return await checkpoint()
+    }
+
     func leaveWorkspace() {
         // A view or a completed operation may retain the old store after a switch. Its
         // timer must never enqueue another write against the remaining windows' revision.
@@ -721,6 +773,7 @@ import UniformTypeIdentifiers
         saveTask?.cancel()
         saveTask = nil
         windows.unregister(self)
+        for peer in windows.stores { peer.retryRetirement() }
     }
     var allowsLocalSpaces: Bool { !visualPreview && !InstallationCheck.enabled }
     func prepareForSpaceSwitch() async -> Bool {
@@ -735,7 +788,7 @@ import UniformTypeIdentifiers
         return true
     }
 
-    func finishSpaceSwitch() async {
+    func stopLocalListeners() async {
         welcomeDemoListening = false
         await mockSessions.stopAll()
     }
@@ -783,7 +836,7 @@ import UniformTypeIdentifiers
 
     func persist() {
         guard !leftWorkspace, !loading, persistenceAvailable, hasUnsavedChanges, saveTask == nil,
-            windows.writing == nil
+            !windows.isWriting
         else { return }
         persistenceHealth = .pending
         // Start the timer on the first edit so continuous typing cannot postpone saving.
@@ -799,6 +852,7 @@ import UniformTypeIdentifiers
             store.hasUnsavedChanges = false
             store.failedSave = nil
             store.persistenceHealth = .saved
+            store.retryRetirement()
         }
     }
 
@@ -833,41 +887,38 @@ import UniformTypeIdentifiers
         saveTask = nil
         while hasUnsavedChanges {
             guard !leftWorkspace, persistenceAvailable else { return false }
-            if let writing = windows.writing {
-                guard await writing.value else { return false }
-                continue
-            }
-            let snapshot = workspace
-            let generation = syncGeneration
-            persistenceHealth = .saving
-            let task = Task { () -> Bool in
-                defer { windows.writing = nil }
-                do {
-                    #if DEBUG
-                        if visualPreview {
-                            try await validateSample(snapshot)
-                        } else {
-                            try await persistence.save(snapshot)
-                        }
-                    #else
-                        try await persistence.save(snapshot)
-                    #endif
-                    if generation == syncGeneration { workspaceSaved() }
-                    return true
-                } catch {
-                    // A later edit can correct an invalid intermediate value.
-                    if generation != syncGeneration && (error as? WorkspaceError) != .conflict {
-                        return true
-                    }
-                    for store in windows.stores { store.persistenceFailure(error) }
-                    return false
-                }
-            }
-            windows.writing = task
-            guard await task.value else { return false }
+            let saved = await windows.joinOrSave { [self] in await saveSnapshot() }
+            guard saved else { return false }
         }
         return true
     }
+
+    private func saveSnapshot() async -> Bool {
+        let snapshot = workspace
+        let generation = syncGeneration
+        persistenceHealth = .saving
+        do {
+            #if DEBUG
+                if visualPreview {
+                    try await validateSample(snapshot)
+                } else {
+                    try await persistence.save(snapshot)
+                }
+            #else
+                try await persistence.save(snapshot)
+            #endif
+            if generation == syncGeneration { workspaceSaved() }
+            return true
+        } catch {
+            // A later edit can correct an invalid intermediate value.
+            if generation != syncGeneration && (error as? WorkspaceError) != .conflict {
+                return true
+            }
+            for store in windows.stores { store.persistenceFailure(error) }
+            return false
+        }
+    }
+
     @discardableResult func checkpoint() async -> Bool {
         guard !leftWorkspace, !loading, checkpointNeeded else { return true }
         if windows.deferredRecovery {
@@ -889,8 +940,10 @@ import UniformTypeIdentifiers
         guard generation == checkpointGeneration, !hasUnsavedChanges else { return false }
         do {
             try await editorPersistence.checkpoint(snapshot, workspace: workspace)
-            if generation == checkpointGeneration { checkpointNeeded = false }
+            guard generation == checkpointGeneration, !hasUnsavedChanges else { return false }
+            checkpointNeeded = false
             checkpointFailed = false
+            for peer in windows.peers(of: self) { peer.retryRetirement() }
             return true
         } catch {
             if !checkpointFailed {
@@ -1260,14 +1313,6 @@ import UniformTypeIdentifiers
             }.value
         }
     #endif
-    func flushPendingChanges() async -> Bool {
-        await agentChat.library.flush()
-        guard await saveWorkspaceNow(), await checkpoint() else { return false }
-        welcomeDemoListening = false
-        await mockSessions.stopAll()
-        return true
-    }
-
     var canRunWelcomeDemo: Bool {
         canEdit && persistenceAvailable && !running && !startingWelcomeDemo
             && composingDescription == nil
@@ -1287,18 +1332,9 @@ import UniformTypeIdentifiers
         guard canRunWelcomeDemo else { return }
         let token = UUID()
         let generation = syncGeneration
-        activeContext = token
         startingWelcomeDemo = true
-        running = true
-        task = Task {
-            defer {
-                startingWelcomeDemo = false
-                if activeContext == token {
-                    running = false
-                    activeContext = nil
-                    task = nil
-                }
-            }
+        execution.start(token, revision: secretRevision) { [self] in
+            defer { startingWelcomeDemo = false }
             var projectID: UUID?
             do {
                 var plan = try WelcomeDemo.prepare(
@@ -1307,7 +1343,8 @@ import UniformTypeIdentifiers
                 projectID = project.id
                 let url = try await mockSessions.startIfNeeded(project, token: token)
                 try Task.checkCancellation()
-                guard activeContext == token, canEdit, generation == syncGeneration
+                guard execution.owns(token, revision: secretRevision), canEdit,
+                    generation == syncGeneration
                 else { throw CancellationError() }
                 let request = try plan.demo.bind(to: url, expectedStatus: plan.expectedStatus)
                 var session = editor
@@ -1321,9 +1358,7 @@ import UniformTypeIdentifiers
                 }
                 // Publish the request, tab and project only after all three are ready.
                 // Release the startup task before selection and Send take ownership.
-                running = false
-                activeContext = nil
-                task = nil
+                execution.finish(token)
                 // Share the saved sample's identity before publishing its URL. Only this
                 // window owns the listener for that binding, even after a peer restarts it.
                 for store in windows.stores {
@@ -1337,7 +1372,9 @@ import UniformTypeIdentifiers
                 send()
             } catch {
                 if let projectID { await mockSessions.stop(projectID, ifStartedBy: token) }
-                guard activeContext == token, !Task.isCancelled else { return }
+                guard execution.owns(token, revision: secretRevision), !Task.isCancelled else {
+                    return
+                }
                 switch error {
                 case EditingError.invalidSession:
                     self.error = "Close a tab to make room for the sample, then try again."
@@ -1423,7 +1460,8 @@ import UniformTypeIdentifiers
         return { @MainActor [weak self, weak window] name, origin in
             guard let self else { return false }
             @MainActor func current() -> Bool {
-                !Task.isCancelled && self.activeContext == context.id && self.canEdit
+                !Task.isCancelled && self.execution.owns(context.id, revision: self.secretRevision)
+                    && self.canEdit
                     && self.syncGeneration == revision && self.secretRevision == credentials
                     && context.matches(request: self.selected, environment: self.environment)
             }
@@ -1489,52 +1527,29 @@ import UniformTypeIdentifiers
             self.error = error.localizedDescription
             return
         }
-        let tlsProfiles = workspace.tlsProfiles ?? []
-        let settings = responseSettings
-        let profiles = workspace.authProfiles ?? []
-        let definitions = workspace.apiDefinitions ?? []
-        let secrets = NamedSecretResolver(catalog: workspace.namedSecrets ?? [])
-        let sample = isWelcomeDemo ? welcomeDemo : nil
         let context = ExecutionContext(request: draft, environment: environment)
+        let request = WorkbenchRequest(
+            context: context, settings: responseSettings, workspace: workspace,
+            credentials: windows.credentials, demo: welcomeDemo, retry: retry,
+            followRedirects: followSameOriginRedirects)
         let approveInsecureTLS = tlsApproval(for: context)
-        activeContext = context.id
-        running = true
         responseIDs[draft.id] = nil
         response = nil
-        task = Task {
-            defer {
-                if activeContext == context.id {
-                    running = false
-                    task = nil
-                    activeContext = nil
-                }
-            }
+        execution.start(context.id, revision: secretRevision) { [self] in
             do {
-                let budget = try ResponseBudget(
-                    downloadBytes: settings.downloadBytes, previewBytes: settings.previewBytes)
-                let exchange: Exchange
-                if let sample {
-                    exchange = try await sample.execute(draft, using: mockSessions, budget: budget)
-                } else {
-                    try await welcomeDemo?.checkEditedDestination(draft, using: mockSessions)
-                    exchange = try await WorkflowEngine.execute(
-                        draft, variables: WorkflowEngine.variables(in: environment),
-                        environmentID: environment?.id, budget: budget,
-                        profiles: profiles, secrets: secrets, tlsProfiles: tlsProfiles,
-                        definitions: definitions, fileTLS: try retry?.configuration(),
-                        cookieJar: cookieJar, followRedirects: followSameOriginRedirects,
-                        recordEvidence: true, approveInsecureTLS: approveInsecureTLS
-                    ).exchange
-                }
+                let exchange = try await request.execute(
+                    using: mockSessions, cookies: cookieJar, approveInsecureTLS: approveInsecureTLS)
                 try Task.checkCancellation()
-                guard activeContext == context.id else { return }
+                guard execution.owns(context.id, revision: secretRevision) else { return }
                 recordResponse(exchange, context: context)
                 if responseSettings.recordSnapshots && historyAvailable {
                     do {
                         try await historyArchive.record(
                             exchange, settings: responseSettings, context: context)
+                        guard execution.owns(context.id, revision: secretRevision) else { return }
                         historyStatus = "Durable snapshots enabled"
                     } catch {
+                        guard execution.owns(context.id, revision: secretRevision) else { return }
                         historyAvailable = false
                         historyStatus = "Snapshot save failed; archive preserved"
                         self.error =
@@ -1544,7 +1559,7 @@ import UniformTypeIdentifiers
             } catch is CancellationError {} catch let failure as URLError
                 where failure.code == .cancelled
             {} catch {
-                guard activeContext == context.id else { return }
+                guard execution.owns(context.id, revision: secretRevision) else { return }
                 lastFailure = DiagnosticFailure.classify(error)
                 if case WelcomeDemo.Failure.stopped = error { welcomeDemoListening = false }
                 if context.matches(request: selected, environment: self.environment) {
@@ -1562,14 +1577,10 @@ import UniformTypeIdentifiers
             }
         }
     }
+
     func cancel() {
         certificateRetry = nil
-        let wasRunning = running
-        task?.cancel()
-        task = nil
-        activeContext = nil
-        running = false
-        if wasRunning { lastFailure = .cancelled }
+        if execution.cancel() { lastFailure = .cancelled }
     }
     func recordResponse(_ exchange: Exchange, context: ExecutionContext) {
         if exchange.requestID == selection,
@@ -1639,28 +1650,19 @@ import UniformTypeIdentifiers
     func acquireOAuth(profileID: UUID, browser: Bool) {
         guard canEdit, persistenceAvailable,
             let profile = workspace.authProfiles?.first(where: { $0.id == profileID }),
-            let configuration = profile.oauth
+            profile.oauth != nil
         else { return }
+        let authorization: OAuthProfileGrant
         do {
-            let tokenKey = try NamedSecretResolver.environmentKey(for: profile.secretName)
-            guard
-                !(workspace.namedSecrets ?? []).contains(where: {
-                    $0.name != profile.secretName
-                        && (try? NamedSecretResolver.environmentKey(for: $0.name)) == tokenKey
-                })
-            else { throw OAuthError.invalidConfiguration }
-            if configuration.clientAuthentication != .none,
-                try NamedSecretResolver.environmentKey(for: configuration.clientSecretName)
-                    == tokenKey
-            {
-                throw OAuthError.invalidConfiguration
-            }
+            authorization = try OAuthProfileGrant(
+                profile: profile, catalog: workspace.namedSecrets ?? [])
         } catch {
             self.error = error.localizedDescription
             return
         }
-        let secrets = NamedSecretResolver(catalog: workspace.namedSecrets ?? [])
+        let secrets = windows.credentials.resolver(for: workspace)
         let generation = UUID()
+        let originalRevision = secretRevision
         oauthGeneration = generation
         oauthRunning = true
         cancel()
@@ -1669,53 +1671,45 @@ import UniformTypeIdentifiers
             ? "Waiting for browser authorization (3 minute limit)…" : "Requesting access token…"
         oauthTask = Task {
             do {
-                let token: OAuthToken
-                if browser {
-                    let pkce = try PKCEChallenge()
-                    let callback = OAuthCallbackReceiver(expectedState: pkce.state)
-                    do {
-                        let redirect = try await callback.start()
-                        let address = try OAuthClient.authorizationURL(
-                            configuration: configuration, redirect: redirect, pkce: pkce)
-                        try Task.checkCancellation()
-                        guard NSWorkspace.shared.open(address) else {
-                            throw OAuthError.invalidConfiguration
-                        }
-                        let code = try await callback.waitForCode()
-                        token = try await OAuthClient.acquire(
-                            configuration: configuration, secrets: secrets, code: code,
-                            redirect: redirect, verifier: pkce.verifier)
-                        await callback.stop()
-                    } catch {
-                        await callback.stop()
-                        throw error
-                    }
-                } else {
-                    token = try await OAuthClient.acquire(
-                        configuration: configuration, secrets: secrets)
+                @MainActor func validate() throws {
+                    try Task.checkCancellation()
+                    guard self.oauthGeneration == generation, !self.closing, !self.importing,
+                        !self.peerBusy, self.persistenceAvailable,
+                        self.secretRevision == originalRevision
+                    else { throw CancellationError() }
+                    try authorization.validate(self.workspace)
                 }
-                try Task.checkCancellation()
-                guard oauthGeneration == generation,
-                    let index = workspace.authProfiles?.firstIndex(where: { $0.id == profileID }),
-                    workspace.authProfiles?[index] == profile
-                else { throw OAuthError.invalidConfiguration }
-                let secret =
-                    (workspace.namedSecrets ?? []).first { $0.name == profile.secretName }
-                    ?? NamedSecret(name: profile.secretName)
-                // Persist the token only to Keychain; metadata below contains no token bytes.
-                try await secretVault.set(token.accessToken, for: secret)
-                invalidateSecretContext()
-                try Task.checkCancellation()
-                if !(workspace.namedSecrets ?? []).contains(where: { $0.id == secret.id }) {
-                    if workspace.namedSecrets == nil { workspace.namedSecrets = [] }
-                    workspace.namedSecrets?.append(secret)
+                let token = try await authorization.token(
+                    browser: browser, secrets: secrets, validate: validate)
+                try validate()
+
+                // Only the final Keychain + metadata commit excludes edits in peer windows.
+                // Closing waits for this operation, including any rollback on cancellation.
+                beginSecretChange()
+                defer { importing = false }
+                let commitRevision = secretRevision
+                try await windows.credentials.vault.set(
+                    token.accessToken, for: authorization.secret
+                ) { @MainActor [self] in
+                    try Task.checkCancellation()
+                    guard oauthGeneration == generation, !closing, !peerBusy,
+                        persistenceAvailable, secretRevision == commitRevision
+                    else { throw CancellationError() }
+                    workspace = try authorization.applying(token, to: workspace)
                 }
-                workspace.authProfiles?[index].kind = .bearer
-                workspace.authProfiles?[index].tokenExpiresAt = token.expiresAt
+                guard oauthGeneration == generation else { return }
                 oauthStatus =
                     "Token stored in native Keychain"
                     + (token.expiresAt == nil
                         ? " (provider supplied no expiry)" : " with provider expiry")
+            } catch WorkspaceError.companionRollback {
+                // A canceled operation can still fail while reverting the Keychain.
+                // Report this independently of the revoked authorization generation.
+                invalidateSecretContext()
+                for store in windows.stores {
+                    store.error = WorkspaceError.companionRollback.localizedDescription
+                }
+                oauthStatus = "Check Keychain credentials before sending requests."
             } catch is CancellationError {
                 if oauthGeneration == generation { oauthStatus = "Authorization cancelled" }
             } catch let error as URLError where error.code == .cancelled {
@@ -1733,10 +1727,17 @@ import UniformTypeIdentifiers
             }
         }
     }
+    private func beginSecretChange() {
+        importing = true
+        invalidateSecretContext()
+    }
+
     // Rotating a Keychain value can leave workspace metadata unchanged. Keep the
     // historical exchange, but never restore it as a response under new credentials.
     func invalidateSecretContext() {
         for store in windows.stores {
+            store.cancel()
+            if store !== self && store.oauthRunning { store.cancelOAuth() }
             store.secretRevision = UUID()
             store.invalidateRemoteReview()
             store.responseIDs.removeAll()
@@ -1745,7 +1746,16 @@ import UniformTypeIdentifiers
     }
     func setNamedSecret(name: String, value: String, replacing id: UUID? = nil) {
         guard canEdit, persistenceAvailable else { return }
-        let secret = (workspace.namedSecrets ?? []).first { $0.id == id } ?? NamedSecret(name: name)
+        let secret: NamedSecret
+        if let id {
+            guard let existing = workspace.namedSecrets?.first(where: { $0.id == id }) else {
+                error = AuthenticationError.missingSecret.localizedDescription
+                return
+            }
+            secret = existing
+        } else {
+            secret = NamedSecret(name: name)
+        }
         do {
             let key = try NamedSecretResolver.environmentKey(for: secret.name)
             guard
@@ -1758,13 +1768,11 @@ import UniformTypeIdentifiers
             self.error = error.localizedDescription
             return
         }
-        importing = true
-        cancel()
+        beginSecretChange()
         Task {
             defer { importing = false }
             do {
-                try await secretVault.set(value, for: secret)
-                invalidateSecretContext()
+                try await windows.credentials.vault.set(value, for: secret)
                 if !(workspace.namedSecrets ?? []).contains(where: { $0.id == secret.id }) {
                     if workspace.namedSecrets == nil { workspace.namedSecrets = [] }
                     workspace.namedSecrets?.append(secret)
@@ -1773,14 +1781,13 @@ import UniformTypeIdentifiers
         }
     }
     func deleteNamedSecret(_ secret: NamedSecret) {
-        guard canEdit, persistenceAvailable else { return }
-        importing = true
-        cancel()
+        guard canEdit, persistenceAvailable, workspace.namedSecrets?.contains(secret) == true
+        else { return }
+        beginSecretChange()
         Task {
             defer { importing = false }
             do {
-                try await secretVault.delete(secret)
-                invalidateSecretContext()
+                try await windows.credentials.vault.delete(secret)
                 workspace.namedSecrets?.removeAll { $0.id == secret.id }
             } catch { self.error = error.localizedDescription }
         }
@@ -1907,7 +1914,7 @@ import UniformTypeIdentifiers
         let snapshot = workspace
         let request = selected
         let environment = environment
-        let resolver = NamedSecretResolver(catalog: snapshot.namedSecrets ?? [])
+        let resolver = windows.credentials.resolver(for: snapshot)
         Task {
             do {
                 try await Task.detached {

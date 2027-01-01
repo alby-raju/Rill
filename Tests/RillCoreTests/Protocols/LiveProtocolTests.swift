@@ -145,6 +145,40 @@ actor LiveEvents {
             XCTFail("Closed send must fail")
         } catch { XCTAssertTrue(error is StreamError) }
     }
+    func testWebSocketTerminalCallbackCanReconnectExactlyOnce() async throws {
+        let base = try base().replacingOccurrences(of: "http://", with: "ws://")
+        let client = WebSocketClient()
+        var request = RequestDraft()
+        request.url = base + "/subscription"
+        request.timeout = 2
+        var next = request
+        next.url = base + "/ws"
+        let initial = LiveRecords()
+        let reopened = LiveRecords()
+        try await client.connect(
+            request, environment: nil, subprotocol: "graphql-transport-ws"
+        ) { [next] record in
+            await initial.add(record)
+            guard record.kind == .error || record.kind == .close else { return }
+            do {
+                try await client.connect(next, environment: nil) { await reopened.add($0) }
+            } catch {
+                XCTFail("Terminal notification must release the old socket before reconnecting")
+            }
+        }
+        // The fixture replies to complete with a close frame, ending the pending read too.
+        try await client.send(text: #"{"type":"complete"}"#)
+        for _ in 0..<200 {
+            if await reopened.snapshot().contains(where: { $0.text == "fragmented" }) { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let terminal = await initial.snapshot().filter { $0.kind == .error || $0.kind == .close }
+        let messages = await reopened.snapshot()
+        XCTAssertEqual(terminal.count, 1)
+        XCTAssertTrue(messages.contains { $0.text == "fragmented" })
+        try await client.ping()
+        await client.stop()
+    }
     func testSubscriptionNegotiatesAckPingNextCompleteAndMasksInit() async throws {
         let base = try base().replacingOccurrences(of: "http://", with: "ws://")
         let client = GraphQLSubscriptionClient()

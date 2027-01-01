@@ -19,7 +19,8 @@ public struct AgentDeviceModel: TaskProvider {
         let projection = try DeviceProjection(input)
         let proposal: DeviceProposal
         do {
-            proposal = try await DeviceSelection(projection: projection, usage: usage).propose()
+            let model = DeviceGeneration(input: input, usage: usage)
+            proposal = try await DeviceSelection(projection: projection, model: model).propose()
         } catch let failure as LanguageModelSession.GenerationError {
             // Keep device diagnostics bounded. Never relay a generated refusal or prompt.
             switch failure {

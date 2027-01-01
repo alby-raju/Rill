@@ -29,7 +29,11 @@ public actor MockServer {
     private var observedRequests = 0
     private var generation = UUID()
     private let queue = DispatchQueue(label: "app.rill.mock")
-    public init() {}
+    private let onFailure: (@Sendable () async -> Void)?
+    public init() { onFailure = nil }
+    init(onFailure: @escaping @Sendable () async -> Void) {
+        self.onFailure = onFailure
+    }
     public static func validate(_ routes: [MockRoute]) throws {
         try MockProject.validateStorage([MockProject(routes: routes)])
         guard routes.count <= 1000,
@@ -85,7 +89,7 @@ public actor MockServer {
             Task { await self?.accept(connection, generation: id) }
         }
         queue.asyncAfter(deadline: .now() + 5) { [weak self] in
-            Task { await self?.startupTimeout(id) }
+            Task { await self?.cancelStart(id) }
         }
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
@@ -93,8 +97,11 @@ public actor MockServer {
                 listener.start(queue: queue)
             }
         } onCancel: {
-            Task { await self.stop() }
+            Task { await self.cancelStart(id) }
         }
+    }
+    private func cancelStart(_ id: UUID) {
+        if generation == id && ready != nil { stop() }
     }
     public func stop() {
         generation = UUID()
@@ -118,8 +125,7 @@ public actor MockServer {
         if clearJournal { self.clearJournal() }
     }
     private func readTimeout(_ key: UUID) { if !responding.contains(key) { close(key) } }
-    private func startupTimeout(_ id: UUID) { if generation == id && ready != nil { stop() } }
-    private func state(_ state: NWListener.State, generation id: UUID) {
+    private func state(_ state: NWListener.State, generation id: UUID) async {
         guard id == generation else { return }
         switch state {
         case .ready:
@@ -128,11 +134,16 @@ public actor MockServer {
                 continuation.resume(returning: URL(string: "http://127.0.0.1:\(port.rawValue)")!)
             }
         case .failed(let error):
-            ready?.resume(throwing: error)
-            ready = nil
-            stop()
+            await listenerFailed(error)
         default: break
         }
+    }
+    func listenerFailed(_ error: Error) async {
+        let wasReady = listener != nil && ready == nil
+        ready?.resume(throwing: error)
+        ready = nil
+        stop()
+        if wasReady { await onFailure?() }
     }
     private func accept(_ connection: NWConnection, generation id: UUID) {
         guard generation == id, connections.count < 32 else {

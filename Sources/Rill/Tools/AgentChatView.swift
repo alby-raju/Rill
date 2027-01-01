@@ -158,7 +158,7 @@ struct AgentChatView: View {
     private var welcome: Bool { store.offersChatResume || !chat.hasConversation }
     private var canCompose: Bool {
         !store.offersChatResume && !browsing && !chat.busy && chat.disclosure == nil
-            && store.settingsSection == nil
+            && store.settingsSection == nil && !store.showPalette
     }
     private var canSend: Bool {
         chat.canInterpret && !chat.busy && !chat.attaching && !chat.empty && chat.disclosure == nil

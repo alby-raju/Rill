@@ -10,13 +10,30 @@
             var values = [UUID: String]()
             var blocked = false
             var deny = false
+            var denyDelete = false
+            var blockedRead: UUID?
         }
 
         private let state = Mutex(State())
         let resume = DispatchSemaphore(value: 0)
         var blocked: Bool { state.withLock { $0.blocked } }
+        var count: Int { state.withLock { $0.values.count } }
         func denyWrites(_ deny: Bool) { state.withLock { $0.deny = deny } }
-        func read(_ id: UUID) -> String { state.withLock { $0.values[id] ?? "" } }
+        func denyDeletes(_ deny: Bool) { state.withLock { $0.denyDelete = deny } }
+        func holdRead(_ id: UUID) { state.withLock { $0.blockedRead = id } }
+        func read(_ id: UUID) -> String {
+            let hold = state.withLock {
+                guard $0.blockedRead == id else { return false }
+                $0.blockedRead = nil
+                $0.blocked = true
+                return true
+            }
+            if hold {
+                _ = resume.wait(timeout: .now() + 5)
+                state.withLock { $0.blocked = false }
+            }
+            return state.withLock { $0.values[id] ?? "" }
+        }
 
         func write(_ value: String, id: UUID) throws {
             if value == "synthetic-credential-in-flight" {
@@ -27,13 +44,230 @@
             }
             try state.withLock {
                 $0.blocked = false
-                if $0.deny { throw NSError(domain: NSOSStatusErrorDomain, code: -1) }
+                if $0.deny || (value.isEmpty && $0.denyDelete) {
+                    throw NSError(domain: NSOSStatusErrorDomain, code: -1)
+                }
                 $0.values[id] = value.isEmpty ? nil : value
             }
         }
     }
 
     extension RillPreview {
+        /// Hold the Keychain substitute across a main-actor suspension. No browser,
+        /// external identity provider, process secrets or real credentials are needed.
+        private static func verifyCredentialLifecycle(at directory: URL, preferences: UserDefaults)
+            async throws
+        {
+            try FileManager.default.createDirectory(
+                at: directory, withIntermediateDirectories: false)
+            let credentials = AutosaveCredentials()
+            let owner = WorkbenchStore(
+                storageDirectory: directory, preferences: preferences, credentials: credentials)
+            let peer = WorkbenchStore(
+                storageDirectory: directory, preferences: preferences, credentials: credentials)
+            defer {
+                credentials.resume.signal()
+                owner.cancelOAuth()
+                peer.cancel()
+                owner.leaveWorkspace()
+                peer.leaveWorkspace()
+                Task { await owner.mockSessions.stopAll() }
+            }
+            @MainActor func wait(_ stage: String, until ready: @MainActor () async -> Bool)
+                async throws
+            {
+                for _ in 0..<300 {
+                    if await ready() { return }
+                    try await Task.sleep(for: .milliseconds(15))
+                }
+                throw fail("Credential lifecycle: " + stage)
+            }
+            try await wait("isolated windows") { owner.canEdit && peer.canEdit }
+            var token = MockRoute()
+            token.path = "/token"
+            token.method = .POST
+            token.body =
+                #"{"access_token":"synthetic-credential-in-flight","token_type":"bearer","expires_in":300}"#
+            var slow = MockRoute()
+            slow.path = "/slow"
+            slow.delayMilliseconds = 700
+            slow.status = 202
+            slow.requestHeaders = [
+                Field(name: "Authorization", value: "Bearer synthetic-credential-in-flight")
+            ]
+            var rotated = MockRoute()
+            rotated.path = slow.path
+            rotated.status = 201
+            rotated.requestHeaders = [
+                Field(name: "Authorization", value: "Bearer synthetic-rotation")
+            ]
+            let project = MockProject(routes: [token, slow, rotated])
+            try await owner.mockSessions.start(project)
+            guard let base = await owner.mockSessions.snapshot(project.id)?.baseURL else {
+                throw fail("Missing synthetic OAuth listener")
+            }
+            let client = NamedSecret(name: "preview.client")
+            try credentials.write("synthetic-client", id: client.id)
+            var configuration = OAuthConfiguration()
+            configuration.tokenEndpoint = base.absoluteString + token.path
+            configuration.clientID = "preview"
+            configuration.clientSecretName = client.name
+            configuration.clientAuthentication = .basic
+            var target = AuthenticationProfile()
+            target.oauth = configuration
+            target.secretName = "preview.access"
+            var other = AuthenticationProfile()
+            other.secretName = "preview.other"
+            owner.workspace.namedSecrets = [client]
+            owner.workspace.authProfiles = [other, target]
+
+            // Exercise the code exchange directly without opening a browser. A
+            // configuration change during Keychain access must prevent transmission.
+            let grant = try OAuthProfileGrant(profile: target, catalog: [client])
+            let resolver = WorkspaceCredentials(storage: credentials).resolver(for: owner.workspace)
+            credentials.holdRead(client.id)
+            let codeExchange = Task {
+                try await grant.exchange(
+                    secrets: resolver, code: "fixture", redirect: base,
+                    verifier: String(repeating: "v", count: 43)
+                ) { try grant.validate(owner.workspace) }
+            }
+            try await wait("client credential lookup") { credentials.blocked }
+            peer.workspace.authProfiles = [other]
+            credentials.resume.signal()
+            do {
+                _ = try await codeExchange.value
+                throw fail("Stale OAuth exchange accepted")
+            } catch OAuthError.invalidConfiguration {}
+            guard await owner.mockSessions.snapshot(project.id)?.requestCount == 0
+            else { throw fail("Stale OAuth exchange sent") }
+            owner.workspace.authProfiles = [other, target]
+
+            // Simulate a previously queued deletion during the write, even though
+            // newly initiated edits are excluded by the peer lock.
+            owner.acquireOAuth(profileID: target.id, browser: false)
+            try await wait("held grant") { credentials.blocked }
+            guard peer.peerBusy, !peer.canEdit else { throw fail("Unprotected token commit") }
+            peer.workspace.authProfiles = [other]
+            credentials.resume.signal()
+            try await wait("stale grant") { !owner.oauthRunning && !owner.importing }
+            guard owner.workspace.authProfiles == [other], owner.workspace.namedSecrets == [client],
+                credentials.count == 1, owner.error != nil
+            else { throw fail("Stale grant published") }
+            owner.error = nil
+
+            owner.workspace.authProfiles = [other, target]
+            owner.acquireOAuth(profileID: target.id, browser: false)
+            try await wait("cancel grant") { credentials.blocked }
+            owner.cancelOAuth()
+            credentials.resume.signal()
+            try await wait("rollback") { !owner.importing }
+            guard credentials.count == 1, owner.workspace.namedSecrets == [client] else {
+                throw fail("Canceled grant left an orphan")
+            }
+
+            owner.acquireOAuth(profileID: target.id, browser: false)
+            try await wait("rollback denial") { credentials.blocked }
+            credentials.denyDeletes(true)
+            owner.cancelOAuth()
+            credentials.resume.signal()
+            try await wait("rollback error surfaced") { !owner.importing }
+            credentials.denyDeletes(false)
+            guard owner.error == WorkspaceError.companionRollback.localizedDescription,
+                peer.error == owner.error, owner.workspace.namedSecrets == [client]
+            else {
+                throw fail("Cancellation concealed a rollback failure")
+            }
+            owner.error = nil
+            peer.error = nil
+            print("RILL_OAUTH_BOUNDARY_OK revalidate-before-dispatch rollback-error")
+
+            owner.acquireOAuth(profileID: target.id, browser: false)
+            try await wait("reordered grant") { credentials.blocked }
+            peer.workspace.authProfiles = [target, other]
+            credentials.resume.signal()
+            try await wait("publish grant") { !owner.oauthRunning && !owner.importing }
+            guard
+                let access = peer.workspace.namedSecrets?.first(where: {
+                    $0.name == target.secretName
+                }),
+                credentials.read(access.id) == "synthetic-credential-in-flight",
+                peer.workspace.authProfiles?.first?.tokenExpiresAt != nil,
+                peer.workspace.authProfiles?.last == other
+            else { throw fail("Incorrect OAuth destination") }
+
+            var request = RequestDraft()
+            request.url = base.absoluteString + slow.path
+            request.authProfileID = target.id
+            owner.workspace.requests = [request]
+            peer.selection = request.id
+            let revision = peer.secretRevision
+            peer.send()
+            try await wait("request in flight") {
+                await owner.mockSessions.snapshot(project.id)?.records.last?.responseStatus
+                    == slow.status
+            }
+            owner.setNamedSecret(
+                name: access.name, value: "synthetic-rotation", replacing: access.id)
+            try await wait("credential rotation") { !owner.importing }
+            guard peer.secretRevision != revision, !peer.running,
+                credentials.read(access.id) == "synthetic-rotation"
+            else { throw fail("Peer send survived rotation") }
+            peer.send()
+            try await wait("rotated send") { !peer.running }
+            try await Task.sleep(for: .milliseconds(800))
+            guard peer.response?.status == rotated.status, peer.workspace.history.count == 1,
+                peer.workspace.history.first?.id == peer.response?.id
+            else {
+                throw fail("Late peer response")
+            }
+            print("RILL_CREDENTIAL_WINDOWS_OK delete cancel rollback reorder rotate late-reply")
+
+            // Join an in-flight write from a second window after editing its snapshot.
+            // Both callers must wait until the newer revision is durable.
+            request.credential = "synthetic-credential-in-flight"
+            owner.workspace.requests = [request]
+            let firstSave = Task { await owner.savePendingChanges() }
+            try await wait("held workspace write") { credentials.blocked }
+            request.credential = "synthetic-revised"
+            request.name = "Revised by peer"
+            peer.workspace.requests = [request]
+            let joined = Task { await peer.savePendingChanges() }
+            await Task.yield()
+            credentials.resume.signal()
+            guard await firstSave.value, await joined.value, !owner.hasUnsavedChanges,
+                !peer.hasUnsavedChanges, credentials.read(request.id) == request.credential,
+                try WorkspaceFile.load(from: directory.appendingPathComponent("workspace.json"))
+                    .requests.first?.name == request.name
+            else { throw fail("Shared writer acknowledged stale metadata") }
+            print("RILL_SHARED_WRITER_OK peer revision join")
+
+            // The closed window must relinquish its listener and sync role even if
+            // the last credential cannot be saved until another window retries.
+            credentials.denyWrites(true)
+            request.credential = "synthetic-close"
+            owner.workspace.requests = [request]
+            guard !(await owner.savePendingChanges()),
+                await owner.mockSessions.runningIDs().contains(project.id)
+            else { throw fail("Failed quit preparation stopped an active listener") }
+            var retired = false
+            owner.beginWindowClose()
+            await owner.finishWindowClose { retired = true }
+            guard !retired, owner.retainedForRecovery, owner.hasUnsavedChanges, owner.closing,
+                peer.isPrimaryWindow, !owner.isPrimaryWindow, peer.failedSave != nil,
+                await owner.mockSessions.runningIDs().isEmpty
+            else { throw fail("Failed-close teardown") }
+            credentials.denyWrites(false)
+            peer.retrySaving()
+            try await wait("closed window retry") {
+                retired && !owner.hasUnsavedChanges && !peer.hasUnsavedChanges
+            }
+            guard !owner.retainedForRecovery, credentials.read(request.id) == request.credential,
+                await peer.flushPendingChanges()
+            else { throw fail("Closed window lost its edits") }
+            print("RILL_FAILED_CLOSE_OK stop-listeners promote retry retire")
+        }
+
         static func verifyAutosave() async throws {
             let domain = "app.rill.autosave-test." + UUID().uuidString
             guard let preferences = UserDefaults(suiteName: domain) else {
@@ -81,6 +315,9 @@
                 else { throw failure("isolated workspace") }
                 return store
             }
+
+            try await verifyCredentialLifecycle(
+                at: directory.appendingPathComponent("Credentials"), preferences: preferences)
 
             // A deferred draft must outlive the window that made the decision. Use a
             // separate directory and a synthetic credential for this legacy checkpoint.

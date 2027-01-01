@@ -38,7 +38,7 @@ struct RequestTransferSheet: View {
             RillToolHeading(
                 title: transfer.copy ? "Copy to collection" : "Move to collection",
                 subtitle: requests.count == 1
-                    ? RunConsole.label(requests[0].name) : "\(requests.count) requests selected",
+                    ? RunConsole.label(requests[0].name) : "\(requests.count) requests",
                 icon: transfer.copy ? "doc.on.doc" : "folder", guide: .collection
             ).lineLimit(2)
             HStack {

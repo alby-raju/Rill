@@ -4,64 +4,6 @@ import RillIntelligence
 import RillProviders
 import SwiftUI
 
-/// Attachments are bounded local snapshots. Only their presence goes to the provider.
-struct AgentAttachments: Sendable {
-    struct File: Sendable {
-        let name: String
-        let data: Data
-        var snapshot: AgentFileSnapshot?
-    }
-
-    var collection: File?
-    var environment: File?
-
-    enum Failure: LocalizedError {
-        case format, count, large
-        var errorDescription: String? {
-            switch self {
-            case .format:
-                "Attach a Postman v2 collection, a Rill workspace or a Postman environment as JSON."
-            case .count:
-                "Attach one collection and one optional environment. Remove an attachment to replace it."
-            case .large:
-                "Choose readable JSON files up to 8 MB for a collection and 4 MB for an environment."
-            }
-        }
-    }
-
-    nonisolated func adding(_ urls: [URL]) async throws -> Self {
-        guard (1...2).contains(urls.count) else { throw Failure.count }
-        var result = self
-        for url in urls {
-            try Task.checkCancellation()
-            guard url.isFileURL, url.pathExtension.lowercased() == "json" else {
-                throw Failure.format
-            }
-            guard let data = try? BoundedFileInput.read(url, limit: 8 * 1024 * 1024) else {
-                throw Failure.large
-            }
-            guard (try? WorkspaceFile.checkJSONBounds(data)) != nil,
-                let root = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-            else { throw Failure.format }
-            let file = File(name: url.lastPathComponent, data: data)
-            if root["item"] != nil || root["requests"] != nil {
-                guard result.collection == nil else { throw Failure.count }
-                guard let snapshot = try? AgentFileSnapshot(data: data) else {
-                    throw Failure.format
-                }
-                result.collection = File(name: file.name, data: data, snapshot: snapshot)
-            } else if root["values"] != nil {
-                guard data.count <= 4 * 1024 * 1024 else { throw Failure.large }
-                guard result.environment == nil else { throw Failure.count }
-                result.environment = file
-            } else {
-                throw Failure.format
-            }
-        }
-        return result
-    }
-}
-
 private enum AgentChatError: LocalizedError {
     case settingsChanged
     var errorDescription: String? {
@@ -81,6 +23,7 @@ private extension AgentChatTarget {
 @MainActor
 final class AgentChat: ObservableObject {
     let library: ChatLibrary
+    private let agent: TaskAgent
     private let facts: WorkspaceFacts
     private var scope: TaskScope
     private var publication: Task<Void, Never>?
@@ -144,7 +87,8 @@ final class AgentChat: ObservableObject {
         submit(store, consent: grant, duration: duration)
     }
 
-    init(windows: WorkspaceWindows, library: ChatLibrary) {
+    init(windows: WorkspaceWindows, library: ChatLibrary, agent: TaskAgent = .shared) {
+        self.agent = agent
         self.facts = windows.facts
         self.scope = TaskScope(workspace: windows.id, window: UUID())
         self.library = library
@@ -818,7 +762,7 @@ final class AgentChat: ObservableObject {
                 preservePendingQuestion()
                 append(.init(text: turn.display, fromUser: true, files: attachedNames))
                 let reply = try await answer(
-                    turn, external: approved, diagnostics: metrics,
+                    turn, approved: approved, diagnostics: metrics,
                     store: store, checkpoint: checkpoint, offer: priorOffer)
                 metrics.enter(.presentation)
                 try Task.checkCancellation()
@@ -1502,44 +1446,19 @@ final class AgentChat: ObservableObject {
     }
 
     private func answer(
-        _ turn: AgentConversation, external: Bool, diagnostics: TurnDiagnostics,
+        _ turn: AgentConversation, approved: Bool, diagnostics: TurnDiagnostics,
         store: WorkbenchStore, checkpoint: Checkpoint, offer: AgentToolCall?
     )
         async throws -> AgentReply
     {
         let settings = AgentSettings.shared
         let id = generation
-        let provider: any TaskProvider
-        #if DEBUG
-            if simulated {
-                guard let fixtureReply else { throw ProposalFailure.disabled }
-                provider = ReplayProvider(raw: fixtureReply)
-            } else {
-                provider = try settings.adapter { [weak self] counts in
-                    guard let self, id == generation, session == settings.session, !Task.isCancelled
-                    else { return }
-                    usage = counts
-                }
-            }
-        #else
-            provider = try settings.adapter { [weak self] counts in
-                guard let self, id == generation, session == settings.session, !Task.isCancelled
-                else { return }
-                usage = counts
-            }
-        #endif
-        let selection = try ProviderSelection(
-            provider: provider,
-            locale: settings.language,
-            enabled: simulated ? Set(ModelProfile.Feature.allCases) : settings.enabledFeatures)
-        let grant =
-            external
-            ? DisclosureGrant(
-                turn: turn.id, provider: provider.profile.id,
-                includeHistory: settings.includeExternalHistory) : nil
-        return try await TaskAgent.shared.respond(
-            to: turn, using: selection, grant: grant,
-            topics: HelpGuide.bundled.sections.map(\.id), diagnostics: diagnostics, offer: offer,
+        let provider = try turnProvider(settings: settings, generation: id)
+        let inference = try ChatInference(
+            turn: turn, provider: provider, settings: settings,
+            approved: approved, simulated: simulated)
+        return try await inference.respond(
+            using: agent, diagnostics: diagnostics, offer: offer,
             read: { @MainActor [weak self, weak store] call in
                 try Task.checkCancellation()
                 guard let self, let store, id == generation,
@@ -1549,6 +1468,22 @@ final class AgentChat: ObservableObject {
                 else { throw ProposalFailure.localContext }
                 return result
             })
+    }
+
+    private func turnProvider(settings: AgentSettings, generation id: UUID) throws
+        -> any TaskProvider
+    {
+        #if DEBUG
+            if simulated {
+                guard let fixtureReply else { throw ProposalFailure.disabled }
+                return ReplayProvider(raw: fixtureReply)
+            }
+        #endif
+        return try settings.adapter { [weak self] counts in
+            guard let self, id == generation, session == settings.session, !Task.isCancelled
+            else { return }
+            usage = counts
+        }
     }
 
     #if DEBUG
