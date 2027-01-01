@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.4.1 · Build 21
+
+- Keep the sidebar at full height during multi-selection. Right-click highlighted requests or collections for group actions. Press Escape to clear the selection.
+- Fix the dark corners around Search Rill and use one rounded glass surface on supported Macs. Reduce the size of the first two Home cards.
+- Keep project actions inside Local Mocks and fit the API spec source options and update controls in their windows. Show progress while checking for and downloading updates.
+- Discard stale replies after credentials change across windows. Preserve recoverable drafts during saves and workspace switches. Clear cached MCP sign-ins when a spec changes or disappears and you sign out.
+- Improve cancellation for background processes, Kafka and WebSocket sessions. Allow a failed local mock listener to restart. Clear stale update results before retrying.
+- Pause browser sync when access is denied, retry temporary failures and support longer lists of shared spaces.
+
 ## 1.4.0 · Build 20
 
 - Open a Swagger 2.0 or OpenAPI 3.x file, paste text or look up a spec by URL from **Test an API spec**. Check examples offline, then set up all requests together or choose one operation.

@@ -2,11 +2,18 @@
 
 [← Handbook](README.md) · [Mac app](#working-with-requests-and-responses) · [CLI](#ad-hoc-cli-requests) · [Collections](#direct-collection-file-execution) · [Protocols](#live-and-broker-protocols) · [Test coverage](#release-acceptance)
 
-**Source version** · Rill 1.4.0 (build 20)
+**Source version** · Rill 1.4.1 (build 21)
 
 Rill lets you send requests, save working examples and check that an API still behaves as expected. The Mac app and CLI share a request engine. A separate [browser editor](WEB.md) runs on a private server. No account is required for local work.
 
 After [installing Rill](../README.md#install-rill-on-mac), choose **Rill → Copy Rill version** to check your build. See [the changelog](../CHANGELOG.md) for differences between releases.
+
+## New in 1.4.1
+
+- Select requests or collections without losing space at the bottom of the sidebar. Right-click any highlighted row for group actions or press **Escape** to clear the selection.
+- Press **⌘K** to open Search Rill in a single rounded panel. Home uses more compact cards for **Test an API spec** and **Ask Rill**.
+- See file, URL and saved definition options together in **Test an API spec**. In **Local Mocks**, the project menu opens above its button inside the window.
+- Choose **Check for Updates** in the Rill menu to see progress, the installed build and recovery controls in one window.
 
 ## New in 1.4.0
 

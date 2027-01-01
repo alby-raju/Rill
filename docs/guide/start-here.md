@@ -4,7 +4,7 @@
 
 [← Handbook](../README.md) · [Mac walkthrough](../WORKBENCH-TOOLS.md#send-a-first-request) · [Release notes](../../CHANGELOG.md)
 
-[First request](start-here.md#send-your-first-request) · [Installation](start-here.md#install-rill-on-a-mac) · [API basics](start-here.md#what-is-rill) · [What’s new in 1.4.0](start-here.md#whats-new-in-140)
+[First request](start-here.md#send-your-first-request) · [Installation](start-here.md#install-rill-on-a-mac) · [API basics](start-here.md#what-is-rill) · [What’s new in 1.4.1](start-here.md#whats-new-in-141)
 
 ## Send your first request
 
@@ -63,17 +63,17 @@ Rill is an API workbench. An API is a way for two programs to exchange data. Use
 
 **Related**　[Send your first request](start-here.md#send-your-first-request) · [Create or switch a workspace](organize-work.md#create-or-switch-a-workspace) · [Create a collection](organize-work.md#create-a-collection)
 
-## What’s new in 1.4.0
+## What’s new in 1.4.1
 
-Start with a spec on Home, try an example offline and set up one request or the full API.
+Rill 1.4.1 (build 21) keeps the sidebar steady when you select several items and makes update progress easier to follow.
 
-1. Choose Test an API spec. Open a file, paste text or enter an application or spec URL. Check the example before sending.
-2. Press ⌘K to find requests, saved specs, tools and Help. Open Cookie Manager directly from the sidebar.
-3. Command-click collection names or Shift-click a range. Right-click the selection to review deletion.
-4. In **Local Mocks**, choose Automatic or Custom. Enter a fixed port beside the selector and choose Apply.
+1. Command-click requests or collections, or Shift-click a range. Right-click a highlighted row for actions. Press Escape to clear the selection.
+2. Press ⌘K to open Search Rill. The search field and results now share one rounded surface.
+3. On Home, choose Test an API spec. You can see the file, URL and saved definition options together.
+4. In **Local Mocks**, select a project and open Project actions (…) to export or delete it. The menu opens above the button.
 
 > [!NOTE]
-> Open AI assistants on Home to connect a local coding agent. Review the proposed requests before approving a run.
+> Choose Check for Updates in the Rill menu to see the installed build, check progress and review installation options.
 
 **Example for the chat preview**　“What’s new in this release?”
 

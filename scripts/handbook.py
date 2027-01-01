@@ -125,7 +125,7 @@ IMAGES = {
     "sidebar": (
         "sidebar-selection",
         "Check your selection before moving requests",
-        "Three requests are selected in the sidebar. The selection count appears at the bottom.",
+        "Three highlighted requests have checkmarks in the sidebar.",
     ),
     "request": (
         "request-templates-dark",

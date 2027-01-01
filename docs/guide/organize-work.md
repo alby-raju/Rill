@@ -52,7 +52,7 @@ Use the sidebar to organize several requests at once, even across collections.
 1. Double-click a request or collection name or select one row and press Return. Type the new name. Return saves it and Escape cancels.
 2. Command-click individual requests or Shift-click a range. To remove collections, select collection rows the same way, right-click the selection and choose Delete collections… Review the total before confirming.
 3. Drag a selected row onto a collection or Unfiled to move the group.
-4. Right-click the selection for Move to collection… or Copy to collection… You can create a destination there.
+4. Right-click a highlighted request and choose Move to collection… or Copy to collection… You can create a destination there.
 
 > [!NOTE]
 > Select all visible requests only includes rows that match the current filter. Press Escape to clear a multi-selection.
@@ -60,7 +60,7 @@ Use the sidebar to organize several requests at once, even across collections.
 <details>
 <summary>Screenshot · Check your selection before moving requests</summary>
 
-[![Three requests are selected in the sidebar. The selection count appears at the bottom.](../images/sidebar-selection.png)](../images/sidebar-selection.png)
+[![Three highlighted requests have checkmarks in the sidebar.](../images/sidebar-selection.png)](../images/sidebar-selection.png)
 
 </details>
 
