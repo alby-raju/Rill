@@ -1244,7 +1244,7 @@ def verify_api(cli, path):
                 client.call("open_spec", path=str(path), failed=True)
                 client.call("open_spec", url="file:///tmp/file", failed=True)
                 client.call("open_spec", url=origin, downloadBearer=True, failed=True)
-                client.call("open_spec", url=origin, token="private-header-marker", failed=True)
+                client.call("open_spec", url=origin, token=PRIVATE[0], failed=True)
                 load_remote(client, origin, url=origin + "/app/", denied=True)
                 check(not calls, "invalid or denied lookup sent traffic")
                 result = load_remote(client, origin, url=origin + "/app", mode="application")

@@ -38,7 +38,7 @@ REVIEWED_PROCESSES = {
     # Fixed interpreter and local TLS fixture generate disposable certificates.
     "scripts/agent-auth-fixture.py": "cb4b1adb368ee835d37ba784",
     # Forward synthetic trial frames to the supplied local RillCLI with fixed MCP flags.
-    "scripts/agent_review_observer.py": "93b57b0e00087151e8e38969",
+    "scripts/agent_review_observer.py": "4a686f121d3d69089bca52de",
     # Opt-in macOS trial. Compile the local Keychain helper in a private directory,
     # pass its import secret through stdin, and serve generated files with stock Apache.
     "scripts/agent-tls-fixture.py": "4f610d9a46e0a5103e036754",
@@ -61,7 +61,8 @@ REVIEWED_PROCESSES = {
     "scripts/package-cli.py": "31a2bce6c1b656ebcfd95960",
     "scripts/performance.py": "69024c6abd25de94eb31054a",
     # Fixed macOS tools copy the development build and launch the temporary synthetic app.
-    "scripts/preview_app.py": "ddf9d6d0e0861c03951bcc90",
+    # Launch only the disposable Debug bundle with window restoration disabled.
+    "scripts/preview_app.py": "2cec30e65c2721b7b38d27ad",
     "scripts/python_security.py": "2fff21ec3a1e355a47a9ac7a",
     "scripts/refresh_docs.py": "02deff2037bf4ba4c0dc40aa",
     "scripts/script-conformance/run.py": "21efeaa58727537cb3ddf4f7",
@@ -80,10 +81,12 @@ REVIEWED_PROCESSES = {
     "scripts/verify-cli-team.py": "6cc951a57df284f63310b02a",
     # terminal_preview uses the absolute CLI, synthetic IDs, isolated HOME and --dry-run.
     "scripts/verify-mcp-auth.py": "c940447e51e791e198468400",
-    "scripts/verify-mcp.py": "6e9ce430778fbdf9e5ae21f6",
+    # Local CLI with temporary project files, setup flags and test-only origins.
+    "scripts/verify-mcp.py": "a5d4a19d98ca7a77f7e4aa0c",
     "scripts/verify-development-image.py": "792e490280413f21040b6448",
     "scripts/verify-httpie-runtime.py": "82beb0759d8d3a8f0511e93f",
-    "scripts/verify-installed-app.py": "2968d9adc2a548ed0326eaff",
+    # Relocated test app, restoration disabled for both launch checks.
+    "scripts/verify-installed-app.py": "5916affda5cd31d5ff85672b",
     "scripts/verify-installed-cli-tls.py": "d737492a1eab99e760d75710",
     "scripts/verify-migrations.py": "611624c2aa79ec8b9b64e860",
     "scripts/verify-project-tools.py": "e6a2bfe728d322915fb199b2",
@@ -97,6 +100,8 @@ REVIEWED_PROCESSES = {
 
 # S105 values are deliberately public test fixtures.
 FIXTURES = {
+    "scripts/agent-spec-fixture.py": {"trial-42"},
+    "scripts/verify-mcp.py": {"fixture-issued-token"},
     "scripts/compare-httpie-terminal.py": {"Bearer synthetic-session-token"},
     "scripts/tls-fixture.py": {"fixture-oauth-secret", "fixture-issued-token"},
     "scripts/verify-cli-team.py": {"RILL_TEAM_FIXTURE_TOKEN", "private-test-bearer"},
