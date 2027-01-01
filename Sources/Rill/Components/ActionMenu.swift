@@ -179,6 +179,7 @@ private struct MenuRowStyle: PrimitiveButtonStyle {
         return Button(action: action.perform) {
             configuration.label
                 .font(.body.weight(.medium)).lineLimit(nil).multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
                 .rillActionLabel(destructive: configuration.role == .destructive)
                 .foregroundStyle(Color.primary)
                 .padding(.horizontal, 9).padding(.vertical, 4)

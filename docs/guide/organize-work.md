@@ -11,7 +11,7 @@
 A workspace separates a project’s requests, collections, tabs, cookies and history on this Mac. App preferences can apply across workspaces.
 
 1. Finish active sends and resolve any save errors.
-2. Open the workspace name in the sidebar and choose **New workspace…**
+2. Open the workspace name in the sidebar and choose **New workspace**.
 3. Name it, for example Sandbox, then choose Create. You’ll switch to the empty workspace.
 4. Use the same menu to switch back. Default workspace opens your original space.
 

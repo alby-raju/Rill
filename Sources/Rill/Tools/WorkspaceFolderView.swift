@@ -28,7 +28,7 @@ struct WorkspaceFolderView: View {
                     icon: "folder"
                 ) {
                     HStack(spacing: RillSpacing.controls) {
-                        Button("Choose folder…", systemImage: "folder") { choose() }
+                        Button("Choose folder", systemImage: "folder") { choose() }
                         Text(folder?.path ?? "No folder selected").lineLimit(1).truncationMode(
                             .middle
                         )
@@ -62,7 +62,7 @@ struct WorkspaceFolderView: View {
                         RillToolStatus(title: plan.status.rawValue, active: plan.status == .current)
                         Spacer()
                         if plan.status.canPublish || plan.status.canImport {
-                            Button("Review JSON…") { showPreview = true }
+                            Button("Review JSON") { showPreview = true }
                             Button(actionTitle(plan)) { confirm(plan) }
                                 .buttonStyle(RillButtonStyle(emphasis: .primary))
                                 .disabled(
@@ -125,7 +125,7 @@ struct WorkspaceFolderView: View {
                     Spacer()
                     Button("Close") { showPreview = false }.keyboardShortcut(.cancelAction)
                 }
-            }.rillDialogFrame(.review, scrolling: true, onClose: { showPreview = false })
+            }.rillDialogFrame(.review, onClose: { showPreview = false })
         }
     }
     private func load() {
@@ -177,8 +177,8 @@ struct WorkspaceFolderView: View {
         }
     }
     private func actionTitle(_ plan: WorkspaceFolderSync) -> String {
-        if plan.status.canPublish { return "Publish selection…" }
-        return plan.keepsBoth ? "Import alongside local…" : "Apply folder changes…"
+        if plan.status.canPublish { return "Publish selection" }
+        return plan.keepsBoth ? "Import alongside local" : "Apply folder changes"
     }
     private func confirm(_ plan: WorkspaceFolderSync) {
         let owner = NSApp.keyWindow

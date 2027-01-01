@@ -55,7 +55,7 @@ Press **⌘L** to focus the URL. The method tells the server what to do. The URL
 
 For example, `http://127.0.0.1:8080/health?detail=full` uses the scheme `http`, host `127.0.0.1`, port `8080`, path `/health` and query `detail=full`. Use your mock’s actual port. Long or complex addresses, descriptions and Increase Contrast can turn off color highlighting.
 
-The picker and **Send** use the method’s color. For a custom method, choose **Custom method…**, enter its name, pick a color and choose **Apply**. Rill remembers the color for that exact spelling on this Mac. **Edit custom method…** lets you change the color. Gray clears the saved color. **Remove and use GET** changes only the current request.
+The picker and **Send** use the method’s color. For a custom method, choose **Custom method**, enter its name, pick a color and choose **Apply**. Rill remembers the color for that exact spelling on this Mac. **Edit custom method** lets you change the color. Gray clears the saved color. **Remove and use GET** changes only the current request.
 
 Choose **Request and response layout** next to the environment selector. **Automatic** adapts to the window width. Choose **Stacked** to put the response below the request, or **Side by side** to compare them across the window.
 
@@ -86,7 +86,7 @@ Open **Run evidence** alongside a response. Expand **Attempt** where available t
 
 ### Verify a check before applying it
 
-1. In **Checks** or **Workflow**, choose **Verify a check…**. Select **JSON equals**. Enter `$.ok` as the path and `true` as the expected JSON.
+1. In **Checks** or **Workflow**, choose **Verify a check**. Select **JSON equals**. Enter `$.ok` as the path and `true` as the expected JSON.
 2. Keep both statuses at `200`. Enter `{"ok":true}` as the passing body and `{"ok":false}` as the failing body. You can also use this request’s latest response as the passing example.
 3. Choose **Compare examples**. Confirm that the proposed assertion distinguishes the two bodies. Review any extra status requirement. An exact status can narrow a file run’s default acceptance of any 2xx.
 4. Choose **Apply to draft** to keep the rule or **Cancel** to discard it. The comparison sends no requests. Check [automatic saving](#automatic-saving) before using the change elsewhere.
@@ -102,14 +102,14 @@ Open **Workflow → Rules & extraction** (**Rules** in a narrow pane). Review th
 | [Home sample](#send-a-first-request) | `$.status` | `"ok"` | `healthStatus` |
 | [Manual mock](#set-up-a-mock-by-hand) | `$.ok` | `true` | `isHealthy` |
 
-In Workflow, **Verify a JSON capture…** tests a path on this request’s latest response. Enter the path and variable name, choose **Check path** and review the result. **Apply to draft** saves the rule without copying the response value.
+In Workflow, **Verify a JSON capture** tests a path on this request’s latest response. Enter the path and variable name, choose **Check path** and review the result. **Apply to draft** saves the rule without copying the response value.
 
 Adding a rule edits the saved request. Send again to test it. Captures from a successful step are available to later steps in the run. They leave your saved environment unchanged.
 
 ### Compare two JSON responses
 
 1. Send two requests that return JSON. Open the clock in the left sidebar or choose **Workspace tools → Sessions and testing → Response History**.
-2. Select the first response. Choose **Compare JSON with…**, then select the second by request name and time.
+2. Select the first response. Choose **Compare JSON with**, then select the second by request name and time.
 3. Review the changed paths and values in **Semantic JSON comparison**. A minus sign marks the first response and a plus sign marks the second.
 
 Both responses need their complete JSON bodies. Object key order and number formatting do not affect the result. Keep comparisons private if they contain real API data.
@@ -121,7 +121,7 @@ Rill saves new requests, including blank ones, and edits in the current workspac
 - **Save failed** — Keep the workspace open. Click **Save failed** in the status bar, fix the reported issue and choose **Retry Saving**. If quitting displays **Some changes have not been saved**, choose **Cancel** to keep your edits. **Quit Without Saving** discards in-memory changes.
 - **Another copy changed the workspace** — Saving pauses to protect the newer version. Preserve your edits privately before comparing the copies.
 
-When changing environments or moving a request, review **Local impact** where shown. Check for a new destination, a change to inherited authentication or a missing input. Confirm the resolved URL in [Preview](#request-preview) before sending.
+When changing environments, choose **Review Switch**. A short summary fits in a compact dialog. Review **Local impact** before choosing **Switch Environment** or moving a request. Check for a new destination, a change to inherited authentication or a missing input. Confirm the resolved URL in [Preview](#request-preview) before sending.
 
 URLs, headers, payloads and ordinary variables can contain plain text. Use [authentication and named secrets](DESKTOP-EXCHANGE.md#add-authentication) for credentials.
 
@@ -223,11 +223,11 @@ Before a reply arrives, **Live preview** occupies the response pane. After a sen
 - Rill masks query values, custom headers and bodies by default. Hostnames and literal paths remain visible.
 - **Reveal values** can expose private data. Named secrets, masked variables and credential headers stay masked.
 
-**Copy** and **Export…** use displayed text. Client examples omit TLS profiles. Live previews allow 1 MiB of inline data and 2 MiB of rendered text.
+**Copy** and **Export** use displayed text. Client examples omit TLS profiles. Live previews allow 1 MiB of inline data and 2 MiB of rendered text.
 
 ### Capture all prepared bytes
 
-1. Choose **Complete request…** and check the destination and file paths.
+1. Choose **Complete request** and check the destination and file paths.
 2. **Read files and credentials, then reveal** creates an unsent snapshot including eligible cookies, credentials, masked variables and uploads. Do this only in private.
 3. Copy or export the complete HTTP message, headers, body or displayed text. Binary and large bodies appear as base64 pages. **Body bytes** and **HTTP message** include all pages. Search covers the displayed page only. Inline snippets allow 1 MiB and reject unsupported TLS settings.
 4. Close the snapshot. Copies on the clipboard and exported files remain outside Rill.
@@ -250,7 +250,7 @@ Command-click or right-click links for available actions. A new request starts w
 
 **Search and filter** supports regular expressions, JSONPath such as `$.items[?(@.price < 10)].name` and XPath such as `//item/@id` or `//a/@href`. Use `default:` for a root XML default namespace. Filters require a complete document. JSONPath accepts up to 8 MiB, XML or HTML up to 2 MiB. External entities and extension functions are disabled.
 
-In **Search, replace a copy and filter…**, use `$0` for a whole match, `$1` through `$99` for captures and `$$` for a dollar sign. Choose **Work on filtered result** to edit that copy. **Reset** restores the original. Received bytes stay unchanged. Search allows 16 MiB and 50,000 matches.
+In **Search, replace a copy and filter**, use `$0` for a whole match, `$1` through `$99` for captures and `$$` for a dollar sign. Choose **Work on filtered result** to edit that copy. **Reset** restores the original. Received bytes stay unchanged. Search allows 16 MiB and 50,000 matches.
 
 ## Variables
 
@@ -267,7 +267,7 @@ Switch between URL-encoded forms and multipart to reuse ordered text fields. Fil
 ## GraphQL
 
 1. In **GraphQL**, enable **Use GraphQL JSON POST**. Enter a query and JSON variables. Choose an operation name when the document has multiple operations. Use **Format query** and **Format JSON** to tidy them.
-2. Open **Schema**. Choose **Load JSON…** for a saved introspection result or **Introspect endpoint** to contact the selected server. **Introspect on endpoint changes** can send credentials to edited endpoints while the editor is visible. Imports disable this option.
+2. Open **Schema**. Choose **Load JSON** for a saved introspection result or **Introspect endpoint** to contact the selected server. **Introspect on endpoint changes** can send credentials to edited endpoints while the editor is visible. Imports disable this option.
 3. Press Control-Space for suggestions and open **Checks** for line-numbered diagnostics. Check fields, required inputs, variables, fragments, operation roots, directives and response keys before sending.
 
 A changed URL, environment, parameters, headers, authentication or TLS profile invalidates the schema. After reopening, review **Use saved schema with current settings** or reload. Snapshots accept `data.__schema.types` or `__schema.types` up to 8 MiB.
@@ -321,4 +321,4 @@ Choose **Rill → Check for Updates…** to compare the installed build with [Gi
 - Automatic installation needs a separate opt-in on an eligible Developer ID build. It requires a writable, user-owned `Rill.app` directly in `/Applications` or `~/Applications`. It never requests administrator privileges.
 - The updater checks for an immutable, newer stable release and a signed arm64 disk image. It verifies the digest, publisher, signature, notarization, Gatekeeper assessment, app identity and version. Verification may contact Apple. Failed verification blocks installation.
 - The switch happens on a clean quit after saves succeed. You can cancel first. Record the displayed recovery folder. Rill keeps the previous app there and reverses a failed verification after the switch.
-- **Restore previous app…** verifies the retained copy and schedules restoration on the next clean quit. If Rill cannot start, use Finder's **Go to Folder** with the recorded path and restore that copy manually.
+- **Restore previous app** verifies the retained copy and schedules restoration on the next clean quit. If Rill cannot start, use Finder's **Go to Folder** with the recorded path and restore that copy manually.

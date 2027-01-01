@@ -12,8 +12,8 @@ A request tells a server what to do. Its method selects the operation, its URL p
 
 1. Choose **New request**. If asked, select a collection or Unfiled, then choose **Blank request**.
 2. Pick the method and press ⌘L to enter an authorized URL. For the sample, use the listening mock address followed by `/health`.
-3. For a custom method, choose Custom method… in the method menu, enter its name, pick a color and choose Apply. Rill remembers the color for that exact name on this Mac. Gray restores the default.
-4. To change the color, choose Edit custom method…. To remove the method from this request, choose Remove and use GET or pick another method in the menu.
+3. For a custom method, choose Custom method in the method menu, enter its name, pick a color and choose Apply. Rill remembers the color for that exact name on this Mac. Gray restores the default.
+4. To change the color, choose Edit custom method. To remove the method from this request, choose Remove and use GET or pick another method in the menu.
 5. Review parameters, **Headers**, Auth and **Body**. Use **Preview** to check the resolved destination.
 6. **Send** matches the method color. Choose **Send** or press ⌘Return. Press ⌘. to cancel. Read the status and **Body** on the response side.
 7. For an optional model draft, choose File → Draft from Description… or start a description with a question mark and a space in the URL field. Review the draft before using it.
@@ -70,7 +70,7 @@ A request body carries data to an API. Use a test endpoint that accepts POST and
 A response can satisfy the expected HTTP status and still fail another check. A capture reads a response value for use later in the workflow.
 
 1. Open **Checks** and set the expected status. For the sample use 200. After sending, inspect Run evidence on the response side.
-2. To test a new rule locally, choose Verify a check… in **Checks** or **Workflow**. For JSON equality, set the path to `$.ok` and the expected value to true.
+2. To test a new rule locally, choose Verify a check in **Checks** or **Workflow**. For JSON equality, set the path to `$.ok` and the expected value to true.
 3. Use status 200 with `{"ok":true}` as the passing body and {"ok":false} as the failing body. Choose Compare examples.
 4. Review the rule and any added status requirement. Choose Apply to draft to keep the change. Check that your work saves before relying on it elsewhere.
 5. For a capture, open **Workflow**. On the Home sample, use `$.status` and name the result healthStatus. Values stay in that run.
@@ -96,7 +96,7 @@ An environment gives names to values that can change between servers. Change a b
 1. Open **Workspace tools** → Request setup → Environments. Choose New Environment, name it Local development and choose Create Environment.
 2. Choose Add Variable. Enter `base_url` as the key, paste the mock server address without a trailing slash and choose Save Variable.
 3. With Local development selected, choose Review Switch and check the impact before choosing Switch Environment. Set the request URL to `{{base_url}}/health` and confirm the server in **Preview**.
-4. Use All variables… to inspect overrides or rename a variable. No environment leaves out environment variables.
+4. Use All variables to inspect overrides or rename a variable. No environment leaves out environment variables.
 
 > [!NOTE]
 > A missing value or circular reference can block sending. Masking hides text on screen but ordinary values can still be stored in plain text.
@@ -150,8 +150,8 @@ OAuth lets a provider issue a token for an API. Choose the flow your provider su
 TLS verifies the server’s identity. Mutual TLS also asks your Mac to present a client identity.
 
 1. Check the hostname first. Ask the service owner for the approved CA certificate if the server uses private trust.
-2. Open **Workspace tools** → Request setup → TLS Profiles → New profile. Choose Custom trust → Add DER/PEM certificate…
-3. For mutual TLS, choose Load from Keychain and select your client identity. Import PKCS#12… adds an identity to Keychain.
+2. Open **Workspace tools** → Request setup → TLS Profiles → New profile. Choose Custom trust → Add DER/PEM certificate.
+3. For mutual TLS, choose Load from Keychain and select your client identity. Import PKCS#12 adds an identity to Keychain.
 4. Close TLS Profiles. In the request’s Auth tab, select the TLS profile and retry.
 5. For a test server, assigning an insecure profile requires confirmation. Rill can ask again if the HTTPS destination changes or if this Mac has no matching approval. A one-time retry stays separate.
 
@@ -186,7 +186,7 @@ Response history records API results separately from chat history. The default k
 
 1. Choose the clock in the left rail to open Response History.
 2. Find the two exchanges you want to compare. Check their method and destination.
-3. Select one reply, choose Compare JSON with… and select the second. Complete JSON bodies let you compare individual values.
+3. Select one reply, choose Compare JSON with and select the second. Complete JSON bodies let you compare individual values.
 4. Use Settings to configure bounded snapshots and decide whether to retain bodies.
 
 > [!NOTE]

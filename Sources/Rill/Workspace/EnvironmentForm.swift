@@ -70,7 +70,7 @@ struct EnvironmentForm: View {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
-        .rillDialogFrame(.form, scrolling: true)
+        .rillDialogFrame(.form)
         .onAppear {
             if let source = creation.source {
                 var snapshot = store.workspace

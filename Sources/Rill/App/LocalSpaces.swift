@@ -336,8 +336,8 @@ struct LocalSpacesMenu: View {
         let current = entries.first { $0.id == spaces.activeID }?.name ?? spaces.defaultMenuTitle
         RillMenu {
             Button("Open workspace tab") { store.openSpaceTab() }
-            Button("New workspace…") { Task { await spaces.editName(create: true) } }
-            Button("Rename workspace…") { Task { await spaces.editName(create: false) } }
+            Button("New workspace") { Task { await spaces.editName(create: true) } }
+            Button("Rename workspace") { Task { await spaces.editName(create: false) } }
             IconMenus(icon: store.workspace.icon) { store.workspace.icon = $0 }
             Divider()
             Button(

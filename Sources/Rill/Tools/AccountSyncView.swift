@@ -190,7 +190,7 @@ struct AccountSyncView: View {
                     selection = FolderSelection()
                 }
             }
-            Button("Delete account…", systemImage: "trash", role: .destructive) {
+            Button("Delete account", systemImage: "trash", role: .destructive) {
                 guard let id = controller.connectionID else { return }
                 pendingDeletion = AccountDeletion(id: id, destination: controller.destination)
             }.disabled(controller.destination.isEmpty)
@@ -255,8 +255,8 @@ struct AccountSyncView: View {
             if let plan = controller.review?.plan, plan.status.canPublish || plan.status.canImport {
                 Button(
                     plan.status.canPublish
-                        ? "Publish selection…"
-                        : plan.keepsBoth ? "Keep both copies…" : "Apply server changes…"
+                        ? "Publish selection"
+                        : plan.keepsBoth ? "Keep both copies" : "Apply server changes"
                 ) { confirmTransfer = true }
                 .buttonStyle(RillButtonStyle(emphasis: .primary))
                 .disabled(

@@ -77,7 +77,7 @@ struct BodyComposer: View {
                             Text(request.binaryFile?.path ?? "Select a file to send").lineLimit(2)
                                 .truncationMode(.middle).textSelection(.enabled)
                             Spacer(minLength: 0)
-                            Button("Select file…", systemImage: "paperclip") {
+                            Button("Select file", systemImage: "paperclip") {
                                 let panel = NSOpenPanel()
                                 panel.canChooseDirectories = false
                                 if panel.runModal() == .OK, let url = panel.url {
@@ -261,7 +261,7 @@ private struct MultipartComposer: View {
                         TextField("Name", text: binding.name)
                         Text(binding.wrappedValue.kind.rawValue).font(.caption.weight(.medium))
                             .foregroundStyle(.secondary)
-                        Button("Edit…") {
+                        Button("Edit") {
                             editing = Edit(part: binding.wrappedValue, creating: false)
                         }
                         Button {
@@ -340,7 +340,7 @@ private struct MultipartPartEditor: View {
                 .frame(maxWidth: 260)
             }
             if draft.kind == .file {
-                Button("Select file…", systemImage: "paperclip") {
+                Button("Select file", systemImage: "paperclip") {
                     let panel = NSOpenPanel()
                     panel.canChooseDirectories = false
                     if panel.runModal() == .OK, let url = panel.url {
@@ -375,6 +375,6 @@ private struct MultipartPartEditor: View {
                 .keyboardShortcut(.defaultAction)
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-        }.rillDialogFrame(.form)
+        }.rillDialogFrame(.editor)
     }
 }

@@ -53,7 +53,7 @@ struct MessageToolsButton: View {
         }
     }
     private var title: String {
-        editable ? "Search, replace and filter…" : "Search, replace a copy and filter…"
+        editable ? "Search, replace and filter" : "Search, replace a copy and filter"
     }
 }
 
@@ -247,7 +247,7 @@ struct MessageTools: View {
             }
         }
         .rillControls(size: .compact)
-        .rillDialogFrame(.review, scrolling: true)
+        .rillDialogFrame(.review)
         .onAppear { focused = true }
         .task(id: input) { [input] in
             if !input.query.isEmpty || !input.path.isEmpty {

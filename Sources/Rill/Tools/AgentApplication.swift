@@ -144,7 +144,7 @@ struct AgentApplication {
                 “\(RunConsole.label(group.name))” contains \(count).
                 You can delete this collection in Workbench. You’ll have a chance to confirm or cancel there. Nothing has been deleted.
                 """
-            button = "Review in Workbench…"
+            button = "Review in Workbench"
             operation = .reviewDeletion(group.id)
         }
     }

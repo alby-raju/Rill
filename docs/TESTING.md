@@ -1,6 +1,6 @@
 # Testing and validation
 
-**Source version** · Rill 1.3.1 (build 19)
+**Source version** · Rill 1.3.0 (build 18)
 
 To compare offline request preparation with a separately installed HTTPie 3.2.4, run
 `python3 scripts/compare-httpie.py --rill "$(swift build --show-bin-path)/RillCLI" --httpie /path/to/http`.
@@ -171,7 +171,7 @@ bash scripts/format.sh --check
 python3 scripts/check-docs.py
 python3 scripts/collect-dependency-notices.py --check
 python3 -m unittest discover -s scripts/tests -v
-python3 scripts/stable-release.py plan v1.3.1
+python3 scripts/stable-release.py plan v1.3.0
 ```
 
 Formatting tools and setup are in [CONTRIBUTING.md](../CONTRIBUTING.md). The docs check validates local links/screenshots, the Rill license and preserved MIT notice and the preserved capability checklist. Dependency notices are generated from exact pinned clean checkouts; do not hand-edit the collected license text.
@@ -224,7 +224,7 @@ Build the development artifacts from a clean checkout, then quit Rill and pass t
 ```sh
 bash scripts/release-artifacts.sh
 python3 scripts/verify-installed-cli-tls.py --source-commit "$(git rev-parse HEAD)" \
-  ".build/development/RillCLI-1.3.1-arm64-development.zip"
+  ".build/development/RillCLI-1.3.0-arm64-development.zip"
 ```
 
 The verifier extracts the signed CLI into a temporary path with spaces. It generates a 600-request Postman collection, environment file and disposable certificates. Two loopback HTTPS servers require different client identities and check request order, four variable overrides and the client certificate on every request. The verifier checks terminal and JSON reports for success and credential redaction, compares input hashes, and checks the default workspace metadata before and after. It prints a JSON evidence record with the source commit, archive hash, OS, architecture and TLS provider.

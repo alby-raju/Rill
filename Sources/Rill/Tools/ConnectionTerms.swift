@@ -37,7 +37,7 @@ extension RillTerm {
             "grpc", "Discover by reflection",
             "Rill contacts the gRPC server and asks which services, methods and message formats it supports.",
             "If the server has reflection disabled, load a .proto file or a compiled descriptor set from disk.",
-            aliases: ["Server reflection", "Descriptor set", "Load schema…"]),
+            aliases: ["Server reflection", "Descriptor set", "Load schema"]),
         .init(
             "grpc", "Call metadata",
             "These key and value pairs travel with a gRPC call, much like headers on an HTTP request.",
@@ -170,7 +170,7 @@ extension RillTerm {
             "tls", "Custom trust",
             "This TLS profile lets Rill trust a certificate you supply while continuing to check the server’s hostname.",
             "For an internal API, obtain the approved certificate from your team and add it as a DER or PEM file. Select the saved profile in Auth.",
-            aliases: ["Private CA", "Certificate authority", "Add DER/PEM certificate…"]),
+            aliases: ["Private CA", "Certificate authority", "Add DER/PEM certificate"]),
         .init(
             "tls", "Also trust system roots",
             "This keeps the certificate authorities trusted by macOS available alongside the certificates you added to this profile.",
@@ -185,7 +185,7 @@ extension RillTerm {
             "tls", "Client identity",
             "Mutual TLS lets the server check your identity too. A Keychain identity pairs your client certificate with its private key.",
             "If the service requires a client certificate, select its identity from Keychain or import the PKCS#12 file issued to you.",
-            aliases: ["Mutual TLS", "mTLS", "Keychain identity", "Import PKCS#12…"]),
+            aliases: ["Mutual TLS", "mTLS", "Keychain identity", "Import PKCS#12"]),
 
         // Environments
         .init(
@@ -224,7 +224,7 @@ extension RillTerm {
             "sharing", "Folder sync",
             "Rill exchanges selected collections and environments through a JSON file in a folder you choose. You start each transfer.",
             "Let your storage provider finish syncing the folder first. Review the JSON for private details before publishing.",
-            aliases: ["Sync folder", "Review JSON…"]),
+            aliases: ["Sync folder", "Review JSON"]),
         .init(
             "sharing", "Allow LAN (plaintext HTTP)",
             "This opens the read-only share to other devices on your local network. HTTP sends the access token and shared details without encryption.",
@@ -234,7 +234,7 @@ extension RillTerm {
             "sharing", "Local extensions",
             "Extensions supply request templates and mock routes as data. Rill checks that their contents still match what you approved.",
             "Review the manifest and service files before enabling an extension. Changed files need a fresh review.",
-            aliases: ["Discover extensions", "Manifest", "Review and enable…"]),
+            aliases: ["Discover extensions", "Manifest", "Review and enable"]),
         .init(
             "sync", "Account key",
             "This credential signs you in to the sync server and grants access to every space on the account.",

@@ -6,6 +6,16 @@ struct ForeignScriptReviewView: View {
     @EnvironmentObject private var store: WorkbenchStore
     @SwiftUI.Environment(\.dismiss) private var dismiss
     var body: some View {
+        if store.selected?.foreignScripts?.isEmpty != false {
+            RillNoticeDialog(
+                title: "Imported scripts", message: "This request has no imported scripts.",
+                dismiss: { dismiss() })
+        } else {
+            review
+        }
+    }
+
+    private var review: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 RillToolHeading(
@@ -37,6 +47,6 @@ struct ForeignScriptReviewView: View {
                 Spacer()
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-        }.rillDialogFrame(.review, scrolling: true)
+        }.rillDialogFrame(.review)
     }
 }

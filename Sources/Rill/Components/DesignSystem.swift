@@ -304,6 +304,7 @@ struct RillButtonStyle: ButtonStyle {
                 size == .send
                     ? .headline : size.isIcon ? .body.weight(.medium) : .callout.weight(.semibold)
             )
+            .fixedSize(horizontal: false, vertical: !size.isIcon && size != .row)
             .padding(.horizontal, size.inset)
             .padding(.vertical, size.isIcon ? 0 : 4)
             .frame(minWidth: size == .send ? 108 : nil, minHeight: size.height)
@@ -666,16 +667,16 @@ struct RillToolStart<Actions: View>: View {
 
     var body: some View {
         HStack(spacing: RillSpacing.section) {
-            VStack(alignment: .leading, spacing: 12) {
-                Text(title).font(.system(size: 26, weight: .bold, design: .rounded))
+            VStack(alignment: .leading, spacing: 10) {
+                Text(title).font(.system(size: 21, weight: .bold, design: .rounded))
                     .accessibilityAddTraits(.isHeader)
                 Text(detail).foregroundStyle(.secondary).lineSpacing(2)
                     .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: RillSpacing.controls, content: actions).padding(.top, 6)
+                HStack(spacing: RillSpacing.controls, content: actions)
             }
             .layoutPriority(1)
             ToolIllustration(scene: artwork)
-                .aspectRatio(1.52, contentMode: .fit).frame(minWidth: 155, maxWidth: 230)
+                .aspectRatio(1.52, contentMode: .fit).frame(minWidth: 115, maxWidth: 160)
         }
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -824,10 +825,10 @@ extension View {
             .environment(\.rillRequestAccent, nil).background { RillToolBackdrop() }
     }
 
-    /// Start with room for a single decision. Let the sheet grow with its editor.
+    /// Keep the same view identity when the first item opens the full editor.
     func rillToolSheet(empty: Bool, width: CGFloat, height: CGFloat) -> some View {
         padding(RillSpacing.sheet)
-            .rillSheetFrame(width: empty ? 660 : width, height: empty ? 420 : height)
+            .rillSheetFrame(width: width, height: height, empty: empty)
             .rillToolControls()
     }
 }

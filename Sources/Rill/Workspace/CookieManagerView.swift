@@ -6,12 +6,20 @@ struct CookieManagerView: View {
     let request: RequestDraft?
     let environment: RillCore.Environment?
     @SwiftUI.Environment(\.dismiss) private var dismiss
-    @ViewState<[HTTPCookie]> private var cookies = []
+    @ViewState private var cookies: [HTTPCookie]
     @ViewState<String> private var filter = ""
     @ViewState<Bool> private var showValues = false
     @ViewState private var matchesOnly = false
     @ViewState<Bool> private var confirmingClear = false
     @ViewState private var target: URL?
+
+    init(jar: CookieJar, request: RequestDraft?, environment: RillCore.Environment?) {
+        self.jar = jar
+        self.request = request
+        self.environment = environment
+        // The sheet measures its content before onAppear refreshes request scope.
+        _cookies = ViewState(initialValue: jar.cookies)
+    }
 
     private var manualHeader: Bool {
         request?.headers.contains { $0.enabled && $0.name.lowercased() == "cookie" } == true
@@ -37,39 +45,46 @@ struct CookieManagerView: View {
                 Spacer()
                 RillDialogCloseButton { dismiss() }.keyboardShortcut(.cancelAction)
             }
-            RillSearchField(
-                "Filter by domain or name", text: $filter, size: .compact, probe: "cookies.search")
-            if !cookies.isEmpty && (target == nil || manualHeader) {
-                RillNotice(
-                    text: manualHeader
-                        ? "A manual Cookie header overrides cookies for this request."
-                        : "Select a request with a resolvable HTTP URL to check which cookies match."
+            if cookies.isEmpty {
+                Text(
+                    "No cookies saved. Send a request to a server that returns a Set-Cookie header."
                 )
-            }
-            VStack(spacing: 0) {
-                displayOptions(hasMatches: !matches.isEmpty)
-                Divider()
-                if matches.isEmpty {
-                    RillToolEmpty(
-                        title: cookies.isEmpty ? "No cookies saved" : "No matching cookies",
-                        detail: cookies.isEmpty
-                            ? "Send an HTTP request to a server that returns a Set-Cookie header."
-                            : matchesOnly
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+            } else {
+                RillSearchField(
+                    "Filter by domain or name", text: $filter, size: .compact,
+                    probe: "cookies.search")
+                if target == nil || manualHeader {
+                    RillNotice(
+                        text: manualHeader
+                            ? "A manual Cookie header overrides cookies for this request."
+                            : "Select a request with a resolvable HTTP URL to check which cookies match."
+                    )
+                }
+                VStack(spacing: 0) {
+                    displayOptions(hasMatches: !matches.isEmpty)
+                    Divider()
+                    if matches.isEmpty {
+                        RillToolEmpty(
+                            title: "No matching cookies",
+                            detail: matchesOnly
                                 ? "Clear the filter or switch to All cookies to see other cookies."
                                 : "Try another domain or cookie name.",
-                        icon: cookies.isEmpty ? "tray" : "magnifyingglass"
-                    )
-                } else {
-                    RillScrollView {
-                        LazyVStack(alignment: .leading, spacing: 0) {
-                            ForEach(matches, id: \.self) { cookie in
-                                if cookie != matches.first { Divider() }
-                                row(cookie)
-                            }
-                        }.padding(.horizontal, RillSpacing.section)
-                    }.padding(.vertical, 4)
-                }
-            }.rillToolPanel()
+                            icon: "magnifyingglass"
+                        )
+                    } else {
+                        RillScrollView {
+                            LazyVStack(alignment: .leading, spacing: 0) {
+                                ForEach(matches, id: \.self) { cookie in
+                                    if cookie != matches.first { Divider() }
+                                    row(cookie)
+                                }
+                            }.padding(.horizontal, RillSpacing.section)
+                        }.padding(.vertical, 4)
+                    }
+                }.rillToolPanel()
+            }
             RillToolFooter {
                 Label(
                     "\(matches.count) of \(cookies.count) cookies · cleared when Rill quits",
@@ -77,11 +92,13 @@ struct CookieManagerView: View {
                 )
                 .font(.callout.monospacedDigit()).foregroundStyle(.secondary)
                 Spacer()
-                Button("Clear all cookies…", systemImage: "trash", role: .destructive) {
+                Button("Clear all cookies", systemImage: "trash", role: .destructive) {
                     confirmingClear = true
-                }.disabled(cookies.isEmpty)
+                }.fixedSize().disabled(cookies.isEmpty)
             }
-        }.padding(RillSpacing.sheet).frame(width: 760, height: 540).rillToolControls()
+        }.padding(RillSpacing.sheet)
+            .rillSheetFrame(width: 760, height: 540, empty: cookies.isEmpty)
+            .rillToolControls()
             .onAppear(perform: refresh)
             .onChange(of: request) {
                 showValues = false

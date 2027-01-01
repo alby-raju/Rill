@@ -69,7 +69,7 @@ Collection Runner now flags unexpected HTTP errors. A successful login on localh
 
 1. Run a collection or environment matrix. A 401 or 404 fails unless you explicitly check for that status. A body check alone cannot make it pass.
 2. Choose None under Inherited authentication to turn off the collection profile for all inheriting requests. Requests with their own authentication keep it.
-3. Open Cookie Manager to check whether the session matches the next URL. Clear all cookies… removes cookies for the whole workspace after confirmation.
+3. Open Cookie Manager to check whether the session matches the next URL. Clear all cookies removes cookies for the whole workspace after confirmation.
 4. Review the warning when assigning an insecure TLS profile. Rill remembers your choice for that request and HTTPS destination on this Mac.
 5. Inspect large JSON objects and arrays even when the server labels them as plain text. Switch between a collection and its requests without moving the tab bar.
 

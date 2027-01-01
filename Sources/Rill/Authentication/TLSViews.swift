@@ -118,7 +118,7 @@ struct TrustProfileSetup: View {
                 Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
             }
         }
-        .rillDialogFrame(.form, scrolling: true, onClose: cancel)
+        .rillDialogFrame(.form, onClose: cancel)
     }
 
     private func chooseCertificate() {
@@ -167,6 +167,7 @@ private struct IdentityPasswordPrompt: View {
             Text(
                 "Your identity and private key will be added to your default Keychain. The password is used only for this import."
             )
+            .font(.callout).fixedSize(horizontal: false, vertical: true)
             SecureField("Certificate bundle password", text: $password)
                 .privacySensitive()
                 .focused($focused).onAppear { focused = true }
@@ -176,7 +177,7 @@ private struct IdentityPasswordPrompt: View {
                     .buttonStyle(RillButtonStyle(emphasis: .primary))
                 Button("Cancel") { finish(nil) }.keyboardShortcut(.cancelAction)
             }
-        }.rillDialogFrame(.prompt, scrolling: true, onClose: { finish(nil) })
+        }.rillDialogFrame(.prompt, onClose: { finish(nil) })
     }
 }
 
@@ -428,7 +429,7 @@ struct TLSManagerView: View {
                             TLSAnchorList(anchors: profile.anchors)
                         }
                         HStack(spacing: RillSpacing.controls) {
-                            Button("Add DER/PEM certificate…", systemImage: "plus") {
+                            Button("Add DER/PEM certificate", systemImage: "plus") {
                                 guard let window = NSApp.keyWindow, !busy else { return }
                                 certificateFeedback = ""
                                 busy = true
@@ -516,7 +517,7 @@ struct TLSManagerView: View {
                                 }
                             }
                         }
-                        Button("Import PKCS#12…", systemImage: "square.and.arrow.down") {
+                        Button("Import PKCS#12", systemImage: "square.and.arrow.down") {
                             guard let window = NSApp.keyWindow else { return }
                             identityFeedback = ""
                             busy = true
@@ -619,7 +620,7 @@ private struct TLSAnchorList: View {
             if anchors.count > 1 {
                 HStack {
                     Spacer()
-                    Button("Remove all certificates…", role: .destructive) {
+                    Button("Remove all certificates", role: .destructive) {
                         pending = Removal(id: nil, name: "", snapshot: anchors)
                     }
                 }

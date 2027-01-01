@@ -10,7 +10,8 @@ DISCOVERY = "Sources/RillCLI/DiscoveryCommands.swift"
 REFERENCE = "docs/CLI-REFERENCE.md"
 INPUTS = (VERSION, DISCOVERY, REFERENCE)
 TESTING = "docs/TESTING.md"
-OUTPUTS = ("docs/FEATURES.md", "docs/RUN-INVESTIGATION.md", TESTING, "verification/README.md")
+HANDBOOK = ("docs/FEATURES.md", "docs/RUN-INVESTIGATION.md")
+OUTPUTS = (*HANDBOOK, TESTING, "verification/README.md")
 
 
 def _source_field(source: str, field: str, pattern: str) -> str:

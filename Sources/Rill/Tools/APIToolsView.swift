@@ -148,7 +148,7 @@ struct APIToolsView: View {
                         icon: "doc.text.magnifyingglass"
                     ) {
                         HStack(spacing: RillSpacing.controls) {
-                            Button("Load OpenAPI…", systemImage: "folder") {
+                            Button("Load OpenAPI", systemImage: "folder") {
                                 let panel = NSOpenPanel()
                                 panel.allowedContentTypes = [.json, .yaml]
                                 guard panel.runModal() == .OK, let url = panel.url else { return }
@@ -238,7 +238,7 @@ struct APIToolsView: View {
                     .accessibilityHidden(true)
                 Text(title).font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
-                Button("Load file…", systemImage: "folder") {
+                Button("Load file", systemImage: "folder") {
                     loadJSON(into: text, title: title)
                 }.disabled(busy).accessibilityLabel("Load " + title)
             }

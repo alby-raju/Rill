@@ -76,7 +76,7 @@ private struct ForeignDestinationPicker: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: RillSpacing.section) {
+        VStack(alignment: .leading, spacing: 8) {
             RillToolHeading(
                 title: "Choose import destination",
                 subtitle: "You’ll review the changes before anything is saved.",
@@ -119,14 +119,14 @@ private struct ForeignDestinationPicker: View {
                     }
                 }
             }
-            if let validation = choice.validation {
-                Label(validation, systemImage: "info.circle")
-                    .font(.callout).foregroundStyle(RillPalette.destructive)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
             Spacer(minLength: 0)
             RillToolFooter {
-                Spacer()
+                if let validation = choice.validation {
+                    Label(validation, systemImage: "info.circle")
+                        .font(.callout).foregroundStyle(RillPalette.destructive)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
                 Button("Review Import") { finish(true) }
                     .buttonStyle(RillButtonStyle(emphasis: .primary))
                     .keyboardShortcut(.defaultAction)

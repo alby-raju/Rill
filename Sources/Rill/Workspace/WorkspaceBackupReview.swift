@@ -26,7 +26,7 @@ struct WorkspaceBackupReview: View {
                     .keyboardShortcut(.cancelAction)
             }
         }
-        .rillDialogFrame(.form, scrolling: true, onClose: { finish(.cancel) })
+        .rillDialogFrame(.form, onClose: { finish(.cancel) })
     }
 
     private var summary: some View {

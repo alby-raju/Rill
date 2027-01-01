@@ -50,8 +50,10 @@ struct AuthenticationComposer: View {
         let paired = width >= 2 * selectorWidth + 32
         let inlineHint = width >= 665
         return VStack(alignment: .leading, spacing: 10) {
-            heading("Authentication", icon: "key.horizontal", manage: "Manage profiles and secrets")
-            {
+            heading(
+                "Authentication", icon: "key.horizontal", buttonTitle: "Manage auth",
+                manage: "Manage profiles and secrets"
+            ) {
                 store.showAuthentication = true
             }
             if let group = store.workspace.collections.first(where: {
@@ -192,7 +194,7 @@ struct AuthenticationComposer: View {
                 }
                 Divider()
             }
-            Button("Manage profiles and secrets…") { store.showAuthentication = true }
+            Button("Manage profiles and secrets") { store.showAuthentication = true }
         } label: {
             Image(systemName: "curlybraces").foregroundStyle(.secondary)
         }
@@ -218,7 +220,7 @@ struct AuthenticationComposer: View {
             heading(
                 "TLS profile",
                 icon: profile?.mode == .insecure ? "exclamationmark.shield" : "checkmark.shield",
-                manage: "Manage TLS profiles"
+                buttonTitle: "Manage TLS", manage: "Manage TLS profiles"
             ) {
                 store.showTLS = true
             }
@@ -292,16 +294,17 @@ struct AuthenticationComposer: View {
     }
 
     private func heading(
-        _ title: String, icon: String, manage: String, action: @escaping () -> Void
+        _ title: String, icon: String, buttonTitle: String, manage: String,
+        action: @escaping () -> Void
     ) -> some View {
         HStack(spacing: 4) {
             Image(systemName: icon).foregroundStyle(RillPalette.info).frame(width: 22)
                 .accessibilityHidden(true)
             Text(title).font(.headline).accessibilityAddTraits(.isHeader)
             Spacer(minLength: 0)
-            Button("Manage…", systemImage: "slider.horizontal.3", action: action)
+            Button(buttonTitle, systemImage: "slider.horizontal.3", action: action)
                 .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
-                .accessibilityLabel(manage).help(manage)
+                .fixedSize().accessibilityLabel(manage).help(manage)
         }
     }
 

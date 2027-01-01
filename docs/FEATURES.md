@@ -14,6 +14,7 @@ After [installing Rill](../README.md#install-rill-on-mac), choose **Rill → Cop
 - The workbench can reuse a Secure cookie issued over HTTP on the same localhost port. Cookie Manager shows which cookies match the selected request.
 - Clearing a collection profile switches off inherited authentication. Rill remembers confirmed insecure TLS assignments for the same request and HTTPS destination on this Mac.
 - Large JSON responses labeled as plain text get syntax highlighting. Collection and request tabs share a height, menu actions fit their labels and update actions align in the footer.
+- Open **Auth → Manage auth** to create a reusable profile. The compact window expands when you choose **New profile**. **Manage TLS** opens the separate certificate settings.
 - [Review local files](CLI-AGENTS.md#review-local-files), confirm several edits to one mock together and identify pending reviews after an unsupported change.
 - [Share a redacted recipe](RUN-INVESTIGATION.md#share-a-reproduction-recipe) and inspect the first changed request visit or the readers of a skipped capture.
 - [Preview MCP setup](CLI-AGENTS.md#preview-local-setup), narrow input discovery, reload the same project and inspect the latest findings offline.
@@ -58,7 +59,7 @@ Chat is off each time Rill starts. For external providers, [choose what to share
 
 Open **Workspace tools** in the sidebar or **Workspace → Browse Tools…**. Use **Request setup** for servers and sign-in. **Sessions and testing** contains history, cookies, local mocks, collection runs and API definitions.
 
-- **New request** offers blank, REST, JSON, bearer token and GraphQL templates. ⌘N starts a blank request. Workbench [saves new requests and edits automatically](WORKBENCH-TOOLS.md#automatic-saving) in the local workspace. **Preview** checks the prepared request locally. **Complete request…** can read uploads and credentials after confirmation.
+- **New request** offers blank, REST, JSON, bearer token and GraphQL templates. ⌘N starts a blank request. Workbench [saves new requests and edits automatically](WORKBENCH-TOOLS.md#automatic-saving) in the local workspace. **Preview** checks the prepared request locally. **Complete request** can read uploads and credentials after confirmation.
 - **Send** supports standard and custom methods, repeated query fields, headers and raw, form, multipart or binary bodies. Explicit GET and HEAD bodies use HTTP/1.1. Some servers reject these. Redirects stay on the same origin. The timeout range is 1–300 seconds.
 - **Checks** lets you set an expected status, body match or time limit. An HTTP response can arrive even when a check fails. **Create test** adds a request using the received status as the expectation. Review it before running it.
 - **Cookie Manager** shows which cookies match the selected address, path and HTTPS requirement. An explicit `Cookie` header takes precedence. App cookies clear on quit. Runner sessions, CLI sessions and different environments use separate cookie stores.
@@ -69,7 +70,7 @@ Open **Workspace tools** in the sidebar or **Workspace → Browse Tools…**. Us
 
 Use **Headers** to copy a single value or **Copy all** for names and values in display order, including repeated headers. This omits the status line and body. Headers and replies can contain secrets.
 
-To [compare two JSON replies](WORKBENCH-TOOLS.md#compare-two-json-responses), open **Response History**, select a response and choose **Compare JSON with…**.
+To [compare two JSON replies](WORKBENCH-TOOLS.md#compare-two-json-responses), open **Response History**, select a response and choose **Compare JSON with**.
 
 Switching tabs can restore the last reply from session history. Editing a request, changing its environment or authentication, closing a tab, clearing history or reaching the limit can remove that link. Saved snapshots remain separate.
 

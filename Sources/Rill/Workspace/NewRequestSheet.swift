@@ -85,7 +85,7 @@ struct NewRequestSheet: View {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
-        .rillDialogFrame(.form, scrolling: true)
+        .rillDialogFrame(.form)
     }
 
     private func template(

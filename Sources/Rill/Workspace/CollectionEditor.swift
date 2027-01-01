@@ -110,7 +110,7 @@ struct CollectionEditor: View {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
-        .rillDialogFrame(.form)
+        .rillDialogFrame(.editor)
     }
 
     private func choice<Label: View>(

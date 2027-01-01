@@ -1,11 +1,12 @@
 # Changelog
 
-## 1.3.1 · Build 19 · Preview
+## 1.3.1 · Build 19 · 1 January 2027
 
 - Mark unexpected HTTP errors as failures in native runs. Keep explicit negative status tests and run report exports available. Encoding and writing now run off the UI thread.
 - Reuse Secure cookies issued over HTTP on the issuing localhost port. Keep HTTPS-issued Secure sessions off HTTP.
 - Apply collection authentication changes consistently, including None. Confirm an insecure profile when assigning it and remember the decision locally for that request and HTTPS origin.
-- Restore color for large JSON served as plain text. Align collection tabs, compact request actions and update controls. Spell out Clear all cookies… in Cookie Manager.
+- Restore syntax highlighting for large JSON responses served as plain text. Keep request and collection tabs aligned and show full action labels in the workbench and Cookie Manager.
+- Use **Settings** beside a collection in the Library to manage it. Review short environment changes in a compact dialog. Authentication and Secrets expands from the empty Profiles tab to the full editor when you create a profile.
 - Show missing broker fields and import repairs. Add a read-only MCP setup preview, scoped discovery, same-file reload and paged findings. See [the agent guide](docs/CLI-AGENTS.md#preview-local-setup).
 - Bind environment files, iteration data and an optional private CA to a Postman review. Select one upload at the terminal. Review a single Insomnia or HTTPie request without saving an imported workspace.
 - Review up to eight ordered edits to one mock, compare active and saved routes, and identify earlier reviews after an unsupported input change.

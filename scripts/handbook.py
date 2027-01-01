@@ -81,7 +81,7 @@ CONTROLS = (
     "Use 200",
     "View reply",
     "Open Library",
-    "New workspace…",
+    "New workspace",
     "New request",
     "Blank request",
     "New Collection",

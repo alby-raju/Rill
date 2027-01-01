@@ -181,7 +181,10 @@ struct RillUpdateView: View {
                             text: "Update checks and installation are disabled in this preview.",
                             icon: "info.circle")
                     } else if discovery.checking {
-                        ProgressView("Checking public GitHub releases…")
+                        HStack(spacing: RillSpacing.controls) {
+                            ProgressView().controlSize(.small).accessibilityHidden(true)
+                            Text("Checking public GitHub releases…").font(.headline)
+                        }
                     } else {
                         if !discovery.status.isEmpty {
                             Text(discovery.status).font(.headline).textSelection(.enabled)
@@ -241,7 +244,7 @@ struct RillUpdateView: View {
                                     }
                                 }
                                 if discovery.recoveryID != nil {
-                                    Button("Restore previous app…") { confirmRecovery = true }
+                                    Button("Restore previous app") { confirmRecovery = true }
                                         .rillConfirmationDialog(
                                             "Switch back at the next clean quit?",
                                             message: "Your workspace will not be rolled back.",
@@ -276,6 +279,6 @@ struct RillUpdateView: View {
                         || discovery.worker != nil || discovery.staged != nil)
                 Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
             }
-        }.rillDialogFrame(.form, scrolling: true).disabled(discovery.installing)
+        }.rillDialogFrame(.form).disabled(discovery.installing)
     }
 }

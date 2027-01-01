@@ -19,6 +19,7 @@ NATIVE = {
     "agent-review.png": ("agent-review", "dark", 1080, 750),
     "ai-agents.png": ("settings-agents", "dark", 1080, 750),
     "ai-bob.png": ("settings-bob", "dark", 1080, 750),
+    "authentication-empty.png": ("authentication-empty", "dark", 1280, 820),
     "collection-dark.png": ("collection-home", "dark", 1050, 700),
     "collection-review.png": ("collection-review", "light", 1050, 740),
     "collection-runner.png": ("runner", "light", 1080, 790),

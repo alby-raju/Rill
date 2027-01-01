@@ -47,21 +47,13 @@ enum RillDialogChoice { case first, second, cancel }
     _ title: String, detail: String, icon: String, first: String, second: String
 ) async -> RillDialogChoice {
     let result = await presentRillDialog { finish in
-        VStack(alignment: .leading, spacing: RillSpacing.section) {
-            RillDialogHeading(title: title, icon: icon)
-            RillScrollView {
-                Text(verbatim: detail).font(.system(size: 15)).lineSpacing(3)
-                    .padding(.trailing, 14).frame(maxWidth: .infinity, alignment: .leading)
-            }
-            RillToolFooter {
-                Button(second) { finish(.alertSecondButtonReturn) }
-                    .rillControlProbe("dialog.second")
-                Button(first) { finish(.alertFirstButtonReturn) }
-                    .buttonStyle(RillButtonStyle(emphasis: .primary))
-                Button("Cancel", role: .cancel) { finish(.cancel) }.keyboardShortcut(.cancelAction)
-            }
+        RillConfirmation(title: title, message: detail, icon: icon, onClose: { finish(.cancel) }) {
+            Button(second) { finish(.alertSecondButtonReturn) }
+                .rillControlProbe("dialog.second")
+            Button(first) { finish(.alertFirstButtonReturn) }
+                .buttonStyle(RillButtonStyle(emphasis: .primary))
+            Button("Cancel", role: .cancel) { finish(.cancel) }.keyboardShortcut(.cancelAction)
         }
-        .rillDialogFrame(.form, scrolling: true, onClose: { finish(.cancel) })
     }
     switch result {
     case .alertFirstButtonReturn: return .first

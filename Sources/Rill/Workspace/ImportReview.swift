@@ -122,7 +122,7 @@ struct DefinitionReview: View {
                 Button("Cancel") { finish(.cancel) }.keyboardShortcut(.cancelAction)
             }
         }
-        .rillDialogFrame(.review, scrolling: true, onClose: { finish(.cancel) })
+        .rillDialogFrame(.review, onClose: { finish(.cancel) })
     }
 }
 
@@ -184,7 +184,7 @@ struct ImportReview: View {
             }
         }
         .rillDialogFrame(
-            preview.requestNames.isEmpty ? .form : .review, scrolling: true,
+            preview.requestNames.isEmpty && preview.warnings.isEmpty ? .decision : .review,
             onClose: { finish(false) })
     }
 

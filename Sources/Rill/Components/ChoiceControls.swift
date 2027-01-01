@@ -352,7 +352,9 @@ struct RillSegments<Value: Hashable>: View {
                             Image(systemName: icon).accessibilityHidden(true)
                         }
                         Text(label)
-                    }.font(.callout.weight(.medium)).lineLimit(1)
+                    }.font(.callout.weight(.medium))
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, 8)
                         .frame(maxWidth: .infinity, minHeight: RillControlSize.compact.height)
                         .foregroundStyle(

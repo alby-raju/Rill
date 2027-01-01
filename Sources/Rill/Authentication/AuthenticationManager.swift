@@ -23,7 +23,7 @@ struct AuthenticationManager: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: RillSpacing.section) {
+        VStack(alignment: .leading, spacing: empty ? 9 : RillSpacing.section) {
             HStack(spacing: RillSpacing.controls) {
                 RillToolHeading(
                     title: "Authentication and secrets",
@@ -58,7 +58,10 @@ struct AuthenticationManager: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if !empty { footer.disabled(store.oauthRunning) }
-        }.rillToolSheet(empty: empty, width: 850, height: 620)
+        }.padding(.horizontal, RillSpacing.sheet)
+            .padding(.vertical, empty ? 16 : RillSpacing.sheet)
+            .rillSheetFrame(width: 850, height: 620, empty: empty)
+            .rillToolControls()
             .disabled(store.importing)
             .onAppear {
                 let profiles = store.workspace.authProfiles ?? []

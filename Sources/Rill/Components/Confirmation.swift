@@ -127,10 +127,10 @@ struct RillConfirmation<Actions: View>: View {
     @ViewBuilder var actions: () -> Actions
 
     private var details: some View {
-        VStack(alignment: .leading, spacing: 17) {
+        VStack(alignment: .leading, spacing: 10) {
             RillDialogHeading(title: title, detail: detail, icon: icon)
             Text(verbatim: message).font(.system(size: 15))
-                .foregroundStyle(.primary.opacity(0.82)).lineSpacing(3)
+                .foregroundStyle(.primary.opacity(0.82)).lineSpacing(2)
                 .textSelection(.enabled)
                 .rillControlProbe("confirmation.message")
         }
@@ -139,7 +139,7 @@ struct RillConfirmation<Actions: View>: View {
     }
 
     var body: some View {
-        VStack(spacing: 16) {
+        VStack(spacing: 8) {
             ViewThatFits(in: .vertical) {
                 details
                 RillScrollView { details.padding(.trailing, 12) }
@@ -147,10 +147,11 @@ struct RillConfirmation<Actions: View>: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .rillControlProbe("confirmation.text")
             RillToolFooter(actions: actions)
+                .environment(\.rillFooterSpacing, 10)
                 .fixedSize(horizontal: false, vertical: true)
                 .rillControlProbe("confirmation.footer")
         }
-        .rillDialogFrame(.decision, scrolling: true, onClose: onClose)
+        .rillDialogFrame(.decision, onClose: onClose)
     }
 }
 

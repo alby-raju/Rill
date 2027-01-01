@@ -5,7 +5,7 @@ struct VerifyResponseButton: View {
     @Binding var request: RequestDraft
     @ViewState private var showing = false
     var body: some View {
-        Button("Verify a check…", systemImage: "checkmark.seal") { showing = true }
+        Button("Verify a check", systemImage: "checkmark.seal") { showing = true }
             .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
             .help("Test a rule against passing and failing examples before editing the draft")
             .sheet(isPresented: $showing) { ResponseVerificationSheet(request: $request) }
@@ -101,7 +101,7 @@ private struct ResponseVerificationSheet: View {
                 Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
-        .rillDialogFrame(.review, scrolling: true)
+        .rillDialogFrame(.review)
         .onReceive(store.$editor.dropFirst()) { _ in invalidate() }
         .onReceive(store.$workspace.dropFirst()) { _ in invalidate() }
         .onChange(of: store.secretRevision) { invalidate() }
@@ -292,7 +292,7 @@ struct VerifyCaptureButton: View {
     @ViewState private var task: Task<Void, Never>?
 
     var body: some View {
-        Button("Verify a JSON capture…", systemImage: "checkmark.seal") {
+        Button("Verify a JSON capture", systemImage: "checkmark.seal") {
             selector = ""
             variable = ""
             review = nil
@@ -317,6 +317,7 @@ struct VerifyCaptureButton: View {
                     )
                     .fixedSize(horizontal: false, vertical: true)
                 }
+                Spacer(minLength: 0)
                 RillToolFooter {
                     Spacer()
                     if let review {
@@ -338,7 +339,7 @@ struct VerifyCaptureButton: View {
                     Button("Cancel") { showing = false }.keyboardShortcut(.cancelAction)
                 }
             }
-            .rillDialogFrame(.form, scrolling: true, onClose: { showing = false })
+            .rillDialogFrame(.form, onClose: { showing = false })
             .onReceive(store.$editor.dropFirst()) { _ in showing = false }
             .onReceive(store.$workspace.dropFirst()) { _ in showing = false }
             .onChange(of: store.secretRevision) { showing = false }

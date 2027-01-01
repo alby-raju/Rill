@@ -139,7 +139,15 @@ def release_changes(pages):
 
 def documents(published):
     pages = handbook.render()
-    pages.update(docs_text.render(ROOT))
+    # Validate all source templates, but keep local QA guides out of handbook updates.
+    rendered = docs_text.render(ROOT)
+    pages.update(
+        {
+            path: text
+            for path, text in rendered.items()
+            if path.relative_to(ROOT).as_posix() in docs_text.HANDBOOK
+        }
+    )
     if published:
         pages.update(docs_release.render(ROOT))
     return {

@@ -170,7 +170,7 @@ struct TextFileControl: View {
     @ViewState private var failed = false
     var body: some View {
         RillMenu {
-            Button("Read local text into this field…") {
+            Button("Read local text into this field") {
                 let panel = NSOpenPanel()
                 panel.message =
                     "The UTF-8 contents will become part of the request and may be stored as plain text."

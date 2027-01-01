@@ -6,7 +6,7 @@ struct ClearHistoryButton: View {
     @ViewState private var confirmingClear = false
 
     var body: some View {
-        Button("Clear history…", systemImage: "trash", role: .destructive) {
+        Button("Clear history", systemImage: "trash", role: .destructive) {
             confirmingClear = true
         }
         .sheet(isPresented: $confirmingClear) {
@@ -61,7 +61,7 @@ struct HistoryView: View {
                         }
                     } label: {
                         Label(
-                            comparing ? "Comparing…" : "Compare JSON with…",
+                            comparing ? "Comparing…" : "Compare JSON with",
                             systemImage: "arrow.left.arrow.right")
                     }.disabled(comparing || store.workspace.history.count < 2)
                 }
@@ -153,7 +153,7 @@ struct HistoryView: View {
                         Spacer()
                         Button("Close") { resetComparison() }.keyboardShortcut(.cancelAction)
                     }
-                }.rillDialogFrame(.review, scrolling: true, onClose: resetComparison)
+                }.rillDialogFrame(.review, onClose: resetComparison)
             }
     }
 

@@ -18,7 +18,7 @@ Start with a [workspace](#keep-projects-separate) for the project. Then choose t
 
 A **workspace** holds your requests, collections and environments for a project. A **collection** groups saved requests inside that workspace.
 
-1. Finish any active sends. Click the workspace name in the sidebar. Choose **New workspace…**, enter a name and choose **Create**, or select an existing workspace from the menu. Use **File → New Collection** to [create a collection](ASK-RILL.md#create-a-workspace-and-a-collection) inside it.
+1. Finish any active sends. Click the workspace name in the sidebar. Choose **New workspace**, enter a name and choose **Create**, or select an existing workspace from the menu. Use **File → New Collection** to [create a collection](ASK-RILL.md#create-a-workspace-and-a-collection) inside it.
 2. Before a large import, resolve any [save errors](WORKBENCH-TOOLS.md#automatic-saving) and [make a backup](#back-up-or-transfer-a-workspace).
 3. Preview the import. Check the destination, request names, warnings and file placeholders. Applying the import saves the changes locally without sending requests.
 4. Open one imported request. Check **Auth**, the active environment, attachments and [Preview](WORKBENCH-TOOLS.md#request-preview). Send only after you recognize the destination.
@@ -46,7 +46,7 @@ An environment gives a set of values a name. Change the base URL once to point a
 
 1. Press **⇧⌘E** or open **Workspace tools → Request setup → Environments**. Choose **New environment** and name it `Local development`.
 2. Choose **Add variable**. In **Key**, enter `base_url`. In **Value**, paste the copied address without a trailing slash. Leave the row enabled and choose **Done**.
-3. In the Workbench toolbar, open the environment menu and select **Local development**. Choosing a set in the editor alone leaves the active environment unchanged.
+3. In the Workbench toolbar, open the environment menu and select **Local development**. In the editor, select a set and choose **Review Switch** to see how it affects your requests. Choose **Switch Environment** to apply the change or **Cancel** to keep the current environment.
 4. Open a blank GET request. Set its URL to `{{base_url}}/health`, check the resolved destination in **Preview** and choose **Send**. Expect **200**.
 
 [![Environments editor showing Local development active with base_url and api_version, a second Staging environment and the Duplicate button.](images/environment-editor.png)](images/environment-editor.png)
@@ -70,6 +70,10 @@ Disable a row to leave the segment unchanged. Use `/\:item` for a literal colon.
 
 ## Add authentication
 
+Open **Auth → Manage auth** from a request. If you have no profiles, Rill shows a compact introduction. Choose **New profile** to open the full editor, or switch to **Secrets** to save a credential first.
+
+[![The empty Profiles tab in Authentication and secrets with New profile and the Secrets tab.](images/authentication-empty.png)](images/authentication-empty.png)
+
 For a reusable bearer token, use a Keychain secret and a profile.
 
 1. Open **Workspace tools → Request setup → Authentication and Secrets → Secrets**. Choose **New secret** and enter a name such as `testToken`. Paste the token in **New value** and choose **Create secret**.
@@ -84,15 +88,15 @@ For a reusable bearer token, use a Keychain secret and a profile.
 
 You can reference a named secret as `{{secret:testToken}}` in supported fields. The **Use environment variable** setting expects a variable name without braces. Avoid putting credentials in ordinary headers or URLs that you plan to share.
 
-To share authentication within a collection, open its **… → Rename and edit…** settings and choose a profile. Requests using collection authentication follow the destination collection when moved. Moving them to **Unfiled** disables inheritance. Duplicates can still reference the original profile.
+To share authentication within a collection, open the Library, choose **Settings → Rename and edit** beside the collection and select a profile. Choose **None** to clear inherited authentication while keeping request-specific overrides. Requests using collection authentication follow the destination collection when moved. Moving them to **Unfiled** disables inheritance. Duplicates can still reference the original profile.
 
 ## Test an internal HTTPS server
 
 Rill checks the server's certificate and hostname with macOS trust by default. If verification fails, confirm the address and ask the server owner for the correct certificate authority (CA) certificate.
 
-1. Open **Workspace tools → Request setup → TLS Profiles → New profile**. Name the profile.
-2. Choose **Custom trust → Add DER/PEM certificate…** and select the approved CA certificate. **Also trust system roots** adds macOS trust alongside your custom certificates. Hostname checks stay enabled.
-3. If the server also requires a client certificate (mutual TLS), choose **Load from Keychain** and select the identity. **Import PKCS#12…** adds a certificate and its private key to your default Keychain.
+1. On the request, open **Auth → Manage TLS → New profile**. You can also open **TLS Profiles** from **Workspace tools → Request setup**. Name the profile.
+2. Choose **Custom trust → Add DER/PEM certificate** and select the approved CA certificate. **Also trust system roots** adds macOS trust alongside your custom certificates. Hostname checks stay enabled.
+3. If the server also requires a client certificate (mutual TLS), choose **Load from Keychain** and select the identity. **Import PKCS#12** adds a certificate and its private key to your default Keychain.
 4. Choose **Done**. Open **Auth** on your request. Under **TLS profile**, select the profile you just created. Check the HTTPS destination and choose **Send**.
 
 An HTTP **401** means the server replied. Check the authentication settings next. For Terminal, see [TLS diagnostics](CLI-TLS-DIAGNOSTICS.md).
@@ -146,7 +150,7 @@ To simulate responses from a browser recording, use [Local Mocks](LOCAL-MOCKS.md
 
 Rill parses supported options without running a shell. It accepts repeated query pairs, typed or nested JSON, form fields and multipart data. Unsupported flags and shell expressions can block conversion. HTTPie `tag==first tag==second` keeps both query values. cURL `-G` moves form pairs into the query. Use `-X GET` to retain an explicit body.
 
-Pasted paths never open automatically. Choose **Select replacement file…** for text references such as `-H @file` or `text=@file`. Limit each to 1 MiB, up to 16 files and 8 MiB total. Changing the command clears selections. For binary and multipart placeholders, select files again in **Body**. Inline text becomes part of the saved request.
+Pasted paths never open automatically. Choose **Select replacement file** for text references such as `-H @file` or `text=@file`. Limit each to 1 MiB, up to 16 files and 8 MiB total. Changing the command clears selections. For binary and multipart placeholders, select files again in **Body**. Inline text becomes part of the saved request.
 
 </details>
 
@@ -168,7 +172,7 @@ Inspect URLs, bodies, paths and ordinary fields before sharing. **Include Auth a
 ### Import
 
 1. Under **File → Import Requests and Collections**, choose **HTTPie Desktop JSON…** or **Paste from Clipboard → HTTPie Desktop JSON…**.
-2. Filter and select requests, drafts, empty collections and environments. Omitting every request in a populated collection also omits its authentication. When workspace details are available, clear all content to import only metadata. Choose **Review…**.
+2. Filter and select requests, drafts, empty collections and environments. Omitting every request in a populated collection also omits its authentication. When workspace details are available, clear all content to import only metadata. Choose **Review**.
 3. Select the current workspace or a new space and review the name, icon and color. Choose **Review**, check the request list and draft count, then choose **Apply Import**.
 4. Open the saved requests from the sidebar. Selected drafts become requests. Imported credentials stay in memory until you apply the import, then move into local credential storage. Supply missing credentials, select an environment and reselect uploads before sending.
 
@@ -203,9 +207,9 @@ For Terminal, use [project review](PROJECT-REVIEW.md) to preview a transfer. `--
 Use **Workspace → Files and integrations → Workspace Integrations → Folder sync**. Choose a dedicated folder on both Macs. Your storage provider copies `Rill Sync.json` between them. Wait for replication to finish before editing from another Mac. A local lock cannot prevent simultaneous changes on different devices.
 
 1. On the first Mac, resolve any save errors. Select collections and environments. Turn off **Local only** for each environment you intend to share. Include its parent to transfer inherited definitions.
-2. Choose **Review status**, then **Review JSON…**. Check the entire selection before choosing **Publish selection… → Publish**. This replaces the previous file.
-3. On the other Mac, choose **Review status** and review the incoming JSON. For the first import, choose **Import alongside local… → Import**. Rill creates fresh copies. Check URLs and credentials before sending.
-4. Review again before each transfer. **Apply folder changes…** replaces previously linked items after a local backup. If both sides changed or replacement would discard private settings, import alongside local items and compare. The incoming copy becomes the linked selection.
+2. Choose **Review status**, then **Review JSON**. Check the entire selection before choosing **Publish selection → Publish**. This replaces the previous file.
+3. On the other Mac, choose **Review status** and review the incoming JSON. For the first import, choose **Import alongside local → Import**. Rill creates fresh copies. Check URLs and credentials before sending.
+4. Review again before each transfer. **Apply folder changes** replaces previously linked items after a local backup. If both sides changed or replacement would discard private settings, import alongside local items and compare. The incoming copy becomes the linked selection.
 
 **Show recovery copies** opens the backups taken before replacement. Use **Restore Backup** in a separate space. **Unlink** keeps both copies and removes the local connection.
 

@@ -44,11 +44,11 @@ You can [set up a mock by hand](WORKBENCH-TOOLS.md#set-up-a-mock-by-hand) in the
 ```
 
 1. Open **Workspace tools → Sessions and testing → Local Mocks**.
-2. Choose **Import → Import project…**, select the file and click **Start**. Port `0` asks for a free port.
+2. Choose **Import → Import project**, select the file and click **Start**. Port `0` asks for a free port.
 3. Choose **Copy URL**, then **Done**. Create a blank GET request, paste the URL and append `/health`. **Send** should return **200** and `{"ok":true}`.
 4. Back in **Local Mocks**, open **Calls** to see the request. **Stop** shuts down that server. Closing the editor leaves it running until you stop it, delete the project, switch workspaces or quit Rill.
 
-The **JSON** tab edits only the array inside `routes`. **Apply JSON** replaces the routes. **Restart** applies route or port changes to a running server. Copy the address again after restarting. Rill saves unapplied drafts locally. **Export project…** includes only applied settings. Servers never start automatically.
+The **JSON** tab edits only the array inside `routes`. **Apply JSON** replaces the routes. **Restart** applies route or port changes to a running server. Copy the address again after restarting. Rill saves unapplied drafts locally. **Export project** includes only applied settings. Servers never start automatically.
 
 ## Test a failure
 
@@ -62,8 +62,8 @@ Routes match in order. Put specific cases before a fallback. `/orders/{id}` matc
 
 | Source | Where to start | Review before sharing |
 | --- | --- | --- |
-| Current response | **Import → From response…** | Creates `/recorded-response` without the original URL or headers. JSON keys remain, scalar values change. |
-| Browser recording | **Import → From HAR…** | Converts supported HAR 1.2 entries to paths such as `/recordings/1`. JSON keys and values change. Methods, status codes and structure can still reveal details. |
+| Current response | **Import → From response** | Creates `/recorded-response` without the original URL or headers. JSON keys remain, scalar values change. |
+| Browser recording | **Import → From HAR** | Converts supported HAR 1.2 entries to paths such as `/recordings/1`. JSON keys and values change. Methods, status codes and structure can still reveal details. |
 | OpenAPI or Swagger | **Workspace tools → Sessions and testing → API Definitions and Tools → Definitions → Generate editable mock routes** | Examples may contain real values. Inspect them before export. |
 
 Keep the original recordings private. Non-JSON recordings use placeholder content. Exported projects are plain text.

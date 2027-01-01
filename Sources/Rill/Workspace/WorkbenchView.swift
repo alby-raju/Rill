@@ -233,7 +233,7 @@ struct WorkbenchView: View {
                     .secondary)
                 Spacer()
                 RillMenu {
-                    Button("New collection…", systemImage: "folder.badge.plus") {
+                    Button("New collection", systemImage: "folder.badge.plus") {
                         store.newCollection()
                     }
                     Divider()
@@ -291,8 +291,10 @@ struct WorkbenchView: View {
                     if items.count == 1, case .collection(let id) = items.first,
                         let collection = store.workspace.collections.first(where: { $0.id == id })
                     {
-                        CollectionSettingsMenu(store: store, collection: collection)
-                            .disabled(!store.canEdit)
+                        CollectionSettingsMenu(
+                            store: store, collection: collection, nativeMenu: true
+                        )
+                        .disabled(!store.canEdit)
                     } else {
                         let clicked = visibleRequestIDs.filter { items.contains(.request($0)) }
                         requestActions(
@@ -350,7 +352,7 @@ struct WorkbenchView: View {
                 Divider()
                 HStack(spacing: RillSpacing.controls) {
                     RillMenu {
-                        requestActions(selectedIDs)
+                        requestActions(selectedIDs, nativeMenu: false)
                     } label: {
                         Label("\(selectedIDs.count) selected", systemImage: "checkmark.circle")
                             .lineLimit(1)
@@ -486,7 +488,8 @@ struct WorkbenchView: View {
         item.rename(to: name, in: store)
     }
 
-    @ViewBuilder private func requestActions(_ ids: [UUID]) -> some View {
+    @ViewBuilder private func requestActions(_ ids: [UUID], nativeMenu: Bool = true) -> some View {
+        let suffix = nativeMenu ? "…" : ""
         if !ids.isEmpty {
             if ids.count == 1, let id = ids.first {
                 Button("Rename request", systemImage: "pencil") { beginRename(.request(id)) }
@@ -497,10 +500,10 @@ struct WorkbenchView: View {
             Button(ids.count == 1 ? "Duplicate request" : "Duplicate requests") {
                 store.duplicateRequests(ids)
             }
-            Button("Copy to collection…") {
+            Button("Copy to collection" + suffix) {
                 requestTransfer = RequestTransfer(requestIDs: ids, copy: true)
             }
-            Button("Move to collection…") {
+            Button("Move to collection" + suffix) {
                 requestTransfer = RequestTransfer(requestIDs: ids, copy: false)
             }
             Divider()
@@ -508,7 +511,8 @@ struct WorkbenchView: View {
             Button("Move later") { store.shiftRequests(Set(ids), later: true) }
             Divider()
             Button(
-                ids.count == 1 ? "Delete request…" : "Delete requests…", systemImage: "trash",
+                (ids.count == 1 ? "Delete request" : "Delete requests") + suffix,
+                systemImage: "trash",
                 role: .destructive
             ) {
                 store.deleteRequests(ids)
@@ -1124,7 +1128,7 @@ struct RequestEditor: View {
                         visible: !store.agentChatVisible)
                 }
                 if prompting {
-                    Button("Review…") { submitAddress() }
+                    Button("Review") { submitAddress() }
                         .buttonStyle(RillButtonStyle(emphasis: .primary, size: .send))
                         .keyboardShortcut(
                             store.agentChatVisible

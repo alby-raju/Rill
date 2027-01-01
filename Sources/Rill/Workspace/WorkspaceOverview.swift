@@ -22,7 +22,7 @@ struct WorkspaceOverview: View {
                     options: [(false, "Library"), (true, "Variables")],
                     icons: [false: "books.vertical", true: "curlybraces"]
                 ).frame(width: 244)
-                Button("Environments…") { store.showEnvironments = true }
+                Button("Environments") { store.showEnvironments = true }
             }
             .frame(maxWidth: 920)
             .padding(.horizontal, 28).padding(.vertical, 14)
@@ -99,7 +99,7 @@ struct WorkspaceOverview: View {
         }
         .rillControlProbe("library.collection." + group.id.uuidString)
         .contextMenu {
-            CollectionSettingsMenu(store: store, collection: group)
+            CollectionSettingsMenu(store: store, collection: group, nativeMenu: true)
                 .disabled(!store.canEdit)
         }
     }
@@ -358,8 +358,10 @@ struct CollectionOverview: View {
         }
         .contentShape(Rectangle())
         .contextMenu {
-            CollectionSettingsMenu(store: store, collection: collection, showOpen: false)
-                .disabled(!store.canEdit)
+            CollectionSettingsMenu(
+                store: store, collection: collection, showOpen: false, nativeMenu: true
+            )
+            .disabled(!store.canEdit)
         }
     }
 
@@ -392,7 +394,7 @@ struct CollectionOverview: View {
                             (Optional($0.id), $0.name)
                         }
                 ).frame(maxWidth: 280)
-                Button("Manage profiles…") { store.showAuthentication = true }.fixedSize()
+                Button("Manage profiles") { store.showAuthentication = true }.fixedSize()
             }
             Text("Applies only to requests that inherit this collection’s profile.")
                 .font(.callout).foregroundStyle(.secondary)
@@ -442,7 +444,7 @@ private struct OverviewRequestRow: View {
                 Button("Duplicate request", systemImage: "plus.square.on.square") {
                     store.duplicateRequests([request.id])
                 }
-                Button("Delete request…", systemImage: "trash", role: .destructive) {
+                Button("Delete request", systemImage: "trash", role: .destructive) {
                     store.deleteRequests([request.id])
                 }
             } label: {

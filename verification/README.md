@@ -13,7 +13,7 @@ Test Rill on your Mac with a local API, four collections and a checklist. All ex
 
 ## Start here
 
-**Source version** · Rill 1.3.1 (build 19)
+**Source version** · Rill 1.3.0 (build 18)
 
 Use an Apple silicon Mac with macOS 15 or later and Python 3. The basic server and self-check need only the Python standard library.
 
