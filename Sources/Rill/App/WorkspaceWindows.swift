@@ -15,9 +15,24 @@ import RillIntelligence
     let facts: WorkspaceFacts
     let persistence: WorkspaceSession
     let editorPersistence: EditorSessionPersistence
+    let credentials: WorkspaceCredentials
     let history: ExchangeHistory
     let chatHistory = ChatLibrary.Group()
-    var writing: Task<Bool, Never>?
+    private var writing: Task<Bool, Never>?
+    var isWriting: Bool { writing != nil }
+
+    /// Joining a save must not cancel it when the initiating window disappears.
+    /// Callers recheck their dirty state after the writer acknowledges its snapshot.
+    func joinOrSave(_ write: @escaping @MainActor () async -> Bool) async -> Bool {
+        if let writing { return await writing.value }
+        let current = Task {
+            defer { writing = nil }
+            return await write()
+        }
+        writing = current
+        return await current.value
+    }
+
     // The recovery copy belongs to the shared editor session. Protect it even if the
     // window that chose Decide Later closes or switches to another workspace.
     var deferredRecovery = false
@@ -27,9 +42,10 @@ import RillIntelligence
         let id = UUID()
         self.id = id
         facts = WorkspaceFacts(workspace: id)
-        persistence = WorkspaceSession(
-            url: directory.appendingPathComponent("workspace.json"),
-            credentials: credentials ?? KeychainCredentialStore())
+        self.credentials = WorkspaceCredentials(storage: credentials)
+        persistence = self.credentials.session(
+            at: directory.appendingPathComponent("workspace.json"),
+            requests: credentials ?? KeychainCredentialStore())
         editorPersistence = EditorSessionPersistence(
             url: directory.appendingPathComponent("editor-session.json"),
             credentials: credentials ?? KeychainCredentialStore(service: "app.rill.drafts"))
@@ -47,7 +63,12 @@ import RillIntelligence
 
     static var allStores: [WorkbenchStore] { active.values.flatMap { $0.value?.stores ?? [] } }
     var stores: [WorkbenchStore] { members.compactMap(\.value) }
-    var primary: WorkbenchStore? { members.lazy.compactMap(\.value).first }
+    // Closed windows retained for recovery still participate in document saves and
+    // draft protection. Give sync ownership to a visible peer as soon as one exists.
+    var primary: WorkbenchStore? {
+        let current = stores
+        return current.first { !$0.retainedForRecovery } ?? current.first
+    }
 
     func register(_ store: WorkbenchStore) {
         members.removeAll { $0.value == nil }
@@ -62,8 +83,9 @@ import RillIntelligence
 
     func refreshAvailability() {
         let open = stores
+        let owner = primary
         for store in open {
-            let first = store === open.first
+            let first = store === owner
             if store.isPrimaryWindow != first { store.isPrimaryWindow = first }
             let blocked = open.contains { $0 !== store && $0.importing }
             if store.peerBusy != blocked { store.peerBusy = blocked }

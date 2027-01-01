@@ -723,13 +723,13 @@ final class AgentDeviceModelTests: XCTestCase {
             ProposalFailure.refused, .disabled, .disclosure, .timeout, .busy, .rateLimited,
             .response,
         ] {
-            XCTAssertFalse(DeviceSelection.incompleteChoice(failure))
+            XCTAssertFalse(DeviceGeneration.incompleteChoice(failure))
         }
-        XCTAssertFalse(DeviceSelection.incompleteChoice(CancellationError()))
+        XCTAssertFalse(DeviceGeneration.incompleteChoice(CancellationError()))
         #if compiler(>=6.4)
             if #available(macOS 27.0, *) {
                 XCTAssertTrue(
-                    DeviceSelection.incompleteChoice(
+                    DeviceGeneration.incompleteChoice(
                         GeneratedContent.ParsingError(
                             rawContent: "{", debugDescription: "truncated")))
             }

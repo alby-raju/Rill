@@ -62,7 +62,7 @@ struct ExplanationShortcut: View {
                 )
                 .help("Browse explanations or hold Option and click a highlighted label.")
                 .rillControlProbe("explain.shortcut")
-                .rillDropdown(isPresented: $showing, allowsAbove: true) { room, close in
+                .rillDropdown(isPresented: $showing, placement: .adaptive) { room, close in
                     RillGlossary(article: article, close: close)
                         .frame(width: 364, height: min(room, 350))
                 }
@@ -142,7 +142,7 @@ private struct ExplainLabel: ViewModifier {
             .accessibilityAction(named: "Explain \(term.title)") { showing = true }
             .help(term.meaning + "\nOption-click for an example.")
             .rillControlProbe("explain." + term.title)
-            .rillDropdown(isPresented: $showing, allowsAbove: true) { room, close in
+            .rillDropdown(isPresented: $showing, placement: .adaptive) { room, close in
                 VStack(alignment: .leading, spacing: 0) {
                     HStack {
                         Label("Quick explanation", systemImage: "text.magnifyingglass")

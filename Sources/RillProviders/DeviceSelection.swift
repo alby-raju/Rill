@@ -1,11 +1,10 @@
 import Foundation
-import FoundationModels
 import RillIntelligence
 
 @available(macOS 26.0, *)
 struct DeviceSelection {
     let projection: DeviceProjection
-    let usage: DeviceTokenUsage.Observer?
+    let model: DeviceGeneration
 
     private static let reference = """
         Extract the target from the user's message. Copy a specific title verbatim without its
@@ -29,7 +28,7 @@ struct DeviceSelection {
         if projection.reviewPending, input.observations.isEmpty,
             input.features.contains(.conversation)
         {
-            let reply = try await choose(
+            let reply = try await model.choose(
                 "reply", from: ["confirm", "other"],
                 instructions: """
                     A review is waiting for a click. Choose confirm only for agreement or a
@@ -57,7 +56,7 @@ struct DeviceSelection {
             input.recordAdditionalCall(inputBytes: projection.intentPrompt.utf8.count)
         }
         if let offer = projection.offeredTool, input.observations.isEmpty {
-            let decision = try await choose(
+            let decision = try await model.choose(
                 "reply", from: ["accept", "decline", "other"],
                 instructions: """
                     The assistant just offered a single action. Interpret only the latest reply.
@@ -76,7 +75,7 @@ struct DeviceSelection {
         {
             // A displayed guide is already available as bounded host evidence.
             // Expand it in context instead of looking up the same page again.
-            let source = try await choose(
+            let source = try await model.choose(
                 "source", from: ["explainReference", "other"],
                 instructions: """
                     Choose explainReference to elaborate on the preceding guidance, including
@@ -104,7 +103,7 @@ struct DeviceSelection {
                 let prompt =
                     (input.mockMention.map { "Named project: «\($0)»\n" } ?? "")
                     + projection.titlePrompt
-                let decision = try await choose(
+                let decision = try await model.choose(
                     "operation", from: choices.map(\.id) + ["other"],
                     instructions: """
                         \(subject) Interpret the latest request.
@@ -133,7 +132,7 @@ struct DeviceSelection {
             input.mentions.isEmpty, input.observations.isEmpty, !input.hasAddress,
             !input.hasAttachment, !input.canWithdraw, !input.hasPrevious
         {
-            let source = try await choose(
+            let source = try await model.choose(
                 "source", from: ["generalKnowledge", "savedConfiguration"],
                 instructions: """
                     What information would answer the latest question? General HTTP concepts,
@@ -171,7 +170,7 @@ struct DeviceSelection {
                     a question about a verb, an unclear change or a request to send.
                     """
             }
-            let action = try await choose(
+            let action = try await model.choose(
                 "operation", from: options + (checkRun ? ["sendUnchanged", "other"] : ["other"]),
                 instructions: instructions, prompt: projection.methodPrompt)
             if let index = options.firstIndex(of: action) {
@@ -190,7 +189,7 @@ struct DeviceSelection {
         case .finish: return .finish
         case .offerPanel:
             let panels = projection.panels.filter(\.supportsOffer)
-            let panel = try await choose(
+            let panel = try await model.choose(
                 "destination", from: panels.map(\.id),
                 instructions: AgentPlanner.destinationIntent + "\n"
                     + AgentCapability.catalog(panels),
@@ -229,7 +228,7 @@ struct DeviceSelection {
                     input.canReviseRun
                     ? "Extract the corrected total calls per request and simultaneous calls per batch. Convert grouping words into the size of each parallel batch. Keep unchanged controls from the review. Respect negation and questions."
                     : "Determine the requested run size in an API client. Going through a group in order is one pass per member. Respect negation, questions and corrections."
-                let volume: DeviceVolume = try await generate(
+                let volume: DeviceVolume = try await model.generate(
                     instructions + "\n" + AgentPlanner.volumeIntent, volumePrompt)
                 if !volume.requested { return decline() }
                 return .single(try volume.step(target))
@@ -240,7 +239,7 @@ struct DeviceSelection {
             return try await requestEdit(bound: nil)
         case .showReceipts:
             if let latest = input.latestReceiptHandle {
-                let scope = try await choose(
+                let scope = try await model.choose(
                     "scope", from: ["latest response", "specific or multiple responses"],
                     instructions: """
                         Which evidence does the user want? A follow-up about the response just received
@@ -249,12 +248,12 @@ struct DeviceSelection {
                         """, prompt: projection.intentPrompt)
                 if scope == "latest response" { return .single(.evidence(handles: [latest])) }
             }
-            let selection: DeviceEvidence = try await generate(
+            let selection: DeviceEvidence = try await model.generate(
                 "Copy the exact receipt handles for the requested observations in order.", prompt)
             return .single(.evidence(handles: selection.handles))
         case .readDetails:
             return .details(
-                try await generate(
+                try await model.generate(
                     "Select a page of operation or result details starting at zero.", prompt))
         case .outsideScope: return .outside
         case .withdrawReview: return .withdraw
@@ -265,7 +264,8 @@ struct DeviceSelection {
                     Propose two to four explicit ordered operations. Every change needs a separate review.
                     Quote arguments from this message. Never assume success. Do not propose traffic for questions.
                     """
-            let plan: DevicePlan = try await generate(instructions, input.catalog + "\n\n" + prompt)
+            let plan: DevicePlan = try await model.generate(
+                instructions, input.catalog + "\n\n" + prompt)
             for purpose in plan.confirmationPurposes(in: projection.tools) {
                 if try await vetoed(purpose) { return decline() }
             }
@@ -277,7 +277,7 @@ struct DeviceSelection {
         // Directions about a field can look like a request to configure it.
         // This check may redirect an edit to a read, never the reverse.
         if projection.choices.contains(DeviceProjection.Operation.findHelp.rawValue) {
-            let purpose = try await choose(
+            let purpose = try await model.choose(
                 "purpose", from: ["editConfiguration", "readInstructions"],
                 instructions: """
                     Which result did the user ask for?
@@ -290,7 +290,7 @@ struct DeviceSelection {
                     ? projection.intentPrompt : projection.titlePrompt)
             if purpose == "readInstructions" { return try await guide() }
         }
-        let edit: DeviceChange = try await generate(
+        let edit: DeviceChange = try await model.generate(
             AgentPlanner.changeIntent, projection.titlePrompt, purpose: .edit)
         var change = try edit.change()
         if case .method(let value) = change, !projection.suppliedMethods.contains(value),
@@ -299,7 +299,7 @@ struct DeviceSelection {
             // Constrain a failed extraction to verbs supplied in this message.
             // The host independently reserves title spans and rejects no-ops.
             let options = projection.suppliedMethods.map { "setMethodTo" + $0 }
-            let operation = try await choose(
+            let operation = try await model.choose(
                 "operation", from: options + ["other"],
                 instructions:
                     "Identify the new HTTP verb in this method edit. Choose other if the user supplied no new verb.",
@@ -317,7 +317,7 @@ struct DeviceSelection {
     /// The run-size reader can assume a normal invocation even for instructions
     /// about configuration. Check the requested effect separately before counting.
     private func vetoExecution() async throws -> DeviceProposal? {
-        let purpose = try await choose(
+        let purpose = try await model.choose(
             "purpose", from: ["configureMethod", "explainHow", "sendRequest", "other"],
             instructions: """
                 Interpret the latest message in an API client. Decide what the person wants.
@@ -408,7 +408,7 @@ struct DeviceSelection {
 
                     """
         }
-        let selection = try await choose(
+        let selection = try await model.choose(
             "operation",
             from: operations.map(\.rawValue) + changes.map(\.id) + alternatives + ["other"],
             instructions: AgentPlanner.apiTask + "\n" + guidance + """
@@ -439,7 +439,7 @@ struct DeviceSelection {
         }
         if let change = changes.first(where: { $0.id == selection }) {
             if change.arguments == .targetAndValue, operations.contains(.explainAPI) {
-                let effect = try await choose(
+                let effect = try await model.choose(
                     "intent", from: ["readCurrentValue", "changeValue"],
                     instructions: """
                         Decide whether the user wants to know how a property is configured or
@@ -459,7 +459,7 @@ struct DeviceSelection {
             if projection.needsNamedRunCheck {
                 // Evaluate the latest instruction alone so a prior read does
                 // not suppress an explicit command to call a different API.
-                let purpose = try await choose(
+                let purpose = try await model.choose(
                     "action", from: ["readConfiguration", "executeRequest", "other"],
                     instructions: """
                         Identify the latest action for a saved API. A short command or polite request
@@ -485,7 +485,7 @@ struct DeviceSelection {
             if let proposal = try await numericProposal(target, prompt: prompt) {
                 return proposal
             }
-            let volume: DeviceVolume = try await generate(
+            let volume: DeviceVolume = try await model.generate(
                 """
                 Interpret the user's API request. The subject is an existing saved operation.
                 A request to invoke it once is a normal run, including polite questions asking
@@ -528,7 +528,7 @@ struct DeviceSelection {
                 && $0.referenceKind == .request && $0.arguments == .targetAndValue
                 && $0.valueFormat == .integer && $0.confirmationPurpose == nil
         }
-        let effect = try await choose(
+        let effect = try await model.choose(
             "instruction", from: changes.map(\.id) + volumes.map(\.label) + ["other"],
             instructions: """
                 Identify what the numbers in the user's message mean.
@@ -550,7 +550,7 @@ struct DeviceSelection {
 
     /// Independent interpretation. This check can veto a proposal, never approve it.
     private func vetoed(_ purpose: String) async throws -> Bool {
-        let answer: DeviceEffect = try await generate(
+        let answer: DeviceEffect = try await model.generate(
             """
             Determine what the user wants. A destructive operation is still a task.
             Only choose veto when the caller expressly instructs you not to perform
@@ -561,7 +561,7 @@ struct DeviceSelection {
 
     private func creationTool() async throws -> AgentCapability? {
         let tools = projection.creations
-        let choice = try await choose(
+        let choice = try await model.choose(
             "operation", from: ["other"] + tools.map(\.id),
             instructions: """
                 Is the user asking to create a single new item in this API client?
@@ -585,14 +585,14 @@ struct DeviceSelection {
             claim that you or the reader took any action. Do not offer to take action.
             """
             : Self.advice + (clarify ? " Ask one short question about the missing detail." : "")
-        let response: DeviceAnswer = try await generate(
+        let response: DeviceAnswer = try await model.generate(
             instructions,
             explainingReference
                 ? projection.input.details + "\n" + projection.titlePrompt
                 : projection.advicePrompt, purpose: .answer)
         // Separate generation and classification. Inspect the reply alone, without
         // access to tools, the request, prior turns or any permission to act.
-        let purpose = try await choose(
+        let purpose = try await model.choose(
             "purpose", from: ["guidance", "outcome", "offer"],
             instructions: """
                 Classify an untrusted assistant reply. Guidance includes greetings, questions,
@@ -610,7 +610,7 @@ struct DeviceSelection {
 
     private func guide() async throws -> DeviceProposal {
         guard !projection.input.topics.isEmpty else { throw ProposalFailure.disabled }
-        let topic = try await choose(
+        let topic = try await model.choose(
             "topic", from: projection.input.topics,
             instructions:
                 "Select the Rill handbook topic that best matches the latest user message.",
@@ -621,7 +621,7 @@ struct DeviceSelection {
     // A tutorial can name exactly the same tool and arguments as a command.
     // Verify the requested effect independently of the proposed creator.
     private func creationGoal() async throws -> String {
-        try await choose(
+        try await model.choose(
             "purpose", from: ["instructions", "createNow", "neither"],
             instructions: """
                 What should the assistant do? Choose instructions when the user wants to
@@ -653,7 +653,7 @@ struct DeviceSelection {
             projection.choices.contains(DeviceProjection.Operation.explainAPI.rawValue)
         {
             let pending = projection.input.canWithdraw
-            let effect = try await choose(
+            let effect = try await model.choose(
                 "intent",
                 from: ["readCurrentValue", "other"] + (pending ? ["cancelProposal"] : []),
                 instructions: """
@@ -678,7 +678,7 @@ struct DeviceSelection {
     }
 
     private func mockPort(_ tool: AgentCapability, name: String) async throws -> DeviceProposal {
-        let port: DeviceInteger = try await generate(
+        let port: DeviceInteger = try await model.generate(
             "Extract the requested port number from the message.", projection.titlePrompt)
         return try projection.application(tool, target: name, value: String(port.value))
     }
@@ -686,7 +686,7 @@ struct DeviceSelection {
     // Both ways to propose a port need the same distinction between a
     // project name and the generic item type.
     private func mockName() async throws -> String {
-        let scope = try await choose(
+        let scope = try await model.choose(
             "title", from: ["named", "unspecified"],
             instructions: """
                 Does the latest message supply a specific project title? A name may follow
@@ -694,7 +694,7 @@ struct DeviceSelection {
                 location or port number without a proper name.
                 """, prompt: projection.titlePrompt)
         guard scope == "named" else { return "" }
-        let title: DeviceTitle = try await generate(
+        let title: DeviceTitle = try await model.generate(
             """
             Copy the complete project name verbatim. Exclude the generic object type,
             surrounding quotation marks, and any port setting.
@@ -718,7 +718,7 @@ struct DeviceSelection {
         }
         if let kind = tool.creation, kind != .mock {
             let canFile = kind == .request && tool.referenceKind == .collection
-            let role = try await choose(
+            let role = try await model.choose(
                 "title", from: ["named", "unspecified"] + (canFile ? ["fileInCollection"] : []),
                 instructions: """
                     Does the latest message give the new \(kind.rawValue) a specific title?
@@ -739,7 +739,7 @@ struct DeviceSelection {
                     collections.map { $0.name }
                     + (input.activeItem == .collection ? ["$current"] : [])
                     + (input.previousItem == .collection ? ["$previous"] : [])
-                let fields: DeviceNewRequest = try await generate(
+                let fields: DeviceNewRequest = try await model.generate(
                     """
                     Extract the name of the new HTTP request. Copy the exact title, excluding
                     surrounding quotation marks. Omit absent fields. The method, URL and generic
@@ -757,13 +757,13 @@ struct DeviceSelection {
             if role == "unspecified" {
                 return try projection.application(tool, target: "", value: "")
             }
-            let title: DeviceTitle = try await generate(
+            let title: DeviceTitle = try await model.generate(
                 "Copy just the new \(kind.rawValue)'s exact title, without surrounding quotes, HTTP method or URL.",
                 projection.titlePrompt)
             return try projection.application(tool, target: "", value: title.name)
         }
         if tool.id == "createMockProject" {
-            let fields: DeviceMock = try await generate(
+            let fields: DeviceMock = try await model.generate(
                 """
                 Extract only the local mock project's name and port from the latest message.
                 A name may directly follow the object type. Copy the whole name verbatim.
@@ -787,12 +787,12 @@ struct DeviceSelection {
             switch tool.valueFormat {
             case .integer:
                 // Workspace counts and prior values cannot supply a new setting.
-                let number: DeviceInteger = try await generate(
+                let number: DeviceInteger = try await model.generate(
                     instructions + " Copy the new number without converting it.",
                     projection.titlePrompt)
                 value = String(number.value)
             case .text:
-                let arguments: DeviceToolValue = try await generate(
+                let arguments: DeviceToolValue = try await model.generate(
                     instructions + " Extract only the new value, excluding the target.", prompt)
                 value = arguments.value
             }
@@ -814,11 +814,11 @@ struct DeviceSelection {
                 } else if tool.referenceKind == .request {
                     // Hints are bounded. An extracted title still needs its
                     // parent when the workspace was too large to supply them.
-                    let reference: DeviceReference = try await generate(
+                    let reference: DeviceReference = try await model.generate(
                         Self.reference, projection.titlePrompt)
                     (target, collection) = try reference.target().requestArguments()
                 } else {
-                    let title: DeviceTitle = try await generate(Self.reference, prompt)
+                    let title: DeviceTitle = try await model.generate(Self.reference, prompt)
                     target = title.name
                 }
                 guard !target.isEmpty, AgentToolCall.Reference(rawValue: target) == nil
@@ -893,7 +893,7 @@ struct DeviceSelection {
             }
             return option.label
         }
-        let selected = try await choose(
+        let selected = try await model.choose(
             "subject", from: options.map(label), instructions: instructions + "\n" + guidance,
             prompt: named && projection.input.hasPrevious
                 ? projection.titlePrompt
@@ -904,7 +904,7 @@ struct DeviceSelection {
         // Check a proposed expansion beyond the active group independently.
         // A narrower selection can never become a workspace-wide run here.
         if run, result.role == .allCollections, projection.input.activeItem == .collection {
-            let scope = try await choose(
+            let scope = try await model.choose(
                 "collections", from: DeviceGroupScope.allCases.map(\.rawValue),
                 instructions: AgentPlanner.groupIntent, prompt: projection.titlePrompt)
             guard let check = DeviceGroupScope(rawValue: scope) else {
@@ -922,7 +922,7 @@ struct DeviceSelection {
         {
             // There is no implicit destination on Home. A verb alone opens
             // a picker. A single group cannot stand for all saved groups.
-            let source: DeviceUnfocusedSubject = try await generate(
+            let source: DeviceUnfocusedSubject = try await model.generate(
                 """
                 Extract the scope of the command independently of repetition or order.
                 A single pass may cover every group. Use all collections only for an
@@ -935,7 +935,7 @@ struct DeviceSelection {
                 // Title hints are bounded and may be absent for large workspaces.
                 // Extract type and name as a unit. A named group must not
                 // become a single request or widen to the entire workspace.
-                let reference: DeviceReference = try await generate(
+                let reference: DeviceReference = try await model.generate(
                     Self.reference, projection.titlePrompt)
                 guard !reference.title.isEmpty else { return source.target }
                 return try reference.target()
@@ -959,7 +959,7 @@ struct DeviceSelection {
                     if !groups.isEmpty {
                         // Two distinct titles may denote a request within a collection.
                         // Resolve the relationship explicitly before asking for a local choice.
-                        let selected = try await choose(
+                        let selected = try await model.choose(
                             "parent", from: groups.map { $0.label() } + ["no parent specified"],
                             instructions:
                                 "Identify the collection that contains the requested API. A collection can come before or after a request in the message. Use no parent specified if the collection is unrelated.",
@@ -978,7 +978,8 @@ struct DeviceSelection {
         case .attachment: return .attachment
         case .allCollections: return .allCollections
         case .named, .unspecified:
-            let name: DeviceReference = try await generate(Self.reference, projection.intentPrompt)
+            let name: DeviceReference = try await model.generate(
+                Self.reference, projection.intentPrompt)
             if name.title.isEmpty {
                 switch name.subject {
                 case "collection": return .collection(name: "")
@@ -988,88 +989,5 @@ struct DeviceSelection {
             }
             return try name.target()
         }
-    }
-
-    func choose(
-        _ field: String, from choices: [String], instructions: String,
-        prompt: String, initial: Bool = false, purpose: DeviceTokenUsage.Purpose = .intent
-    ) async throws -> String {
-        guard !choices.isEmpty else { throw ProposalFailure.disabled }
-        var fields: [DynamicGenerationSchema.Property] = []
-        // The model first expresses the goal in its own words, before committing
-        // to an ID. Only the constrained field can be returned to the host.
-        if initial && projection.input.observations.isEmpty {
-            let input = projection.input
-            let goal: String
-            if let item = input.requestAndCollection?.request
-                ?? (input.mentions.count == 1 ? input.mentions.first : nil)
-            {
-                goal =
-                    "Restate the latest goal involving this saved " + item.kind.rawValue
-                    + ". Preserve quantities and concurrency if requested. Distinguish a question from an action."
-            } else {
-                goal = "Restate the latest goal as a brief instruction in the API client."
-            }
-            fields.append(
-                .init(
-                    name: "task",
-                    description: goal,
-                    schema: .init(type: String.self)))
-        }
-        fields.append(.init(name: field, schema: .init(name: "Choice", anyOf: choices)))
-        let schema = try GenerationSchema(
-            root: DynamicGenerationSchema(name: "Task", properties: fields), dependencies: [])
-        do {
-            let content = try await structured(
-                instructions, prompt, schema: schema, purpose: purpose, initial: initial)
-            if let choice = try? content.value(String.self, forProperty: field) {
-                guard choices.contains(choice) else { throw ProposalFailure.response }
-                return choice
-            }
-        } catch {
-            guard Self.incompleteChoice(error) else { throw error }
-        }
-        // If the optional restatement consumed its budget, ask once for
-        // the ID alone. Refusals never enter this path. The same menu,
-        // permission checks and turn deadline apply to the smaller schema.
-        guard fields.count > 1 else { throw ProposalFailure.response }
-        return try await choose(
-            field, from: choices, instructions: instructions, prompt: prompt, purpose: purpose)
-    }
-
-    static func incompleteChoice(_ error: Error) -> Bool {
-        #if compiler(>=6.4)
-            if #available(macOS 27.0, *), error is GeneratedContent.ParsingError { return true }
-        #endif
-        if case LanguageModelSession.GenerationError.decodingFailure = error { return true }
-        return false
-    }
-
-    private func generate<T: Generable>(
-        _ instructions: String, _ prompt: String,
-        purpose: DeviceTokenUsage.Purpose = .intent, initial: Bool = false
-    ) async throws -> T {
-        let result = try await structured(
-            instructions, prompt, schema: T.generationSchema, purpose: purpose, initial: initial)
-        return try T(result)
-    }
-
-    private func structured(
-        _ instructions: String, _ prompt: String, schema: GenerationSchema,
-        purpose: DeviceTokenUsage.Purpose, initial: Bool = false
-    ) async throws -> GeneratedContent {
-        try Task.checkCancellation()
-        let session = LanguageModelSession(model: .default, instructions: instructions)
-        #if compiler(>=6.4)
-            let options = GenerationOptions(
-                samplingMode: .greedy, maximumResponseTokens: initial ? 96 : 512)
-        #else
-            let options = GenerationOptions(
-                sampling: .greedy, maximumResponseTokens: initial ? 96 : 512)
-        #endif
-        if !initial { projection.input.recordAdditionalCall(inputBytes: prompt.utf8.count) }
-        return try await DeviceTokenUsage.collect(
-            session.streamResponse(to: prompt, schema: schema, options: options),
-            session: session, purpose: purpose, observer: usage)
     }
 }

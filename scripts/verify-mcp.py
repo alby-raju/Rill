@@ -927,6 +927,21 @@ def verify_spec(cli, path):
                     check(saved["outcomes"][0]["finding"] == finding, "lost finding on follow-up")
                     client.call("execute_request", reviewID=ticket, failed=True)
                 check(path.read_bytes() == original, "MCP edited the spec")
+                for missing in (False, True):
+                    ticket = client.review("preview_request", requestID=request_id)
+                    if missing:
+                        path.unlink()
+                    else:
+                        path.write_bytes(original + b" ")
+                    cleared = client.call("forget_sign_in")
+                    check(
+                        cleared["clearedSessionSignIns"]
+                        and cleared["clearedReviews"]
+                        and not cleared["sendsRequests"],
+                        "sign-out depended on the current spec",
+                    )
+                    path.write_bytes(original)
+                    client.call("execute_request", reviewID=ticket, failed=True)
                 ticket = client.review("preview_request", requestID=request_id)
                 req, form = client.prompt("execute_request", ticket, origin)
                 path.write_bytes(original + b" ")

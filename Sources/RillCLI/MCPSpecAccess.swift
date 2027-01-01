@@ -179,28 +179,22 @@ enum MCPSpecIssue: Error {
     }
 }
 
-/// One vault per loaded definition. A separate key for every origin, scheme and scope set.
-/// No global Keychain or ambient RILL_SECRET_* fallback for temporary API requests.
-actor MCPSpecVault {
-    private struct Key: Hashable {
-        let origin: String
-        let method: APISignIn
-    }
-    private var values: [Key: APIAccessInput] = [:]
+/// Acquire input only after consent. Host configuration remains available after sign-out.
+struct MCPSpecVault {
+    private let session = APISignInSession()
 
-    func forget() { values.removeAll() }
+    func forget() async { await session.forget() }
 
     func resolver(origin: String, methods: [APISignIn], preset: APISignIn?) async throws
         -> NamedSecretResolver
     {
-        var variables: [String: String] = [:]
-        var staged: [Key: APIAccessInput] = [:]
-        for (index, method) in methods.enumerated() {
-            let key = Key(origin: origin, method: method)
-            var input = APIAccessInput()
-            if let saved = values[key] {
-                input = saved
-            } else if method == preset {
+        do {
+            return try await session.resolver(origin: origin, methods: methods) { method in
+                guard method == preset else {
+                    return try await LocalRunConsent.specSignIn(
+                        target: origin, method: method, download: false)
+                }
+                var input = APIAccessInput()
                 let env = ProcessInfo.processInfo.environment
                 switch method.kind {
                 case .basic:
@@ -210,19 +204,10 @@ actor MCPSpecVault {
                 case .apiKey: input.value = env["RILL_MCP_API_KEY"] ?? ""
                 default: throw MCPSpecIssue.credentials
                 }
-            } else {
-                input = try await LocalRunConsent.specSignIn(
-                    target: origin, method: method, download: false)
+                return input
             }
-            guard let secret = try? input.normalized(for: method) else {
-                throw MCPSpecIssue.credentials
-            }
-            variables["RILL_SECRET_ACCESS_\(index)"] = secret
-            if method.kind == .basic { variables["RILL_SECRET_ACCESS_USER"] = input.username }
-            staged[key] = input
+        } catch is APIAccessError {
+            throw MCPSpecIssue.credentials
         }
-        try Task.checkCancellation()
-        values.merge(staged) { _, next in next }
-        return NamedSecretResolver(catalog: [], processEnvironment: variables)
     }
 }

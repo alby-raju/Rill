@@ -38,7 +38,7 @@
                         + name.lowercased().replacingOccurrences(of: " ", with: "-")
                     store.workspace.requests.append(sample)
                 }
-                return host(GlobalSearch { _ in })
+                return nil
             case "auth-compact":
                 var profile = AuthenticationProfile()
                 profile.name = "Sample service"
@@ -143,6 +143,13 @@
                 let api = try? APIDefinitionLoader.parse(Data(spec.utf8), location: "sample.yaml")
                 store.response = response(for: request, state: "response-passed")
                 return host(APIToolsView(definition: api))
+            case "api-saved":
+                store.workspace.apiDefinitions = [
+                    APIDefinitionSource(
+                        location: "orders.yaml", title: "Sample orders", version: "1.0",
+                        snapshot: Data(SpecWalkthrough.sample.utf8))
+                ]
+                return host(APIToolsView())
             case "api-definitions", "api-address", "api-locations", "api-private", "api-signin",
                 "mock-port", "api-sample", "api-mocks", "api-inspection":
                 var list = MockRoute()
@@ -446,8 +453,15 @@
                             find(prefix + ".delete", in: $0.contentView) != nil
                         })
                     else { throw fail(prefix + " action menu") }
-                    if state == "mock-first", find("mock.export", in: panel.contentView) == nil {
-                        throw fail("mock export menu item")
+                    if state == "mock-first" {
+                        guard let button = find("mock.actions", in: sheet.contentView),
+                            find("mock.export", in: panel.contentView) != nil
+                        else { throw fail("mock project actions") }
+                        let trigger = sheet.convertToScreen(button.convert(button.bounds, to: nil))
+                        guard sheet.frame.contains(panel.frame), panel.frame.minY > trigger.maxY,
+                            abs(panel.frame.maxX - trigger.maxX) <= 1
+                        else { throw fail("mock menu \(panel.frame) outside footer \(trigger)") }
+                        print("RILL_MOCK_MENU_OK")
                     }
                     try await click(prefix + ".delete", in: panel)
                 } else {
@@ -513,6 +527,12 @@
             case "authentication-secrets":
                 try await click("secret.row", in: window)
                 try verifyFooter("secret", in: window)
+            case "api-saved":
+                guard let form = find("api.sourceForm", in: window.contentView),
+                    find("picker.Import or refresh", in: window.contentView) != nil,
+                    form.visibleRect.contains(form.bounds.insetBy(dx: 1, dy: 1))
+                else { throw fail("saved definitions must fit without scrolling") }
+                print("RILL_SAVED_SPEC_FIT_OK")
             case "api-sample":
                 let original = store.workspace
                 let response = store.response?.id
@@ -628,13 +648,20 @@
                 try await switchOptions("api.access", showing: certificate, hiding: path)
                 try await switchOptions("api.locations", showing: path, hiding: certificate)
                 print("RILL_SPEC_OPTIONS_OK")
-            case "search-matches", "search-short":
-                try await click("rail.search", in: window)
-                try await Task.sleep(for: .milliseconds(350))
-                guard let finder = window.attachedSheet,
-                    let field = finder.firstResponder as? NSTextView, field.isFieldEditor
-                else { throw fail("search editor") }
-                let height = finder.frame.height
+            case "find-request", "search-shortcuts", "search-matches", "search-short":
+                if state == "search-shortcuts" {
+                    let request = store.selected
+                    _ = try await openSearch(in: window, shortcut: true)
+                    try await key(
+                        "w", 13, in: window, throughApplication: true, modifiers: .command)
+                    guard window.isVisible, !store.showPalette, store.selected == request else {
+                        throw fail("⌘W should close only Search")
+                    }
+                    print("RILL_SEARCH_SHORTCUTS_OK")
+                    return
+                }
+                let field = try await openSearch(in: window)
+                if state == "find-request" { return }
                 let query = state == "search-short" ? "h" : "mock"
                 if state == "search-short" {
                     guard
@@ -646,10 +673,18 @@
                 }
                 field.insertText(query, replacementRange: field.selectedRange())
                 try await Task.sleep(for: .milliseconds(550))
-                guard height < 130, finder.frame.height > height else {
-                    throw fail("search sizing \(height) -> \(finder.frame.height)")
+                guard let palette = find("search.palette", in: window.contentView),
+                    window.attachedSheet == nil
+                else { throw fail("in-window results") }
+                guard window.firstResponder === field, field.string == query else {
+                    throw fail("lost search focus")
                 }
-                print("RILL_SEARCH_SIZING_OK \(height) -> \(finder.frame.height)")
+                guard palette.bounds.height > 68,
+                    palette.visibleRect.contains(palette.bounds.insetBy(dx: 1, dy: 1))
+                else {
+                    throw fail("expanded search \(palette.bounds), visible \(palette.visibleRect)")
+                }
+                print("RILL_SEARCH_SIZING_OK 68 -> \(palette.bounds.height)")
             case "api-mocks", "mock-port":
                 try await click("tab.Mocks", in: window)
                 try verifyFooter("mock", in: window)
@@ -863,8 +898,21 @@
                 throw fail("auth escape")
             }
 
+            let editor = try await openSearch(in: window)
+            editor.insertText("mock", replacementRange: editor.selectedRange())
+            try await Task.sleep(for: .milliseconds(200))
+            try await click("find.clear", in: window)
+            guard find("search.palette", in: window.contentView)?.bounds.height == 68,
+                window.firstResponder === editor, editor.string.isEmpty
+            else { throw fail("return to compact search") }
+            store.peerBusy = true
+            try await Task.sleep(for: .milliseconds(100))
+            try await key("\u{1b}", 53, in: window, throughApplication: true)
+            store.peerBusy = false
+            guard !store.showPalette else { throw fail("search escape during a peer write") }
+
             for keyPath in [
-                \WorkbenchStore.showCommandImport, \.showPalette, \.showToolBrowser,
+                \WorkbenchStore.showCommandImport, \.showToolBrowser,
                 \.showEnvironments,
                 \.showCommandExport, \.showTLS, \.showMocks, \.showRunner, \.showLiveStreams,
                 \.showBrokers,

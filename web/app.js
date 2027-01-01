@@ -30,7 +30,14 @@ import {
     openLibrary,
     sensitive,
 } from "./model.js";
-import { Sync, RelayError, call, portable } from "./sync.js";
+import {
+    Sync,
+    RelayError,
+    call,
+    createAccount,
+    listSpaces,
+    portable,
+} from "./sync.js";
 
 const versionLabel = `Rill Web ${rillVersion} · build ${rillBuild}`;
 const $ = (id) => document.getElementById(id);
@@ -42,6 +49,7 @@ const secrets = new SessionCredentials(),
 let library,
     s,
     client,
+    syncOperation,
     statusTimer,
     activeAbort,
     filter = "",
@@ -129,6 +137,7 @@ function tabs(items, value, fn) {
     );
 }
 function show(name, ...content) {
+    cancelSyncOperation();
     $("title").textContent = name;
     $("problem").textContent = "";
     modal.replaceChildren(...content);
@@ -219,6 +228,7 @@ function clearPrivate() {
     responses.clear();
 }
 function switchSpace(i) {
+    cancelSyncOperation();
     client?.stop();
     client = null;
     activeAbort?.abort();
@@ -411,10 +421,7 @@ function moveCollection(c) {
                 s.closed = s.closed.filter((id) => !ids.has(id));
                 s.live = false;
                 target.live = false;
-                if (client) {
-                    client.live = false;
-                    client.listener?.abort();
-                }
+                client?.pause();
                 updateActive("space");
                 await save(false);
                 dialog.close();
@@ -3415,10 +3422,7 @@ function exchange(exporting, command = "") {
         requireUnchanged();
         return generated;
     }
-    if (client) {
-        client.live = false;
-        client.listener?.abort();
-    }
+    client?.pause();
     dialog.addEventListener("close", () => reset(true), { once: true });
     show(
         exporting ? "Export" : "Import",
@@ -3440,17 +3444,72 @@ function exchange(exporting, command = "") {
     );
 }
 
+function cancelSyncOperation() {
+    syncOperation?.abort();
+    syncOperation = null;
+}
+
+// One operation owns a particular dialog, workspace and account. A close event
+// may arrive after another dialog opened, and a response may outlive abort().
+function syncButton(label, perform, cls = "") {
+    const here = s,
+        account = client;
+    const control = button(
+        label,
+        async () => {
+            const operation = new AbortController();
+            const active = () =>
+                !operation.signal.aborted &&
+                dialog.open &&
+                control.isConnected &&
+                s === here &&
+                client === account;
+            if (syncOperation || !active()) return;
+            syncOperation = operation;
+            const controls = modal.querySelectorAll(
+                "button:enabled, input:enabled",
+            );
+            for (const field of controls) field.disabled = true;
+            $("problem").textContent = "";
+            try {
+                await perform(operation.signal, active);
+            } catch (error) {
+                if (active()) {
+                    account?.requireReview(error);
+                    report(error);
+                }
+            } finally {
+                if (syncOperation === operation) syncOperation = null;
+                for (const field of controls) field.disabled = false;
+            }
+        },
+        cls,
+    );
+    return control;
+}
+
 function syncPanel() {
+    const here = s;
     if (client) {
-        client.live = false;
-        client.listener?.abort();
+        client.pause();
         const current = client;
+        function disconnect(message) {
+            if (current !== client || here !== s) return;
+            current.stop();
+            client = null;
+            delete here.sync;
+            delete here.live;
+            secrets.clear();
+            dialog.close();
+            $("status").textContent = message;
+            refresh();
+        }
         const result = el("div", "stack");
-        const review = button("Review changes", async () => {
+        const review = syncButton("Review changes", async (signal, active) => {
             if (current.busy) throw Error("Wait for the previous transfer");
-            const remote = await current.read(),
-                doc = portable(s);
-            if (client !== current || !dialog.open) return;
+            const remote = await current.read(signal);
+            if (!active()) return;
+            const doc = portable(here);
             const same = remote?.tag === s.sync?.tag;
             const actions = buttons();
             function guard() {
@@ -3469,9 +3528,9 @@ function syncPanel() {
                 },
             );
             actions.append(
-                button(
+                syncButton(
                     "Publish saved items",
-                    async () => {
+                    async (signal, active) => {
                         guard();
                         if (
                             remote &&
@@ -3485,16 +3544,15 @@ function syncPanel() {
                                 document: remote.doc,
                                 when: Date.now(),
                             };
-                        await current.send(doc, remote?.tag);
-                        dialog.close();
-                        await save(false);
+                        await current.send(doc, remote?.tag, signal);
+                        if (active()) dialog.close();
                     },
                     "primary",
                 ),
             );
             if (remote)
                 actions.append(
-                    button("Use server copy", async () => {
+                    syncButton("Use server copy", async (signal, active) => {
                         guard();
                         if (
                             !confirm(
@@ -3502,20 +3560,21 @@ function syncPanel() {
                             )
                         )
                             return;
-                        await current.confirm(remote.tag);
+                        await current.confirm(remote.tag, signal);
+                        if (!active()) return;
                         guard();
                         await current.receive(remote);
-                        await save(false);
-                        dialog.close();
+                        if (active()) dialog.close();
                     }),
-                    button("Keep both", async () => {
+                    syncButton("Keep both", async (_, active) => {
                         guard();
                         const other = space("Server copy · " + current.name);
                         other.document = remote.doc;
                         library.data.spaces.push(other);
                         await save(false);
+                        if (!active()) return;
                         dialog.close();
-                        switchSpace(library.data.spaces.length - 1);
+                        switchSpace(library.data.spaces.indexOf(other));
                     }),
                 );
             result.replaceChildren(
@@ -3544,87 +3603,60 @@ function syncPanel() {
             p($("status").textContent),
             buttons(
                 review,
-                button("Sign out", () => {
-                    current.stop();
-                    client = null;
-                    delete s.sync;
-                    delete s.live;
-                    secrets.clear();
-                    dialog.close();
-                    $("status").textContent =
-                        "Signed out. Local copy retained.";
-                    refresh();
-                }),
-                button("Delete remote account", async () => {
+                button("Sign out", () =>
+                    disconnect("Signed out. Local copy retained."),
+                ),
+                syncButton("Delete remote account", async (signal, active) => {
                     if (
                         !confirm(
                             "Delete ALL spaces in this account for every device?",
                         )
                     )
                         return;
-                    await call("account", current.key, "DELETE");
-                    current.stop();
-                    client = null;
-                    delete s.sync;
-                    delete s.live;
-                    secrets.clear();
-                    dialog.close();
-                    $("status").textContent = "Account deleted";
-                    refresh();
+                    await current.deleteAccount(signal);
+                    if (active()) disconnect("Account deleted");
                 }),
             ),
             result,
         );
         return;
     }
-    const key = input("Invitation or account key", "", () => {}, "password"),
-        name = input("Remote space", s.sync?.name || "default", () => {});
+    signInPanel(here);
+}
+
+function signInPanel(here) {
+    const key = input(
+            "Invitation or account key",
+            "",
+            () => available.replaceChildren(),
+            "password",
+        ),
+        name = input("Remote space", here.sync?.name || "default", () => {});
     const available = el("div", "stack");
-    async function connect(token, created) {
-        const instance = new Sync(
-            s,
-            token,
-            name.value.trim(),
-            (msg, refreshUI) => {
-                $("status").textContent = msg;
-                if (refreshUI) render();
-                save(false).catch(() => {});
-            },
-        );
+    async function connect(signal, active, created = false) {
+        const spaceName = name.value.trim();
+        if (!/^[A-Za-z0-9_-]{1,64}$/.test(spaceName))
+            throw Error("Use a valid space name");
+        let token = key.value.trim();
+        if (created) {
+            token = await createAccount(token, signal);
+            if (!active()) return;
+        }
+        const instance = new Sync(here, token, spaceName, (msg, refreshUI) => {
+            if (client !== instance || s !== here) return;
+            $("status").textContent = msg;
+            if (refreshUI) render();
+            save(false).catch(() => {});
+        });
         instance.beforeReplace = clearPrivate;
-        instance.isPrivate = () =>
-            secrets.size > 0 ||
-            files.size > 0 ||
-            Object.values(s.authDefaults).some((c) => c.auth !== "None") ||
-            s.document.requests.some((r) => r.auth !== "None") ||
-            s.document.environments.some((e) =>
-                e.variables.some(
-                    (f) =>
-                        f.value &&
-                        (f.isMasked ||
-                            sensitive(f.name) ||
-                            e.isLocalOnly !== false),
-                ),
-            ) ||
-            s.document.requests.some((r) =>
-                [
-                    "headers",
-                    "parameters",
-                    "pathParameters",
-                    "formFields",
-                    "multipartParts",
-                ].some((k) =>
-                    r[k]?.some(
-                        (f) => f.value && (f.isMasked || sensitive(f.name)),
-                    ),
-                ),
-            );
-        await instance.connect();
-        if (!dialog.open || instance.s !== s) {
+        instance.isPrivate = () => secrets.size > 0 || files.size > 0;
+        await instance.connect(signal);
+        if (!active()) {
             instance.stop();
             return;
         }
         client = instance;
+        instance.activate();
         if (created)
             show(
                 "Save your account key",
@@ -3639,6 +3671,23 @@ function syncPanel() {
             );
         else syncPanel();
     }
+    async function list(signal, active, after) {
+        const { names, next } = await listSpaces(
+            key.value.trim(),
+            after,
+            signal,
+        );
+        if (!active()) return;
+        available.replaceChildren(
+            ...names.map((n) => button(n, () => (name.value = n))),
+        );
+        if (next)
+            available.append(
+                syncButton("Next spaces", (signal, active) =>
+                    list(signal, active, next),
+                ),
+            );
+    }
     show(
         "Sync",
         p(
@@ -3647,30 +3696,11 @@ function syncPanel() {
         label("Remote space", name),
         label("Invitation or account key", key),
         buttons(
-            button(
-                "Sign in",
-                () => connect(key.value.trim(), false),
-                "primary",
+            syncButton("Sign in", connect, "primary"),
+            syncButton("List spaces", list),
+            syncButton("Create with invitation", (signal, active) =>
+                connect(signal, active, true),
             ),
-            button("List spaces", async () => {
-                const found = await (
-                    await call("spaces", key.value.trim())
-                ).text();
-                available.replaceChildren(
-                    ...found
-                        .split("\n")
-                        .filter(Boolean)
-                        .map((n) => button(n, () => (name.value = n))),
-                );
-            }),
-            button("Create with invitation", async () => {
-                if (!/^[A-Za-z0-9_-]{1,64}$/.test(name.value.trim()))
-                    throw Error("Use a valid space name");
-                const token = await (
-                    await call("accounts", key.value.trim(), "POST")
-                ).text();
-                await connect(token, true);
-            }),
         ),
         available,
     );
@@ -3704,13 +3734,16 @@ async function start() {
     $("import").onclick = () => exchange(false);
     $("export").onclick = () => exchange(true);
     $("ai").onclick = () => suggest(null);
-    $("close").onclick = () => dialog.close();
+    $("close").onclick = () => {
+        cancelSyncOperation();
+        dialog.close();
+    };
+    dialog.oncancel = cancelSyncOperation;
     dialog.onclose = () => {
+        if (dialog.open) return;
+        cancelSyncOperation();
         modal.replaceChildren();
-        if (client && s.sync && s.live) {
-            client.live = true;
-            client.schedule(100);
-        }
+        client?.resume();
     };
     $("drawer").onclick = () =>
         document.querySelector("aside").classList.toggle("visible");

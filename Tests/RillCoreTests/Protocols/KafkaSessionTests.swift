@@ -5,6 +5,53 @@ import XCTest
 @testable import RillCore
 
 @MainActor final class KafkaSessionTests: XCTestCase {
+    func testDeadlineStopsLiveConsumersAndOpenCallbackCannotStartTwice() async throws {
+        guard let fixture = RillKafkaFixtureCreate(),
+            let bootstrap = RillKafkaFixtureBootstrap(fixture)
+        else { return XCTFail("Native Kafka fixture failed to start") }
+        defer { RillKafkaFixtureDestroy(fixture) }
+        var configuration = KafkaConfiguration()
+        configuration.bootstrapServers = String(cString: bootstrap)
+        configuration.topic = "rill-fixture"
+        configuration.security = .plaintext
+        configuration.timeout = 3
+        let session = KafkaSession(lifetime: .milliseconds(150))
+        let records = LiveRecords()
+        try await session.start(configuration) { [configuration] record in
+            await records.add(record)
+            guard record.kind == .open else { return }
+            do {
+                try await session.start(configuration) { _ in }
+                XCTFail("A second start must fail during the opening callback")
+            } catch BrokerError.configuration {
+            } catch { XCTFail("Unexpected startup error: \(error)") }
+        }
+        for _ in 0..<300 {
+            if await records.snapshot().contains(where: { $0.kind == .error }) { break }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        let snapshot = await records.snapshot()
+        XCTAssertEqual(snapshot.filter { $0.kind == .open }.count, 1)
+        XCTAssertEqual(snapshot.filter { $0.kind == .error }.count, 1)
+        do {
+            try await session.publish(Data())
+            XCTFail("Deadline must close the producer without an explicit stop")
+        } catch BrokerError.configuration {}
+        await session.stop()
+
+        // Cancellation in the open callback must not leave a running task behind.
+        let cancelled = Task { [configuration] in
+            try await session.start(configuration) { record in
+                if record.kind == .open { withUnsafeCurrentTask { $0?.cancel() } }
+            }
+        }
+        do {
+            try await cancelled.value
+            XCTFail("Cancellation during startup must prevent a live session")
+        } catch is CancellationError {}
+        try await session.start(configuration) { _ in }
+        await session.stop()
+    }
     func testKafkaAcknowledgedPublishAndLatestConsumeOnNativeMockBroker() async throws {
         guard let fixture = RillKafkaFixtureCreate(),
             let bootstrap = RillKafkaFixtureBootstrap(fixture)

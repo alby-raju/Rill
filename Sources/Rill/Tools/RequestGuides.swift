@@ -155,7 +155,7 @@ extension RillGuide {
     static let exportItems = RillGuide(
         "export", "Which items will I export?",
         "Choose what to include in a portable JSON file.",
-        "Check the selection count. Filtering may hide selected items.",
+        "Clear the filter to review everything you checked, including any private items.",
         "Review sensitive data before copying or saving the file. Keep it in a private location.")
 
     static let responseHeaders = RillGuide(

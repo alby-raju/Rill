@@ -339,16 +339,19 @@
                     action.visibleRect.contains(action.bounds.insetBy(dx: 1, dy: 1))
                 else { throw fail("missing Home action " + name) }
             }
-            try await click("rail.search", in: window)
-            try await Task.sleep(for: .milliseconds(350))
-            guard let finder = window.attachedSheet,
-                let field = finder.firstResponder as? NSTextView,
-                field.isFieldEditor
-            else { throw fail("search focus with requests") }
+            guard let standard = find("welcome.new", in: window.contentView) else {
+                throw fail("missing reference card")
+            }
+            for name in ["welcome.spec", "welcome.ask"] {
+                guard let card = find(name, in: window.contentView),
+                    abs(card.bounds.height - standard.bounds.height) <= 1
+                else { throw fail("inconsistent Home card height for " + name) }
+            }
+            let field = try await openSearch(in: window)
             field.insertText("List ", replacementRange: field.selectedRange())
             try await Task.sleep(for: .milliseconds(180))
-            try await key("\u{F701}", 125, in: finder, throughApplication: true)
-            try await key("\r", 36, in: finder)
+            try await key("\u{F701}", 125, in: window, throughApplication: true)
+            try await key("\r", 36, in: window)
             try await Task.sleep(for: .milliseconds(400))
             guard store.selection == saved[1].id, !store.showPalette, !store.running else {
                 throw fail("Down then Return should open the second matching request")
@@ -478,15 +481,10 @@
                     throw fail("search ranking for " + term)
                 }
             }
-            try await click("rail.search", in: window)
-            try await Task.sleep(for: .milliseconds(350))
-            guard let finder = window.attachedSheet,
-                let field = finder.firstResponder as? NSTextView,
-                field.isFieldEditor
-            else { throw fail("search keyboard focus") }
+            let field = try await openSearch(in: window)
             field.insertText("tls", replacementRange: field.selectedRange())
             try await Task.sleep(for: .milliseconds(180))
-            try await key("\r", 36, in: finder)
+            try await key("\r", 36, in: window)
             for _ in 0..<30 where !store.showTLS { try await Task.sleep(for: .milliseconds(50)) }
             guard store.showTLS, !store.showPalette, store.workspace.requests.isEmpty,
                 !store.running

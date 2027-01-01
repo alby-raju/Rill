@@ -8,287 +8,23 @@ final class TerminalTransfer {
     let options: TerminalOptions
     let request: TerminalRequest
     let deadline: ContinuousClock.Instant?
-    let limit: Int
-    var display: TerminalDisplay
-    var status = 0
-    var statusLine = ""
-    var headers: [Field] = []
-    var offset = 0
-    var body = Data()
-    var uploaded = Data()
-    var sent: [(String, [Field])] = []
-    private var wireBytes = 0
-
-    // Only parse outgoing header blocks. Ignore TLS debug records, proxy tunnels
-    // and credentials supplied invisibly by netrc or a proxy.
-    private func capture(_ bytes: Data) {
-        wireBytes += bytes.count
-        guard wireBytes <= 1024 * 1024, sent.count < 32 else { return }
-        let lines = String(decoding: bytes, as: UTF8.self).components(separatedBy: "\r\n")
-        guard let first = lines.first, first.hasPrefix(request.method + " ") else { return }
-        var fields: [Field] = []
-        for line in lines.dropFirst() {
-            guard let colon = line.firstIndex(of: ":") else { continue }
-            let name = String(line[..<colon])
-            let key = name.lowercased()
-            if key.hasPrefix("proxy-") { continue }
-            if key == "authorization" && request.header(name) == nil && !options.has("auth") {
-                continue
-            }
-            let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            fields.append(Field(name: name, value: value))
-        }
-        sent.append((first, fields))
-    }
-    var headerBytes = 0
-    var received = 0
-    var error: Error?
-    var stoppedEarly = false
-    var streaming = false
-    var redirect: URL?
-    var intermediate: [(String, [Field])] = []
-    var sink: ResponseFileSink?
-    var comparing: ResponseFileSink?
-    var prefix = 0
-    var lastProgress = 0
-    var selection: String {
-        redirect == nil ? options.selection : options.historySelection
-    }
-    func header(_ key: String) -> String? {
-        headers.first { $0.name.lowercased() == key.lowercased() }?.value
-    }
+    private let response: TerminalResponse
+    private var offset = 0
+    private var error: Error?
+    var status: Int { response.status }
+    var redirect: URL? { response.redirect }
+    var headers: [Field] { response.headers }
 
     init(
         _ options: TerminalOptions, request: TerminalRequest, display: TerminalDisplay,
-        deadline: ContinuousClock.Instant?, sink: ResponseFileSink?
+        deadline: ContinuousClock.Instant?, sink: ResponseFileSink?,
+        comparing: ResponseFileSink? = nil
     ) throws {
         self.options = options
         self.request = request
-        self.display = display
-        self.sink = sink
         self.deadline = deadline
-        limit = try options.integer("max-headers", default: 100, range: 1...10000)
-    }
-
-    func acceptHeader(_ bytes: Data) throws {
-        try Task.checkCancellation()
-        headerBytes += bytes.count
-        guard headerBytes <= 1024 * 1024 else { throw RillError.responseTooLarge }
-        let line = String(decoding: bytes, as: UTF8.self).trimmingCharacters(in: .newlines)
-        if line.hasPrefix("HTTP/") {
-            if status != 0 {
-                guard intermediate.count < 32 else { throw RillError.responseTooLarge }
-                intermediate.append((statusLine, headers))
-                headers = []
-                body = Data()
-                received = 0
-            }
-            guard let number = line.split(separator: " ").dropFirst().first.flatMap({ Int($0) }),
-                (100...599).contains(number)
-            else { throw CLIError.runtime }
-            status = number
-            statusLine = line
-        } else if line.isEmpty && status >= 200 && status != 401 && status != 407 && received == 0
-            && !options.has("download") && !options.has("output")
-            && !options.selection.contains("b")
-            && !(options.historySelection.contains("b") && options.has("follow")
-                && [301, 302, 303, 307, 308].contains(status) && header("Location") != nil)
-        {
-            // A headers-only exchange should not wait for a slow or infinite body.
-            try beginBody()
-            stoppedEarly = true
-        } else if let index = line.firstIndex(of: ":") {
-            let name = String(line[..<index])
-            guard HTTPEncoding.isHeaderName(name), headers.count < limit else {
-                throw CLIError.runtime
-            }
-            let value = line[line.index(after: index)...].trimmingCharacters(in: .whitespaces)
-            headers.append(Field(name: name, value: value))
-        }
-    }
-
-    func beginBody() throws {
-        if options.has("follow") && [301, 302, 303, 307, 308].contains(status),
-            let location = header("Location")
-        {
-            guard let target = URL(string: location, relativeTo: request.url)?.absoluteURL,
-                target.user == nil, target.password == nil,
-                ["http", "https"].contains(target.scheme?.lowercased())
-            else { throw CLIError.runtime }
-            redirect = target
-        }
-        let history = options.historySelection
-        var sentIndex = 0
-        for (line, fields) in intermediate {
-            if history.contains("H"), sentIndex + 1 < sent.count {
-                try display.headers(sent[sentIndex].0, fields: sent[sentIndex].1)
-                sentIndex += 1
-            }
-            if history.contains("h") { try display.headers(line, fields: fields) }
-        }
-        if selection.contains("H") {
-            if let (line, fields) = sent.last {
-                try display.headers(line, fields: fields)
-            } else {
-                try display.headers(request.startLine, fields: request.fields)
-            }
-        }
-        if selection.contains("B") && request.body.exists {
-            try display.body(
-                request.body.streaming ? uploaded : request.body.data,
-                mime: request.header("Content-Type"), response: false)
-        }
-        if selection.contains("h") { try display.headers(statusLine, fields: headers) }
-        let isDownload = options.has("download")
-        if redirect == nil && (options.has("output") || isDownload)
-            && (!isDownload || (200...299).contains(status))
-        {
-            if sink == nil && (options.has("output") || options.terminal) {
-                let name = options.value("output") ?? downloadName()
-                guard !name.isEmpty else { throw CLIError.usage("Use a nonempty output path.") }
-                let destination = URL(fileURLWithPath: name).standardizedFileURL
-                let inputs = [
-                    "cert", "cert-key", "netrc-file", "session", "session-read-only",
-                    "session-key-file", "verify", "proxy-ca-cert",
-                ]
-                for key in inputs {
-                    if let path = options.value(key),
-                        URL(fileURLWithPath: path).standardizedFileURL.resolvingSymlinksInPath()
-                            == destination.resolvingSymlinksInPath()
-                    {
-                        throw CLIError.usage("Output conflicts with an input file.")
-                    }
-                }
-                sink = try ResponseFileSink(
-                    destination: destination, overwrite: options.has("overwrite"), resumeETag: nil)
-            }
-            if let sink {
-                var combined: [String: String] = [:]
-                for field in headers {
-                    let key = field.name.lowercased()
-                    if combined[key] != nil
-                        && ["etag", "content-range", "content-encoding"].contains(key)
-                    {
-                        throw ResponseDownloadError.invalidResumeResponse
-                    }
-                    combined[key] = field.value
-                }
-                guard
-                    let response = HTTPURLResponse(
-                        url: request.url, statusCode: status, httpVersion: nil,
-                        headerFields: combined)
-                else { throw CLIError.runtime }
-                prefix = try sink.prepareResponse(response, limit: 256 * 1024 * 1024)
-            }
-        }
-        streaming =
-            !isDownload && sink == nil && selection.contains("b")
-            && (options.has("stream")
-                || header("Content-Type")?.lowercased().hasPrefix("text/event-stream") == true)
-    }
-
-    private func downloadName() -> String {
-        var candidate = request.url.lastPathComponent
-        if let disposition = header("Content-Disposition") {
-            for part in disposition.components(separatedBy: ";") {
-                let fragment = part.trimmingCharacters(in: .whitespaces)
-                if fragment.lowercased().hasPrefix("filename=") {
-                    candidate = String(fragment.dropFirst(9)).trimmingCharacters(
-                        in: CharacterSet(charactersIn: "\""))
-                }
-            }
-        }
-        let legal = candidate.unicodeScalars.allSatisfy {
-            $0.value >= 32 && $0.value != 127 && $0 != "/" && $0 != "\\" && $0 != ":"
-        }
-        if candidate.isEmpty || !legal || candidate.hasPrefix(".") || candidate.utf8.count > 220 {
-            candidate = "download"
-        }
-        var name = candidate
-        for index in 1...1000 {
-            if !FileManager.default.fileExists(atPath: name) { break }
-            name = candidate + "-" + String(index)
-        }
-        return name
-    }
-
-    func accept(_ chunk: Data) throws -> Bool {
-        try Task.checkCancellation()
-        if let comparing {
-            guard status == 206, received + chunk.count <= comparing.prefixSize else {
-                throw ResponseDownloadError.invalidResumeResponse
-            }
-            try comparing.comparePrefix(chunk)
-            received += chunk.count
-            return true
-        }
-        if received == 0 { try beginBody() }
-        if redirect != nil && !selection.contains("b") {
-            stoppedEarly = true
-            return false
-        }
-        let saving = options.has("download") && redirect == nil
-        if !saving && sink == nil && !selection.contains("b") {
-            stoppedEarly = true
-            return false
-        }
-        let maxBytes = saving || streaming ? 256 * 1024 * 1024 : 16 * 1024 * 1024
-        guard prefix + received + chunk.count <= maxBytes else { throw RillError.responseTooLarge }
-        received += chunk.count
-        if redirect == nil, let sink, !saving || (200...299).contains(status) {
-            try sink.write(chunk)
-        } else if saving {
-            if (200...299).contains(status) && !options.terminal && !options.has("output") {
-                try display.write(chunk)
-            }
-        } else if streaming {
-            try display.stream(chunk, mime: header("Content-Type"))
-        } else {
-            body.append(chunk)
-        }
-        if saving && !options.quiet && (lastProgress == 0 || received - lastProgress >= 256 * 1024)
-        {
-            try FileHandle.standardError.write(
-                contentsOf: Data("\rDownloaded \(prefix+received) bytes".utf8))
-            lastProgress = received
-        }
-        return true
-    }
-
-    func finish(elapsed: Double) throws {
-        guard status != 0 else { throw CLIError.runtime }
-        if let comparing {
-            let expected = "bytes 0-\(comparing.prefixSize-1)/"
-            guard status == 206, received == comparing.prefixSize,
-                let range = header("Content-Range"), range.hasPrefix(expected),
-                let total = Int(range.dropFirst(expected.count)), total > received,
-                total <= 256 * 1024 * 1024,
-                let tag = header("ETag"),
-                headers.filter({ $0.name.lowercased() == "etag" }).count == 1,
-                headers.filter({ $0.name.lowercased() == "content-range" }).count == 1
-            else { throw ResponseDownloadError.invalidResumeResponse }
-            try comparing.bindPrefix(etag: tag)
-            return
-        }
-        if received == 0 && !stoppedEarly { try beginBody() }
-        if redirect == nil, let sink, !options.has("download") || (200...299).contains(status) {
-            try sink.validateCompletion(received: received)
-            try sink.commit()
-        } else if streaming {
-            try display.stream(Data(), mime: header("Content-Type"), finish: true)
-        } else if selection.contains("b") && !body.isEmpty {
-            try display.body(body, mime: header("Content-Type"), response: true)
-        }
-        if options.has("download") && redirect == nil && !options.quiet {
-            try FileHandle.standardError.write(
-                contentsOf: Data("\rHTTP \(status) · \(prefix+received) bytes\n".utf8))
-        }
-        if selection.contains("m") {
-            try display.text(
-                String(
-                    format: "\nElapsed: %.3f s\nStatus: %d\nSize: %d bytes\n", elapsed, status,
-                    received))
-        }
+        response = try TerminalResponse(
+            options, request: request, display: display, sink: sink, comparing: comparing)
     }
 
     private func input(_ pointer: UnsafeMutableRawPointer, count: Int) -> Int {
@@ -314,7 +50,7 @@ final class TerminalTransfer {
                 && (options.selection.contains("B")
                     || options.historySelection.contains("B"))
             {
-                uploaded.append(pointer.assumingMemoryBound(to: UInt8.self), count: amount)
+                response.uploaded.append(pointer.assumingMemoryBound(to: UInt8.self), count: amount)
             }
             offset += amount
             return amount
@@ -402,7 +138,7 @@ final class TerminalTransfer {
                         .takeUnretainedValue()
                     do {
                         let chunk = Data(bytes: bytes, count: size * items)
-                        return try transfer.accept(chunk) ? chunk.count : 0
+                        return try transfer.response.accept(chunk) ? chunk.count : 0
                     } catch {
                         transfer.error = error
                         return 0
@@ -413,8 +149,8 @@ final class TerminalTransfer {
                     let transfer = Unmanaged<TerminalTransfer>.fromOpaque(context)
                         .takeUnretainedValue()
                     do {
-                        try transfer.acceptHeader(Data(bytes: bytes, count: size * items))
-                        return transfer.stoppedEarly ? 0 : size * items
+                        try transfer.response.acceptHeader(Data(bytes: bytes, count: size * items))
+                        return transfer.response.stoppedEarly ? 0 : size * items
                     } catch {
                         transfer.error = error
                         return 0
@@ -444,8 +180,9 @@ final class TerminalTransfer {
                 rill_wire_headers(easy, context) { _, kind, bytes, count, context in
                     guard kind == CURLINFO_HEADER_OUT, let bytes, let context, count <= 1024 * 1024
                     else { return 0 }
-                    Unmanaged<TerminalTransfer>.fromOpaque(context).takeUnretainedValue().capture(
-                        Data(bytes: bytes, count: count))
+                    Unmanaged<TerminalTransfer>.fromOpaque(context).takeUnretainedValue().response
+                        .capture(
+                            Data(bytes: bytes, count: count))
                     return 0
                 })
         }
@@ -459,9 +196,9 @@ final class TerminalTransfer {
             throw TerminalFailure.timeout
         }
         guard
-            result == CURLE_OK || (stoppedEarly && result == CURLE_WRITE_ERROR)
+            result == CURLE_OK || (response.stoppedEarly && result == CURLE_WRITE_ERROR)
                 || (request.method == "HEAD" && status > 0 && result == CURLE_PARTIAL_FILE
-                    && received == 0)
+                    && response.received == 0)
         else {
             if options.count("quiet") < 2 && (options.has("debug") || options.has("traceback")) {
                 var detail = String(cString: curl_easy_strerror(result))
@@ -483,7 +220,7 @@ final class TerminalTransfer {
             default: throw CLIError.runtime
             }
         }
-        try finish(
+        try response.finish(
             elapsed: options.timeout - Double(milliseconds) / 1000
                 + start.duration(to: .now).secondsValue)
     }

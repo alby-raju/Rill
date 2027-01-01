@@ -187,12 +187,6 @@ struct WorkbenchView: View {
                 store.showToolBrowser = false
             }.environmentObject(store)
         }
-        .sheet(isPresented: $store.showPalette, onDismiss: openPendingResult) {
-            GlobalSearch { result in
-                pendingResult = result
-                store.showPalette = false
-            }.environmentObject(store)
-        }
         .sheet(
             isPresented: Binding(
                 get: { store.error != nil }, set: { if !$0 { store.error = nil } }
@@ -329,6 +323,7 @@ struct WorkbenchView: View {
                     }
                 }
             }.listStyle(.sidebar).scrollContentBackground(.hidden)
+                .rillControlProbe("sidebar.list")
                 .onChange(of: layout, initial: true) { _, value in sidebarLayout = value }
                 .contextMenu(forSelectionType: WorkspaceRowItem.self) { items in
                     let folders = collectionIDs(in: items)
@@ -399,23 +394,6 @@ struct WorkbenchView: View {
                         ).padding(.top, 22)
                     }
                 }
-            if bulkCollections.isEmpty && selectedIDs.count > 1 {
-                Divider()
-                HStack(spacing: RillSpacing.controls) {
-                    RillMenu {
-                        requestActions(selectedIDs, nativeMenu: false)
-                    } label: {
-                        Label("\(selectedIDs.count) selected", systemImage: "checkmark.circle")
-                            .lineLimit(1)
-                    }.rillMenu(size: .compact)
-                        .accessibilityHint("Open actions for the selected requests")
-                    Spacer(minLength: 0)
-                    Button(action: clearBulkSelection) {
-                        Image(systemName: "xmark")
-                    }.buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compactIcon))
-                        .help("Clear multi-selection").accessibilityLabel("Clear multi-selection")
-                }.padding(.horizontal, 12).padding(.vertical, 6)
-            }
             Divider()
             NewRequestControl(emphasis: .secondary).padding(12)
         }
@@ -557,8 +535,7 @@ struct WorkbenchView: View {
         item.rename(to: name, in: store)
     }
 
-    @ViewBuilder private func requestActions(_ ids: [UUID], nativeMenu: Bool = true) -> some View {
-        let suffix = nativeMenu ? "…" : ""
+    @ViewBuilder private func requestActions(_ ids: [UUID]) -> some View {
         if !ids.isEmpty {
             if ids.count == 1, let id = ids.first {
                 Button("Rename request", systemImage: "pencil") { beginRename(.request(id)) }
@@ -569,10 +546,10 @@ struct WorkbenchView: View {
             Button(ids.count == 1 ? "Duplicate request" : "Duplicate requests") {
                 store.duplicateRequests(ids)
             }
-            Button("Copy to collection" + suffix) {
+            Button("Copy to collection…") {
                 requestTransfer = RequestTransfer(requestIDs: ids, copy: true)
             }
-            Button("Move to collection" + suffix) {
+            Button("Move to collection…") {
                 requestTransfer = RequestTransfer(requestIDs: ids, copy: false)
             }
             Divider()
@@ -580,7 +557,7 @@ struct WorkbenchView: View {
             Button("Move later") { store.shiftRequests(Set(ids), later: true) }
             Divider()
             Button(
-                (ids.count == 1 ? "Delete request" : "Delete requests") + suffix,
+                ids.count == 1 ? "Delete request…" : "Delete requests…",
                 systemImage: "trash",
                 role: .destructive
             ) {

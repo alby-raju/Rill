@@ -44,7 +44,8 @@ typealias ViewState<Value> = SwiftUI.State<Value>
     private var changes: AnyCancellable?
 
     var current: LocalSpaces? {
-        guard owner?.isKeyWindow == true else { return nil }
+        // In-window search is modal, just like a sheet with its own key window.
+        guard owner?.isKeyWindow == true, spaces?.store.showPalette != true else { return nil }
         return spaces
     }
 
@@ -245,6 +246,7 @@ private struct WorkbenchCommands: Commands {
                 Group {
                     Button("Workspace tools…") { store.showToolBrowser = true }
                     Button("Search Rill…") { store.showPalette = true }.keyboardShortcut("k")
+                        .disabled(!store.workspaceReady)
                     Divider()
                     ForEach(WorkspaceTool.groups) { group in
                         Menu(group.title) {
@@ -269,6 +271,8 @@ private struct WorkbenchWindow: View {
     @Binding var appearance: String
     @StateObject private var spaces = LocalSpaces()
     private var store: WorkbenchStore { spaces.store }
+    private var showingOverlay: Bool { store.settingsSection != nil || store.showPalette }
+
     var body: some View {
         WorkbenchView().environmentObject(store).environmentObject(spaces)
             #if DEBUG
@@ -277,17 +281,17 @@ private struct WorkbenchWindow: View {
                 }
             #endif
             .id(ObjectIdentifier(store)).defaultAppStorage(RillPreview.preferences)
-            .disabled(store.settingsSection != nil || store.peerBusy)
-            .accessibilityHidden(store.settingsSection != nil)
+            .disabled(showingOverlay || store.peerBusy)
+            .accessibilityHidden(showingOverlay)
             .overlay {
                 if store.settingsSection != nil {
                     RillSettingsView(appearance: $appearance)
                         .environmentObject(store)
+                } else if store.showPalette {
+                    GlobalSearch().environmentObject(store)
                 }
             }
-            .rillWindowChrome(
-                expanded: store.agentChatExpanded, settings: store.settingsSection != nil
-            )
+            .rillWindowChrome(expanded: store.agentChatExpanded, settings: showingOverlay)
             .onAppear {
                 delegate.register(spaces)
                 delegate.updates = discovery
@@ -380,27 +384,21 @@ private struct WorkbenchWindow: View {
         let store = spaces.store
         guard !store.closing else { return }
         windows.remove(spaces)
-        store.closing = true
-        store.finishRecovery(.cancel)
-        store.cancelOAuth()
-        store.agentChat.reset()
-        store.cancel()
+        store.beginWindowClose()
         let id = ObjectIdentifier(store)
         finishing[id] = store
-        Task {
-            for await opening in store.$loading.values { if !opening { break } }
-            for await working in store.$importing.values { if !working { break } }
-            if await store.flushPendingChanges() {
-                store.leaveWorkspace()
-                finishing[id] = nil
-            }
-            refreshUpdateRequirement()
+        Task { [weak self] in
+            await store.finishWindowClose { self?.finishing[id] = nil }
+            self?.refreshUpdateRequirement()
         }
     }
     weak var updates: ReleaseDiscovery?
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
-        let stores = windows.allObjects.map(\.store) + Array(finishing.values)
-        guard !stores.isEmpty || updates?.staged != nil else { return .terminateNow }
+        let visible = windows.allObjects.map(\.store)
+        let stores = visible + Array(finishing.values)
+        guard !stores.isEmpty || updates?.staged != nil || updates?.worker != nil else {
+            return .terminateNow
+        }
         if let store = stores.first(where: { $0.importing || $0.loading }) {
             updates?.cancelRestart()
             store.error = "Wait for the workspace operation to finish before quitting."
@@ -416,17 +414,18 @@ private struct WorkbenchWindow: View {
         Task {
             var saved = true
             for store in stores {
-                if !(await store.flushPendingChanges()) { saved = false }
+                if !(await store.savePendingChanges()) { saved = false }
             }
             if saved {
+                for store in stores { await store.stopLocalListeners() }
                 let ready = await updates?.finishAtCleanQuit() ?? true
-                if !ready { for store in stores { store.closing = false } }
+                if !ready { for store in visible { store.closing = false } }
                 sender.reply(toApplicationShouldTerminate: ready)
                 return
             }
             if updates?.restartRequested == true {
                 updates?.cancelRestart()
-                for store in stores { store.closing = false }
+                for store in visible { store.closing = false }
                 await showRillNotice(
                     "Restart canceled",
                     message:
@@ -440,7 +439,11 @@ private struct WorkbenchWindow: View {
                 message:
                     "Cancel to export your edits or retry saving. Quitting now will discard changes that are still in memory.",
                 action: "Quit Without Saving", destructive: true)
-            if !quit { for store in stores { store.closing = false } }
+            if quit {
+                for store in stores { await store.stopLocalListeners() }
+            } else {
+                for store in visible { store.closing = false }
+            }
             sender.reply(toApplicationShouldTerminate: quit)
         }
         return .terminateLater

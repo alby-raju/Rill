@@ -19,6 +19,7 @@ extension View {
 /// Menu bar and secondary-click actions retain the system's contextual menu.
 struct RillMenu<Content: View, Label: View>: View {
     var width: CGFloat = 296
+    var footer = false
     @ViewBuilder var content: () -> Content
     @ViewBuilder var label: () -> Label
     @SwiftUI.Environment(\.rillMenuSize) private var size
@@ -51,7 +52,10 @@ struct RillMenu<Content: View, Label: View>: View {
             .buttonStyle(RillButtonStyle(emphasis: size.isIcon ? .quiet : .secondary, size: size))
             .environment(\.rillExpanded, showing)
             .accessibilityHint("Show actions")
-            .rillDropdown(isPresented: $showing) { limit, close in
+            .rillDropdown(
+                isPresented: $showing, trailing: footer, placement: footer ? .footer : .below
+            ) {
+                limit, close in
                 ActionList(limit: limit, width: width, close: close, content: content)
             }
         }

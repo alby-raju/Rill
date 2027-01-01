@@ -3,6 +3,29 @@ import XCTest
 @testable import RillCore
 
 @MainActor final class NativeProcessTests: XCTestCase {
+    func testDeadlineIncludesPipesKeptOpenAfterDirectChildExits() async throws {
+        // A short-lived fixture hands off all three descriptors without reading stdin.
+        // The runner must stop waiting even when the original process is already gone.
+        let start = ContinuousClock.now
+        do {
+            _ = try await BoundedProcess.run(
+                executable: URL(fileURLWithPath: "/bin/sh"),
+                arguments: ["-c", "exec 3<&0; /bin/sleep 3 <&3 & exit 0"],
+                input: Data(repeating: 1, count: 1024 * 1024), timeout: 0.2)
+            XCTFail("An inherited pipe must not outlive the deadline")
+        } catch ProcessRunError.timeout {}
+        XCTAssertLessThan(start.duration(to: .now), .seconds(2))
+    }
+    func testLargeDuplexProcessDrainsBothStreamsWithoutTruncation() async throws {
+        let payload = Data(repeating: 97, count: 512 * 1024)
+        let result = try await BoundedProcess.run(
+            executable: URL(fileURLWithPath: "/bin/sh"),
+            arguments: ["-c", "printf diagnostic >&2; /bin/cat"], input: payload,
+            outputLimit: payload.count, diagnosticsLimit: 10)
+        XCTAssertEqual(result.status, 0)
+        XCTAssertEqual(result.output, payload)
+        XCTAssertEqual(result.diagnostics, Data("diagnostic".utf8))
+    }
     func testBoundedProcessDoesNotInterpretArgumentsAndLimitsOutput() async throws {
         let literal = Data("literal $(no-shell) 🐟".utf8)
         let result = try await BoundedProcess.run(

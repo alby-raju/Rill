@@ -19,12 +19,20 @@ public struct KafkaConfiguration: Sendable {
 public actor KafkaSession {
     private var producer: KafkaProducer?
     private var task: Task<Void, Never>?
-    private var starting = false, publishing = false
+    private var starting = false
+    private var delivery: Task<KafkaProducer.DeliveryReport, Error>?
+    private let lifetime: Duration
     private var callback: (@Sendable (StreamRecord) async -> Void)?
     private var generation = UUID()
     private var records = 0, bytes = 0
     private var topic = ""
-    public init() {}
+    public init() { lifetime = .seconds(300) }
+    init(lifetime: Duration) { self.lifetime = lifetime }
+
+    private func checkActive(_ id: UUID) throws {
+        try Task.checkCancellation()
+        guard generation == id else { throw CancellationError() }
+    }
     static func validate(_ configuration: KafkaConfiguration) throws -> [String] {
         let servers = configuration.bootstrapServers.split(
             separator: ",", omittingEmptySubsequences: false
@@ -161,6 +169,7 @@ public actor KafkaSession {
         _ configuration: KafkaConfiguration,
         onRecord: @escaping @Sendable (StreamRecord) async -> Void
     ) async throws {
+        try Task.checkCancellation()
         guard task == nil, !starting else { throw BrokerError.configuration }
         starting = true
         generation = UUID()
@@ -176,6 +185,7 @@ public actor KafkaSession {
             } onCancel: {
                 configWorker.cancel()
             }
+            try checkActive(id)
             let metadata = try await withLogger(Self.logger()) { _ in
                 try await KafkaConsumer.withConsumer(config: consumerConfig) { consumer, _, _ in
                     try await consumer.metadata(
@@ -183,8 +193,7 @@ public actor KafkaSession {
                         timeout: .seconds(configuration.timeout))
                 }
             }
-            try Task.checkCancellation()
-            guard generation == id else { throw CancellationError() }
+            try checkActive(id)
             guard
                 let details = metadata.topics.first(where: {
                     $0.name.rawValue == configuration.topic
@@ -200,73 +209,32 @@ public actor KafkaSession {
             let (producer, producerEvents) = try withLogger(Self.logger()) { _ in
                 try KafkaProducer.makeProducer(config: producerConfig)
             }
-            self.producer = producer
-            starting = false
             try await emit(
                 StreamRecord(
                     direction: .system, kind: .open,
                     data: Data(
                         "Kafka metadata received; starting \(partitions.count) partition(s) from latest. Manual assignment; no offset commits or group balancing."
                             .utf8)), id: id)
-            guard generation == id else { throw CancellationError() }
+            try checkActive(id)
+            self.producer = producer
+            starting = false
             task = Task {
                 do {
-                    try await withThrowingTaskGroup(of: Void.self) { group in
-                        group.addTask { try await producer.run() }
-                        group.addTask {
-                            for await event in producerEvents {
-                                if case .error = event { try await self.eventError(id) }
-                            }
-                        }
-                        for partition in partitions {
-                            var config = consumerConfig
-                            config.consumptionStrategy = .partition(
-                                partition.id, groupID: configuration.groupID,
-                                topic: KafkaTopic(rawValue: configuration.topic), offset: .end)
-                            let settings = config
-                            group.addTask {
-                                try await withLogger(Self.logger()) { _ in
-                                    try await KafkaConsumer.withConsumer(config: settings) {
-                                        _, messages, events in
-                                        try await withThrowingTaskGroup(of: Void.self) { children in
-                                            children.addTask {
-                                                for await event in events {
-                                                    if case .error = event {
-                                                        try await self.eventError(id)
-                                                    }
-                                                }
-                                            }
-                                            children.addTask {
-                                                for try await message in messages {
-                                                    try await self.received(message, id: id)
-                                                }
-                                            }
-                                            try await children.waitForAll()
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                        group.addTask {
-                            try await Task.sleep(for: .seconds(300))
-                            throw BrokerError.timeout
-                        }
-                        try await group.waitForAll()
-                    }
+                    try await run(
+                        producer: producer, events: producerEvents, consumerConfig: consumerConfig,
+                        configuration: configuration, partitions: partitions, id: id)
                 } catch {
-                    if self.generation == id {
-                        try? await self.emit(
-                            StreamRecord(
-                                direction: .system, kind: .error,
-                                data: Data(
-                                    "Kafka session ended: connectivity, authentication, deadline or resource failure (broker details omitted)."
-                                        .utf8), observation: .disconnected), id: id)
-                    }
-                }
-                if self.generation == id {
-                    self.producer = nil
-                    self.task = nil
-                    self.callback = nil
+                    guard generation == id else { return }
+                    // Retire this generation before calling back into user code.
+                    let notify = callback
+                    task = nil
+                    stop()
+                    await notify?(
+                        StreamRecord(
+                            direction: .system, kind: .error,
+                            data: Data(
+                                "Kafka session ended: connectivity, authentication, deadline or resource failure (broker details omitted)."
+                                    .utf8), observation: .disconnected))
                 }
             }
         } catch {
@@ -274,22 +242,79 @@ public actor KafkaSession {
             throw error
         }
     }
+
+    private func run(
+        producer: KafkaProducer, events: KafkaProducer.Events, consumerConfig: KafkaConsumerConfig,
+        configuration: KafkaConfiguration, partitions: [KafkaClusterMetadata.Partition], id: UUID
+    ) async throws {
+        try checkActive(id)
+        // Discarding groups cancel siblings immediately when a deadline or stream fails.
+        try await withThrowingDiscardingTaskGroup { group in
+            group.addTask { [lifetime] in
+                try await Task.sleep(for: lifetime)
+                throw BrokerError.timeout
+            }
+            group.addTask { try await producer.run() }
+            group.addTask {
+                for await event in events {
+                    if case .error = event { try await self.eventError(id) }
+                }
+            }
+            for partition in partitions {
+                var config = consumerConfig
+                config.consumptionStrategy = .partition(
+                    partition.id, groupID: configuration.groupID,
+                    topic: KafkaTopic(rawValue: configuration.topic), offset: .end)
+                group.addTask { [config] in try await self.consume(config, id: id) }
+            }
+        }
+    }
+
+    private nonisolated func consume(_ config: KafkaConsumerConfig, id: UUID) async throws {
+        try await checkActive(id)
+        try await withLogger(Self.logger()) { _ in
+            try await KafkaConsumer.withConsumer(config: config) { _, messages, events in
+                try await withThrowingDiscardingTaskGroup { children in
+                    children.addTask {
+                        for await event in events {
+                            if case .error = event { try await self.eventError(id) }
+                        }
+                    }
+                    children.addTask {
+                        for try await message in messages {
+                            try await self.received(message, id: id)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     public func publish(_ payload: Data, key: Data? = nil, contentType: String? = nil) async throws
     {
-        guard let producer, task != nil, !publishing, payload.count <= 1024 * 1024,
+        try Task.checkCancellation()
+        guard let producer, task != nil, delivery == nil, payload.count <= 1024 * 1024,
             (key?.count ?? 0) <= 16384,
             contentType.map({ $0.utf8.count <= 1024 && !$0.contains("\0") }) ?? true
         else { throw BrokerError.configuration }
-        publishing = true
         let id = generation
-        defer { if generation == id { publishing = false } }
+        defer { if generation == id { delivery = nil } }
         let headers =
             contentType.map { [KafkaHeader(key: "content-type", value: Array($0.utf8))] } ?? []
         let message = KafkaProducer.Message(
             topic: KafkaTopic(rawValue: topic), headers: headers, key: key.map(Array.init),
             value: Array(payload))
-        let report = try await producer.sendAndAwait(message)
-        guard generation == id else { throw CancellationError() }
+        let pending = Task {
+            try Task.checkCancellation()
+            return try await producer.sendAndAwait(message)
+        }
+        delivery = pending
+        let report = try await withTaskCancellationHandler {
+            try await pending.value
+        } onCancel: {
+            pending.cancel()
+        }
+        try checkActive(id)
         switch report.status {
         case .acknowledged(let message):
             try await emit(
@@ -330,10 +355,9 @@ public actor KafkaSession {
             id: id)
     }
     private func emit(_ record: StreamRecord, id: UUID) async throws {
-        guard generation == id else { throw CancellationError() }
-        let terminal = record.kind == .error || record.kind == .close
-        guard records < (terminal ? 1000 : 999),
-            bytes <= 8 * 1024 * 1024 - (terminal ? 0 : 1024) - record.data.count
+        try checkActive(id)
+        // Reserve one record and 1 KiB for the terminal notification.
+        guard records < 999, bytes <= 8 * 1024 * 1024 - 1024 - record.data.count
         else { throw BrokerError.limit }
         records += 1
         bytes += record.data.count
@@ -342,7 +366,8 @@ public actor KafkaSession {
     public func stop() {
         generation = UUID()
         starting = false
-        publishing = false
+        delivery?.cancel()
+        delivery = nil
         task?.cancel()
         task = nil
         producer = nil

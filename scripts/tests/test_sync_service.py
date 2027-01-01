@@ -106,6 +106,54 @@ class ServiceTests(unittest.TestCase):
         with closing(sqlite3.connect(self.database)) as db:
             self.assertEqual(db.execute("SELECT COUNT(*) FROM spaces").fetchone()[0], 0)
 
+    def test_event_capacity_reserves_foreground_requests_and_releases_slots(self):
+        self.assertLess(service.MAX_WAITERS, service.MAX_REQUESTS)
+        with patch.object(service, "MAX_WAITERS", 1):
+            events = service.RevisionEvents(self.database)
+        with patch.object(service, "RevisionEvents", return_value=events):
+            self.app = service.application(self.database, self.invitation)
+        with events.waiters:
+            self.request("/v1/events/sample", expected=503)
+            self.request("/v1/account", expected=204)
+            self.request(self.path, "PUT", b"RILL2" + bytes(40), 204, HTTP_IF_NONE_MATCH="*")
+        self.request("/v1/events/sample", expected=204)
+        self.request("/v1/events/missing", expected=204)
+        self.request("/v1/account", "DELETE", expected=204)
+        self.request("/v1/events/sample", expected=401)
+
+    def test_deleted_account_cannot_finish_writing_a_pending_upload(self):
+        data = b"RILL2" + bytes(40)
+
+        class PendingUpload:
+            def read(_, size):
+                self.request("/v1/account", "DELETE", expected=204)
+                return data[:size]
+
+        self.request(
+            self.path,
+            "PUT",
+            data,
+            401,
+            HTTP_IF_NONE_MATCH="*",
+            **{"wsgi.input": PendingUpload()},
+        )
+
+    def test_space_pages_are_bounded_and_resume_after_the_last_name(self):
+        names = [f"space-{i:04}" for i in range(1002)]
+        with closing(sqlite3.connect(self.database)) as db, db:
+            db.executemany(
+                "INSERT INTO spaces SELECT account,?,'tag',? FROM accounts",
+                [(name, b"data") for name in reversed(names)],
+            )
+        page, headers = self.request("/v1/spaces")
+        self.assertEqual(page.decode().splitlines(), names[:1000])
+        self.assertEqual(headers["X-Rill-Next"], names[999])
+        self.request("/v1/spaces/earlier", "PUT", b"RILL2" + bytes(40), 204, HTTP_IF_NONE_MATCH="*")
+        last, headers = self.request("/v1/spaces", HTTP_X_RILL_AFTER=headers["X-Rill-Next"])
+        self.assertEqual(last.decode().splitlines(), names[1000:])
+        self.assertNotIn("X-Rill-Next", headers)
+        self.request("/v1/spaces", expected=400, HTTP_X_RILL_AFTER="invalid name")
+
     def test_static_shell_and_fixed_conversion(self):
         for path in service.ASSETS:
             _, fields = self.request(path)

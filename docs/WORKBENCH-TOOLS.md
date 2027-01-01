@@ -194,9 +194,9 @@ Double-click a collection or request name in the sidebar to rename it. You can a
 
 Use Command-click to select requests across collections or Shift-click for a range. **Select all visible requests** selects the rows currently shown in the sidebar. Drag any selected row onto a collection or **Unfiled** to move the whole selection. Press **Escape** to clear a multi-selection.
 
-[![List customers, Create customer and List orders selected in the sidebar, with a 3 selected menu above New request.](images/sidebar-selection.png)](images/sidebar-selection.png)
+[![List customers, Create customer and List orders highlighted with checkmarks in the sidebar.](images/sidebar-selection.png)](images/sidebar-selection.png)
 
-Right-click a selected row or open the selection menu at the bottom of the sidebar to act on the selected requests.
+Right-click any highlighted row to act on all selected requests.
 
 - **Move to collection…** keeps each request’s open edits and history. **Copy to collection…** leaves the originals in place. Choose an existing collection, **Unfiled** or **New collection**. For a new collection, enter a name and choose **Create and move** or **Create and copy**.
 - **Duplicate requests** (⌘D) makes a copy of each request in its original collection. Check authentication before sending a moved or copied request.

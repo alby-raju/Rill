@@ -100,6 +100,57 @@ import XCTest
         try await vault.delete(secret)
         XCTAssertEqual(try store.read(secret.id), "")
     }
+
+    func testRejectedCredentialCommitRestoresOldValueOrRemovesNewEntry() async throws {
+        let store = TestCredentials()
+        let vault = NamedSecretVault(credentials: store)
+        let secret = NamedSecret(name: "fixture")
+        for previous in ["", "original"] {
+            try store.write(previous, id: secret.id)
+            do {
+                try await vault.set("pending", for: secret) {
+                    XCTAssertEqual(try store.read(secret.id), "pending")
+                    throw CancellationError()
+                }
+                XCTFail("Canceled metadata was committed")
+            } catch is CancellationError {}
+            XCTAssertEqual(try store.read(secret.id), previous)
+        }
+    }
+
+    func testCredentialRollbackFailureTakesPrecedenceOverCancellation() async throws {
+        let store = TestCredentials()
+        let vault = NamedSecretVault(credentials: store)
+        let secret = NamedSecret(name: "fixture")
+        do {
+            try await vault.set("pending", for: secret) {
+                store.failures(write: true)
+                throw CancellationError()
+            }
+            XCTFail("A failed rollback must be reported")
+        } catch WorkspaceError.companionRollback {}
+        store.failures()
+        try await vault.delete(secret)
+    }
+
+    func testPendingCredentialCannotBeReplacedOrDeletedUntilConfirmed() async throws {
+        let store = TestCredentials()
+        let vault = NamedSecretVault(credentials: store)
+        let secret = NamedSecret(name: "fixture")
+        try await vault.set("confirmed", for: secret) {
+            do {
+                try await vault.set("other", for: secret)
+                XCTFail("Overwrote a pending value")
+            } catch WorkspaceError.conflict {}
+            do {
+                try await vault.delete(secret)
+                XCTFail("Deleted a pending value")
+            } catch WorkspaceError.conflict {}
+        }
+        XCTAssertEqual(try store.read(secret.id), "confirmed")
+        try await vault.delete(secret)
+        XCTAssertEqual(store.nonemptyCount, 0)
+    }
     func testImportRemapsProfilesAndCollidingSecretNamesWithoutBindingExistingKeys() throws {
         var existing = Workspace()
         existing.namedSecrets = [NamedSecret(name: "token")]

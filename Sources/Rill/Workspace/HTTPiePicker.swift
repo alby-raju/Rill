@@ -40,13 +40,12 @@ struct HTTPiePicker: View {
                 guide: exporting ? .exportItems : .importReview)
             items(visible, selected: visibleSelection).rillControls(size: .compact)
             RillToolFooter {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("\(selection.ids.count) selected").foregroundStyle(.secondary)
-                    if hidden > 0 {
-                        Text("\(hidden) hidden by filter")
-                            .font(.caption.weight(.medium)).foregroundStyle(.orange)
-                    }
-                }.monospacedDigit().accessibilityElement(children: .combine)
+                if hidden > 0 {
+                    Text("\(hidden) hidden by filter")
+                        .font(.caption.weight(.medium)).foregroundStyle(.orange)
+                        .monospacedDigit()
+                        .accessibilityLabel("\(hidden) selected items hidden by filter")
+                }
                 Spacer()
                 if exporting {
                     let disabled = selection.shape != .workspace && selection.ids.isEmpty

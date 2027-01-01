@@ -213,13 +213,14 @@ struct APIToolsView: View {
                     readSpec(SpecWalkthrough.sample, name: "Example orders.yaml", sample: true)
                 }
                 RillScrollView {
-                    VStack(alignment: .leading, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 12) {
                         if let source {
                             Label(
                                 "Refreshing " + sourceTitle(source),
                                 systemImage: "arrow.triangle.2.circlepath"
                             )
-                            .foregroundStyle(RillPalette.accent).lineLimit(2)
+                            .foregroundStyle(RillPalette.accent).lineLimit(1).truncationMode(
+                                .middle)
                         }
                         APISpecSource(
                             showAccess: $showDownloadAccess, denied: $denied,
@@ -254,7 +255,8 @@ struct APIToolsView: View {
                             }
                         }
                     }
-                    .padding(.trailing, 12).padding(.vertical, 8)
+                    .padding(.trailing, 12).padding(.vertical, 4)
+                    .rillControlProbe("api.sourceForm")
                 }.disabled(busy)
             }
         }

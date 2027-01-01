@@ -21,18 +21,28 @@ struct DropdownHighlight: View {
     }
 }
 
-/// A popover's preferred edge is advisory on macOS. A child panel lets us keep the
-/// top of the list below its trigger even inside a clipped native split pane.
+/// Ordinary controls open below, definitions can flip, and footer actions prefer the card.
+enum DropdownPlacement {
+    case below, adaptive, footer
+
+    func opensAbove(above: CGFloat, below: CGFloat) -> Bool {
+        switch self {
+        case .below: false
+        case .adaptive: below < 350 && above > below
+        case .footer: above >= 56
+        }
+    }
+}
+
 extension View {
     func rillDropdown<Panel: View>(
-        isPresented: Binding<Bool>, trailing: Bool = false, allowsAbove: Bool = false,
+        isPresented: Binding<Bool>, trailing: Bool = false, placement: DropdownPlacement = .below,
         @ViewBuilder panel: @escaping (CGFloat, @escaping () -> Void) -> Panel
     ) -> some View {
         background {
             if isPresented.wrappedValue {
                 DropdownAnchor(
-                    isPresented: isPresented, trailing: trailing, allowsAbove: allowsAbove,
-                    panel: panel
+                    isPresented: isPresented, trailing: trailing, placement: placement, panel: panel
                 )
                 .allowsHitTesting(false).accessibilityHidden(true)
             }
@@ -43,7 +53,7 @@ extension View {
 private struct DropdownAnchor<Panel: View>: NSViewRepresentable {
     @Binding var isPresented: Bool
     let trailing: Bool
-    let allowsAbove: Bool
+    let placement: DropdownPlacement
     var panel: (CGFloat, @escaping () -> Void) -> Panel
 
     func makeNSView(context: Context) -> Anchor { Anchor() }
@@ -69,17 +79,19 @@ private struct DropdownAnchor<Panel: View>: NSViewRepresentable {
             let top = min(visible.maxY, trigger.minY - 6)
             let bottom = max(visible.minY, trigger.maxY + 6)
             let below = floor(top - visible.minY)
-            let above = floor(visible.maxY - bottom)
+            // Footer menus should stay inside the owning card, even on a tall display.
+            let above = floor((placement == .footer ? available.maxY : visible.maxY) - bottom)
             // A definition beside a low control needs room for a complete sentence.
             // Ordinary choice menus keep their existing placement.
-            let opensAbove = allowsAbove && below < 350 && above > below
+            let opensAbove = placement.opensAbove(above: above, below: below)
             let space = opensAbove ? above : below
             // At the physical screen edge there may not even be room for one item.
             // Let a sheet descend from the window instead of reversing the menu.
             let useSheet = space < 56
             let roomInSheet = floor(top - available.minY)
             let limit =
-                !allowsAbove && owner.isSheet && roomInSheet >= 80 ? min(space, roomInSheet) : space
+                placement == .below && owner.isSheet && roomInSheet >= 80
+                ? min(space, roomInSheet) : space
             let maxHeight = useSheet ? min(360, visible.height) : min(380, limit)
             let surface = DropdownWindow()
             let close: () -> Void = { [weak anchor] in anchor?.dismiss() }

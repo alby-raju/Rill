@@ -257,7 +257,7 @@ import SwiftUI
         defer { if name != nil { creatingName = nil } }
         guard store === current, id != activeID, await current.prepareForSpaceSwitch()
         else { throw EditingError.unsavedChanges }
-        defer { if store === current { current.importing = false } }
+        defer { current.importing = false }
         func checkCurrent() throws {
             try Task.checkCancellation()
             guard store === current, current.importing, !current.closing, !current.running,
@@ -274,10 +274,12 @@ import SwiftUI
             }.value
         }
         let next: WorkbenchStore
+        var pending: WorkbenchStore?
         do {
             try checkCurrent()
             next = WorkbenchStore(
                 storageDirectory: target?.directory ?? root, preferences: preferences)
+            pending = next
             if let name {
                 // Keep the old workspace usable until the new, empty document really opens.
                 for await opening in next.$loading.values {
@@ -290,7 +292,11 @@ import SwiftUI
                     next.workspace == expected
                 else { throw WorkspaceError.unavailable }
             }
+            await current.stopLocalListeners()
+            try checkCurrent()
         } catch {
+            pending?.beginWindowClose()
+            pending?.leaveWorkspace()
             if let target, let name {
                 // Only roll back an untouched, freshly created workspace. Never clean an
                 // existing space, or a directory that gained any unrecognized data.
@@ -317,7 +323,6 @@ import SwiftUI
         }
         // Commit only after the last cancellable check. Switching clears the old chat and
         // cancels its tasks, including the one that approved the switch.
-        await current.finishSpaceSwitch()
         if let id, let name {
             saveEntry(id: id, name: name)
         }

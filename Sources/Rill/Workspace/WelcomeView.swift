@@ -118,7 +118,7 @@ struct WelcomeView: View {
                     "Test an API spec", detail: "OpenAPI or Swagger",
                     tint: RillPalette.accent
                 ) {
-                    SpecIllustration().frame(width: 98, height: 56)
+                    SpecIllustration().frame(width: 52, height: 30)
                 } action: {
                     store.showAPITools = true
                 }
@@ -129,7 +129,7 @@ struct WelcomeView: View {
                     "Ask Rill", detail: "Draft or explain a request",
                     tint: Color(nsColor: RillSyntax.violet)
                 ) {
-                    RillWaveform().frame(maxWidth: 172).frame(height: 48)
+                    RillWaveform().frame(maxWidth: 108).frame(height: 28)
                 } action: {
                     store.openAgentHome()
                 }
@@ -201,11 +201,11 @@ struct WelcomeView: View {
                     Spacer(minLength: 4)
                     if featured {
                         Image(systemName: "arrow.up.right").font(.headline).foregroundStyle(tint)
-                            .frame(width: 30, height: 30).background(
+                            .frame(width: 24, height: 24).background(
                                 tint.opacity(0.11), in: Circle())
                     }
-                }.frame(height: featured ? 50 : 24)
-                Text(title).font(.system(size: featured ? 20 : 17, weight: .bold, design: .rounded))
+                }.frame(height: 28)
+                Text(title).font(.system(size: 17, weight: .bold, design: .rounded))
                 Text(detail).foregroundStyle(.secondary).fixedSize(
                     horizontal: false, vertical: true)
             }

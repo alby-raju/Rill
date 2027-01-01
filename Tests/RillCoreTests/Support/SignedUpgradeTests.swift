@@ -55,6 +55,23 @@ final class SignedUpgradeTests: XCTestCase, @unchecked Sendable {
                         .utf8), requireImage: true))
     }
 
+    func testOnlyCurrentCompletedLookupCanSupplyDownload() throws {
+        var lookup = ReleaseLookup.completed(try release())
+        XCTAssertEqual(lookup.download?.tag, "v2.1.6")
+        lookup = .checking
+        XCTAssertTrue(lookup.checking)
+        XCTAssertNil(lookup.release)
+        XCTAssertNil(lookup.download)
+        lookup = .idle
+        XCTAssertNil(lookup.release)
+        XCTAssertNil(lookup.download)
+        lookup = .completed(try release(immutable: false))
+        XCTAssertNotNil(lookup.release)
+        XCTAssertNil(lookup.download)
+        lookup = .completed(try release(automatic: true))
+        XCTAssertEqual(lookup.download?.tag, "v2.1.6")
+    }
+
     func testImmutableArchSpecificMetadataAndExactArtifactHash() throws {
         XCTAssertFalse(SignedUpgrade.canOffer)
         XCTAssertFalse(try release(immutable: false).hasSignedImageCandidate)

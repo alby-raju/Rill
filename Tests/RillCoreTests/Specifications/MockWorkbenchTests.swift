@@ -197,6 +197,22 @@ import XCTest
         XCTAssertThrowsError(try MockServer.validate([invalid]))
         XCTAssertThrowsError(try MockServer.validate([route, route]))
     }
+    func testListenerFailureAfterReadyAndLateFailureAfterRestart() async throws {
+        let project = MockProject(routes: [MockRoute()])
+        let sessions = MockSessions()
+        let first = UUID()
+        _ = try await sessions.startIfNeeded(project, token: first)
+        let listener = await sessions.server(for: project.id)
+        try await XCTUnwrap(listener).listenerFailed(WorkflowError.invalidConfiguration)
+        let failed = await sessions.snapshot(project.id)
+        XCTAssertNil(failed)
+        let next = try await sessions.startIfNeeded(project, token: UUID())
+        await sessions.listenerStopped(project.id, token: first)
+        let current = await sessions.snapshot(project.id)
+        XCTAssertEqual(current?.baseURL, next)
+        await sessions.stopAll()
+    }
+
     func testRegistryOwnsMultipleListenersAndStopsRemovedProjects() async throws {
         let sessions = MockSessions()
         var projects: [MockProject] = []

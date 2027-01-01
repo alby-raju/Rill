@@ -100,7 +100,7 @@ struct OfflineHelpView: View {
             }
             .buttonStyle(RillButtonStyle(emphasis: .quiet, size: .compact))
             .rillControlProbe("help.terms")
-            .rillDropdown(isPresented: $showTerms, trailing: true, allowsAbove: true) {
+            .rillDropdown(isPresented: $showTerms, trailing: true, placement: .adaptive) {
                 room, close in
                 RillGlossary(article: topic?.id ?? "basics", close: close)
                     .frame(width: 364, height: min(room, 350))

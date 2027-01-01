@@ -1,7 +1,7 @@
 import RillCore
 import SwiftUI
 
-/// Every entry point uses the same local index. A selection navigates only after the sheet closes.
+/// Every entry point uses the same local index. A selection opens after search closes.
 @MainActor
 struct GlobalSearchResult: Identifiable {
     let id: String
@@ -180,24 +180,48 @@ struct RillSearchInk: ShapeStyle {
 
 struct GlobalSearch: View {
     @EnvironmentObject private var store: WorkbenchStore
-    @SwiftUI.Environment(\.dismiss) private var dismiss
-    @SwiftUI.Environment(\.accessibilityReduceTransparency) private var reduceTransparency
-    @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
     @ViewState private var query = ""
     @ViewState private var selectedID: String?
     @FocusState private var focused: Bool
-    let select: (GlobalSearchResult) -> Void
+    @ViewState private var pendingResult: GlobalSearchResult?
 
     var body: some View {
+        ZStack {
+            Color.black.opacity(RillPalette.settingsDimming)
+                .onTapGesture { store.showPalette = false }
+                .accessibilityHidden(true)
+            palette
+                .contentShape(Rectangle())
+                .accessibilityAddTraits(.isModal)
+                .rillOverlayEscape { store.showPalette = false }
+                .onAppear { focused = true }
+                .onDisappear {
+                    // Some results open a native file picker or another modal.
+                    if store.workspaceReady { pendingResult?.open(in: store) }
+                }
+                // Reserve space for seven matches so the field stays still while typing.
+                .frame(height: 452, alignment: .top)
+        }
+    }
+
+    private var palette: some View {
+        let expanded = !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let results = GlobalSearchResult.results(query, in: store)
         let selected = results.first { $0.id == selectedID } ?? results.first
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             HStack(spacing: 14) {
                 Image(systemName: "magnifyingglass").font(.system(size: 23, weight: .medium))
                     .foregroundStyle(RillSearchInk()).accessibilityHidden(true)
                     .rillExplain("Search Rill")
-                TextField("Search Rill", text: $query)
-                    .textFieldStyle(.plain).font(.system(size: 22)).focused($focused)
+                TextField("", text: $query)
+                    .textFieldStyle(.plain).focused($focused)
+                    .overlay(alignment: .leading) {
+                        if query.isEmpty {
+                            Text("Search Rill").foregroundStyle(.primary.opacity(0.62))
+                                .allowsHitTesting(false).accessibilityHidden(true)
+                        }
+                    }
+                    .font(.system(size: 22))
                     .accessibilityLabel("Search Rill")
                     .help("Search by name or URL. Use the arrow keys to select and Return to open.")
                     .accessibilityHint("Find requests, collections, tools, settings and help")
@@ -231,15 +255,15 @@ struct GlobalSearch: View {
                 }
                 RillGuideButton(.universalSearch)
                 Button {
-                    dismiss()
+                    store.showPalette = false
                 } label: {
                     Text("esc").font(.callout).foregroundStyle(.secondary)
                         .padding(.horizontal, 7).padding(.vertical, 3)
                         .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 6))
-                }.buttonStyle(.plain).keyboardShortcut(.cancelAction)
+                }.buttonStyle(.plain).keyboardShortcut("w")
                     .help("Close search").accessibilityLabel("Close search")
             }.padding(.horizontal, 20).frame(height: 68)
-            if !query.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            if expanded {
                 Divider()
                 if results.isEmpty {
                     Text("No matches. Try a request name, URL or tool.")
@@ -249,10 +273,8 @@ struct GlobalSearch: View {
                 }
             }
         }.frame(width: 600).fixedSize(horizontal: false, vertical: true)
-            .modifier(SearchSurface(opaque: reduceTransparency || contrast == .increased))
-            .presentationBackground(.clear)
-            .presentationSizing(.fitted)
-            .onAppear { focused = true }
+            .background { SearchSurface(expanded: expanded) }
+            .rillControlProbe("search.palette")
     }
 
     private func heading(_ title: String) -> some View {
@@ -323,7 +345,7 @@ struct GlobalSearch: View {
         }
         .accessibilityHint(result.kind + ". " + result.detail)
         .accessibilityAddTraits(selected ? .isSelected : [])
-        .disabled(!available)
+        .disabled(!available || !store.workspaceReady)
         if let tool = result.tool {
             button.rillExplainTool(tool.title, detail: tool.detail, example: tool.example)
         } else {
@@ -338,21 +360,52 @@ struct GlobalSearch: View {
     }
 
     private func open(_ result: GlobalSearchResult) {
-        guard result.tool?.isAvailable(in: store) != false else { return }
-        select(result)
+        guard store.workspaceReady, result.tool?.isAvailable(in: store) != false else { return }
+        pendingResult = result
+        store.showPalette = false
     }
 }
 
-private struct SearchSurface: ViewModifier {
-    let opaque: Bool
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 27, style: .continuous)
-        if opaque {
-            content.background(Color(nsColor: .windowBackgroundColor), in: shape)
+/// Draw the glass over the workbench itself. A separate sheet adds a window
+/// background and shadow with different corners, and obscures the glass backdrop.
+private struct SearchSurface: View {
+    let expanded: Bool
+    @SwiftUI.Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: expanded ? 24 : 32, style: .continuous)
+        if reduceTransparency || contrast == .increased {
+            shape.fill(RillPalette.dialog)
+                .overlay { RillOutline(shape: shape) }
         } else if #available(macOS 26.0, *) {
-            content.glassEffect(.clear, in: shape)
+            // Regular glass diffuses underlying editor text while retaining live refraction.
+            Color.clear.glassEffect(.regular, in: shape)
+                .overlay {
+                    if !expanded {
+                        shape.fill(
+                            RadialGradient(
+                                colors: [.cyan.opacity(0.14), .indigo.opacity(0.06), .clear],
+                                center: .leading, startRadius: 0, endRadius: 165))
+                        shape.fill(
+                            LinearGradient(
+                                colors: [
+                                    .white.opacity(0.13), .clear, .clear, .white.opacity(0.05),
+                                ],
+                                startPoint: .top, endPoint: .bottom))
+                        shape.strokeBorder(
+                            LinearGradient(
+                                colors: [
+                                    .white.opacity(0.6), .cyan.opacity(0.22), .clear,
+                                    .purple.opacity(0.13), .white.opacity(0.52),
+                                ],
+                                startPoint: .topLeading, endPoint: .bottomTrailing), lineWidth: 1)
+                    }
+                }
         } else {
-            content.background(.thinMaterial, in: shape)
+            shape.fill(.thinMaterial)
+                .overlay { RillOutline(shape: shape) }
+                .shadow(color: .black.opacity(0.22), radius: 20, y: 10)
         }
     }
 }

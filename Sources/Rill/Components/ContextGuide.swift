@@ -39,7 +39,7 @@ struct RillGuideButton: View {
         .accessibilityLabel("Help · " + guide.question)
         .help(guide.question + "\nBrowse terms here or Option-click a highlighted label.")
         .rillControlProbe("guide." + guide.article)
-        .rillDropdown(isPresented: $showing, allowsAbove: true) { room, close in
+        .rillDropdown(isPresented: $showing, placement: .adaptive) { room, close in
             GuideCard(guide: guide, close: close)
                 .frame(width: 364, height: min(room, 350))
         }

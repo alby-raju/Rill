@@ -208,6 +208,9 @@ export class RelayError extends Error {
     }
 }
 
+// Only an explicit review or a new sign-in can resolve these failures.
+class ReviewRequired extends Error {}
+
 export async function call(
     path,
     key,
@@ -230,17 +233,21 @@ export async function call(
         signal,
     });
     if (path === "send" && !response.ok) throw new RelayError(response.status);
+    if (response.status === 401 || response.status === 403)
+        throw new ReviewRequired(
+            "Access denied. Verify your invitation or sign in again.",
+        );
     if (response.status === 426)
-        throw Error(
+        throw new ReviewRequired(
             "An update is required to sync. Reload the app when online.",
         );
     if (response.status === 412)
-        throw Error("Newer server edits found. Review before syncing.");
+        throw new ReviewRequired(
+            "Newer server edits found. Review before syncing.",
+        );
     if (!response.ok && response.status !== 304)
         throw Error(
-            "Sync failed (" +
-                response.status +
-                "). Verify your invitation or account key.",
+            "Sync unavailable (" + response.status + "). Try again later.",
         );
     return response;
 }
@@ -259,13 +266,12 @@ function tagOf(response) {
 
 // The decoded stream may exceed Content-Length, or have no declared size at all.
 // Bound both bytes and bookkeeping even when a response arrives in tiny chunks.
-async function snapshotBytes(response) {
-    const maximum = limit + 33;
+async function boundedBytes(response, maximum, label) {
     if (Number(response.headers.get("Content-Length")) > maximum) {
         await response.body?.cancel();
-        throw Error("Snapshot exceeds limit");
+        throw Error(label + " exceeds limit");
     }
-    if (!response.body) throw Error("Missing snapshot");
+    if (!response.body) throw Error("Missing " + label.toLowerCase());
     const reader = response.body.getReader();
     let bytes = new Uint8Array(0),
         size = 0;
@@ -275,7 +281,7 @@ async function snapshotBytes(response) {
             if (done) return bytes.subarray(0, size);
             if (value.byteLength > maximum - size) {
                 await reader.cancel();
-                throw Error("Snapshot exceeds limit");
+                throw Error(label + " exceeds limit");
             }
             const next = size + value.byteLength;
             if (next > bytes.length) {
@@ -295,6 +301,71 @@ async function snapshotBytes(response) {
     }
 }
 
+export async function createAccount(invite, signal) {
+    const response = await call(
+        "accounts",
+        invite,
+        "POST",
+        {},
+        undefined,
+        signal,
+    );
+    if (response.status !== 201) throw Error("Account creation failed");
+    return decoder.decode(await boundedBytes(response, 43, "Account key"));
+}
+
+export async function listSpaces(key, after, signal) {
+    const response = await call(
+        "spaces",
+        key,
+        "GET",
+        after ? { "X-Rill-After": after } : {},
+        undefined,
+        signal,
+    );
+    const text = decoder.decode(
+        await boundedBytes(response, 65000, "Space list"),
+    );
+    const names = text ? text.split("\n") : [];
+    const next = response.headers.get("X-Rill-Next");
+    if (
+        names.length > 1000 ||
+        names.some(
+            (n, index) =>
+                !/^[A-Za-z0-9_-]{1,64}$/.test(n) ||
+                n <= (index ? names[index - 1] : after || ""),
+        ) ||
+        (next !== null && next !== names.at(-1))
+    )
+        throw Error("Invalid space list");
+    return { names, next };
+}
+
+// Local saved settings need the same review as in-memory secrets and files.
+function privateSettings({ authDefaults, document }) {
+    const privateValue = (f) => f.value && (f.isMasked || sensitive(f.name));
+    const groups = [
+        "headers",
+        "parameters",
+        "pathParameters",
+        "formFields",
+        "multipartParts",
+    ];
+    return (
+        Object.values(authDefaults).some((c) => c.auth !== "None") ||
+        document.requests.some(
+            (r) =>
+                r.auth !== "None" ||
+                groups.some((k) => r[k]?.some(privateValue)),
+        ) ||
+        document.environments.some((e) =>
+            e.variables.some(
+                (f) => privateValue(f) || (f.value && e.isLocalOnly !== false),
+            ),
+        )
+    );
+}
+
 export class Sync {
     constructor(s, key, name, onChange) {
         if (
@@ -311,15 +382,43 @@ export class Sync {
         this.busy = false;
         this.controller = new AbortController();
     }
-    stop() {
+    pause() {
         this.live = false;
-        this.controller.abort();
         clearTimeout(this.timer);
         this.listener?.abort();
+        this.transfer?.abort();
     }
-    async connect() {
-        await call("account", this.key);
-        this.identity = await fingerprint("link/" + this.name + "/" + this.key);
+    resume() {
+        if (!this.controller.signal.aborted && this.s.sync && this.s.live) {
+            this.live = true;
+            this.schedule(100);
+        }
+    }
+    stop() {
+        this.pause();
+        this.controller.abort();
+    }
+    async connect(signal = this.controller.signal) {
+        const response = await call(
+            "account",
+            this.key,
+            "GET",
+            {},
+            undefined,
+            signal,
+        );
+        if (response.status !== 204) throw Error("Account verification failed");
+        const identity = await fingerprint(
+            "link/" + this.name + "/" + this.key,
+        );
+        signal.throwIfAborted();
+        this.controller.signal.throwIfAborted();
+        this.identity = identity;
+    }
+    // The owner must still be presenting this sign-in after verification.
+    activate() {
+        this.controller.signal.throwIfAborted();
+        if (!this.identity) throw Error("Sign in before syncing");
         if (this.s.sync?.identity !== this.identity) {
             this.s.sync = null;
             delete this.s.live;
@@ -329,43 +428,55 @@ export class Sync {
     state(message) {
         this.onChange(message);
     }
-    async confirm(tag) {
+    async deleteAccount(signal = this.controller.signal) {
+        const response = await call(
+            "account",
+            this.key,
+            "DELETE",
+            {},
+            undefined,
+            signal,
+        );
+        if (response.status !== 204) throw Error("Account deletion failed");
+    }
+    async confirm(tag, signal = this.controller.signal) {
         const res = await call(
             this.path,
             this.key,
             "GET",
             { "If-None-Match": tag },
             undefined,
-            this.controller.signal,
+            signal,
         );
         if (res.status !== 304 || tagOf(res) !== tag)
-            throw Error("The server changed. Review again.");
+            throw new ReviewRequired("The server changed. Review again.");
     }
-    async read() {
+    async read(signal = this.controller.signal) {
         const response = await call(
             this.path,
             this.key,
             "GET",
             {},
             undefined,
-            this.controller.signal,
+            signal,
         );
         if (response.status === 204) return null;
         const doc = await envelope(
             this.key,
             this.name,
-            await snapshotBytes(response),
+            await boundedBytes(response, limit + 33, "Snapshot"),
             false,
         );
         return { tag: tagOf(response), doc };
     }
-    async remember(tag, doc) {
+    async remember(tag, doc, signal = this.controller.signal) {
         const hash = await fingerprint(JSON.stringify(doc));
+        signal.throwIfAborted();
         this.controller.signal.throwIfAborted();
         this.s.sync = { tag, identity: this.identity, hash, name: this.name };
         this.state("Synced");
     }
-    async send(doc, tag) {
+    async send(doc, tag, signal = this.controller.signal) {
         if (
             !doc.collections.length &&
             !doc.requests.length &&
@@ -378,9 +489,9 @@ export class Sync {
             "PUT",
             tag ? { "If-Match": tag } : { "If-None-Match": "*" },
             await envelope(this.key, this.name, doc, true),
-            this.controller.signal,
+            signal,
         );
-        await this.remember(tagOf(response), doc);
+        await this.remember(tagOf(response), doc, signal);
     }
     async receive(remote, automatic = false) {
         // Preserve an independent recovery copy before replacing any saved content.
@@ -389,8 +500,8 @@ export class Sync {
             doc = structuredClone(remote.doc);
         // Never reattach credentials or files to requests received from another client.
         // A change of variables alone can silently redirect an unchanged request URL.
-        if (automatic && this.isPrivate?.())
-            throw Error(
+        if (automatic && (this.isPrivate?.() || privateSettings(s)))
+            throw new ReviewRequired(
                 "Review server edits before replacing private settings.",
             );
         const ids = new Set(
@@ -399,11 +510,11 @@ export class Sync {
             ),
         );
         if (s.drafts.some((r) => ids.has(r.id)))
-            throw Error("A draft has a conflicting identity");
+            throw new ReviewRequired("A draft has a conflicting identity");
         for (const e of prior.environments)
             if (e.isLocalOnly !== false) {
                 if (ids.has(e.id))
-                    throw Error(
+                    throw new ReviewRequired(
                         "A private environment has a conflicting identity",
                     );
                 doc.environments.push(structuredClone(e));
@@ -452,7 +563,7 @@ export class Sync {
                     !doc.collections.some((c) => c.id === d.collectionID),
             )
         )
-            throw Error(
+            throw new ReviewRequired(
                 "Move drafts out of removed collections before syncing.",
             );
         this.controller.signal.throwIfAborted();
@@ -482,6 +593,13 @@ export class Sync {
         clearTimeout(this.timer);
         if (this.live) this.timer = setTimeout(() => this.refresh(), delay);
     }
+    requireReview(error) {
+        if (!(error instanceof ReviewRequired)) return false;
+        this.pause();
+        this.s.live = false;
+        this.state(error.message);
+        return true;
+    }
     async refresh() {
         if (!this.live || this.controller.signal.aborted) return;
         if (this.busy) {
@@ -489,13 +607,16 @@ export class Sync {
             return;
         }
         this.busy = true;
+        const transfer = new AbortController();
+        this.transfer = transfer;
         try {
             const link = this.s.sync;
-            if (!link) throw Error("Review the first transfer");
+            if (!link) throw new ReviewRequired("Review the first transfer");
             const doc = portable(this.s),
                 serialized = JSON.stringify(doc);
             const dirty = (await fingerprint(serialized)) !== link.hash;
-            const remote = await this.read();
+            const remote = await this.read(transfer.signal);
+            transfer.signal.throwIfAborted();
             if (!this.live || this.s.sync !== link) return;
             if (!remote || remote.tag !== link.tag) {
                 if (
@@ -503,13 +624,13 @@ export class Sync {
                     dirty ||
                     serialized !== JSON.stringify(portable(this.s))
                 ) {
-                    this.live = false;
-                    this.s.live = false;
-                    this.state("Conflict. Review both copies in Sync.");
-                    return;
+                    throw new ReviewRequired(
+                        "Conflict. Review both copies in Sync.",
+                    );
                 }
                 await this.receive(remote, true);
-            } else if (dirty) await this.send(doc, link.tag);
+            } else if (dirty) await this.send(doc, link.tag, transfer.signal);
+            transfer.signal.throwIfAborted();
             this.listener?.abort();
             const watch = new AbortController();
             this.listener = watch;
@@ -524,22 +645,17 @@ export class Sync {
                 .then(() => {
                     if (!watch.signal.aborted) this.schedule(30);
                 })
-                .catch(() => {
-                    if (!watch.signal.aborted) this.schedule(3000);
+                .catch((error) => {
+                    if (!watch.signal.aborted && !this.requireReview(error))
+                        this.schedule(3000);
                 });
         } catch (error) {
-            if (!this.controller.signal.aborted) {
-                if (
-                    /update is required|conflicting|Newer server|review server|move drafts/i.test(
-                        error.message,
-                    )
-                ) {
-                    this.live = false;
-                    this.s.live = false;
-                } else this.schedule(5000);
+            if (!transfer.signal.aborted && !this.requireReview(error)) {
+                this.schedule(5000);
                 this.state(error.message);
             }
         } finally {
+            this.transfer = null;
             this.busy = false;
         }
     }

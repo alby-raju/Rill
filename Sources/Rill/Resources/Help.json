@@ -71,16 +71,16 @@
     "id": "changes",
     "category": "Start here",
     "icon": "sparkles",
-    "title": "What’s new in 1.4.0",
-    "keywords": "new features changes latest release notes spec openapi swagger search port",
-    "body": "Start with a spec on Home, try an example offline and set up one request or the full API.",
+    "title": "What’s new in 1.4.1",
+    "keywords": "new features changes latest release notes sidebar selection search glass updates mocks spec",
+    "body": "Rill 1.4.1 (build 21) keeps the sidebar steady when you select several items and makes update progress easier to follow.",
     "steps": [
-      "Choose Test an API spec. Open a file, paste text or enter an application or spec URL. Check the example before sending.",
-      "Press ⌘K to find requests, saved specs, tools and Help. Open Cookie Manager directly from the sidebar.",
-      "Command-click collection names or Shift-click a range. Right-click the selection to review deletion.",
-      "In Local Mocks, choose Automatic or Custom. Enter a fixed port beside the selector and choose Apply."
+      "Command-click requests or collections, or Shift-click a range. Right-click a highlighted row for actions. Press Escape to clear the selection.",
+      "Press ⌘K to open Search Rill. The search field and results now share one rounded surface.",
+      "On Home, choose Test an API spec. You can see the file, URL and saved definition options together.",
+      "In Local Mocks, select a project and open Project actions (…) to export or delete it. The menu opens above the button."
     ],
-    "note": "Open AI assistants on Home to connect a local coding agent. Review the proposed requests before approving a run.",
+    "note": "Choose Check for Updates in the Rill menu to see the installed build, check progress and review installation options.",
     "related": [
       "api",
       "mocks",
@@ -151,7 +151,7 @@
       "Double-click a request or collection name or select one row and press Return. Type the new name. Return saves it and Escape cancels.",
       "Command-click individual requests or Shift-click a range. To remove collections, select collection rows the same way, right-click the selection and choose Delete collections… Review the total before confirming.",
       "Drag a selected row onto a collection or Unfiled to move the group.",
-      "Right-click the selection for Move to collection… or Copy to collection… You can create a destination there."
+      "Right-click a highlighted request and choose Move to collection… or Copy to collection… You can create a destination there."
     ],
     "note": "Select all visible requests only includes rows that match the current filter. Press Escape to clear a multi-selection.",
     "related": [

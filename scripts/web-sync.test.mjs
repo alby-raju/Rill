@@ -1,7 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { space, field, request, uuid } from "../web/model.js";
-import { Sync, portable, envelope, RelayError, call } from "../web/sync.js";
+import {
+    Sync,
+    portable,
+    envelope,
+    RelayError,
+    call,
+    listSpaces,
+} from "../web/sync.js";
 
 const key = "K".repeat(43),
     name = "example",
@@ -106,6 +113,105 @@ test("conflicting edits pause live transfer until another review", async () => {
     assert.equal(local.sync.tag, tag);
 });
 
+test("verifying a cancelled sign-in never replaces a saved link or publishes status", async (t) => {
+    const { local, client, messages } = fixture();
+    local.sync = { identity: "previous", tag };
+    local.live = true;
+    const saved = structuredClone(local);
+    let release, signal;
+    t.mock.method(globalThis, "fetch", (_, options) => {
+        signal = options.signal;
+        return new Promise((resolve) => (release = resolve));
+    });
+    const pending = client.connect();
+    client.stop();
+    assert.equal(signal.aborted, true);
+    release(new Response(null, { status: 204 }));
+    await assert.rejects(pending, { name: "AbortError" });
+    assert.deepEqual(local, saved);
+    assert.deepEqual(messages, []);
+});
+
+test("link changes require activation after verification", async (t) => {
+    const { local, client, messages } = fixture();
+    local.sync = { identity: "previous", tag };
+    local.live = true;
+    t.mock.method(
+        globalThis,
+        "fetch",
+        async () => new Response(null, { status: 204 }),
+    );
+    await client.connect();
+    assert.equal(local.sync.identity, "previous");
+    assert.equal(local.live, true);
+    assert.deepEqual(messages, []);
+    client.activate();
+    assert.equal(local.sync, null);
+    assert.equal(local.live, undefined);
+    assert.equal(messages.length, 1);
+});
+
+test("a rejected key pauses reads and event subscriptions without retrying", async (t) => {
+    t.mock.method(
+        globalThis,
+        "fetch",
+        async () => new Response("PRIVATE", { status: 401 }),
+    );
+    for (const events of [false, true]) {
+        const { local, client, messages } = fixture();
+        const doc = portable(local);
+        await client.remember(tag, doc);
+        if (events) client.read = async () => ({ tag, doc });
+        const schedule = t.mock.method(client, "schedule", () => {});
+        local.live = client.live = true;
+        await client.refresh();
+        await new Promise((resolve) => setImmediate(resolve));
+        assert.equal(client.live, false);
+        assert.equal(local.live, false);
+        assert.equal(schedule.mock.callCount(), 0);
+        assert.match(messages.at(-1), /sign in again/);
+        assert.doesNotMatch(messages.at(-1), /PRIVATE/);
+    }
+});
+
+test("temporary service limits back off without disabling sync", async (t) => {
+    const { local, client } = fixture();
+    await client.remember(tag, portable(local));
+    t.mock.method(
+        globalThis,
+        "fetch",
+        async () => new Response(null, { status: 503 }),
+    );
+    const schedule = t.mock.method(client, "schedule", () => {});
+    local.live = client.live = true;
+    await client.refresh();
+    assert.equal(client.live, true);
+    assert.equal(local.live, true);
+    assert.equal(schedule.mock.callCount(), 1);
+    assert(schedule.mock.calls[0].arguments[0] >= 1000);
+});
+
+test("space lists follow valid continuations and support a legacy final page", async (t) => {
+    const after = [];
+    t.mock.method(globalThis, "fetch", async (url, options) => {
+        assert.equal(url, "/v1/spaces");
+        after.push(options.headers["X-Rill-After"]);
+        if (after.length === 1)
+            return new Response("alpha\nbeta", {
+                headers: { "X-Rill-Next": "beta" },
+            });
+        return new Response("gamma");
+    });
+    const first = await listSpaces(key);
+    assert.deepEqual(first, { names: ["alpha", "beta"], next: "beta" });
+    assert.deepEqual(await listSpaces(key, first.next), {
+        names: ["gamma"],
+        next: null,
+    });
+    assert.deepEqual(after, [undefined, "beta"]);
+    await assert.rejects(listSpaces(key, "gamma"), /Invalid space list/);
+});
+
 test("sync reads a valid encrypted snapshot in chunks without a length header", async (t) => {
     const { local, client } = fixture();
     const doc = portable(local);
@@ -167,7 +273,6 @@ test("reviewed updates drop authorization, keep drafts and preserve a recovery c
     const { local, client } = fixture();
     const doc = portable(local);
     doc.requests[0].url = "https://different.example.invalid";
-    client.isPrivate = () => true;
     await assert.rejects(
         client.receive({ tag, doc }, true),
         /private settings/,

@@ -102,14 +102,18 @@
             async throws
         {
             let before = store.workspace
-            guard let first = find("collection.Orders", in: window.contentView) else {
+            guard let list = find("sidebar.list", in: window.contentView),
+                let first = find("collection.Orders", in: window.contentView)
+            else {
                 throw fail("missing Orders")
             }
+            let height = list.bounds.height
             try await sidebarClick(first, x: 72, in: window)
             guard let second = find("collection.New group", in: window.contentView) else {
                 throw fail("missing New group")
             }
             try await sidebarClick(second, x: 72, modifiers: .command, in: window)
+            try verifySelectionHeight(height, in: window)
             for action in ["cancel", "accept"] {
                 guard let row = find("collection.New group", in: window.contentView), row.selected
                 else {
@@ -128,7 +132,12 @@
                     Set(deletion.requestIDs) == Set(before.requests.map(\.id))
                 else { throw fail("bulk collection review") }
                 try await click("confirmation." + action, in: sheet)
-                try await Task.sleep(for: .milliseconds(350))
+                for _ in 0..<40 where window.attachedSheet != nil {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
+                guard window.attachedSheet == nil else {
+                    throw fail("bulk collection confirmation did not dismiss on \(action)")
+                }
                 if action == "cancel", store.workspace != before {
                     throw fail("bulk cancel mutated workspace")
                 }
@@ -266,14 +275,25 @@
             throw fail("sidebar indentation or full-width request row")
         }
 
+        // Multi-select must not push up the bottom of the list or obscure its last row.
+        private static func verifySelectionHeight(_ height: CGFloat, in window: NSWindow) throws {
+            guard let list = find("sidebar.list", in: window.contentView),
+                height > 0, abs(list.bounds.height - height) <= 1
+            else { throw fail("sidebar height changed during multi-selection") }
+            print("RILL_SELECTION_HEIGHT_OK")
+        }
+
         private static func verifyBulkRequestActions(
             probe: CollectionMenuProbe, in window: NSWindow, store: WorkbenchStore
         ) async throws {
             let ids = store.workspace.requests.map(\.id)
             guard ids.count == 2, let destination = store.workspace.collections.first,
+                let list = find("sidebar.list", in: window.contentView),
                 let row = find("sidebar." + ids[0].uuidString, in: window.contentView)
             else { throw fail("bulk request setup") }
+            let height = list.bounds.height
             try await sidebarClick(row, modifiers: .command, in: window)
+            try verifySelectionHeight(height, in: window)
             guard store.selectedRequestRows == Set(ids),
                 let selected = find("sidebar." + ids[1].uuidString, in: window.contentView),
                 selected.selected
