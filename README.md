@@ -4,9 +4,9 @@
 
 <!-- BEGIN published release -->
 
-**[Download for Mac](https://github.com/alby-raju/Rill/releases/download/v1.4.0/Rill-1.4.0-arm64.dmg)** · [Standalone CLI](https://github.com/alby-raju/Rill/releases/download/v1.4.0/RillCLI-1.4.0-arm64.zip) · [Handbook](docs/README.md) · [Release notes](https://github.com/alby-raju/Rill/releases/tag/v1.4.0)
+**[Download for Mac](https://github.com/alby-raju/Rill/releases/download/v1.4.1/Rill-1.4.1-arm64.dmg)** · [Standalone CLI](https://github.com/alby-raju/Rill/releases/download/v1.4.1/RillCLI-1.4.1-arm64.zip) · [Handbook](docs/README.md) · [Release notes](https://github.com/alby-raju/Rill/releases/tag/v1.4.1)
 
-**Rill 1.4.0 · Build 20**　Apple silicon · macOS 15 or later
+**Rill 1.4.1 · Build 21**　Apple silicon · macOS 15 or later
 
 <!-- END published release -->
 
