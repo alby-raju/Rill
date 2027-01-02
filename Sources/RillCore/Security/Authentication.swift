@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 public enum AuthenticationError: LocalizedError {
     case missingProfile, invalidName, missingSecret, expiredToken, readOnlyProvider
@@ -75,16 +76,15 @@ public enum AuthenticationProfiles {
     }
 }
 
-private final class SecretValueCache: @unchecked Sendable {
-    private let lock = NSLock()
-    private var values: [String: String] = [:]
+private final class SecretValueCache: Sendable {
+    private let values = Mutex<[String: String]>([:])
     func value(_ name: String, load: () throws -> String) throws -> String {
-        lock.lock()
-        defer { lock.unlock() }
-        if let value = values[name] { return value }
-        let value = try load()
-        values[name] = value
-        return value
+        try values.withLock { values in
+            if let value = values[name] { return value }
+            let value = try load()
+            values[name] = value
+            return value
+        }
     }
 }
 public struct NamedSecretResolver: Sendable {

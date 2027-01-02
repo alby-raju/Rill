@@ -73,16 +73,26 @@ struct APIContractContext {
     }
 
     private func declaredParameters() throws -> [JSONValue] {
-        var parameters: [JSONValue] = []
-        for raw in (pathItem["parameters"]?.array ?? []) + (operation["parameters"]?.array ?? []) {
-            let parameter = try resolve(raw)
-            guard let name = parameter["name"]?.string, let place = parameter["in"]?.string else {
-                throw SchemaError.invalid
+        do {
+            let parameters = try APIParameters.merged(path: pathItem, operation: operation) {
+                try resolve($0)
             }
-            parameters.removeAll { $0["name"]?.string == name && $0["in"]?.string == place }
-            parameters.append(parameter)
+            // An old link can survive a skipped refresh. A missing path declaration
+            // must not turn that operation into a permissive wildcard.
+            if path.contains("{") {
+                var template = path
+                for parameter in parameters where parameter["in"]?.string == "path" {
+                    guard let name = parameter["name"]?.string else {
+                        throw ContractError.requestRejected
+                    }
+                    template = template.replacingOccurrences(of: "{" + name + "}", with: "")
+                }
+                guard !template.contains("{") else { throw ContractError.requestRejected }
+            }
+            return parameters
+        } catch is APIParameterMapping {
+            throw ContractError.requestRejected
         }
-        return parameters
     }
 
     static func declaresQuery(
@@ -204,17 +214,8 @@ struct APIContractContext {
                 if required { check("required " + place, false) }
                 continue
             }
-            let rule =
-                parameter["schema"]
-                ?? .object(
-                    Dictionary(
-                        uniqueKeysWithValues: (parameter.object ?? [:]).filter {
-                            JSONSchema.supported.contains($0.key)
-                                && !["required", "example"].contains($0.key)
-                        }.map { (JSONKey($0.key), $0.value) }))
-            if parameter["content"] != nil
-                || parameter["style"]?.string.map({ !["simple", "form"].contains($0) }) == true
-            {
+            let rule = APIParameters.rule(for: parameter)
+            if APIParameterIssue.unsupported(parameter, swagger: root["swagger"]?.string == "2.0") {
                 check("parameter representation unsupported", false)
                 continue
             }

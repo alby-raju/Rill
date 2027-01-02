@@ -25,20 +25,22 @@ struct GlassSelectionGroup<Value: Equatable>: ViewModifier {
             if let anchor {
                 GeometryReader { geometry in
                     let rect = geometry[anchor]
-                    let moves = RillMotion.enabled(reduceMotion)
-                    Color.clear
+                    let pill = Color.clear
                         .modifier(RillGlassSurface(role: .selection, cornerRadius: radius))
                         .frame(width: rect.width, height: rect.height)
-                        .keyframeAnimator(initialValue: 0.0, trigger: selection) { glass, stretch in
-                            glass.scaleEffect(
-                                x: moves ? 1 + 0.19 * stretch : 1,
-                                y: moves ? 1 - 0.08 * stretch : 1)
+                    if let motion = RillMotion.selection(reduceMotion) {
+                        pill.keyframeAnimator(initialValue: 0.0, trigger: selection) {
+                            glass, stretch in
+                            glass.scaleEffect(x: 1 + 0.10 * stretch, y: 1 - 0.05 * stretch)
                         } keyframes: { _ in
-                            CubicKeyframe(1, duration: 0.115)
-                            CubicKeyframe(0, duration: 0.24)
+                            CubicKeyframe(1, duration: RillMotion.selectionDuration / 3)
+                            CubicKeyframe(0, duration: RillMotion.selectionDuration * 2 / 3)
                         }
                         .position(x: rect.midX, y: rect.midY)
-                        .animation(RillMotion.selection(reduceMotion), value: selection)
+                        .animation(motion, value: selection)
+                    } else {
+                        pill.position(x: rect.midX, y: rect.midY)
+                    }
                 }
                 .allowsHitTesting(false)
                 .accessibilityHidden(true)

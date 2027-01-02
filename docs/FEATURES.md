@@ -2,11 +2,18 @@
 
 [← Handbook](README.md) · [Mac app](#working-with-requests-and-responses) · [CLI](#ad-hoc-cli-requests) · [Collections](#direct-collection-file-execution) · [Protocols](#live-and-broker-protocols) · [Test coverage](#release-acceptance)
 
-**Source version** · Rill 1.4.1 (build 21)
+**Source version** · Rill 1.5.0 (build 23)
 
 Rill lets you send requests, save working examples and check that an API still behaves as expected. The Mac app and CLI share a request engine. A separate [browser editor](WEB.md) runs on a private server. No account is required for local work.
 
 After [installing Rill](../README.md#install-rill-on-mac), choose **Rill → Copy Rill version** to check your build. See [the changelog](../CHANGELOG.md) for differences between releases.
+
+## New in 1.5.0
+
+- Click a request in an open collection to start editing it. To rename it, double-click in the sidebar or use **Rename request** from its context menu.
+- Press **⌘K** or click Search and type immediately. Arrow keys move through results. Escape returns to the same workspace.
+- Keep your split position as you change tabs. Selection and menus respond with short transitions that respect Reduce Motion.
+- When an OpenAPI parameter cannot be represented, review the warning before importing. Unsupported optional fields start disabled. Resolve required inputs before sending. Refresh keeps linked requests when a malformed declaration prevents the operation from loading.
 
 ## New in 1.4.1
 

@@ -40,7 +40,7 @@ Use the version and build together when reporting a problem. Local development b
 
 **Example for the chat preview**　“What changed in Rill?”
 
-**Related**　[What’s new in 1.4.1](start-here.md#whats-new-in-141) · [Install Rill on a Mac](start-here.md#install-rill-on-a-mac) · [Back up and restore a workspace](organize-work.md#back-up-and-restore-a-workspace)
+**Related**　[What’s new in 1.5.0](start-here.md#whats-new-in-150) · [Install Rill on a Mac](start-here.md#install-rill-on-a-mac) · [Back up and restore a workspace](organize-work.md#back-up-and-restore-a-workspace)
 
 ## Read the license and notices
 

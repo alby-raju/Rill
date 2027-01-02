@@ -7,6 +7,7 @@
 
     /// Only installed on the isolated preview's ephemeral sessions. Every request, including
     /// an unexpected destination, ends here. Nothing is forwarded to a network transport.
+    /// URLProtocol requires the inherited conformance. All shared fixture access holds its mutex.
     final class ProviderPreviewProtocol: URLProtocol, @unchecked Sendable {
         private struct Fixture {
             let host: String

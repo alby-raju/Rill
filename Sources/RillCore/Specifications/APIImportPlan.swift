@@ -1,7 +1,7 @@
 import Foundation
 
 public enum APIDrift: String, Codable, Sendable {
-    case added, changed, removed, locallyEdited, unchanged, configurationOnly
+    case added, changed, removed, locallyEdited, unchanged, configurationOnly, skipped
 }
 public struct APIDriftItem: Sendable {
     public let key: String
@@ -30,9 +30,11 @@ public struct APIDriftReview: Sendable {
 // legacy, bounded diagnostics are still available to text and CLI consumers.
 public struct APIImportReviewNotes: Sendable {
     public enum Topic: CaseIterable, Sendable {
-        case example, other, authentication, inputs, uploads, status
+        case parameter, example, other, authentication, inputs, uploads, status
         init(_ gap: String) {
-            if gap.hasPrefix("Review generated required ") {
+            if gap.hasPrefix("Warning · ") || gap.hasPrefix("Needs setup · ") {
+                self = .parameter
+            } else if gap.hasPrefix("Review generated required ") {
                 self = .inputs
             } else if gap.hasPrefix("No concrete documented success status") {
                 self = .status
@@ -93,6 +95,7 @@ public struct APIImportReviewNotes: Sendable {
 }
 public struct APIImportPlan: Sendable {
     public let notes: APIImportReviewNotes
+    public let summary: APIImportSummary
     private let baseline: Workspace
     private let updated: Workspace
     public let changes: [APIDriftItem]
@@ -107,7 +110,12 @@ public struct APIImportPlan: Sendable {
     )
         throws
     {
+        try Task.checkCancellation()
+        if definition.operations.isEmpty && !definition.skipped.isEmpty {
+            throw APIImportProblem.noUsableOperations
+        }
         try WorkspaceFile.validate(current)
+        summary = definition.summary
         baseline = current
         let id = sourceID ?? definition.source.id
         self.sourceID = id
@@ -118,10 +126,14 @@ public struct APIImportPlan: Sendable {
         }
         let prior = Dictionary(uniqueKeysWithValues: (old?.operations ?? []).map { ($0.key, $0) })
         let new = Dictionary(uniqueKeysWithValues: definition.operations.map { ($0.key, $0) })
-        let keys = Set(prior.keys).union(new.keys).sorted()
+        let previousSkips = old?.skipped ?? [:]
+        let keys = Set(prior.keys).union(new.keys).union(previousSkips.keys)
+            .union(definition.skipped.keys).sorted()
         let snapshotChanged = oldSource?.snapshot != definition.source.snapshot
         func definitionState(_ key: String) -> APIDrift {
+            if definition.skipped[key] != nil { return .skipped }
             guard let operation = new[key] else { return .removed }
+            if previousSkips[key] != nil { return .changed }
             guard let previous = prior[key] else { return .added }
             if previous.fingerprint != operation.fingerprint { return .changed }
             return snapshotChanged ? .configurationOnly : .unchanged
@@ -138,27 +150,40 @@ public struct APIImportPlan: Sendable {
         var notes = APIImportReviewNotes()
         if checkExamples { try notes.checkExamples(definition) }
         notes.notices = definition.warnings.filter { $0 != APIDefinitionLoader.sampleNotice }
+        // Index linked requests and their original groups once. A refresh can
+        // contain thousands of operations, each in its own group. Only reuse
+        // collections linked to this source, preserving first-match ordering.
+        var positionsByKey = [String: Int]()
+        var originalGroups = [String: Int]()
+        var linkedCollections = Set<UUID>()
+        for (index, request) in current.requests.enumerated() {
+            guard let link = request.apiLink, link.sourceID == id else { continue }
+            try Task.checkCancellation()
+            guard positionsByKey.updateValue(index, forKey: link.operationKey) == nil else {
+                throw SchemaError.invalid
+            }
+            if let collection = request.collectionID { linkedCollections.insert(collection) }
+            if let group = new[link.operationKey]?.group, originalGroups[group] == nil {
+                originalGroups[group] = index
+            }
+        }
+        var byName = [String: RequestCollection]()
+        for collection in current.collections where linkedCollections.contains(collection.id) {
+            if byName[collection.name] == nil { byName[collection.name] = collection }
+        }
+        let collectionIDs = Set(current.collections.map(\.id))
         var collections: [String: UUID] = [:]
         var names = Set(current.collections.map(\.name))
         for operation in definition.operations where collections[operation.group] == nil {
+            try Task.checkCancellation()
             let name = definition.source.title + " / " + operation.group
-            let reference = current.requests.first {
-                $0.apiLink?.sourceID == id
-                    && new[$0.apiLink!.operationKey]?.group == operation.group
-            }
-            let savedCollection = reference?.apiLink.flatMap {
+            let reference = originalGroups[operation.group].flatMap { current.requests[$0].apiLink }
+            let savedCollection = reference.flatMap {
                 try? JSONDecoder().decode(RequestDraft.self, from: $0.baseline)
             }?.collectionID
-            if let savedCollection,
-                current.collections.contains(where: { $0.id == savedCollection })
-            {
+            if let savedCollection, collectionIDs.contains(savedCollection) {
                 collections[operation.group] = savedCollection
-            } else if let collection = current.collections.first(where: { collection in
-                collection.name == name
-                    && current.requests.contains {
-                        $0.collectionID == collection.id && $0.apiLink?.sourceID == id
-                    }
-            }) {
+            } else if let collection = byName[name] {
                 collections[operation.group] = collection.id
             } else {
                 // An empty folder has no source link. Never inherit an unrelated
@@ -176,17 +201,22 @@ public struct APIImportPlan: Sendable {
                 result.collections.append(collection)
             }
         }
+        // Delay removals until all original positions have been consumed.
+        var removals = Set<UUID>()
         var linkedRequestIDs: [String: UUID] = [:]
         for key in keys {
             try Task.checkCancellation()
-            let linked = result.requests.indices.filter {
-                result.requests[$0].apiLink?.sourceID == id
-                    && result.requests[$0].apiLink?.operationKey == key
-            }
-            guard linked.count <= 1 else { throw SchemaError.invalid }
-            let index = linked.first
+            let index = positionsByKey[key]
             if let index { linkedRequestIDs[key] = result.requests[index].id }
+            if definition.skipped[key] != nil {
+                // A broken declaration is not evidence that an operation disappeared.
+                changes.append(APIDriftItem(key: key, state: .skipped))
+                continue
+            }
             if let operation = new[key] {
+                if !operation.parameterIssues.isEmpty {
+                    notes.record(operation.parameterIssues.map(\.message), key: key)
+                }
                 var generated = operation.request
                 generated.collectionID = collections[operation.group]
                 if let index {
@@ -242,7 +272,7 @@ public struct APIImportPlan: Sendable {
                     changes.append(APIDriftItem(key: key, state: .added))
                 }
                 let gaps = operation.remainingGaps(signedIn: generated.authProfileID != nil)
-                notes.record(gaps, key: key)
+                notes.record(gaps.filter { APIImportReviewNotes.Topic($0) != .parameter }, key: key)
                 if warnings.count < 100 {
                     warnings +=
                         gaps
@@ -254,7 +284,7 @@ public struct APIImportPlan: Sendable {
                 var existing = result.requests[index]
                 existing.apiLink = nil
                 if try Self.encode(existing) == result.requests[index].apiLink?.baseline {
-                    result.requests.remove(at: index)
+                    removals.insert(existing.id)
                     changes.append(APIDriftItem(key: key, state: .removed))
                 } else {
                     result.requests[index].apiLink = nil
@@ -266,6 +296,7 @@ public struct APIImportPlan: Sendable {
                 }
             }
         }
+        if !removals.isEmpty { result.requests.removeAll { removals.contains($0.id) } }
         var source = definition.source
         source.id = id
         if result.apiDefinitions == nil { result.apiDefinitions = [] }
@@ -289,14 +320,17 @@ public struct APIImportPlan: Sendable {
             }
         }
         review = keys.compactMap { key in
-            guard let operation = new[key] ?? prior[key] else { return nil }
+            guard
+                let method = new[key]?.request.method ?? prior[key]?.request.method
+                    ?? definition.skipped[key] ?? previousSkips[key]
+            else { return nil }
             let request = linkedRequestIDs[key].flatMap { linked[$0] }
             let assertions = (request?.assertions ?? []).filter(\.enabled).count
             let checks =
                 assertions + (request?.expectedStatus.isEmpty == false ? 1 : 0)
                 + (request?.bodyContains.isEmpty == false ? 1 : 0)
             return APIDriftReview(
-                key: key, method: operation.request.method,
+                key: key, method: method,
                 baselinePosition: baselinePositions[key],
                 candidatePosition: candidatePositions[key], definitionState: definitionState(key),
                 workspaceState: workspaceStates[key], linkedRequestID: linkedRequestIDs[key],

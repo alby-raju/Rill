@@ -650,14 +650,7 @@
                 print("RILL_SPEC_OPTIONS_OK")
             case "find-request", "search-shortcuts", "search-matches", "search-short":
                 if state == "search-shortcuts" {
-                    let request = store.selected
-                    _ = try await openSearch(in: window, shortcut: true)
-                    try await key(
-                        "w", 13, in: window, throughApplication: true, modifiers: .command)
-                    guard window.isVisible, !store.showPalette, store.selected == request else {
-                        throw fail("⌘W should close only Search")
-                    }
-                    print("RILL_SEARCH_SHORTCUTS_OK")
+                    try await verifySearchFocus(in: window, store: store)
                     return
                 }
                 let field = try await openSearch(in: window)

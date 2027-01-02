@@ -63,6 +63,14 @@ extension InstallationCheck {
                 let model = ProcessInfo.processInfo.systemUptime - start
                 await Task.yield()
                 view.layoutSubtreeIfNeeded()
+                // Include mounting both hosts in the layout measurement. A fast
+                // address bar alone is not evidence that the panes are ready.
+                if operation == "editorOpen" {
+                    await withCheckedContinuation { continuation in
+                        DispatchQueue.main.async { continuation.resume() }
+                    }
+                    view.layoutSubtreeIfNeeded()
+                }
                 let elapsed = ProcessInfo.processInfo.systemUptime - start
                 let cpu = clock_gettime_nsec_np(CLOCK_THREAD_CPUTIME_ID) - threadStart
                 var usage = rusage()

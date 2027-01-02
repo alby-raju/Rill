@@ -51,7 +51,9 @@ private struct SpectrumEdge: View {
             let action = intensity == .action || activation
             let line: CGFloat = busy || activation ? 1.5 : action ? 1.35 : 1
             let halo: CGFloat = activation && !opaque ? 7 : 0
-            RillMotionCanvas(period: action ? 3.8 : busy ? 4.2 : 5.4) { context, size, phase in
+            RillMotionCanvas(
+                period: action ? 3.8 : busy ? 4.2 : 5.4, playback: busy ? .activity : .once
+            ) { context, size, phase in
                 let bounds = CGRect(origin: .zero, size: size).insetBy(dx: halo, dy: halo)
                 let edge = shape.inset(by: line / 2).path(in: bounds)
                 let ink = RillSpectrum.light(size: size, phase: phase, colorful: busy || action)
@@ -105,12 +107,15 @@ struct AskRillActionStyle: ButtonStyle {
             .rillSpectrum(radius: radius, intensity: enabled ? edge : .quiet)
             .contentShape(Capsule())
             .opacity(enabled ? 1 : 0.42)
-            .scaleEffect(moves && configuration.isPressed ? 0.965 : 1)
+            .scaleEffect(moves && configuration.isPressed ? 0.98 : 1)
             .overlay {
                 Capsule().fill(Color.primary.opacity(enabled && hovering ? 0.045 : 0))
                     .allowsHitTesting(false)
             }
-            .animation(RillMotion.selection(reduceMotion), value: configuration.isPressed)
+            .animation(
+                RillMotion.press(configuration.isPressed, reduceMotion: reduceMotion),
+                value: configuration.isPressed
+            )
             .animation(RillMotion.transition(reduceMotion), value: hovering)
             .onHover { hovering = $0 }
     }

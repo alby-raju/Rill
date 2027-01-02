@@ -49,10 +49,11 @@ A collection groups requests inside one workspace. You can run them together or 
 
 Use the sidebar to organize several requests at once, even across collections.
 
-1. Double-click a request or collection name or select one row and press Return. Type the new name. Return saves it and Escape cancels.
-2. Command-click individual requests or Shift-click a range. To remove collections, select collection rows the same way, right-click the selection and choose Delete collections… Review the total before confirming.
-3. Drag a selected row onto a collection or Unfiled to move the group.
-4. Right-click a highlighted request and choose Move to collection… or Copy to collection… You can create a destination there.
+1. In the Library or an open collection, click a row once to open it. A double-click opens it only once.
+2. To rename a request or collection, double-click its name in the sidebar or select one sidebar row and press Return. You can also right-click a request there and choose Rename request. Return saves the name and Escape cancels.
+3. Command-click individual requests or Shift-click a range. To remove collections, select collection rows the same way, right-click the selection and choose Delete collections… Review the total before confirming.
+4. Drag a selected row onto a collection or Unfiled to move the group.
+5. Right-click a highlighted request and choose Move to collection… or Copy to collection… You can create a destination there.
 
 > [!NOTE]
 > Select all visible requests only includes rows that match the current filter. Press Escape to clear a multi-selection.
@@ -72,7 +73,7 @@ Use the sidebar to organize several requests at once, even across collections.
 
 Rill saves request edits automatically on this Mac. Closing a tab or quitting finishes pending writes. Saving alone sends no API requests.
 
-1. To reopen a request, choose **Open Library** on Home or press ⌘K and search by name.
+1. Press ⌘K on Home or in a request and type a name or URL. Use the arrow keys and Return to open a result, or Escape to return to your draft.
 2. If Save failed appears, keep the workspace open. Fix the reported problem and choose **Retry Saving**.
 3. For a conflict, preserve your edits privately before comparing versions. Rill pauses saving to protect newer work.
 4. Review recovered drafts when prompted. Conflicting edits are kept as separate copies.

@@ -15,6 +15,22 @@ import XCTest
         return draft
     }
 
+    func testIndexedLookupKeepsUnsavedDraftsAheadOfSavedRequests() {
+        var editor = EditorSessionState()
+        let saved = request("Saved")
+        var draft = saved
+        draft.name = "Unsaved"
+        editor.drafts = [draft]
+        XCTAssertEqual(
+            editor.request(saved.id) { _ in
+                XCTFail("A live draft should skip the saved lookup")
+                return saved
+            }, draft)
+        editor.discard(saved.id)
+        XCTAssertEqual(editor.request(saved.id) { $0 == saved.id ? saved : nil }, saved)
+        XCTAssertNil(editor.request(nil) { _ in saved })
+    }
+
     func testReviewedCheckpointBecomesClosableRequests() throws {
         var workspace = Workspace()
         let original = request("Orders")

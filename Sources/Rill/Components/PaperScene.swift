@@ -10,11 +10,12 @@ struct PaperScene: View {
 
     let period: TimeInterval
     var height: CGFloat = 250
+    var playback: RillMotionCanvas.Playback = .once
     let paint: (inout GraphicsContext, CGFloat) -> Void
 
     var body: some View {
         let interactive = enabled && active && RillMotion.enabled(reduceMotion)
-        RillMotionCanvas(period: period) { context, size, phase in
+        RillMotionCanvas(period: period, playback: playback) { context, size, phase in
             let scale = min(size.width / 380, size.height / height)
             context.translateBy(
                 x: (size.width - 380 * scale) / 2, y: (size.height - height * scale) / 2)
@@ -22,7 +23,7 @@ struct PaperScene: View {
             paint(&context, phase)
         }
         .saturation(interactive && hovered ? 1.12 : 1)
-        .animation(interactive ? .easeInOut(duration: 0.2) : nil, value: hovered)
+        .animation(RillMotion.transition(reduceMotion), value: hovered)
         .overlay {
             if interactive {
                 Color.clear

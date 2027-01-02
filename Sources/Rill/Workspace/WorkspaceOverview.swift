@@ -43,7 +43,7 @@ struct WorkspaceOverview: View {
     }
 
     private var library: some View {
-        let groups = Dictionary(grouping: store.workspace.requests, by: \.collectionID)
+        let groups = store.library.groups
         return LazyVStack(alignment: .leading, spacing: 10) {
             LibraryAssistant().padding(.bottom, 10)
             HStack {
@@ -146,55 +146,47 @@ private struct LibraryRow<Label: View, Actions: View>: View {
     @ViewBuilder let label: Label
     @ViewBuilder let actions: Actions
     @ViewState private var hovered = false
-    @ViewState private var editing = false
     @FocusState private var focused: Bool
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private func beginRename() {
-        guard store.canEdit else { return }
-        editing = true
-    }
-
-    private func finishRename(_ value: String?) {
-        guard editing else { return }
-        editing = false
-        item.rename(to: value, in: store)
+    private func open() {
+        let before = store.selection
+        let click = NSApp.currentEvent
+        item.open(in: store)
+        // A second click can land on a different control after navigation. Consume
+        // only the continuation of this click, never delay the first one.
+        guard store.selection != before, let click, click.type == .leftMouseUp,
+            let window = click.window
+        else { return }
+        let point = click.locationInWindow
+        let monitor = NSEvent.addLocalMonitorForEvents(matching: [.leftMouseDown, .leftMouseUp]) {
+            [weak window] event in
+            guard let window, event.window === window, event.clickCount > 1,
+                abs(event.locationInWindow.x - point.x) <= 5,
+                abs(event.locationInWindow.y - point.y) <= 5
+            else { return event }
+            return nil
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + NSEvent.doubleClickInterval) {
+            if let monitor { NSEvent.removeMonitor(monitor) }
+        }
     }
 
     var body: some View {
         HStack(spacing: 0) {
-            if editing {
-                WorkspaceRowName(item: item, name: name, finish: finishRename)
-                    .padding(.horizontal, 14)
-                    .frame(maxWidth: .infinity, minHeight: height)
-                    .onDisappear { finishRename(nil) }
-                    .rillControlProbe("library.renaming")
-            } else {
-                // Opening navigates away from this list. Resolve the click
-                // count before opening so the second click stays on this row.
+            Button(action: open) {
                 HStack(spacing: 12) { label }
                     .padding(.horizontal, 14)
                     .frame(maxWidth: .infinity, minHeight: height, alignment: .leading)
                     .contentShape(Rectangle())
-                    .gesture(
-                        TapGesture(count: 2).onEnded { beginRename() }
-                            .exclusively(before: TapGesture().onEnded { item.open(in: store) })
-                    )
-                    .focusable().focusEffectDisabled().focused($focused)
-                    .onKeyPress(.space) {
-                        item.open(in: store)
-                        return .handled
-                    }
-                    .onKeyPress(.return) {
-                        beginRename()
-                        return .handled
-                    }
-                    .accessibilityElement(children: .combine)
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityAction { item.open(in: store) }
-                    .accessibilityAction(named: "Rename") { beginRename() }
-                    .help(name + " · Double-click to rename")
             }
+            .buttonStyle(RillInlineButtonStyle(radius: 14, showsGlass: false))
+            .focusable().focusEffectDisabled().focused($focused)
+            .onKeyPress(.return) {
+                open()
+                return .handled
+            }
+            .help("Open " + name)
             HStack(spacing: RillSpacing.controls) { actions }
                 .padding(.trailing, 12)
         }
@@ -281,7 +273,7 @@ struct CollectionOverview: View {
     @ViewState private var search = ""
 
     var body: some View {
-        let members = store.workspace.requests.filter { $0.collectionID == collection.id }
+        let members = store.library.groups[collection.id] ?? []
         let visible =
             search.isEmpty
             ? members

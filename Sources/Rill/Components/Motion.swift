@@ -1,25 +1,53 @@
 import SwiftUI
 
-/// Redraw only the vector artwork. No model, request or layout state is
-/// driven by this clock. Inactive windows and reduced motion need no ticks.
+/// Redraw the artwork only. Decorative scenes play one seamless cycle,
+/// then drop the timeline entirely. Only an outstanding operation can loop.
 struct RillMotionCanvas: View {
+    enum Playback { case still, once, activity }
+
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
     @SwiftUI.Environment(\.appearsActive) private var active
     @SwiftUI.Environment(\.isEnabled) private var enabled
-    var period: TimeInterval = 8
+    @ViewState private var lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
+    @ViewState private var started: Date?
+    var period: TimeInterval
+    var playback: Playback = .once
     let paint: (inout GraphicsContext, CGSize, CGFloat) -> Void
 
     var body: some View {
-        let moving = active && enabled && RillMotion.enabled(reduceMotion)
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !moving)) { tick in
-            let seconds = tick.date.timeIntervalSinceReferenceDate
-            let fraction = seconds.truncatingRemainder(dividingBy: period) / period
-            Canvas { context, size in
-                paint(&context, size, moving ? fraction * 2 * .pi : 0)
+        let moving = active && enabled && RillMotion.enabled(reduceMotion) && !lowPower
+        Group {
+            if moving && playback == .activity {
+                TimelineView(.animation(minimumInterval: 1.0 / 30)) { tick in
+                    let seconds = tick.date.timeIntervalSinceReferenceDate
+                    artwork(seconds.truncatingRemainder(dividingBy: period) / period)
+                }
+            } else if moving && playback == .once, let started {
+                TimelineView(.animation(minimumInterval: 1.0 / 30)) { tick in
+                    artwork(min(1, max(0, tick.date.timeIntervalSince(started) / period)))
+                }
+            } else {
+                artwork(0)
             }
+        }
+        .task {
+            guard moving, playback == .once else { return }
+            started = .now
+            defer { started = nil }
+            try? await Task.sleep(for: .seconds(period))
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .NSProcessInfoPowerStateDidChange)) {
+            _ in
+            lowPower = ProcessInfo.processInfo.isLowPowerModeEnabled
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
+    }
+
+    private func artwork(_ fraction: Double) -> some View {
+        Canvas { context, size in
+            paint(&context, size, fraction * 2 * .pi)
+        }
     }
 }
 
@@ -28,21 +56,48 @@ struct RillMotionCanvas: View {
 struct RillArrival: ViewModifier {
     var panel = false
     var enabled = true
+    var anchor: UnitPoint = .bottomTrailing
     @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var arrived = false
 
     func body(content: Content) -> some View {
         let entering = enabled && RillMotion.enabled(reduceMotion) && !arrived
         content
-            .opacity(entering ? 0.25 : 1)
-            .scaleEffect(entering && panel ? 0.90 : 1, anchor: .bottomTrailing)
-            .offset(y: entering ? (panel ? 26 : 12) : 0)
+            .opacity(entering ? 0.75 : 1)
+            .scaleEffect(entering && panel ? 0.97 : 1, anchor: anchor)
+            .offset(y: entering ? (panel ? 9 : 4) : 0)
             .onAppear {
-                withAnimation(entering ? .spring(duration: panel ? 0.38 : 0.28, bounce: 0.12) : nil)
-                {
+                let motion =
+                    panel ? RillMotion.panel(reduceMotion) : RillMotion.transition(reduceMotion)
+                withAnimation(entering ? motion : nil) {
                     arrived = true
                 }
             }
+    }
+}
+
+/// A short acknowledgement inside a control that stays on screen after a
+/// choice. Never animate the previous value or hold a menu open for feedback.
+struct RillChoiceFeedback<Value: Equatable>: View {
+    let value: Value
+    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @SwiftUI.Environment(\.appearsActive) private var active
+    @SwiftUI.Environment(\.rillControlAccent) private var accent
+
+    var body: some View {
+        if active && RillMotion.enabled(reduceMotion) {
+            KeyframeAnimator(initialValue: 0.0, trigger: value) { amount in
+                if amount > 0 {
+                    Capsule().fill(accent.opacity(0.15 * amount))
+                        .scaleEffect(x: 0.94 + 0.06 * amount, y: 1)
+                }
+            } keyframes: { _ in
+                CubicKeyframe(1, duration: RillMotion.accentDuration / 4)
+                CubicKeyframe(0, duration: RillMotion.accentDuration * 3 / 4)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+        }
     }
 }
 
@@ -60,7 +115,7 @@ struct ThinkingWave: View {
             dark
             ? RillSpectrum.colors
             : [Color.teal, .blue, .indigo, .purple, .pink, .orange]
-        RillMotionCanvas(period: 4.8) { context, size, phase in
+        RillMotionCanvas(period: 4.8, playback: .activity) { context, size, phase in
             let mid = size.height / 2
             if dark && glow { context.blendMode = .plusLighter }
             for layer in 0..<3 {

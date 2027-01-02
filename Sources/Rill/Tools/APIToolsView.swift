@@ -94,6 +94,9 @@ struct APIToolsView: View {
                 }
                 RillDialogCloseButton { dismiss() }.keyboardShortcut(.cancelAction)
             }
+            if section == "Definitions", let receipt = store.apiImportStatus {
+                Label(receipt, systemImage: "checkmark.circle").font(.callout)
+            }
             if section != "Definitions" && section != "Mocks" {
                 RillTabs(
                     titles: ["Definitions", "Schema", "Mocks", "Inspection"], selection: $section,

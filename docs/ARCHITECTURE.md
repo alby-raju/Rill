@@ -44,6 +44,31 @@ The app's `WorkbenchStore` owns selection, drafts, persistence coordination and 
 
 HTTP, collection, matrix, load and CLI commands share RillCore preparation and workflow behavior. Changing auth, variable expansion, body semantics or checks in one UI must not create a second incompatible execution engine. Protocol sessions retain their own bounded timelines and cancellation rather than pretending every transport is HTTP.
 
+### Workbench navigation and persistence
+
+[WorkbenchStore](../Sources/Rill/App/WorkbenchStore.swift) coordinates a window. [Library commands](../Sources/Rill/App/WorkbenchLibrary.swift) change the workspace. The [request index](../Sources/Rill/App/RequestLibraryIndex.swift) addresses the saved array and grouped rows by ID. Rebuild it after membership or order changes. A field commit must still target the selected request. A filtered sidebar discards its result when a URL changes.
+
+The [editor](../Sources/Rill/Workspace/RequestEditor.swift) keeps its native divider for the same layout, with request-specific field and section state. The first mount reserves space for the panes. The main queue installs the newest content at the actual size and drops pending work on dismantle. [Preview setup](../Sources/Rill/App/WorkbenchPreview.swift) is DEBUG-only.
+
+[WorkspaceWindows](../Sources/Rill/App/WorkspaceWindows.swift) serializes document writes. Draft and tab checkpoints wait for the document revision and peer drafts. Loading, promotion, peer changes and save completion can resume a pending checkpoint. A clean window has no checkpoint timer. Closing cancels the scheduled task and preserves the explicit flush and recovery paths.
+
+[Import and export](../Sources/Rill/App/WorkbenchImportExport.swift) handle review. Recoverable parameter findings preserve the canonical source, leave affected values disabled and identify skipped operations during refresh. [Contract validation](../Sources/RillCore/Specifications/APIContracts.swift) uses the same parameter declarations and rejects unresolved required input. A malformed declaration on refresh must never be interpreted as an intentional deletion.
+
+### Shared state and Sendable review
+
+Swift checks the secret cache, connection pool, seeded generator, process cancellation, directory traversal and import credential rollback through `Synchronization.Mutex`. Prepared uploads use checked immutable references. Session teardown closes the pool before invalidating its sessions. A child task cannot reopen that pool.
+
+Six types still declare `@unchecked Sendable`. Review these assumptions with changes to their stored properties.
+
+| Type | Owner and synchronization |
+| --- | --- |
+| [HTTPResponseStream](../Sources/RillCore/HTTP/AdHocHTTPTransport.swift) | One transfer. The lock covers task, continuation and cancellation. The serial delegate queue owns writes and counters. |
+| [HTTPTransportDelegate](../Sources/RillCore/HTTP/RequestEngine.swift) | One transport. Request and Security handles are immutable. Rejection and redirect state have locks. |
+| [SocketDelegate](../Sources/RillCore/Protocols/Live/WebSocketClient.swift) | One socket generation. The weak owner is assigned at initialization. Callbacks go to the actor with that generation. |
+| [FileTLSConfiguration](../Sources/RillCore/Security/FileTLSConfiguration.swift) | Immutable Security framework objects scoped to a process. |
+| [ReviewedIdentities](../Sources/RillCore/Execution/ReviewedNativeRun.swift) | Immutable identity handles pinned for a single reviewed run. |
+| [ProviderPreviewProtocol](../Sources/Rill/App/ChatProviderPreview.swift) | DEBUG-only URLProtocol subclass. A mutex guards the isolated fixture and its counters. |
+
 ### Reviewed agent runs
 
 The [MCP guide](guide/mcp.md) covers the client side. An external MCP client starts the CLI. Ask Rill runs inside the app. Their supported operations differ, so [cross-entry tests](../Tests/RillCoreTests/Execution/ReviewedEntryPointTests.swift) compare the decisions they share. Both validate expanded headers, required request inputs and the actual GET or HEAD transport before approving an earlier write. A desktop read without a body can use URLSession. A reviewed CLI or MCP read always uses the single-write HTTP/1.1 path. Both terminal and MCP adapters use the same redacted preflight guidance from Core. MCP can also identify a repairable field without showing its value.

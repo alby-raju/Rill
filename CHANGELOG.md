@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.5.0 · Build 23
+
+- Open a request directly from a collection. Double-click its name in the sidebar to rename it.
+- Keep the editor divider in place across tabs and avoid rebuilding unrelated sidebar rows while typing.
+- Use ⌘K immediately on Home, even before opening a collection. Recover the first keystroke if the window takes focus during presentation. Keep sidebar rename ready for typing after menus and double-clicks.
+- Keep selection and dropdown transitions brief. Stop idle illustration clocks and schedule recovery checkpoints only when needed.
+- Review recoverable OpenAPI parameter warnings before import. Keep unsupported fields disabled and preserve linked requests during a partial refresh.
+
 ## 1.4.1 · Build 21
 
 - Keep the sidebar at full height during multi-selection. Right-click highlighted requests or collections for group actions. Press Escape to clear the selection.

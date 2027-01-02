@@ -57,9 +57,9 @@ import SwiftUI
                 || Bundle.main.bundleIdentifier == "app.rill.workbench.preview.review"
                 || Bundle.main.bundleIdentifier == "app.rill.workbench.preview")
             && !capturing
-        static var capturing: Bool {
+        static let capturing: Bool = {
             argument("--ui-state") != nil && argument("--ui-snapshot") != nil
-        }
+        }()
     #endif
     static var isRendering: Bool {
         #if DEBUG
@@ -95,7 +95,7 @@ import SwiftUI
         static let checkingWelcome =
             capturing && ["welcome-demo", "welcome-failure"].contains(argument("--ui-state") ?? "")
         static let checkingButtons = capturing && argument("--ui-button-audit") == "yes"
-        static var checkingTools: Bool {
+        static let checkingTools: Bool = {
             capturing
                 && [
                     "preview-save", "save-retry", "save-notice", "delete-request",
@@ -125,13 +125,13 @@ import SwiftUI
                     "folder-sync", "sharing",
                     "extensions",
                 ].contains(argument("--ui-state") ?? "")
-        }
-        static var checkingLayout: Bool {
+        }()
+        static let checkingLayout: Bool = {
             isRendering && argument("--ui-state")?.hasPrefix("selector-layout") == true
-        }
-        static var accessibleSelector: Bool {
+        }()
+        static let accessibleSelector: Bool = {
             argument("--ui-state")?.hasSuffix("-accessible") == true
-        }
+        }()
         static let selectors = PassthroughSubject<WorkbenchSelector?, Never>()
         static let responseSections = PassthroughSubject<String, Never>()
         static let responseFormatting = PassthroughSubject<Bool, Never>()
@@ -213,10 +213,14 @@ import SwiftUI
                 }
                 if state == "welcome-returning" { addSavedRequests(to: store) }
                 if state == "library-actions" { openSampleLibrary(in: store) }
+                if state == "library-scale" {
+                    openScaledLibrary(
+                        in: store, size: argument("--ui-library-size").flatMap(Int.init) ?? 10000)
+                }
                 if [
                     "collection-home", "collection-chat", "collection-review",
                     "collection-actions-ai",
-                    "collection-empty",
+                    "collection-empty", "motion-idle", "motion-hidden",
                 ].contains(state) {
                     openSampleCollection(
                         in: store, empty: state == "collection-empty",
@@ -348,7 +352,7 @@ import SwiftUI
         #endif
         return WorkbenchStore(storageDirectory: LocalSpaces.startupDirectory)
     }
-    static var section: String {
+    static let section: String = {
         #if DEBUG
             if layoutReview { return "Checks" }
             if toolsReview { return "Workflow" }
@@ -367,7 +371,7 @@ import SwiftUI
             }
         #endif
         return "Parameters"
-    }
+    }()
     static var scheme: ColorScheme? {
         #if DEBUG
             if argument("--ui-snapshot") != nil {
@@ -1052,6 +1056,12 @@ import SwiftUI
                             showRequest: argument("--ui-state") == "response-spacing-request")
                     case "library-actions":
                         try await verifyLibrary(in: window, store: store)
+                    case "library-scale":
+                        try await verifyScaledLibrary(in: window, store: store)
+                    case "motion-hidden":
+                        try await measureHiddenMotion(in: window, store: store)
+                    case "motion-idle":
+                        try await measureIdleMotion(in: window, store: store)
                     case "welcome-returning":
                         try await verifyReturningHome(in: window, store: store)
                     case "welcome-demo", "welcome-failure":

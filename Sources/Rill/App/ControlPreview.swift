@@ -222,7 +222,9 @@
                     "request-rename",
                     "method-colors",
                     "about", "welcome-demo", "welcome-failure", "welcome-returning",
-                    "library-actions", "collection-actions-ai", "collection-review",
+                    "library-actions", "library-scale", "motion-idle", "motion-hidden",
+                    "collection-actions-ai",
+                    "collection-review",
                     "request-flight", "response-find", "response-spacing",
                     "response-spacing-request",
                     "tls-dropdown",
@@ -358,49 +360,89 @@
             print("RILL_RAIL_OK home search tools cookies runner help settings retained-tabs")
         }
 
-        /// Exercise the same in-window surface as ⌘K. A sheet would put another
-        /// background and a different corner radius behind the compact glass.
-        static func openSearch(in window: NSWindow, shortcut: Bool = false) async throws
+        static func verifySearchFocus(in window: NSWindow, store: WorkbenchStore) async throws {
+            guard let request = store.selected else { throw fail("missing request before search") }
+            let tabs = store.editor.openTabs
+            // Command shortcuts are only available in the active workbench. Restore
+            // window activation if needed before the test, never the field's focus.
+            func requireKeyWindow() async throws {
+                guard !window.isKeyWindow || !NSApp.isActive else { return }
+                window.makeKeyAndOrderFront(nil)
+                NSApp.activate(ignoringOtherApps: true)
+                for _ in 0..<40 {
+                    try await Task.sleep(for: .milliseconds(50))
+                    if window.isKeyWindow && NSApp.isActive { return }
+                }
+                throw fail("inactive Search test window")
+            }
+            for button in [nil, "rail.search", "toolbar.search", "footer.search", nil] {
+                let route = button ?? "⌘K"
+                try await requireKeyWindow()
+                try await key("l", 37, in: window, throughApplication: true, modifiers: .command)
+                try await requireKeyWindow()
+                guard let address = window.firstResponder as? NSTextView,
+                    address.isFieldEditor, address.string == request.url
+                else { throw fail("request address before " + route) }
+                let field = try await openSearch(in: window, button: button)
+                // Use the actual responder chain. Inserting directly into a captured
+                // NSTextView would still work if another control had stolen focus.
+                try sendKey("m", 46, in: window, throughApplication: true)
+                try await key("o", 31, in: window, throughApplication: true)
+                guard window.firstResponder === field, field.string == "mo",
+                    let palette = find("search.palette", in: window.contentView),
+                    palette.bounds.height > 68, store.selected == request
+                else { throw fail("first keystrokes in search via " + route) }
+                if button == "rail.search" {
+                    try await click("find.clear", in: window)
+                    try await key("s", 1, in: window, throughApplication: true)
+                    guard window.firstResponder === field, field.string == "s" else {
+                        throw fail("typing after clearing search")
+                    }
+                }
+                if button == nil {
+                    try await key(
+                        "w", 13, in: window, throughApplication: true, modifiers: .command)
+                } else {
+                    try await key("\u{1b}", 53, in: window, throughApplication: true)
+                }
+                guard window.isVisible, !store.showPalette, store.selected == request,
+                    store.editor.openTabs == tabs, !store.running
+                else { throw fail("dismiss only search via " + route) }
+                print("RILL_SEARCH_INPUT_OK", route)
+            }
+            print("RILL_SEARCH_SHORTCUTS_OK")
+        }
+
+        /// Check the first visible field during arrival, without waiting for the animation.
+        static func openSearch(in window: NSWindow, button: String? = "rail.search") async throws
             -> NSTextView
         {
-            if shortcut {
-                window.makeKeyAndOrderFront(nil)
-                if !NSApp.isActive { NSApp.activate(ignoringOtherApps: true) }
-                for _ in 0..<40 where !window.isKeyWindow {
-                    try await Task.sleep(for: .milliseconds(50))
+            if let button {
+                guard let trigger = find(button, in: window.contentView) else {
+                    throw fail("missing " + button)
                 }
-                guard window.isKeyWindow else { throw fail("inactive Search test window") }
-                try await key("l", 37, in: window, throughApplication: true, modifiers: .command)
-                guard let address = window.firstResponder as? NSTextView,
-                    address.isFieldEditor, !address.string.isEmpty
-                else { throw fail("request address before search") }
-                // SwiftUI populates this submenu lazily, when AppKit asks for its items.
-                guard let workspace = NSApp.mainMenu?.item(withTitle: "Workspace")?.submenu
-                else { throw fail("Workspace menu") }
-                workspace.delegate?.menuNeedsUpdate?(workspace)
-                workspace.update()
-                guard
-                    let command = NSEvent.keyEvent(
-                        with: .keyDown, location: .zero, modifierFlags: .command,
-                        timestamp: ProcessInfo.processInfo.systemUptime,
-                        windowNumber: window.windowNumber, context: nil, characters: "k",
-                        charactersIgnoringModifiers: "k", isARepeat: false, keyCode: 40),
-                    NSApp.mainMenu?.performKeyEquivalent(with: command) == true
-                else { throw fail("Workspace menu shortcut") }
-                try await Task.sleep(for: .milliseconds(250))
+                let point = NSPoint(x: trigger.bounds.midX, y: trigger.bounds.midY)
+                try postSelectorClick(at: trigger.convert(point, to: nil), in: window)
             } else {
-                try await click("rail.search", in: window)
+                try sendKey("k", 40, in: window, throughApplication: true, modifiers: .command)
             }
-            guard window.attachedSheet == nil,
-                let palette = find("search.palette", in: window.contentView),
-                abs(palette.bounds.height - 68) <= 1, abs(palette.bounds.width - 600) <= 1
-            else { throw fail("compact in-window search") }
+            for _ in 0..<200 {
+                if find("search.query", in: window.contentView) != nil { break }
+                try await Task.sleep(for: .milliseconds(1))
+            }
+            let route = button ?? "⌘K"
+            guard let palette = find("search.palette", in: window.contentView) else {
+                throw fail("no search palette via \(route), key window: \(window.isKeyWindow)")
+            }
+            guard window.attachedSheet == nil, abs(palette.bounds.height - 68) <= 1,
+                abs(palette.bounds.width - 600) <= 1
+            else { throw fail("search geometry via \(route): \(palette.bounds.size)") }
             guard let query = find("search.query", in: window.contentView),
                 let field = window.firstResponder as? NSTextView, field.isFieldEditor,
                 field.string.isEmpty,
                 field.convert(field.bounds, to: nil).intersects(
                     query.convert(query.bounds, to: nil))
-            else { throw fail("initial keyboard focus") }
+            else { throw fail("initial keyboard focus via " + route) }
             print("RILL_SEARCH_COMPACT_OK")
             return field
         }
@@ -429,17 +471,23 @@
         }
         // A field editor can track mouseDown synchronously until it dequeues mouseUp.
         // Queue the full click before AppKit starts handling either event.
-        static func selectorClick(at point: NSPoint, in window: NSWindow) async throws {
+        static func postSelectorClick(at point: NSPoint, in window: NSWindow, count: Int = 1) throws
+        {
             for type in [NSEvent.EventType.leftMouseDown, .leftMouseUp] {
                 guard
                     let event = NSEvent.mouseEvent(
                         with: type, location: point, modifierFlags: [],
                         timestamp: ProcessInfo.processInfo.systemUptime,
                         windowNumber: window.windowNumber, context: nil, eventNumber: 1,
-                        clickCount: 1, pressure: type == .leftMouseDown ? 1 : 0)
+                        clickCount: count, pressure: type == .leftMouseDown ? 1 : 0)
                 else { throw fail("selector mouse event") }
                 NSApp.postEvent(event, atStart: false)
             }
+        }
+        static func selectorClick(at point: NSPoint, in window: NSWindow, count: Int = 1)
+            async throws
+        {
+            try postSelectorClick(at: point, in: window, count: count)
             try await Task.sleep(for: .milliseconds(80))
         }
         static func clickReviewButton(_ name: String, in window: NSWindow) async throws {
@@ -515,6 +563,15 @@
             _ character: String, _ code: UInt16, in target: NSWindow,
             throughApplication: Bool = false, modifiers: NSEvent.ModifierFlags = []
         ) async throws {
+            try sendKey(
+                character, code, in: target, throughApplication: throughApplication,
+                modifiers: modifiers)
+            try await Task.sleep(for: .milliseconds(150))
+        }
+        static func sendKey(
+            _ character: String, _ code: UInt16, in target: NSWindow,
+            throughApplication: Bool = false, modifiers: NSEvent.ModifierFlags = []
+        ) throws {
             guard
                 let event = NSEvent.keyEvent(
                     with: .keyDown, location: .zero,
@@ -523,7 +580,6 @@
                     charactersIgnoringModifiers: character, isARepeat: false, keyCode: code)
             else { throw fail("key event") }
             if throughApplication { NSApp.sendEvent(event) } else { target.sendEvent(event) }
-            try await Task.sleep(for: .milliseconds(150))
         }
         static func dropdown(_ title: String, in window: NSWindow, actions: Bool = false) throws
             -> NSWindow

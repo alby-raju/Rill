@@ -325,8 +325,10 @@ public actor WebSocketClient {
         deadline?.cancel()
     }
 }
+// Only initialization assigns the weak actor reference. Delegate callbacks deliver
+// to the actor with a fixed generation, so teardown can reject stale messages.
 private final class SocketDelegate: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
-    weak var owner: WebSocketClient?
+    private weak var owner: WebSocketClient?
     let generation: UUID
     let transport: HTTPTransportDelegate
     init(owner: WebSocketClient, generation: UUID, transport: HTTPTransportDelegate) {

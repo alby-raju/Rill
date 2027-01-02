@@ -63,12 +63,19 @@ import SwiftUI
             for document in RillLegalDocument.allCases {
                 _ = try await document.read()
             }
+            stage = "initial search shortcut"
+            try await checkSearchInput(in: window, store: store, from: .home)
+            print("RILL_SEARCH_STARTUP_OK home shortcut typing escape")
             stage = "workspace upgrade and recovery"
             try await checkRecovery(in: directory)
             stage = "mock replay"
             try await checkMocks(in: window, store: store)
             stage = "workbench interaction"
             try await checkWorkbench(in: window, store: store, ready: ready)
+            stage = "search input"
+            try await checkSearchInput(in: window, store: store, from: .request)
+            try await checkSearchInput(in: window, store: store, from: .lostFocus)
+            print("RILL_SEARCH_INPUT_OK shortcut overlay typing escape")
             print(
                 "RILL_INSTALLATION_OK version=\(RillVersion.number) build=\(RillVersion.build) window=ready icon=loaded help=\(sections.count) recovery=verified"
             )

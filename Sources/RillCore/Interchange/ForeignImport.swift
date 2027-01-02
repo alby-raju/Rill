@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// Values exist only in memory until an explicitly reviewed Apply.
 public struct ForeignWorkspaceImport: Sendable {
@@ -105,17 +106,16 @@ public struct ForeignImportPlan: Sendable {
 
 /// The repository invokes synchronous callbacks under its file lock. Keep compensation
 /// state independently synchronized rather than capturing mutable actor-local state.
-final class ImportCredentialStaging: @unchecked Sendable {
-    private let lock = NSLock()
-    private var staged: [(any CredentialStore, UUID)] = []
+final class ImportCredentialStaging: Sendable {
+    private let entries = Mutex<[(any CredentialStore, UUID)]>([])
     func write(_ value: String, id: UUID, store: any CredentialStore) throws {
-        try lock.withLock {
+        try entries.withLock { staged in
             try store.write(value, id: id)
             staged.append((store, id))
         }
     }
     func rollback() throws {
-        try lock.withLock {
+        try entries.withLock { staged in
             var failed = false
             for (store, id) in staged.reversed() {
                 do { try store.write("", id: id) } catch { failed = true }

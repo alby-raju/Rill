@@ -50,6 +50,7 @@ import PackageDescription
                         "-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks",
                     ])
                 ]),
+            .testTarget(name: "RillTests", dependencies: ["Rill", "RillCore"]),
             .target(
                 name: "RillTransfer", linkerSettings: [.linkedLibrary("curl"), .linkedLibrary("z")]),
             .executableTarget(

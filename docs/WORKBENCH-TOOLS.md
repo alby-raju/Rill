@@ -190,6 +190,8 @@ Choose **Request → Tabs → Open Workspace Tab** for collections, autosave sta
 
 ### Rename and organize requests
 
+Click a row in the Library or an open collection to open that record. Double-clicking opens it once.
+
 Double-click a collection or request name in the sidebar to rename it. You can also select one row and press **Return**, or right-click a request and choose **Rename request**. Type to replace the name, or click within it to edit part of it. Press **Return** or click another row to save. **Escape** cancels. An empty name keeps the previous one.
 
 Use Command-click to select requests across collections or Shift-click for a range. **Select all visible requests** selects the rows currently shown in the sidebar. Drag any selected row onto a collection or **Unfiled** to move the whole selection. Press **Escape** to clear a multi-selection.

@@ -1,4 +1,5 @@
 import AppKit
+import RillCore
 import SwiftUI
 
 /// A tab can replace its whole editor without feeding its intrinsic size back into the split.
@@ -29,11 +30,27 @@ private final class RequestDivider: NSSplitView {
 struct RequestSplitView<Leading: View, Trailing: View>: NSViewControllerRepresentable {
     let vertical: Bool
     let size: CGSize
-    let leading: Leading
-    let trailing: Trailing
+    // Replacing a hosting root invalidates its layout, even if its content
+    // hasn't changed. Track only the values supplied from outside each host.
+    // Environment objects and local controls still invalidate themselves.
+    struct Composer: Equatable {
+        let request: RequestDraft
+        let section: String
+        let disabled: Bool
+    }
+    struct ResultPane: Equatable {
+        let id: UUID
+        let exchange: Exchange?
+        let running: Bool
+        let disabled: Bool
+    }
+    let composer: Composer
+    let result: ResultPane
+    let leading: () -> Leading
+    let trailing: () -> Trailing
 
     func makeNSViewController(context: Context) -> Controller {
-        Controller(vertical: vertical, size: size, leading: leading, trailing: trailing)
+        Controller(self)
     }
     func sizeThatFits(_ proposal: ProposedViewSize, nsViewController: Controller, context: Context)
         -> CGSize?
@@ -41,19 +58,41 @@ struct RequestSplitView<Leading: View, Trailing: View>: NSViewControllerRepresen
         size
     }
     func updateNSViewController(_ controller: Controller, context: Context) {
-        controller.leadingHost.rootView = leading
-        controller.trailingHost.rootView = trailing
+        guard let leadingHost = controller.leadingHost, let trailingHost = controller.trailingHost
+        else {
+            controller.pending = self
+            return
+        }
+        if controller.composer != composer {
+            controller.composer = composer
+            leadingHost.rootView = leading()
+        }
+        if controller.result != result {
+            controller.result = result
+            trailingHost.rootView = trailing()
+        }
+    }
+
+    static func dismantleNSViewController(_ controller: Controller, coordinator: ()) {
+        controller.pending = nil
     }
 
     final class Controller: NSViewController, NSSplitViewDelegate {
-        let leadingHost: NSHostingView<Leading>
-        let trailingHost: NSHostingView<Trailing>
+        fileprivate var pending: RequestSplitView?
+        private(set) var leadingHost: NSHostingView<Leading>?
+        private(set) var trailingHost: NSHostingView<Trailing>?
         private var fraction: CGFloat = 0.5
         private var lastLayout: CGFloat?
 
-        init(vertical: Bool, size: CGSize, leading: Leading, trailing: Trailing) {
-            leadingHost = NSHostingView(rootView: leading)
-            trailingHost = NSHostingView(rootView: trailing)
+        var composer: Composer
+        var result: ResultPane
+
+        init(_ content: RequestSplitView) {
+            let vertical = content.vertical
+            let size = content.size
+            composer = content.composer
+            result = content.result
+            pending = content
             super.init(nibName: nil, bundle: nil)
             view = NSView(frame: CGRect(origin: .zero, size: size))
             let split = RequestDivider(frame: view.bounds)
@@ -64,13 +103,9 @@ struct RequestSplitView<Leading: View, Trailing: View>: NSViewControllerRepresen
                 split.identifier = NSUserInterfaceItemIdentifier("rill.request.split")
             #endif
             view.addSubview(split)
-            leadingHost.sizingOptions = []
-            trailingHost.sizingOptions = []
-            for host in [leadingHost as NSView, trailingHost as NSView] {
+            for _ in 0..<2 {
                 let container = RequestPaneContainer(frame: .zero)
                 container.autoresizesSubviews = false
-                host.translatesAutoresizingMaskIntoConstraints = false
-                container.addSubview(host)
                 split.addArrangedSubview(container)
             }
             split.delegate = self
@@ -79,6 +114,27 @@ struct RequestSplitView<Leading: View, Trailing: View>: NSViewControllerRepresen
                 split.autosaveName = NSSplitView.AutosaveName(
                     vertical ? "rill.request.horizontal" : "rill.request.vertical")
             }
+            // Commit the address bar and the real divider first. Build each host once
+            // at its final size using the newest inputs, without invalidating the parent.
+            DispatchQueue.main.async { [weak self, weak split] in
+                guard let self, let split, let latest = self.pending else { return }
+                self.pending = nil
+                self.composer = latest.composer
+                self.result = latest.result
+                self.leadingHost = self.install(latest.leading(), in: split.arrangedSubviews[0])
+                self.trailingHost = self.install(latest.trailing(), in: split.arrangedSubviews[1])
+            }
+        }
+
+        private func install<Content: View>(_ content: Content, in pane: NSView) -> NSHostingView<
+            Content
+        > {
+            let host = NSHostingView(rootView: content)
+            host.sizingOptions = []
+            host.translatesAutoresizingMaskIntoConstraints = false
+            host.frame = pane.bounds
+            pane.addSubview(host)
+            return host
         }
         required init?(coder: NSCoder) { nil }
 

@@ -70,7 +70,7 @@ struct APISpecSource: View {
                 .disabled(!address.isEmpty)
                 .accessibilityHidden(!address.isEmpty)
                 .animation(
-                    RillMotion.enabled(reduceMotion) ? .easeInOut(duration: 0.48) : nil,
+                    RillMotion.disclosure(reduceMotion),
                     value: address.isEmpty
                 )
                 .padding(.bottom, -spacing)

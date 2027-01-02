@@ -11,7 +11,7 @@ struct SpecIllustration: View {
         ZStack {
             drawing(plane: false)
             if loading {
-                RillMotionCanvas(period: 2.8) { context, size, phase in
+                RillMotionCanvas(period: 2.8, playback: .activity) { context, size, phase in
                     let scale = min(size.width / 300, size.height / 174)
                     context.translateBy(
                         x: (size.width - 300 * scale) / 2, y: (size.height - 174 * scale) / 2)

@@ -44,6 +44,8 @@ public struct AdHocHTTPTransport: Sendable {
     }
 }
 
+// The lock covers task publication, cancellation and taking the continuation once.
+// Only the session’s serial delegate queue touches the writer and response state.
 final class HTTPResponseStream: @unchecked Sendable {
     private let lock = NSLock()
     private let write: AdHocHTTPTransport.StreamWriter

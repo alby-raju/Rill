@@ -71,14 +71,14 @@
     "id": "changes",
     "category": "Start here",
     "icon": "sparkles",
-    "title": "What’s new in 1.4.1",
-    "keywords": "new features changes latest release notes sidebar selection search glass updates mocks spec",
-    "body": "Rill 1.4.1 (build 21) keeps the sidebar steady when you select several items and makes update progress easier to follow.",
+    "title": "What’s new in 1.5.0",
+    "keywords": "new features changes latest release notes performance navigation sidebar selection search animations OpenAPI import warning",
+    "body": "Rill 1.5.0 (build 23) opens requests faster in large collections and keeps typing and navigation responsive as views change.",
     "steps": [
-      "Command-click requests or collections, or Shift-click a range. Right-click a highlighted row for actions. Press Escape to clear the selection.",
-      "Press ⌘K to open Search Rill. The search field and results now share one rounded surface.",
-      "On Home, choose Test an API spec. You can see the file, URL and saved definition options together.",
-      "In Local Mocks, select a project and open Project actions (…) to export or delete it. The menu opens above the button."
+      "Click a request in a collection to open it immediately. To rename it, double-click its name in the sidebar or right-click and choose Rename request.",
+      "Press ⌘K from Home or any request and start typing in Search Rill. Press Escape to dismiss it without changing the current request.",
+      "Use Command-click or Shift-click to select several sidebar rows. Right-click the selection for group actions.",
+      "When an API definition has a parameter warning, review the affected field before importing. Unsupported optional fields start disabled. Resolve required inputs before sending."
     ],
     "note": "Choose Check for Updates in the Rill menu to see the installed build, check progress and review installation options.",
     "related": [
@@ -148,7 +148,8 @@
     "keywords": "bulk multi select selection drag reorder duplicate move copy rename sidebar unfiled",
     "body": "Use the sidebar to organize several requests at once, even across collections.",
     "steps": [
-      "Double-click a request or collection name or select one row and press Return. Type the new name. Return saves it and Escape cancels.",
+      "In the Library or an open collection, click a row once to open it. A double-click opens it only once.",
+      "To rename a request or collection, double-click its name in the sidebar or select one sidebar row and press Return. You can also right-click a request there and choose Rename request. Return saves the name and Escape cancels.",
       "Command-click individual requests or Shift-click a range. To remove collections, select collection rows the same way, right-click the selection and choose Delete collections… Review the total before confirming.",
       "Drag a selected row onto a collection or Unfiled to move the group.",
       "Right-click a highlighted request and choose Move to collection… or Copy to collection… You can create a destination there."
@@ -175,7 +176,7 @@
     "keywords": "autosave save saved saving failed pending conflict unavailable retry drafts recovery restore missing button autosaving",
     "body": "Rill saves request edits automatically on this Mac. Closing a tab or quitting finishes pending writes. Saving alone sends no API requests.",
     "steps": [
-      "To reopen a request, choose Open Library on Home or press ⌘K and search by name.",
+      "Press ⌘K on Home or in a request and type a name or URL. Use the arrow keys and Return to open a result, or Escape to return to your draft.",
       "If Save failed appears, keep the workspace open. Fix the reported problem and choose Retry Saving.",
       "For a conflict, preserve your edits privately before comparing versions. Rill pauses saving to protect newer work.",
       "Review recovered drafts when prompted. Conflicting edits are kept as separate copies."
@@ -876,9 +877,11 @@
     "body": "An API definition describes operations and response shapes. A linked contract checks a prepared request and its reply against that description.",
     "steps": [
       "Choose Test an API spec on Home. Open a Swagger 2.0 or OpenAPI 3.x file with local references, paste text or enter an application or spec URL.",
-      "Choose Check example to try one operation offline. To import the entire spec, choose Set up all requests, review the server and sign-in settings, then choose Review and save.",
+      "Choose Check example to try one operation offline. To import the available requests, choose Set up all requests, review the server and sign-in settings, then choose Review and save.",
+      "Check the counts for warnings, setup and skipped operations. You can continue with usable requests. Affected optional parameters start disabled. Correct an invalid example before enabling it, or fix the specification and refresh.",
+      "Resolve required inputs before sending. If an operation was skipped, check its parameter names and path placeholders in the source. If no requests can be imported, fix the source and open it again.",
       "Review generated values and setup notes before importing. Only Send contacts the API to run the request. Check the response against its schema.",
-      "When the definition changes, preview the differences before applying a refresh."
+      "When the definition changes, choose Review full refresh. Check the changes before applying them. Rill keeps linked requests for skipped operations so you can repair the source and refresh again."
     ],
     "note": "Passive inspection sends no traffic. Active checks require a target and use limited GET or HEAD requests. Confirm authorization first.",
     "related": [

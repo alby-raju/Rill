@@ -5,6 +5,7 @@ import json
 import os
 import plistlib
 import shutil
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -26,6 +27,70 @@ SHA = "0123456789ABCDEF" * 2 + "01234567"
 OTHER = "Developer ID Application: Second Example (DEMO654321)"
 OTHER_SHA = "B" * 40
 INSTALLER = f"Developer ID Installer: Example, Inc. ({TEAM})"
+
+
+class TimestampTests(unittest.TestCase):
+    def timeout(self):
+        return subprocess.CalledProcessError(
+            1, "codesign", stderr="Rill.app: A timestamp was expected but was not found."
+        )
+
+    def test_retry_uses_only_resolved_apple_address_and_preserves_options(self):
+        addresses = [
+            (None, None, None, None, (ip, 80)) for ip in ["127.0.0.1", "8.8.8.8", "17.1.2.3"]
+        ]
+        for image in [False, True]:
+            with (
+                self.subTest(image=image),
+                patch.object(signing.socket, "getaddrinfo", return_value=addresses) as resolve,
+                patch.object(signing, "run", side_effect=[self.timeout(), None]) as run,
+            ):
+                signing.sign_with_timestamp(Path("test"), SHA, image=image)
+                self.assertEqual(resolve.call_args.args[0], "timestamp.apple.com")
+                original, retry = (call.args for call in run.call_args_list)
+                self.assertIn("--timestamp", original)
+                self.assertEqual("runtime" in original, not image)
+                self.assertEqual(
+                    retry,
+                    tuple(
+                        "--timestamp=http://17.1.2.3/ts01" if arg == "--timestamp" else arg
+                        for arg in original
+                    ),
+                )
+
+    def test_no_timestamp_is_fatal_and_retries_are_bounded(self):
+        for ips, attempts in [
+            (["192.0.2.1"], 1),
+            (["17.1.1.1"] * 4, 2),
+            ([f"17.1.1.{i}" for i in range(1, 6)], 4),
+        ]:
+            with (
+                self.subTest(ips=ips),
+                patch.object(
+                    signing.socket,
+                    "getaddrinfo",
+                    return_value=[(None, None, None, None, (ip, 80)) for ip in ips],
+                ),
+                patch.object(signing, "run", side_effect=self.timeout()) as run,
+                self.assertRaisesRegex(ValueError, "did not timestamp"),
+            ):
+                signing.sign_with_timestamp(Path("test"), SHA)
+            self.assertEqual(run.call_count, attempts)
+
+    def test_identity_failure_is_never_retried(self):
+        with (
+            patch.object(signing.socket, "getaddrinfo") as resolve,
+            patch.object(
+                signing,
+                "run",
+                side_effect=subprocess.CalledProcessError(
+                    1, "codesign", stderr="Identity unavailable"
+                ),
+            ),
+            self.assertRaises(subprocess.CalledProcessError),
+        ):
+            signing.sign_with_timestamp(Path("test"), SHA)
+        resolve.assert_not_called()
 
 
 class IdentityTests(unittest.TestCase):

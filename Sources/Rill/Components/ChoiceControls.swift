@@ -63,6 +63,7 @@ struct RillChoiceButton<Value: Hashable, Label: View>: View {
             label()
         }
         .environment(\.rillExpanded, showing)
+        .overlay { RillChoiceFeedback(value: selection) }
         .accessibilityLabel(title)
         .accessibilityHint("Show choices")
         #if DEBUG
@@ -334,6 +335,7 @@ struct RillSwitchStyle: ToggleStyle {
 
 struct RillSegments<Value: Hashable>: View {
     @SwiftUI.Environment(\.rillRequestAccent) private var requestAccent
+    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
     let title: String
     @Binding var selection: Value
     let options: [(Value, String)]
@@ -349,7 +351,15 @@ struct RillSegments<Value: Hashable>: View {
                 } label: {
                     HStack(spacing: 6) {
                         if let icon = icons[value] {
-                            Image(systemName: icon).accessibilityHidden(true)
+                            Image(systemName: icon)
+                                .scaleEffect(
+                                    selection == value || !RillMotion.enabled(reduceMotion)
+                                        ? 1 : 0.92
+                                )
+                                .animation(
+                                    RillMotion.selection(reduceMotion), value: selection == value
+                                )
+                                .accessibilityHidden(true)
                         }
                         Text(label)
                     }.font(.callout.weight(.medium))
