@@ -131,6 +131,7 @@
                     deletion.collectionIDs == Set(before.collections.dropFirst().map(\.id)),
                     Set(deletion.requestIDs) == Set(before.requests.map(\.id))
                 else { throw fail("bulk collection review") }
+                try await activateSidebarWindow(sheet)
                 try await click("confirmation." + action, in: sheet)
                 for _ in 0..<40 where window.attachedSheet != nil {
                     try await Task.sleep(for: .milliseconds(50))
@@ -165,11 +166,18 @@
                 else { throw fail("missing sidebar request") }
                 return view
             }
-            func replace(_ old: String, with name: String) throws {
+            func replace(_ old: String, with name: String) async throws {
+                try await activateSidebarWindow(window)
                 guard find("collection.renaming", in: window.contentView) != nil,
                     let field = window.firstResponder as? NSTextView, field.isFieldEditor,
                     field.string == old, field.selectedRange().length == old.utf16.count
-                else { throw fail("collection name was not ready to replace") }
+                else {
+                    let responder =
+                        window.firstResponder.map { String(describing: type(of: $0)) } ?? "nil"
+                    throw fail(
+                        "collection rename selection (key=\(window.isKeyWindow), responder=\(responder))"
+                    )
+                }
                 field.insertText(name, replacementRange: field.selectedRange())
             }
 
@@ -188,19 +196,19 @@
             try await sidebarClick(requestRow(), in: window)
             guard store.selected == request else { throw fail("open collection member") }
             try await sidebarClick(row(group.name), count: 2, in: window)
-            try replace(group.name, with: "Discard")
+            try await replace(group.name, with: "Discard")
             try await key("\u{1b}", 53, in: window)
             guard store.selection == tab, store.workspace.collections.first == group
             else { throw fail("cancel collection rename or reuse collection tab") }
             try await sidebarClick(row(group.name), in: window)
             try await key("\r", 36, in: window)
-            try replace(group.name, with: "  Shop  ")
+            try await replace(group.name, with: "  Shop  ")
             try await key("\r", 36, in: window)
             guard store.editor.collectionTab(tab, in: store.workspace)?.name == "Shop",
                 store.workspace.requests == [request]
             else { throw fail("keyboard collection rename") }
             try await sidebarClick(row("Shop"), count: 2, x: 56, in: window)
-            try replace("Shop", with: group.name)
+            try await replace("Shop", with: group.name)
             try await sidebarClick(requestRow(), in: window)
             guard store.selected == request, store.workspace.collections.first == group,
                 store.workspace.requests == [request]
@@ -208,22 +216,28 @@
             print("RILL_COLLECTION_ROW_OK disclosure single double keyboard escape blur")
         }
 
+        // The preview can lose activation between synthetic events, especially
+        // during menu tracking. Restore only the window. The app must acquire the
+        // field editor and select the correct text without help from the test.
+        private static func activateSidebarWindow(_ window: NSWindow) async throws {
+            guard !window.isKeyWindow || !NSApp.isActive else { return }
+            if NSApp.activationPolicy() == .prohibited { NSApp.setActivationPolicy(.regular) }
+            window.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            for _ in 0..<20 where !window.isKeyWindow || !NSApp.isActive {
+                try await Task.sleep(for: .milliseconds(50))
+            }
+            guard window.isKeyWindow, NSApp.isActive else {
+                throw fail("sidebar preview window did not regain focus")
+            }
+            try await Task.sleep(for: .milliseconds(50))
+        }
+
         static func sidebarClick(
             _ row: NSView, secondary: Bool = false, count: Int = 1,
             x: CGFloat? = nil, modifiers: NSEvent.ModifierFlags = [], in window: NSWindow
         ) async throws {
-            // Closing a sheet or contextual menu can leave the synthetic window inactive.
-            // Its first click would then activate the window instead of selecting the row.
-            if !secondary && !window.isKeyWindow {
-                if NSApp.activationPolicy() == .prohibited { NSApp.setActivationPolicy(.regular) }
-                window.makeKeyAndOrderFront(nil)
-                NSApp.activate(ignoringOtherApps: true)
-                for _ in 0..<20 where !window.isKeyWindow {
-                    try await Task.sleep(for: .milliseconds(50))
-                }
-                guard window.isKeyWindow else { throw fail("sidebar window did not regain focus") }
-                try await Task.sleep(for: .milliseconds(150))
-            }
+            try await activateSidebarWindow(window)
             let point = row.convert(
                 NSPoint(x: x ?? (row.bounds.maxX - 36), y: row.bounds.midY), to: nil)
             let events: [NSEvent.EventType] =
@@ -298,6 +312,10 @@
                 let selected = find("sidebar." + ids[1].uuidString, in: window.contentView),
                 selected.selected
             else { throw fail("Command-click across collections") }
+            let lifted = store.sidebarDragValue(for: .request(ids[1]))
+            guard SidebarRequestDrag.ids(in: [lifted], generation: store.syncGeneration) == ids,
+                lifted == store.sidebarDragValue(for: .request(ids[0]))
+            else { throw fail("dragging a selection must preserve visible order") }
             probe.action = "Copy to collection…"
             try await sidebarClick(selected, secondary: true, in: window)
             probe.action = nil
@@ -327,6 +345,9 @@
             }
             let copies = store.workspace.requests.filter { $0.collectionID == created.id }.map(\.id)
 
+            guard !store.handleRequestDrop([lifted], to: nil) else {
+                throw fail("accepted a drag from before the copy")
+            }
             // Exercise both delivery shapes, including a drag started from the second row.
             let drag = SidebarRequestDrag(ids: ids, generation: store.syncGeneration)
             let payload = drag.value(for: ids[1])
@@ -382,7 +403,8 @@
                 else { throw fail("missing request row") }
                 return view
             }
-            func replace(_ old: String, with name: String, via action: String) throws {
+            func replace(_ old: String, with name: String, via action: String) async throws {
+                try await activateSidebarWindow(window)
                 guard find("request.renaming", in: window.contentView) != nil else {
                     throw fail("missing request editor via \(action)")
                 }
@@ -406,31 +428,40 @@
             guard probe.titles.contains("Rename request") else { throw fail("request menu") }
             var renamed = original
             renamed.name = "List customers"
-            try replace(original.name, with: renamed.name, via: "context menu")
+            try await replace(original.name, with: renamed.name, via: "context menu")
             try await key("\r", 36, in: window)
             guard store.workspace.requests == [renamed, active],
                 store.selected == active
             else { throw fail("secondary click renamed the wrong request") }
 
             try await sidebarClick(row(), count: 2, in: window)
-            try replace(renamed.name, with: "Discard this change", via: "double-click")
+            // Go through AppKit, not a retained editor. The very first key
+            // should replace the selected name after the double-click.
+            guard find("request.renaming", in: window.contentView) != nil else {
+                throw fail("missing request editor via double-click")
+            }
+            try await activateSidebarWindow(window)
+            try await key("x", 7, in: window, throughApplication: true)
+            guard let editor = window.firstResponder as? NSTextView, editor.isFieldEditor,
+                editor.string == "x"
+            else { throw fail("first key in sidebar rename") }
             try await key("\u{1b}", 53, in: window)
             guard store.selected == renamed, store.deletion == nil else {
                 throw fail("cancel request rename")
             }
             try await sidebarClick(row(), in: window)
             try await key("\r", 36, in: window)
-            try replace(renamed.name, with: "  Customers  ", via: "Return")
+            try await replace(renamed.name, with: "  Customers  ", via: "Return")
             try await key("\r", 36, in: window)
             renamed.name = "Customers"
             guard store.selected == renamed else { throw fail("keyboard request rename") }
             try await sidebarClick(row(), count: 2, in: window)
-            try replace(renamed.name, with: "   ", via: "blank name")
+            try await replace(renamed.name, with: "   ", via: "blank name")
             try await key("\r", 36, in: window)
             guard store.selected == renamed else { throw fail("blank request rename") }
 
             try await sidebarClick(row(), count: 2, in: window)
-            try replace(renamed.name, with: "Customer list", via: "click away")
+            try await replace(renamed.name, with: "Customer list", via: "click away")
             guard let anotherRow = find("sidebar." + active.id.uuidString, in: window.contentView)
             else { throw fail("other request row") }
             try await sidebarClick(anotherRow, in: window)

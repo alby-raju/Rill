@@ -55,11 +55,8 @@ struct SpecWalkthrough: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
         }.accessibilityElement(children: .combine)
-            .offset(y: arriving ? 16 : 0).opacity(arriving ? 0.15 : 1)
-            .animation(
-                RillMotion.enabled(reduceMotion)
-                    ? .easeOut(duration: 0.32).delay((Double(number) ?? 1) * 0.07) : nil,
-                value: appeared)
+            .offset(y: arriving ? 4 : 0).opacity(arriving ? 0.75 : 1)
+            .animation(RillMotion.transition(reduceMotion), value: appeared)
     }
 
     static let sample = """

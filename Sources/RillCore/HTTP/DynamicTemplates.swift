@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 public enum DynamicTemplates {
     @TaskLocal private static var seeded: SeededTemplates?
@@ -46,62 +47,65 @@ public enum DynamicTemplates {
 }
 
 /// Lock scope contains only arithmetic/formatting; no callbacks, suspension, I/O or shared globals.
-final class SeededTemplates: @unchecked Sendable {
-    private let lock = NSLock()
-    private var state: UInt64
-    private let epoch: Int64
+final class SeededTemplates: Sendable {
+    private let generator: Mutex<Generator>
     init(seed: UInt64, epoch: Int64) {
-        state = seed
-        self.epoch = epoch
-    }
-    private func next() -> UInt64 {
-        state &+= 0x9e3779b97f4a7c15
-        var value = state
-        value = (value ^ (value >> 30)) &* 0xbf58476d1ce4e5b9
-        value = (value ^ (value >> 27)) &* 0x94d049bb133111eb
-        return value ^ (value >> 31)
-    }
-    private func uuid() -> String {
-        let a = next()
-        let b = next()
-        var bytes = (0..<8).map { UInt8(truncatingIfNeeded: a >> (56 - $0 * 8)) }
-        bytes += (0..<8).map { UInt8(truncatingIfNeeded: b >> (56 - $0 * 8)) }
-        bytes[6] = (bytes[6] & 0x0f) | 0x40
-        bytes[8] = (bytes[8] & 0x3f) | 0x80
-        return bytes.enumerated().map { index, byte in
-            ([4, 6, 8, 10].contains(index) ? "-" : "") + String(format: "%02x", byte)
-        }.joined()
+        generator = Mutex(Generator(state: seed, epoch: epoch))
     }
     func integer(in range: ClosedRange<Int>) -> Int {
-        lock.withLock { drawInteger(in: range) }
-    }
-    private func drawInteger(in range: ClosedRange<Int>) -> Int {
-        // Map signed order to unsigned order.
-        let lower = UInt64(bitPattern: Int64(range.lowerBound)) ^ (1 << 63)
-        let upper = UInt64(bitPattern: Int64(range.upperBound)) ^ (1 << 63)
-        let span = upper &- lower
-        let offset: UInt64
-        if span == UInt64.max {
-            offset = next()
-        } else {
-            let bound = span + 1
-            let threshold = (0 &- bound) % bound
-            var value = next()
-            while value < threshold { value = next() }
-            offset = value % bound
-        }
-        return Int(Int64(bitPattern: (lower &+ offset) ^ (1 << 63)))
+        generator.withLock { $0.drawInteger(in: range) }
     }
     func generate(_ parts: [String]) -> String {
-        lock.lock()
-        defer { lock.unlock() }
-        switch parts[0] {
-        case "$timestamp": return String(epoch)
-        case "$uuid": return uuid()
-        case "$email": return "rill-" + uuid() + "@example.test"
-        default:
-            // Syntax and range were validated by supports().
-            return String(drawInteger(in: Int(parts[1])!...Int(parts[2])!))
+        generator.withLock { $0.generate(parts) }
+    }
+
+    private struct Generator: Sendable {
+        var state: UInt64
+        let epoch: Int64
+        private mutating func next() -> UInt64 {
+            state &+= 0x9e3779b97f4a7c15
+            var value = state
+            value = (value ^ (value >> 30)) &* 0xbf58476d1ce4e5b9
+            value = (value ^ (value >> 27)) &* 0x94d049bb133111eb
+            return value ^ (value >> 31)
+        }
+        private mutating func uuid() -> String {
+            let a = next()
+            let b = next()
+            var bytes = (0..<8).map { UInt8(truncatingIfNeeded: a >> (56 - $0 * 8)) }
+            bytes += (0..<8).map { UInt8(truncatingIfNeeded: b >> (56 - $0 * 8)) }
+            bytes[6] = (bytes[6] & 0x0f) | 0x40
+            bytes[8] = (bytes[8] & 0x3f) | 0x80
+            return bytes.enumerated().map { index, byte in
+                ([4, 6, 8, 10].contains(index) ? "-" : "") + String(format: "%02x", byte)
+            }.joined()
+        }
+        mutating func drawInteger(in range: ClosedRange<Int>) -> Int {
+            // Map signed order to unsigned order.
+            let lower = UInt64(bitPattern: Int64(range.lowerBound)) ^ (1 << 63)
+            let upper = UInt64(bitPattern: Int64(range.upperBound)) ^ (1 << 63)
+            let span = upper &- lower
+            let offset: UInt64
+            if span == UInt64.max {
+                offset = next()
+            } else {
+                let bound = span + 1
+                let threshold = (0 &- bound) % bound
+                var value = next()
+                while value < threshold { value = next() }
+                offset = value % bound
+            }
+            return Int(Int64(bitPattern: (lower &+ offset) ^ (1 << 63)))
+        }
+        mutating func generate(_ parts: [String]) -> String {
+            switch parts[0] {
+            case "$timestamp": return String(epoch)
+            case "$uuid": return uuid()
+            case "$email": return "rill-" + uuid() + "@example.test"
+            default:
+                // Syntax and range were validated by supports().
+                return String(drawInteger(in: Int(parts[1])!...Int(parts[2])!))
+            }
         }
     }
 }

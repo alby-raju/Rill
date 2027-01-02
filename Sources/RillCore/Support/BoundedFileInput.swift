@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Synchronization
 
 public enum BoundedFileInput {
     public static func read(_ url: URL, limit: Int = BoundedArchive.fileBytes) throws -> Data {
@@ -45,7 +46,7 @@ public enum BoundedFileInput {
         let physicalPath = String(cString: canonical)
         free(canonical)
         let root = URL(fileURLWithPath: physicalPath, isDirectory: true)
-        let failure = EnumerationFailure()
+        let failure = Mutex(false)
         guard
             let enumerator = FileManager.default.enumerator(
                 at: root,
@@ -53,7 +54,7 @@ public enum BoundedFileInput {
                     .isDirectoryKey, .isRegularFileKey, .isSymbolicLinkKey,
                 ],
                 errorHandler: { _, _ in
-                    failure.mark()
+                    failure.withLock { $0 = true }
                     return false
                 })
         else { throw ArchiveImportError.invalid }
@@ -105,7 +106,7 @@ public enum BoundedFileInput {
             total += data.count
             output.append(ImportFile(path: relative, data: data))
         }
-        guard !failure.failed else { throw ArchiveImportError.invalid }
+        guard !failure.withLock({ $0 }) else { throw ArchiveImportError.invalid }
         return output.sorted { $0.path < $1.path }
     }
     private static func consume(_ descriptor: Int32, limit: Int) throws -> Data {
@@ -135,10 +136,4 @@ public enum BoundedFileInput {
         else { throw ArchiveImportError.invalid }
         return output
     }
-}
-private final class EnumerationFailure: @unchecked Sendable {
-    private let lock = NSLock()
-    private var value = false
-    func mark() { lock.withLock { value = true } }
-    var failed: Bool { lock.withLock { value } }
 }

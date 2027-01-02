@@ -1,0 +1,26 @@
+{
+  "openapi": "3.0.3",
+  "info": { "title": "Catalog", "version": "1" },
+  "servers": [{ "url": "https://example.invalid" }],
+  "paths": {
+    "/health": {
+      "get": {
+        "responses": { "200": { "description": "OK" } }
+      }
+    },
+    "/items": {
+      "get": {
+        "parameters": [
+          {
+            "name": "tags",
+            "in": "query",
+            "required": false,
+            "style": "pipeDelimited",
+            "schema": { "type": "array", "items": { "type": "string" } }
+          }
+        ],
+        "responses": { "200": { "description": "OK" } }
+      }
+    }
+  }
+}

@@ -1,6 +1,12 @@
 import RillCore
 import SwiftUI
 
+extension APIImportSummary {
+    var reviewLabel: String {
+        "\(ready) ready · \(warnings) with warnings · \(needsSetup) need setup · \(skipped) skipped"
+    }
+}
+
 struct APIOperationBrowser: View {
     @EnvironmentObject private var store: WorkbenchStore
     @SwiftUI.Environment(\.dismiss) private var dismiss
@@ -107,7 +113,14 @@ struct APIOperationBrowser: View {
                         "Create a local project with editable routes for documented 2xx responses.")
                 if refreshing != nil {
                     Button("Review full refresh", action: reviewAll)
+                        .disabled(definition.operations.isEmpty && !definition.skipped.isEmpty)
                 }
+            }
+            if !definition.skipped.isEmpty
+                || definition.operations.contains(where: { !$0.parameterIssues.isEmpty })
+            {
+                Label(definition.summary.reviewLabel, systemImage: "exclamationmark.triangle")
+                    .font(.callout).foregroundStyle(.secondary)
             }
             HStack(alignment: .top, spacing: 12) {
                 VStack(alignment: .leading, spacing: 8) {
@@ -122,7 +135,8 @@ struct APIOperationBrowser: View {
                         title: definition.operations.isEmpty
                             ? "No supported operations" : "No matches",
                         detail: definition.operations.isEmpty
-                            ? "Check the HTTP methods in the paths section of the definition."
+                            ? (definition.warnings.dropFirst().first
+                                ?? "Check the HTTP methods in the paths section of the definition.")
                             : "Try a method, path, tag or operation ID.",
                         icon: "magnifyingglass"
                     ).rillToolPanel()

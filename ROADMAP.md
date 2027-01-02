@@ -4,7 +4,44 @@ This roadmap tracks planned work and open acceptance checks. See the [backlog](B
 
 For each change, ask why someone who uses HTTPie, Postman or Insomnia would choose Rill for the same task. Check how easily they can find the right API, predict what will happen and recover from an error.
 
+## Rill 1.5.0
+
+**Next Mac release · Performance, fluid motion and code cleanup.** Open a collection, click any request and start typing immediately, even with 30 collections and 10,000 requests. Every interaction should respond on contact and follow the user's next action without waiting for a transition to finish. Protect drafts and invalidate stale approvals.
+
+Use the [1.5.0 implementation checklist](docs/CHECKLIST-1.5.0.md) for the work and evidence. Compare against 1.4.1 build 21. Target a **10× reduction in measured slow paths** and report each result separately. The [proposed timing and energy budgets](docs/CHECKLIST-1.5.0.md#release-budgets) still need measurements on representative Macs.
+
+The [paired measurements](docs/CHECKLIST-1.5.0.md#follow-up-on-the-151-ms-delay) at 10,000 requests show median time to URL focus falling from 213 ms to 110 ms in the final debug repeat. The composer was available at 201 ms including the first edit. Optimized warm editor opens at 600 requests still exceed the proposed budget. The [OpenAPI example](docs/examples/openapi-parameter-warning.json) imports with the unsupported field disabled. The [idle checks](docs/CHECKLIST-1.5.0.md#motion-and-battery) cover process activity on AC. For build 22, block on lost input, an edit in the wrong draft or a reproducible stall. Track full-pane latency and frame pacing as diagnostic targets. Check battery life after release and consider a 1.5.1 fix if needed.
+
+| Order | Outcome | Acceptance |
+| --- | --- | --- |
+| P0 | [Open and switch requests immediately](docs/CHECKLIST-1.5.0.md#open-and-switch-requests) | Main-pane rows navigate on the first click. A double-click opens the same record once. Keep double-click and right-click → Rename in the left sidebar. Aim for an editable request within 50 ms p95 warm and 100 ms on first open. |
+| P0 | [Make motion fluid across the Mac app](docs/CHECKLIST-1.5.0.md#fluid-motion-across-the-mac-app) | Use shared timing and gentle springs. Show feedback within two frames, keep content usable throughout and let the next input redirect the animation. Verify perceived speed at equal workload duration. |
+| P0 | Keep Search and sidebar rename ready for typing | Test ⌘K as the first action on Home, all Search buttons, focus after presentation, the first keystroke, Escape, double-click and context-menu rename. |
+| P0 | [Continue a recoverable OpenAPI import](docs/CHECKLIST-1.5.0.md#openapi-import-and-refresh) | Show the affected parameter and remedy. Let the user import useful requests without weakening validation at send time or losing links on refresh. |
+| P1 | [Simplify the workbench and protect it with tests](docs/CHECKLIST-1.5.0.md#code-cleanup) | Audit class responsibilities, isolate preview setup, split the store by ownership and verify concurrency, app behavior and performance before and after each change. |
+
+**Post-release.** Compare [energy use](docs/CHECKLIST-1.5.0.md#motion-and-battery) on battery and mains power with the same actions and motion settings. Keep the office Mac check open.
+
+P0 comes first. P1 is part of this release, with [regression tests](docs/CHECKLIST-1.5.0.md#tests-before-refactoring) in place before refactoring. Ask Rill stays an optional preview. Conversation work, new providers, platform ports and broad parity work are outside 1.5.0.
+
+### Evidence for a 9 out of 10 review
+
+The independent 1.4.1 review estimated **7.5/10** from documentation and sampled code. The reviewer did not run the app or native suite. Use the [1.5.0 release evidence](docs/CHECKLIST-1.5.0.md#release-evidence) and subsequent independent checks to reassess each area. The targets below are provisional.
+
+| Area | Review → target | Evidence from 1.5.0 | Follow-up beyond 1.5.0 |
+| --- | --- | --- | --- |
+| Architecture | 8.5 → 9 | Testable ownership of selection, persistence and cancellation behind one store | Verify boundaries as remaining large files are split |
+| Code quality | 7.5 → 9 | Class inventory, measured costs and a safety explanation for every unchecked type | [Resolve size exceptions](BACKLOG.md#maintenance-and-parity) |
+| Testing | 7 → 9 | Mac store tests, UI smoke flows and coverage by target | Qualify a [required native check](#first-after-110--local-jenkins-builds) |
+| Security and privacy | 9 → 9 | Prove imports, caches and faster UI preserve trust, consent and one-use approvals | [Threat model and external review](BACKLOG.md#reviewed-execution) |
+| Documentation and process | 8.5 → 9 | Repeatable performance, power and recovery checks | [Measure upkeep and drift](BACKLOG.md#maintenance-and-parity) |
+| Product differentiation | 6 → 9 | Verify shared reviewed execution across app, CLI and MCP | [Compare actual traffic, prompts and disclosure](BACKLOG.md#reviewed-execution) |
+| Fit for Mac users | 6.5 → 8.5 | Large workspaces on battery and recovery from bad spec parameters | [Measure Postman migration](BACKLOG.md#postman-migration) |
+| Maturity | 6.5 → 8.5 | Publish measured limits and keep Ask Rill secondary | [Prioritize parity by user impact](BACKLOG.md#maintenance-and-parity) |
+
 ## Rill 1.4.0
+
+The [1.4.x releases](CHANGELOG.md#141--build-21) shipped the spec-first workflow. The checks below remain open for acceptance.
 
 A first-time user with a spec and no collection should be able to test one endpoint, understand the result and run it again without a teammate, an AI provider or an MCP server. Measure time to the first useful result, including any setup or recovery.
 
@@ -45,7 +82,9 @@ Give a tester and a manager a starting point and a goal such as “check the ord
 - [ ] Start with an empty workspace and an unfamiliar spec. Aim for an offline example check within one minute and a first approved test within two minutes with credentials available. Record clicks, elapsed time, mistakes and requests. Repeat with an authenticated operation and a missing credential.
 - [ ] Return HTTP 200 with one wrong field type. Show which field failed. Fix the fixture and rerun the saved check from the app and CLI. Repeat through MCP. Compare verdicts, confirm one request per approval and zero on cancellation or changed input, and inspect reports for leaks.
 
-## Deferred beyond 1.4.0
+<a id="deferred-beyond-140"></a>
+
+## Deferred beyond 1.5.0
 
 <a id="priority-1--rill-130-conversation-continuity"></a>
 <a id="4-make-ask-rill-reliable-across-follow-ups"></a>
@@ -101,7 +140,7 @@ Use the same prompt in each client with Rill’s desktop closed. Give no hints a
 | G4 — Sessions and investigation | Check cookie scope, expiry and isolation on deployed services. [Reproduce failures](docs/RUN-INVESTIGATION.md) and compare runs against an independent CI baseline. |
 | G5 — Distribution and services | Record physical installs, release attestations, [independent broker checks](docs/TESTING.md#independent-local-brokers) and outstanding manual results against the [122 criteria](docs/CAPABILITIES.csv). |
 
-- [ ] **PERF-01 — Baselines.** Compare [matched workloads](docs/PERFORMANCE.md) on both supported Xcode versions on Apple silicon. Keep independent results by machine. Target 200 ms for p95 warm listing at 600 requests and 100 ms of main-thread CPU for search and Close All. Investigate sustained regressions above 20% in throughput, latency or memory.
+- [ ] **PERF-01 — Baselines.** Run the [1.5.0 comparisons](docs/CHECKLIST-1.5.0.md#measure-first) alongside the [existing workloads](docs/PERFORMANCE.md) on both supported Xcode versions on Apple silicon. Keep independent results by machine. Target 200 ms for p95 warm listing at 600 requests and 100 ms of main-thread CPU for search and Close All. Investigate sustained regressions above 20% in throughput, latency or memory.
 
 <a id="first-after-110--local-jenkins-builds"></a>
 
@@ -118,7 +157,7 @@ Before relying on Jenkins for release evidence, we plan to complete the followin
 
 ## Next Mac release
 
-Check upgrades from [Rill 1.1.0](https://github.com/alby-raju/Rill/releases/tag/v1.1.0) and [Rill 1.0.0](https://github.com/alby-raju/Rill/releases/tag/v1.0.0) on Apple silicon. Use a disposable workspace with saved requests and collections. Keep [release checks](docs/RELEASE.md#prepare-the-revision) tied to the final commit on `main`.
+Check upgrades from [Rill 1.4.1](https://github.com/alby-raju/Rill/releases/tag/v1.4.1), [Rill 1.1.0](https://github.com/alby-raju/Rill/releases/tag/v1.1.0) and [Rill 1.0.0](https://github.com/alby-raju/Rill/releases/tag/v1.0.0) on Apple silicon. Use a disposable workspace with saved requests and collections. Keep [release checks](docs/RELEASE.md#prepare-the-revision) tied to the final commit on `main`.
 
 - [ ] Check a clean install and an upgrade. Reopen the workspace, verify saved requests, collection membership and credential access, then test recovery and rollback.
 - [ ] Verify [Ask Rill](docs/ASK-RILL.md#run-a-saved-collection) with two local destinations. Cancelling a review or changing a target must send nothing. Approving a fresh review must send only the listed requests, once each.

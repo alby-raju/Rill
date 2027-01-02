@@ -1,6 +1,6 @@
 # Testing and validation
 
-**Source version** · Rill 1.4.1 (build 21)
+**Source version** · Rill 1.5.0 (build 23)
 
 To compare offline request preparation with a separately installed HTTPie 3.2.4, run
 `python3 scripts/compare-httpie.py --rill "$(swift build --show-bin-path)/RillCLI" --httpie /path/to/http`.
@@ -79,9 +79,13 @@ The wrapper also runs `python3 scripts/verify-cli-team.py --cli "$(swift build -
 
 The fixture-backed suite covers persistence/recovery, request fidelity, credentials/TLS, imports/bounds, assertions/hooks/runners, schemas, native protocol sessions, CLI behavior, privacy and bulk-tab safety. Core tests are grouped under `Tests/RillCoreTests` by behavior domain. `Tests/RillIntelligenceTests` covers task behavior and `Tests/RillProvidersTests` covers concrete adapters. The native Kafka mock bridge is test-only and is not independent production-broker acceptance.
 
+The Mac-only [RillTests target](../Tests/RillTests/WorkbenchNavigationTests.swift) injects temporary preferences, storage and a credential substitute into the real store. It checks stale commits after switches, duplicate names and identifiers, selection and filtered lookup after edits. Keep the native view and checkpoint probes for actual responder and save behavior. The [source inventory](CHECKLIST-1.5.0.md#local-source-inventory) reports possible references in tests separately from production references.
+
 ## Focus a regression
 
 ```sh
+swift test --filter 'WorkbenchNavigationTests|APIParameterRecoveryTests|SharedExecutionTests'
+bash scripts/test.sh --sanitize=thread --filter 'SharedExecutionTests|TransportTests.testCancellationInterruptsTransport|TransportTests.testTimeoutDiffersFromCancellationAndChunkedBodyCancels'
 bash scripts/test.sh --filter BulkTabTests
 bash scripts/test.sh --filter CLITests
 ```
@@ -130,7 +134,17 @@ Use `request-autosave` to exercise two stores sharing a disposable workspace. Lo
 
 Run `header-hint` and `header-choice` to check Tab completion and its accessibility hint with fitting and clipped suggestions. Use `payload-zoom` to check a focused request body during a simulated import. It must reject edits, display the incoming model and resume editing afterward.
 
-The `library-actions` state opens **Ask Rill** and both suggested prompts. It checks that no message is sent, an existing draft survives and the saved requests remain intact. It also opens both row menus, clicks near the edge of a request and uses **Test with AI** on an unfiled request. The clicked identity must open a review or a missing-server prompt with no model call and an empty composer. Look for `RILL_LIBRARY_OK`.
+At both window sizes, `verify-tab-resizing.py` runs `search-shortcuts`. Starting with the request URL focused, open Search with ⌘K, the rail, the toolbar, the footer and ⌘K again. Dispatch two characters through the application as soon as the field appears. Check that both reach Search, the results expand, Clear allows continued typing, and Escape or ⌘W closes only Search. The request and open tabs must stay unchanged. Expect `RILL_SEARCH_INPUT_OK` for each entry point and `RILL_SEARCH_SHORTCUTS_OK`. Waiting for the animation to finish or inserting text directly into a field would hide early focus failures.
+
+At the default size, `verify-tab-resizing.py` runs `library-actions`. It opens a collection, a request from the padding of its row and an Unfiled request. Each click must change selection promptly. A temporary control at the same position must receive neither event of a second click, then receive both events of a fresh click. Check for `RILL_LIBRARY_OK`. The test also checks separate menus, both the visible highlight and native table selection, draft preservation, filtered membership, moving a request and the existing assistant shortcuts with synthetic data.
+
+Pass `--library-scale` to add 50, 600, 5,000 and 10,000 requests in 1, 6, 20 and 30 expanded collections. The first group appears last in storage. Each run opens the group and its first request, checks the URL, inserts one character and verifies the same request and unchanged body. Look for `RILL_LIBRARY_SCALE_OK` at each size.
+
+`RILL_OPEN` measures from posting mouse events to the first selection publication. The 200 ms guard catches a return of the old gesture delay at normal double-click speed. `RILL_CONTROL_READY` measures from the same start to finding the collection filter or Send control in the view tree. The probe dispatches ⌘L as soon as it finds Send. `RILL_URL_READY` measures from the request click to the native field editor holding the expected URL. `RILL_FIRST_EDIT` separately times insertion through the field editor until the model has the first character. The test checks the saved array, indexed group, sidebar and body. It also searches for the changed URL and reverts the edit to check filter invalidation.
+
+`RILL_EDITOR_READY` times the composer probe from the same click, including the immediate edit. `RILL_SWITCH_LAYOUT` measures four successive tab changes through forced layout with the same native divider. Each switch validates identity, the visible URL and the earlier draft. An early Send result alone cannot qualify the whole editor.
+
+`RILL_SIDEBAR_ROW_BUILDS` counts row constructions between the Library click and settling the first edit. Hundreds of builds on this fixed viewport flag a regression even on a fast machine. These debug timings include event scheduling and probe overhead. They do not measure displayed frames, hardware keyboard latency or durable save time. Use the [release budgets](CHECKLIST-1.5.0.md#release-budgets) for acceptance.
 
 In light and dark mode, hover over a collection and a request. The tint and fine outline should follow the rounded edge of the whole row. Check the gap between rows, then move over **Settings**, **Test with AI** and the ellipsis. Each control should respond independently. With keyboard navigation enabled, tab to the main action and check for a stronger outline.
 
@@ -171,7 +185,7 @@ bash scripts/format.sh --check
 python3 scripts/check-docs.py
 python3 scripts/collect-dependency-notices.py --check
 python3 -m unittest discover -s scripts/tests -v
-python3 scripts/stable-release.py plan v1.4.1
+python3 scripts/stable-release.py plan v1.5.0
 ```
 
 Formatting tools and setup are in [CONTRIBUTING.md](../CONTRIBUTING.md). The docs check validates local links/screenshots, the Rill license and preserved MIT notice and the preserved capability checklist. Dependency notices are generated from exact pinned clean checkouts; do not hand-edit the collected license text.
@@ -224,7 +238,7 @@ Build the development artifacts from a clean checkout, then quit Rill and pass t
 ```sh
 bash scripts/release-artifacts.sh
 python3 scripts/verify-installed-cli-tls.py --source-commit "$(git rev-parse HEAD)" \
-  ".build/development/RillCLI-1.4.1-arm64-development.zip"
+  ".build/development/RillCLI-1.5.0-arm64-development.zip"
 ```
 
 The verifier extracts the signed CLI into a temporary path with spaces. It generates a 600-request Postman collection, environment file and disposable certificates. Two loopback HTTPS servers require different client identities and check request order, four variable overrides and the client certificate on every request. The verifier checks terminal and JSON reports for success and credential redaction, compares input hashes, and checks the default workspace metadata before and after. It prints a JSON evidence record with the source commit, archive hash, OS, architecture and TLS provider.
@@ -410,7 +424,11 @@ Two separate Mac workflows remain available on manual dispatch. [Verify signed M
 
 ### Split-pane regression
 
-The relocated installation check loads 600 saved requests. The debug check below moves an active unfiled request into the first collection and verifies that its highlight survives. It also checks disclosure, keyboard navigation, rename, row alignment, bulk selection and drops. Look for `RILL_COLLECTION_ACTIONS_OK` before the tab results.
+The relocated installation check sends ⌘K as the first action on Home with no open tabs. It must type the complete query and dismiss Search with Escape without navigating. Expect `RILL_SEARCH_STARTUP_OK home shortcut typing escape`. Do not open the Workspace menu or force it to update before dispatching the shortcut.
+
+After loading 600 synthetic requests, the check selects a request without focusing the URL, opens Search with ⌘K and waits for the transition to settle before typing through AppKit. On the next opening it returns focus to the window just before typing. Both attempts must produce the complete query and leave the request unchanged. The verifier requires `RILL_SEARCH_INPUT_OK shortcut overlay typing escape`.
+
+The debug check below moves an active unfiled request into the first collection and verifies that its highlight survives. It also checks disclosure, keyboard navigation, rename, row alignment, bulk selection and drops. The test may reactivate an inactive window. Rill must select the name itself. The first key after a double-click replaces the selected request name and Escape must restore it. Look for `RILL_COLLECTION_ACTIONS_OK` before the tab results.
 
 Both launch checks reject reentrant table measurement, reentrant hosting layout and publishing during view updates when reported on standard error, even if the app produced every success marker. For a warning seen only in the debugger, run the debug app with `--ui-state collection-actions --ui-button-audit yes` and a temporary `--ui-snapshot` path. Check the debugger console during startup and row changes as well.
 
@@ -434,9 +452,13 @@ In `payload-zoom`, look for `RILL_GUTTER_OK`. The check enters three lines of JS
 
 ### Request and illustration motion
 
-In an isolated debug window, use the `request-flight` state with the snapshot command below. It clicks **Send** on a delayed loopback route, captures the pending response, clicks **Cancel** and checks a new fast request. Look for `RILL_REQUEST_FLIGHT_OK`. Check that the URL has a thin moving edge. The method picker, Send and Cancel should have no rainbow border. The address animation speeds up while the plane banks in the response pane. Look for a brief highlight on completion. The flight indicates a pending request. Check **Reduce Motion** with the same actions. The status and Cancel button should remain visible.
+Run `python3 scripts/verify-tab-resizing.py --motion-idle` with the display awake and leave the test app in front. The isolated `motion-hidden` state measures an ordered-out editor first. The `motion-idle` state waits eight seconds per screen, then records process CPU for five seconds as a percentage of one core. Keep the `RILL_IDLE` lines, power mode, `RILL_POWER` process counters and the `RILL_ACTIVE` 20-switch sample together. Process energy counters exclude display and other system costs. Discard interrupted runs. This is a quick smoke test. Use Instruments on battery and mains for the [energy checks](CHECKLIST-1.5.0.md#motion-and-battery).
 
-Move the pointer over the illustrations in Home, Library, a collection, Ask Rill and Help. Look for a slight change in saturation on entry and exit. The animation should continue on its own path while the pointer moves. Buttons and cards should stay in place. With **Reduce Motion** enabled, the illustrations, URL border and Ask Rill outlines should stay still.
+In Low Power Mode, check that timed artwork is still and status, controls and feedback remain visible. Switch power mode during a pending operation. Check inactive and minimized windows for ongoing redraws.
+
+In an isolated debug window, use the `request-flight` state with the snapshot command below. It clicks **Send** on a delayed loopback route, captures the pending response, clicks **Cancel** and checks a new fast request. Look for `RILL_REQUEST_FLIGHT_OK`. Check that the URL has a thin stationary edge before sending. The method picker, Send and Cancel should have no rainbow border. The address edge moves while the plane banks in the response pane and stops when the request ends. Look for a brief highlight on completion. The flight indicates a pending request. Check **Reduce Motion** with the same actions. The status and Cancel button should remain visible.
+
+Move the pointer over the illustrations in Home, Library, a collection, Ask Rill and Help. Look for a slight change in saturation on entry and exit. The illustration should complete a single cycle and settle. Hover should change the color without restarting the clock. Buttons and cards should stay in place. With **Reduce Motion** enabled, the illustrations, URL border and Ask Rill outlines should stay still.
 
 ### Ask Rill
 

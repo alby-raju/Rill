@@ -843,6 +843,14 @@ def verify_spec(cli, path):
                 "/stock": {
                     "post": {
                         "operationId": "createStock",
+                        "parameters": [
+                            {
+                                "name": "tags",
+                                "in": "query",
+                                "style": "pipeDelimited",
+                                "schema": {"type": "array", "items": {"type": "string"}},
+                            }
+                        ],
                         "requestBody": {
                             "required": True,
                             "content": {
@@ -899,7 +907,16 @@ def verify_spec(cli, path):
                     },
                     "unexpected spec tools",
                 )
-                targets = {row["name"]: row for row in client.call("list_targets")["requests"]}
+                page = client.call("list_targets")
+                targets = {row["name"]: row for row in page["requests"]}
+                check(page["summary"]["warnings"] == 1, "missing optional parameter warning")
+                check(not targets["createStock"]["queryInputs"], "disabled input offered")
+                client.call(
+                    "preview_request",
+                    requestID=targets["createStock"]["requestID"],
+                    query={"tags": "ignored"},
+                    failed=True,
+                )
                 check(targets["secure"]["authenticationRequired"], "lost auth requirement")
                 client.call(
                     "preview_request", requestID=targets["secure"]["requestID"], failed=True

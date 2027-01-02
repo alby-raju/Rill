@@ -115,6 +115,8 @@ python3 scripts/stable-release.py build "$TAG" --commit "$COMMIT" --team "$TEAM"
 
 The [local build](../scripts/stable-release.py) checks the release revision and runs `scripts/check-docs.py`, `scripts/refresh_docs.py --check-release`, the dependency audit, `bash scripts/test.sh`, dependency notice verification and app packaging. It rechecks the revision before signing. It embeds the tag and commit and verifies the signed app and disk image, stapled tickets, Gatekeeper assessments and mounted contents. Keep the `.dmg`, `.dmg.sha256` and `.dmg.provenance.json` together in `dist/stable/$TAG/`. Preserve the signing and notarization logs.
 
+If Apple returns a missing timestamp error, the signing script retries the same operation using up to three current IPv4 addresses for `timestamp.apple.com` in Apple's public 17/8 network. Every attempt requires a secure timestamp. If signing stops, resolve the connection or identity problem before resuming. Never distribute the local test bundle.
+
 ### Prepare the draft
 
 Put the reviewed notes in `dist/stable-notes.md`. The following command **submits the standalone CLI ZIP to Apple** using `RILL_NOTARY_PROFILE` and creates an **unpublished GitHub draft**.

@@ -229,9 +229,10 @@ private struct DropdownReveal: ViewModifier {
     func body(content: Content) -> some View {
         let open = sheet || !RillMotion.enabled(reduceMotion) || motion.expanded
         content
-            .scaleEffect(x: open ? 1 : 0.82, y: open ? 1 : 0.68, anchor: motion.pivot)
+            .scaleEffect(x: open ? 1 : 0.97, y: open ? 1 : 0.94, anchor: motion.pivot)
             // A zero-opacity control cannot receive focus when the panel first opens.
-            .opacity(open ? 1 : 0.08)
+            .opacity(open ? 1 : 0.72)
+            .animation(sheet ? nil : RillMotion.panel(reduceMotion), value: motion.expanded)
     }
 }
 
@@ -265,7 +266,7 @@ private final class DropdownWindow: NSPanel {
         // Commit the collapsed state before animating the first visible frame.
         DispatchQueue.main.async { [weak self] in
             guard let self, self.parent != nil else { return }
-            withAnimation(.spring(duration: 0.24, bounce: 0.04)) { self.motion.expanded = true }
+            self.motion.expanded = true
         }
     }
 

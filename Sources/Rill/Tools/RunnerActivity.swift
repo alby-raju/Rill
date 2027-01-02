@@ -106,7 +106,7 @@ private struct RunnerFlight: View {
     @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
 
     var body: some View {
-        PaperScene(period: 4.4, height: 134) { context, phase in
+        PaperScene(period: 4.4, height: 134, playback: .activity) { context, phase in
             let mint = RillPalette.accent
             let sky = Color(nsColor: RillSyntax.sky)
             let lead = CGPoint(x: 207 + 22 * sin(phase), y: 67 - 13 * sin(phase * 2))

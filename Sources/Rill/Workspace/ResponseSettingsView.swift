@@ -32,6 +32,7 @@ struct RillSettingsView: View {
                 .clipShape(shape)
                 .overlay { RillOutline(shape: shape) }
                 .shadow(color: .black.opacity(0.22), radius: 24, y: 12)
+                .modifier(RillArrival(panel: true, anchor: .center))
                 .accessibilityAddTraits(.isModal)
                 .rillOverlayEscape { store.closeSettings() }
                 .onAppear { focused = true }
@@ -66,7 +67,7 @@ struct RillSettingsView: View {
                     .snapshots: "clock.arrow.circlepath",
                 ])
             if section == .agents {
-                AgentSettingsView()
+                AgentSettingsView().modifier(RillArrival())
             } else {
                 RillScrollView {
                     VStack(alignment: .leading, spacing: 14) {
@@ -103,7 +104,7 @@ struct RillSettingsView: View {
                             ResponseSettingsView(snapshots: section == .snapshots)
                         }
                     }
-                }.id(section)
+                }.modifier(RillArrival()).id(section)
             }
         }
         .padding(RillSpacing.sheet).frame(width: 650, height: 550).rillToolControls()
@@ -132,6 +133,7 @@ private struct SettingsLabel: View {
 
 private struct AppearanceChoices: View {
     @Binding var appearance: String
+    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
     @FocusState private var focused: String?
     @SwiftUI.Environment(\.layoutDirection) private var direction
     private let modes = ["system", "light", "dark"]
@@ -164,7 +166,9 @@ private struct AppearanceChoices: View {
                         } else {
                             RillOutline(shape: shape)
                         }
-                    }.contentShape(Rectangle())
+                    }
+                    .animation(RillMotion.selection(reduceMotion), value: selected)
+                    .contentShape(Rectangle())
                 }
                 .buttonStyle(RillInlineButtonStyle(radius: 12, showsGlass: false))
                 .focused($focused, equals: mode)

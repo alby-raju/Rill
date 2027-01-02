@@ -17,7 +17,11 @@ struct WorkbenchRail: View {
             .rillControlProbe("rail.home")
             action("Search Rill (⌘K)", "magnifyingglass", active: store.showPalette) {
                 store.showPalette = true
-            }.rillControlProbe("rail.search")
+            }
+            // The Workspace menu can be populated lazily. Keep ⌘K on the
+            // window's Search button even before the first navigation.
+            .keyboardShortcut("k")
+            .rillControlProbe("rail.search")
             action("Workspace tools", "square.grid.2x2.fill", active: store.showToolBrowser) {
                 store.showToolBrowser = true
             }.rillControlProbe("rail.tools")
@@ -59,8 +63,8 @@ struct WorkbenchRail: View {
                             active || logo || over ? RillPalette.accent : Color.primary.opacity(0.7)
                         )
                 )
-                .rotationEffect(.degrees(moves && over && symbol == "gearshape" ? 45 : 0))
-                .scaleEffect(moves && over ? 1.18 : 1)
+                .rotationEffect(.degrees(moves && over && symbol == "gearshape" ? 24 : 0))
+                .scaleEffect(moves && over ? 1.10 : 1)
                 .offset(y: moves && over ? -1 : 0)
                 .animation(RillMotion.selection(reduceMotion), value: over)
                 .frame(width: 38, height: 38)
@@ -68,6 +72,7 @@ struct WorkbenchRail: View {
                     RillPalette.accent.opacity(active ? 0.14 : 0),
                     in: RoundedRectangle(cornerRadius: 11, style: .continuous)
                 )
+                .animation(RillMotion.transition(reduceMotion), value: active)
                 .contentShape(Rectangle())
         }
         .buttonStyle(RillInlineButtonStyle(radius: 11))

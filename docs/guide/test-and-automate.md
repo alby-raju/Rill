@@ -69,9 +69,11 @@ A mock is a server on your Mac that returns a reply you choose. Use it to try re
 An API definition describes operations and response shapes. A linked contract checks a prepared request and its reply against that description.
 
 1. Choose Test an API spec on Home. Open a Swagger 2.0 or OpenAPI 3.x file with local references, paste text or enter an application or spec URL.
-2. Choose Check example to try one operation offline. To import the entire spec, choose Set up all requests, review the server and sign-in settings, then choose Review and save.
-3. Review generated values and setup notes before importing. Only **Send** contacts the API to run the request. Check the response against its schema.
-4. When the definition changes, preview the differences before applying a refresh.
+2. Choose Check example to try one operation offline. To import the available requests, choose Set up all requests, review the server and sign-in settings, then choose Review and save.
+3. Check the counts for warnings, setup and skipped operations. You can continue with usable requests. Affected optional parameters start disabled. Correct an invalid example before enabling it, or fix the specification and refresh.
+4. Resolve required inputs before sending. If an operation was skipped, check its parameter names and path placeholders in the source. If no requests can be imported, fix the source and open it again.
+5. Review generated values and setup notes before importing. Only **Send** contacts the API to run the request. Check the response against its schema.
+6. When the definition changes, choose Review full refresh. Check the changes before applying them. Rill keeps linked requests for skipped operations so you can repair the source and refresh again.
 
 > [!NOTE]
 > Passive inspection sends no traffic. Active checks require a target and use limited GET or HEAD requests. Confirm authorization first.

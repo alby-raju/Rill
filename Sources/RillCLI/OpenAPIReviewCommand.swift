@@ -76,9 +76,10 @@ extension RillCLI {
             struct Report: Encodable {
                 let schemaVersion = 1
                 let sourceID: UUID
+                let summary: APIImportSummary
                 let operations: [Row]
             }
-            try args.json(Report(sourceID: id, operations: rows))
+            try args.json(Report(sourceID: id, summary: plan.summary, operations: rows))
         } else {
             var lines = ["OpenAPI refresh review · \(rows.count) operations to review"]
             for row in rows {
@@ -146,6 +147,7 @@ extension RillCLI {
             let kind = "rill.openapi-samples"
             let schemaVersion = 1
             let sendsRequests = false
+            let summary: APIImportSummary
             let operations: [Row]
         }
         let show = args.flags.contains("show-messages")
@@ -166,9 +168,18 @@ extension RillCLI {
                 passed: test?.passed)
         }
         if args.flags.contains("json") {
-            try args.json(Report(operations: rows))
+            try args.json(Report(summary: api.summary, operations: rows))
         } else {
             try args.text("Offline OpenAPI examples · no requests sent")
+            let summary = api.summary
+            if summary.skipped > 0
+                || api.operations.contains(where: { !$0.parameterIssues.isEmpty })
+            {
+                try args.text(
+                    "\(summary.ready) ready · \(summary.warnings) with warnings · \(summary.needsSetup) need setup · \(summary.skipped) skipped"
+                )
+                try args.text("Review parameter declarations. Affected fields start disabled.")
+            }
             for row in rows {
                 let name = row.operation.map { RunConsole.label($0, limit: 128) } ?? row.method
                 let id = row.operationID.map { " · " + RunConsole.label($0, limit: 128) } ?? ""

@@ -8,7 +8,22 @@ struct RequestAddressField: NSViewRepresentable {
     @Binding var text: String
     var prompting: Bool
     var focused: Bool
+    let target: FocusTarget
     var submit: () -> Void
+
+    /// ⌘L must reach this window's field before the next keyboard event, even
+    /// while the rest of the selected editor is being laid out.
+    @MainActor final class FocusTarget {
+        weak var field: NSTextField?
+
+        func focus() {
+            guard let field, field.isEnabled, let window = field.window,
+                window.isKeyWindow, window.attachedSheet == nil,
+                field.currentEditor() == nil
+            else { return }
+            window.makeFirstResponder(field)
+        }
+    }
     @SwiftUI.Environment(\.colorSchemeContrast) private var contrast
 
     private var highlight: Bool { !prompting && contrast != .increased }
@@ -17,6 +32,7 @@ struct RequestAddressField: NSViewRepresentable {
 
     func makeNSView(context: Context) -> NSTextField {
         let field = NSTextField(string: "")
+        target.field = field
         field.delegate = context.coordinator
         context.coordinator.field = field
         field.font = .monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)

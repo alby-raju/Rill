@@ -136,7 +136,8 @@ extension APIDefinition {
                 draft.authProfileID == nil
                     || !$0.hasPrefix("Configure credentials for security scheme:")
             },
-            fingerprint: op.fingerprint, signIns: op.signIns, original: op.request)
+            parameterIssues: op.parameterIssues, fingerprint: op.fingerprint, signIns: op.signIns,
+            original: op.request)
         return APIDefinition(source: source, operations: [sample], warnings: warnings)
     }
 }
@@ -179,6 +180,7 @@ extension APIDefinition {
             else { throw APIAccessError.stale }
             return result
         }
-        return APIDefinition(source: source, operations: configured, warnings: warnings)
+        return APIDefinition(
+            source: source, operations: configured, warnings: warnings, skipped: skipped)
     }
 }

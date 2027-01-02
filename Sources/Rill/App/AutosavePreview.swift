@@ -479,6 +479,15 @@
                 credentials.read(first.id) == first.credential
             else { throw failure("rapid edits") }
 
+            guard store.checkpointScheduled else { throw failure("missing checkpoint after save") }
+            try await wait("event-driven checkpoint") { !store.checkpointScheduled }
+            let automatic = try JSONDecoder().decode(
+                EditorSessionState.self, from: Data(contentsOf: checkpoint))
+            guard automatic.activeID == first.id, automatic.openTabs == [first.id],
+                !store.checkpointFailed
+            else { throw failure("idle checkpoint") }
+            print("RILL_CHECKPOINT_OK first-edit idle-no-timer")
+
             var transient = first
             transient.body = "intermediate"
             transient.credential = "synthetic-credential-in-flight"

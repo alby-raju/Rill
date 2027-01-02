@@ -4,7 +4,7 @@
 
 /// Shared by the app, CLI, packaging and update checks.
 public enum RillVersion {
-    public static let number = "1.4.1"
-    public static let build = "21"
+    public static let number = "1.5.0"
+    public static let build = "23"
     public static let developmentSequence: Int? = nil
 }

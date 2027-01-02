@@ -90,6 +90,7 @@ struct MCPSpec: Sendable {
             let kind = "rill.spec-targets"
             let schemaVersion = 1
             let sendsRequests = false
+            let summary: APIImportSummary
             let requests: [Row]
             let nextOffset: Int?
         }
@@ -113,14 +114,18 @@ struct MCPSpec: Sendable {
                 pathInputs: Array(
                     op.pathValues.keys.filter(MissingReviewedInput.canRequest).sorted().prefix(50)),
                 queryInputs: Array(
-                    draft.parameters.map(\.name).filter(MissingReviewedInput.canRequest).prefix(50)),
+                    draft.parameters.filter(\.enabled).map(\.name).filter(
+                        MissingReviewedInput.canRequest
+                    ).prefix(50)),
                 needsServer: draft.url.hasPrefix("{{base_url}}") && missingServer == nil,
                 setupWarnings: op.gaps.count,
                 bodySource: op.bodySource?.rawValue)
         }
         let end = offset + rows.count
         return try JSONEncoder().encode(
-            Page(requests: rows, nextOffset: end < api.operations.count ? end : nil))
+            Page(
+                summary: api.summary, requests: rows,
+                nextOffset: end < api.operations.count ? end : nil))
     }
 
     private func operation(_ args: JSONValue) throws -> APIOperation {
@@ -206,7 +211,7 @@ struct MCPSpec: Sendable {
                     setup.pathValues[name] = text
                 } else {
                     let indices = setup.parameters.indices.filter {
-                        setup.parameters[$0].name == name
+                        setup.parameters[$0].enabled && setup.parameters[$0].name == name
                     }
                     guard indices.count == 1, let i = indices.first else {
                         throw MCPSpecIssue.inputs
@@ -216,7 +221,7 @@ struct MCPSpec: Sendable {
                 supplied.insert("Review generated required " + location + " parameter: " + name)
             }
         }
-        let gaps = op.remainingGaps(signedIn: !methods.isEmpty)
+        let gaps = op.requiredSetup(signedIn: !methods.isEmpty)
         guard
             gaps.allSatisfy({
                 supplied.contains($0)

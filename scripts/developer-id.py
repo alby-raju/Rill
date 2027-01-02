@@ -3,11 +3,13 @@
 
 import argparse
 import hashlib
+import ipaddress
 import json
 import os
 import platform
 import plistlib
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -153,6 +155,46 @@ def assess(path, *, image=False):
     run("/usr/sbin/spctl", "--assess", "--verbose", "--type", *context, path)
 
 
+def sign_with_timestamp(path, identity, *, image=False):
+    """Keep secure timestamping mandatory even if the default route times out."""
+    flags = () if image else ("--options", "runtime")
+
+    def sign(timestamp):
+        try:
+            run(
+                CODESIGN,
+                "--force",
+                *flags,
+                timestamp,
+                "--sign",
+                identity,
+                path,
+                stderr=subprocess.PIPE,
+                text=True,
+            )
+            return True
+        except subprocess.CalledProcessError as error:
+            if "A timestamp was expected but was not found" in (error.stderr or ""):
+                return False
+            print(error.stderr or "Code signing failed", file=sys.stderr)
+            raise
+
+    if sign("--timestamp"):
+        return
+
+    # Use only current public IPv4 results in Apple's address range. codesign
+    # validates the timestamp token. Never fall back to an unsigned timestamp.
+    results = socket.getaddrinfo("timestamp.apple.com", 80, socket.AF_INET, socket.SOCK_STREAM)
+    addresses = dict.fromkeys(ipaddress.IPv4Address(item[4][0]) for item in results)
+    apple = ipaddress.IPv4Network("17.0.0.0/8")
+    eligible = [ip for ip in addresses if ip.is_global and ip in apple]
+    for address in eligible[:3]:
+        print(f"Retrying Apple timestamp for {path.name} over IPv4", flush=True)
+        if sign(f"--timestamp=http://{address}/ts01"):
+            return
+    raise ValueError(f"Apple did not timestamp {path.name}. Signing stopped.")
+
+
 def sign_app(app, identity, team):
     contents = app / "Contents"
     helpers = [contents / "Helpers/rill", contents / "Resources/protoc"]
@@ -165,7 +207,7 @@ def sign_app(app, identity, team):
         if output("/usr/bin/lipo", "-archs", binary) != "arm64":
             raise ValueError(f"Expected an arm64 executable at {binary}")
     for item in [*libraries, *helpers, app]:
-        run(CODESIGN, "--force", "--options", "runtime", "--timestamp", "--sign", identity, item)
+        sign_with_timestamp(item, identity)
     require_signature(app, team)
 
 
@@ -258,7 +300,7 @@ def sign_package(mode, identity, team, profile):
             payload,
             image,
         )
-        run(CODESIGN, "--force", "--timestamp", "--sign", identity, image)
+        sign_with_timestamp(image, identity, image=True)
         require_signature(image, team, image=True)
         disk_id = notarize(image, profile)
         run(XCRUN, "stapler", "staple", image)

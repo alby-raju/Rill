@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import Synchronization
 
 public enum ProcessRunError: LocalizedError {
     case configuration, timeout, limit
@@ -16,29 +17,28 @@ public struct ProcessRunResult: Sendable {
     public let output: Data
     public let diagnostics: Data
 }
-private final class ProcessRunControl: @unchecked Sendable {
-    private let lock = NSLock()
-    private var process: Process?
-    private var failure: Error?
+private final class ProcessRunControl: Sendable {
+    private struct State: Sendable {
+        var process: Process?
+        var failure: Error?
+    }
+    private let control = Mutex(State())
     func start(_ process: Process) throws {
-        lock.lock()
-        defer { lock.unlock() }
-        if let failure { throw failure }
-        try process.run()
-        self.process = process
+        try control.withLock { state in
+            if let failure = state.failure { throw failure }
+            try process.run()
+            state.process = process
+        }
     }
     func checkCancellation() throws {
-        if let failure = lock.withLock({ failure }) { throw failure }
+        if let failure = control.withLock({ $0.failure }) { throw failure }
     }
     func cancel(_ error: Error) {
-        lock.lock()
-        guard failure == nil else {
-            lock.unlock()
-            return
+        let process: Process? = control.withLock { state in
+            guard state.failure == nil else { return nil }
+            state.failure = error
+            return state.process
         }
-        failure = error
-        let process = process
-        lock.unlock()
         guard let process, process.isRunning else { return }
         process.terminate()
         DispatchQueue.global().asyncAfter(deadline: .now() + 0.5) {

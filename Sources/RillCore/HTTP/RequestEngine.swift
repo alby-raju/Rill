@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 public enum RillError: LocalizedError {
     case unsupportedBodyMethod, invalidAPIKey, invalidURL, missingVariable(String), invalidHeader(
@@ -50,10 +51,14 @@ enum HTTPClientConfiguration {
     }
 }
 
-final class FileRunHTTPConnections: @unchecked Sendable {
+final class FileRunHTTPConnections: Sendable {
     @TaskLocal static var current: FileRunHTTPConnections?
-    private let lock = NSLock()
-    private var recent: [(host: String, port: Int, session: URLSession)] = []
+    private typealias Entry = (host: String, port: Int, session: URLSession)
+    private struct Pool: Sendable {
+        var recent: [Entry] = []
+        var closed = false
+    }
+    private let sessions = Mutex(Pool())
 
     static func withSession<T: Sendable>(_ operation: @Sendable () async throws -> T) async rethrows
         -> T
@@ -66,24 +71,31 @@ final class FileRunHTTPConnections: @unchecked Sendable {
     func session(for url: URL) -> URLSession? {
         guard url.scheme == "http", let host = url.host?.lowercased() else { return nil }
         let port = url.port ?? 80
-        return lock.withLock {
-            if let index = recent.firstIndex(where: { $0.host == host && $0.port == port }) {
-                let match = recent.remove(at: index)
-                recent.append(match)
-                return match.session
+        let (session, retired) = sessions.withLock { pool -> (URLSession?, URLSession?) in
+            // A delayed task may have inherited the TaskLocal before teardown.
+            guard !pool.closed else { return (nil, nil) }
+            if let index = pool.recent.firstIndex(where: { $0.host == host && $0.port == port }) {
+                let match = pool.recent.remove(at: index)
+                pool.recent.append(match)
+                return (match.session, nil)
             }
-            if recent.count == 4 { recent.removeFirst().session.finishTasksAndInvalidate() }
+            let retired = pool.recent.count == 4 ? pool.recent.removeFirst().session : nil
             let session = URLSession(configuration: HTTPClientConfiguration.make())
-            recent.append((host, port, session))
-            return session
+            pool.recent.append((host, port, session))
+            return (session, retired)
         }
+        retired?.finishTasksAndInvalidate()
+        return session
     }
 
     private func close() {
-        lock.withLock {
-            for origin in recent { origin.session.invalidateAndCancel() }
-            recent.removeAll()
+        let retired = sessions.withLock { pool in
+            pool.closed = true
+            let recent = pool.recent
+            pool.recent = []
+            return recent
         }
+        for origin in retired { origin.session.invalidateAndCancel() }
     }
 }
 
@@ -822,6 +834,8 @@ public enum RequestEngine {
     }
 }
 
+// URLSession callbacks share immutable request and Security handles. Rejection and
+// redirect state each have a lock. Streaming writes stay on the serial delegate queue.
 final class HTTPTransportDelegate: NSObject, URLSessionDataDelegate, @unchecked Sendable {
     private let rejectionLock = NSLock()
     private var rejection: URLError?

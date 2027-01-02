@@ -246,8 +246,11 @@ private struct ShortcutStyle: ButtonStyle {
             .shadow(color: tint.opacity(engaged ? 0.22 : 0), radius: 11, y: 5)
             .scaleEffect(moves && configuration.isPressed ? 0.97 : 1)
             .opacity(enabled ? 1 : 0.5)
-            .animation(RillMotion.selection(reduceMotion), value: hovering)
-            .animation(RillMotion.transition(reduceMotion), value: configuration.isPressed)
+            .animation(RillMotion.transition(reduceMotion), value: hovering)
+            .animation(
+                RillMotion.press(configuration.isPressed, reduceMotion: reduceMotion),
+                value: configuration.isPressed
+            )
             .onHover { hovering = $0 }
     }
 }

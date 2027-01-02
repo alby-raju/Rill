@@ -4,9 +4,23 @@ import UniformTypeIdentifiers
 
 @MainActor final class WorkbenchStore: ObservableObject {
     weak var localSpaces: LocalSpaces?
+    // Set only around the single subscript write in update(_:). Consume it
+    // before publishing any derived state or notifying another window.
+    private var editedRequestIndex: Int?
     @Published var workspace = Workspace() {
         didSet {
-            if workspace.requests != oldValue.requests { sidebarCache = nil }
+            let edit = editedRequestIndex
+            editedRequestIndex = nil
+            let requestsChanged = edit != nil || workspace.requests != oldValue.requests
+            if requestsChanged {
+                if let edit, libraryCache?.replace(workspace.requests[edit], at: edit) == true {
+                    if !search.isEmpty { sidebarOrderCache = nil }
+                } else {
+                    libraryCache = nil
+                    sidebarOrderCache = nil
+                }
+                sidebarCache = nil
+            }
             if case .collection(let id) = tabFilter,
                 !workspace.collections.contains(where: { $0.id == id })
             {
@@ -21,7 +35,7 @@ import UniformTypeIdentifiers
                 Task { for id in removedMocks { await mockSessions.stop(id) } }
             }
             guard !leftWorkspace, !loading, !installationFixture,
-                workspace.needsSave(comparedTo: oldValue)
+                edit != nil || workspace.needsSave(comparedTo: oldValue)
             else {
                 return
             }
@@ -36,12 +50,19 @@ import UniformTypeIdentifiers
                 || workspace.apiDefinitions != oldValue.apiDefinitions
             if changedContext {
                 responseIDs.removeAll()
-            } else if oldValue.requests != workspace.requests {
+            } else if let edit {
+                let id = workspace.requests[edit].id
+                if !editor.drafts.contains(where: { $0.id == id }) { responseIDs[id] = nil }
+            } else if requestsChanged {
                 responseIDs = responseIDs.filter { id, _ in
                     editor.request(id, in: oldValue) == editor.request(id, in: workspace)
                 }
             }
-            if changedContext || editor.request(selection, in: oldValue) != selected {
+            let prior = editor.request(selection) { id in
+                if let edit, oldValue.requests[edit].id == id { return oldValue.requests[edit] }
+                return oldValue.requests.first { $0.id == id }
+            }
+            if changedContext || prior != selected {
                 response = nil
                 cancel()
             }
@@ -69,6 +90,10 @@ import UniformTypeIdentifiers
             if !loading && !installationFixture && !visualPreview {
                 checkpointNeeded = true
                 checkpointGeneration = UUID()
+                scheduleCheckpoint()
+                if editor.drafts.isEmpty && !oldValue.drafts.isEmpty {
+                    for peer in windows.peers(of: self) { peer.scheduleCheckpoint() }
+                }
             }
         }
     }
@@ -76,7 +101,7 @@ import UniformTypeIdentifiers
         didSet {
             guard oldValue != selection else { return }
             if let selected, !tabFilter.includes(selected) { tabFilter = .all }
-            composingDescription = nil
+            if composingDescription != nil { composingDescription = nil }
             cancel()
             response = selection.flatMap { id in
                 guard let exchangeID = responseIDs[id] else { return nil }
@@ -100,6 +125,12 @@ import UniformTypeIdentifiers
                 } else {
                     editor.activeID = nil
                 }
+            }
+            // Publish native selection with the tab, avoiding another view pass after layout.
+            if let id = selected?.id {
+                if !selectedRequestRows.contains(id) { selectedRequestRows = [id] }
+            } else if !selectedRequestRows.isEmpty {
+                selectedRequestRows.removeAll()
             }
         }
     }
@@ -125,23 +156,66 @@ import UniformTypeIdentifiers
         decision.resume(returning: choice)
     }
     @Published var search = "" {
-        didSet { if oldValue != search { sidebarCache = nil } }
+        didSet {
+            if oldValue != search {
+                sidebarCache = nil
+                sidebarOrderCache = nil
+            }
+        }
     }
-    private var sidebarCache: [UUID?: [RequestDraft]]?
-    var sidebarGroups: [UUID?: [RequestDraft]] {
+    // Main-pane membership and editor lookups must never inherit the sidebar filter.
+    private var libraryCache: RequestLibraryIndex?
+    var library: RequestLibraryIndex {
+        if let libraryCache { return libraryCache }
+        let result = RequestLibraryIndex(workspace.requests)
+        libraryCache = result
+        return result
+    }
+    private var sidebarCache: RequestLibraryIndex?
+    var sidebarGroups: [UUID?: [RequestDraft]] { sidebar.groups }
+    var sidebar: RequestLibraryIndex {
+        if search.isEmpty { return library }
         if let sidebarCache { return sidebarCache }
-        let visible =
-            search.isEmpty
-            ? workspace.requests
-            : workspace.requests.filter {
+        let result = RequestLibraryIndex(
+            workspace.requests.filter {
                 $0.name.localizedCaseInsensitiveContains(search)
                     || $0.url.localizedCaseInsensitiveContains(search)
-            }
-        let result = Dictionary(grouping: visible, by: \.collectionID)
+            })
         sidebarCache = result
         return result
     }
-    @Published var selectedRequestRows = Set<UUID>()
+
+    private var sidebarOrderCache: SidebarOrder? {
+        didSet { requestDrag = nil }
+    }
+    func sidebarOrder(expanded: Set<UUID>) -> SidebarOrder {
+        let collections = workspace.collections.map(\.id)
+        if let order = sidebarOrderCache, order.expanded == expanded,
+            order.collections == collections
+        {
+            return order
+        }
+        let order = SidebarOrder(collections: collections, expanded: expanded, index: sidebar)
+        sidebarOrderCache = order
+        return order
+    }
+
+    @Published var selectedRequestRows = Set<UUID>() {
+        didSet { requestDrag = nil }
+    }
+    private var requestDrag: SidebarRequestDrag?
+
+    // SwiftUI evaluates the draggable payload on lift. Share one snapshot
+    // across native providers and keep the original revision in the payload.
+    func sidebarDragValue(for item: WorkspaceRowItem) -> String {
+        if let requestDrag { return requestDrag.value(for: item) }
+        let ids =
+            selectedRequestRows.count > 1
+            ? sidebarOrderCache?.ids.filter(selectedRequestRows.contains) ?? [] : []
+        let drag = SidebarRequestDrag(ids: ids, generation: syncGeneration)
+        requestDrag = drag
+        return drag.value(for: item)
+    }
     @Published var focusedCollectionID: UUID?
     @Published var newRequestDestination: NewRequestSheet.Destination?
     @Published var collectionEdit: CollectionEdit?
@@ -360,12 +434,21 @@ import UniformTypeIdentifiers
         }
     }
     @Published var startupStatus = "Opening your workspace…"
-    @Published var loading = true
-    @Published var importing = false {
-        didSet { windows.refreshAvailability() }
+    @Published var loading = true {
+        didSet { if !loading { scheduleCheckpoint() } }
     }
-    @Published var peerBusy = false
-    @Published var closing = false
+    @Published var importing = false {
+        didSet {
+            windows.refreshAvailability()
+            if !importing { scheduleCheckpoint() }
+        }
+    }
+    @Published var peerBusy = false {
+        didSet { if !peerBusy { scheduleCheckpoint() } }
+    }
+    @Published var closing = false {
+        didSet { if !closing { scheduleCheckpoint() } }
+    }
     @Published private(set) var hasUnsavedChanges = false
     @Published private(set) var checkpointFailed = false
     private lazy var execution = WorkbenchExecution { [weak self] running in
@@ -379,18 +462,24 @@ import UniformTypeIdentifiers
     var retainedForRecovery: Bool { retireAfterRecovery != nil }
     private var lastFailure: DiagnosticFailure?
     private var applyingWorkspace = false
+    private var checkpointTask: Task<Void, Never>?
+    #if DEBUG
+        var checkpointScheduled: Bool { checkpointTask != nil }
+    #endif
     private var checkpointNeeded = false
     private var checkpointGeneration = UUID()
     private var checkpointAvailable = true
     private let historyArchive: ExchangeHistory
-    private let persistence: WorkspaceSession
+    let persistence: WorkspaceSession
     private let editorPersistence: EditorSessionPersistence
     private let directory: URL
     private let preferences: UserDefaults
     private let visualPreview: Bool
     private var installationFixture = false
 
-    private(set) var syncGeneration = UUID()
+    private(set) var syncGeneration = UUID() {
+        didSet { requestDrag = nil }
+    }
     lazy var accountSync = AccountController(preferences: preferences, path: directory.path)
     private var folderSyncKey: String { "FolderSync/" + directory.path }
     var linkedFolder: FolderSyncLink? {
@@ -458,7 +547,7 @@ import UniformTypeIdentifiers
 
     /// The last phase of the isolated installation check is in memory only.
     /// Never enqueue workspace saves, credential updates or draft checkpoints
-    /// for the generated requests, even when the periodic timer fires.
+    /// for the generated requests, during synthetic performance checks.
     func beginInstallationFixture(_ fixture: Workspace) throws {
         guard InstallationCheck.enabled, InstallationCheck.store === self,
             directory == InstallationCheck.directory, !loading, !hasUnsavedChanges,
@@ -513,53 +602,8 @@ import UniformTypeIdentifiers
         windows.register(self)
         #if DEBUG
             if let preview {
-                workspace = Workspace()
-                if preview != "empty" && preview != "loading" {
-                    var request = RequestDraft()
-                    request.name = "Create a customer"
-                    request.method = .POST
-                    request.url = "https://api.example.test/v1/customers"
-                    request.bodyMode = .text
-                    request.body = #"{"name":"Alex Morgan","email":"alex@example.test"}"#
-                    request.auth = preview == "auth" ? .bearer : .none
-                    if preview.hasPrefix("response-") {
-                        if preview == "response-passed" {
-                            request.url =
-                                "https://api.example.test:8443/v1/customers?page=2&limit=10"
-                        }
-                        request.name =
-                            preview == "response-failed"
-                            ? "Intentional assertion failure" : "Inspect a response"
-                        request.method = .GET
-                        request.bodyMode = RequestBodyMode.none
-                        request.body = ""
-                        request.expectedStatus =
-                            preview == "response-failed"
-                            ? "201" : preview == "response-passed" ? "200" : ""
-                    }
-                    workspace.requests = [request]
-                    try? editor.open(request.id)
-                    selection = request.id
-                    if preview.hasPrefix("response-") {
-                        response = RillPreview.response(for: request, state: preview)
-                        sampleResponseID = response?.id
-                    }
-                }
-                if ["tabs-close", "tabs-menu-close"].contains(preview) {
-                    workspace = Workspace()
-                    editor = EditorSessionState()
-                    for index in 1...100 {
-                        var request = RequestDraft()
-                        request.name = "Request \(index)"
-                        request.url = "http://127.0.0.1:18990/json"
-                        request.bodyMode = RequestBodyMode.none
-                        workspace.requests.append(request)
-                        try! editor.open(request.id)
-                    }
-                    selection = editor.activeID
-                }
-                persistenceHealth = .saved
-                loading = preview == "loading"
+                seedPreview(preview)
+                if preview.hasPrefix("response-") { sampleResponseID = response?.id }
                 return
             }
         #endif
@@ -655,17 +699,34 @@ import UniformTypeIdentifiers
                     "Could not open the workspace. Saving is paused and the original file is preserved. \(error.localizedDescription)"
             }
         }
-        Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .seconds(2))
-                guard let self, !self.leftWorkspace, !self.retainedForRecovery else { return }
-                if !self.importing && !self.closing && !self.hasUnsavedChanges {
-                    _ = await self.checkpoint()
-                }
+    }
+
+    /// Coalesce from the first edit. A clean window owns no periodic timer.
+    /// Loading, peer activity and an in-flight save rearm from their completion paths.
+    private var canCheckpoint: Bool {
+        checkpointNeeded && checkpointAvailable && !leftWorkspace && workspaceReady
+            && !hasUnsavedChanges && !windows.deferredRecovery && !retainedForRecovery
+            && (isPrimaryWindow || !editor.drafts.isEmpty)
+            && !windows.peers(of: self).contains { !$0.editor.drafts.isEmpty }
+    }
+
+    private func scheduleCheckpoint() {
+        guard checkpointTask == nil, canCheckpoint else { return }
+        checkpointTask = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            guard let self else { return }
+            defer {
+                self.checkpointTask = nil
+                if !Task.isCancelled { self.scheduleCheckpoint() }
             }
+            if self.canCheckpoint { _ = await self.checkpoint() }
         }
     }
-    var selected: RequestDraft? { editor.request(selection, in: workspace) }
+
+    func request(_ id: UUID?) -> RequestDraft? {
+        editor.request(id) { library.request($0) }
+    }
+    var selected: RequestDraft? { request(selection) }
 
     var editorLinkBase: String? {
         selected.flatMap {
@@ -680,6 +741,7 @@ import UniformTypeIdentifiers
     @Published var isPrimaryWindow = true {
         didSet {
             if isPrimaryWindow && !oldValue {
+                scheduleCheckpoint()
                 accountSync = AccountController(preferences: preferences, path: directory.path)
             }
         }
@@ -768,12 +830,17 @@ import UniformTypeIdentifiers
         // A view or a completed operation may retain the old store after a switch. Its
         // timer must never enqueue another write against the remaining windows' revision.
         leftWorkspace = true
+        checkpointTask?.cancel()
+        checkpointTask = nil
         closing = true
         if deletion?.chatSession != nil { deletion = nil }
         saveTask?.cancel()
         saveTask = nil
         windows.unregister(self)
-        for peer in windows.stores { peer.retryRetirement() }
+        for peer in windows.stores {
+            peer.scheduleCheckpoint()
+            peer.retryRetirement()
+        }
     }
     var allowsLocalSpaces: Bool { !visualPreview && !InstallationCheck.enabled }
     func prepareForSpaceSwitch() async -> Bool {
@@ -807,7 +874,7 @@ import UniformTypeIdentifiers
         }
         switch persistenceHealth {
         case .loading: return "Opening workspace…"
-        case .saved: return "Saved on this Mac"
+        case .saved: return apiImportStatus ?? "Saved on this Mac"
         case .pending, .saving: return "Saving…"
         case .failed: return "Save failed · edits retained in memory"
         case .conflict: return "Workspace conflict · saving paused"
@@ -826,11 +893,12 @@ import UniformTypeIdentifiers
         request.updateInheritedProfile(profile)
         // A field may commit an unchanged value as focus moves to the response.
         guard canEdit, request.id == selection, request != selected else { return }
-        guard let index = workspace.requests.firstIndex(where: { $0.id == request.id }) else {
+        guard let index = library.index(of: request.id), workspace.requests[index] != request else {
             return
         }
         // Keep the editor, sidebar, runners and AI reviews on the same value. Send handles
         // scheme expansion. Writing a snapshot never changes the text or the selection.
+        editedRequestIndex = index
         workspace.requests[index] = request
     }
 
@@ -850,6 +918,7 @@ import UniformTypeIdentifiers
     private func workspaceSaved() {
         for store in windows.stores {
             store.hasUnsavedChanges = false
+            store.scheduleCheckpoint()
             store.failedSave = nil
             store.persistenceHealth = .saved
             store.retryRetirement()
@@ -881,7 +950,7 @@ import UniformTypeIdentifiers
     /// The timer, tab close, workspace operations and quit all join the same writer.
     /// A write that has reached the storage actor can commit even after cancellation.
     /// Never cancel it or acknowledge a newer edit with its result.
-    private func saveWorkspaceNow() async -> Bool {
+    func saveWorkspaceNow() async -> Bool {
         guard !loading else { return true }
         saveTask?.cancel()
         saveTask = nil
@@ -955,97 +1024,10 @@ import UniformTypeIdentifiers
             return false
         }
     }
-    private var defaultCollectionID: UUID? {
-        if let focusedCollectionID,
-            workspace.collections.contains(where: { $0.id == focusedCollectionID })
-        {
-            return focusedCollectionID
-        }
-        return selected?.collectionID ?? workspace.collections.first?.id
-    }
-    func chooseNewRequest(in collection: UUID? = nil) {
-        guard canEdit else { return }
-        newRequestDestination = .init(collectionID: collection ?? defaultCollectionID)
-    }
-    func newRequest() { newRequest(in: defaultCollectionID) }
-    func newRequest(in id: UUID?, template: RequestTemplate? = nil) {
-        guard canEdit else { return }
-        let group = workspace.collections.first { $0.id == id }
-        guard id == nil || group != nil else {
-            error = EditingError.missingItem.localizedDescription
-            return
-        }
-        var request = template?.make(in: id) ?? RequestDraft(collectionID: id)
-        if template == nil { request.bodyMode = RequestBodyMode.none }
-        request.updateInheritedProfile(group?.authProfileID)
-        attempt { try addRequest(request) }
-    }
 
-    func addRequest(_ request: RequestDraft) throws {
-        guard canEdit, !workspace.requests.contains(where: { $0.id == request.id }) else {
-            throw EditingError.invalidSession
-        }
-        // A full tab bar must not leave a saved request the user couldn't open.
-        try editor.open(request.id)
-        workspace.requests.append(request)
-        selection = request.id
-    }
-
+    @Published var apiImportStatus: String?
     var importedRequestFocus: (id: UUID, section: String)?
     var reviewTestID: UUID?
-    func makeResponseTest() {
-        guard canEdit, let selected, let response, !running else { return }
-        attempt {
-            let test = try selected.testCopy(from: response)
-            try addRequest(test)
-            reviewTestID = test.id
-        }
-    }
-    func newCollection() {
-        guard canEdit else { return }
-        collectionEdit = CollectionEdit(creating: true, collection: RequestCollection(name: ""))
-    }
-    func renameCollection(_ collection: RequestCollection) {
-        guard canEdit else { return }
-        collectionEdit = CollectionEdit(creating: false, collection: collection)
-    }
-    struct Deletion: Identifiable {
-        let id = UUID()
-        let collectionIDs: Set<UUID>
-        let collectionSummary: String
-        var collectionID: UUID? { collectionIDs.count == 1 ? collectionIDs.first : nil }
-        let requestIDs: [UUID]
-        let generation: UUID
-        let title: String
-        let chatSession: UUID?
-        var actionTitle: String {
-            if collectionIDs.count > 1 { return "Delete collections" }
-            if collectionID != nil { return "Delete collection" }
-            return requestIDs.count == 1 ? "Delete request" : "Delete requests"
-        }
-        var message: String {
-            var detail: String
-            if collectionIDs.count > 1 {
-                let members = requestIDs.count == 1 ? "1 request" : "\(requestIDs.count) requests"
-                detail =
-                    "\(collectionSummary)\nThis removes the selected collections and \(members), including hidden requests. Their tabs will close."
-            } else if collectionID != nil {
-                let count = requestIDs.count
-                switch count {
-                case 0: detail = "This will remove the empty collection from this workspace."
-                case 1: detail = "This will delete the collection and its only request."
-                default:
-                    detail = "This will delete the collection and all \(count) requests in it."
-                }
-            } else {
-                detail =
-                    requestIDs.count == 1
-                    ? "This removes the request and closes its tab."
-                    : "This removes the requests and closes their tabs."
-            }
-            return detail + "\nYou can’t undo this."
-        }
-    }
     @Published var deletion: Deletion?
 
     /// The native sheet is the only deletion authority. A chat handoff must not
@@ -1058,190 +1040,19 @@ import UniformTypeIdentifiers
         return workspace.requests.contains { $0.collectionID == collection && ids.contains($0.id) }
     }
 
-    func deleteCollection(_ collection: RequestCollection, fromChat: Bool = false) {
-        guard canEdit, let current = workspace.collections.first(where: { $0.id == collection.id })
-        else { return }
-        let ids = workspace.requests.filter { $0.collectionID == current.id }.map(\.id)
-        deletion = Deletion(
-            collectionIDs: [current.id], collectionSummary: "", requestIDs: ids,
-            generation: syncGeneration,
-            title: "Delete “\(current.name)”?",
-            chatSession: fromChat ? AgentSettings.shared.session : nil)
-    }
-
-    func deleteCollections(_ ids: Set<UUID>) {
-        guard canEdit, !ids.isEmpty else { return }
-        let groups = workspace.collections.filter { ids.contains($0.id) }
-        guard groups.count == ids.count else {
-            error = EditingError.missingItem.localizedDescription
-            return
-        }
-        if groups.count == 1 {
-            deleteCollection(groups[0])
-            return
-        }
-        let names = groups.prefix(3).map { "“\(String($0.name.prefix(50)))”" }.joined(
-            separator: ", ")
-        let summary = names + (groups.count > 3 ? " and \(groups.count - 3) more" : "")
-        deletion = Deletion(
-            collectionIDs: ids, collectionSummary: summary,
-            requestIDs: workspace.requests.filter { $0.collectionID.map(ids.contains) == true }.map(
-                \.id),
-            generation: syncGeneration, title: "Delete \(ids.count) collections?", chatSession: nil)
-    }
-
-    func confirmDeletion(_ item: Deletion) {
-        guard canEdit else { return }
-        // A different window may have changed the selection during confirmation.
-        guard item.generation == syncGeneration else {
-            error = "The selection changed. Review it before deleting."
-            return
-        }
-        if let session = item.chatSession {
-            guard session == AgentSettings.shared.session, persistenceAvailable, failedSave == nil,
-                !leftWorkspace, localSpaces == nil || localSpaces?.store === self,
-                !running, let id = item.collectionID,
-                workspace.collections.contains(where: { $0.id == id }), !hasEditedMembers(in: id),
-                workspace.requests.filter({ $0.collectionID == id }).map(\.id) == item.requestIDs
-            else {
-                error =
-                    "The review is out of date. Check the collection and any unsaved edits first."
-                return
-            }
-        }
-        attempt {
-            if !item.collectionIDs.isEmpty {
-                let ids = item.collectionIDs
-                guard
-                    workspace.requests.filter({ $0.collectionID.map(ids.contains) == true }).map(
-                        \.id) == item.requestIDs
-                else {
-                    throw EditingError.missingItem
-                }
-                let removed = try WorkspaceOperations.deleteCollections(ids, in: &workspace)
-                editor.remove(removed)
-                for id in ids { editor.removeCollectionTab(id, in: workspace) }
-                if focusedCollectionID.map(ids.contains) == true { focusedCollectionID = nil }
-                selection = editor.activeID
-            } else {
-                try applyRequestBatch(item.requestIDs, action: .delete)
-            }
-        }
-    }
-
-    func transferRequest(_ id: UUID, to collectionID: UUID?, copy: Bool) throws {
-        try transferRequests([id], to: collectionID, copy: copy)
-    }
-
-    func transferRequests(_ ids: [UUID], to collectionID: UUID?, copy: Bool) throws {
-        try applyRequestBatch(ids, action: copy ? .copy(to: collectionID) : .move(to: collectionID))
-        focusedCollectionID = collectionID
-    }
-
-    func transferRequests(_ ids: [UUID], toNewCollection name: String, copy: Bool) throws {
-        let collection = RequestCollection(name: name)
-        try applyRequestBatch(
-            ids, action: copy ? .copy(to: collection.id) : .move(to: collection.id),
-            creating: collection)
-        focusedCollectionID = collection.id
-    }
-
-    func openSpaceTab() {
-        guard canEdit else { return }
-        attempt {
-            selection = try editor.openSpace()
-            focusedCollectionID = nil
-        }
-    }
-
-    func openCollectionTab(_ id: UUID) {
-        guard canEdit else { return }
-        attempt {
-            selection = try editor.openCollection(id, in: workspace)
-            focusedCollectionID = id
-        }
-    }
-
-    func duplicateRequests(_ ids: [UUID]) {
-        attempt { try applyRequestBatch(ids, action: .duplicate) }
-    }
-
-    func deleteRequests(_ ids: [UUID]) {
-        guard canEdit, !ids.isEmpty else { return }
-        guard let requests = try? editor.requests(ids, in: workspace) else {
-            error = EditingError.missingItem.localizedDescription
-            return
-        }
-        deletion = Deletion(
-            collectionIDs: [], collectionSummary: "", requestIDs: ids, generation: syncGeneration,
-            title: requests.count == 1
-                ? "Delete “\(requests[0].name)”?" : "Delete \(requests.count) requests?",
-            chatSession: nil)
-    }
-
-    private func applyRequestBatch(
-        _ ids: [UUID], action: RequestBatchAction, creating collection: RequestCollection? = nil
-    ) throws {
-        guard canEdit else { throw EditingError.missingItem }
-        var document = workspace
-        var session = editor
-        // Validate the new collection and the entire transfer before publishing either change.
-        if let collection {
-            document.collections.append(collection)
-            try WorkspaceOperations.renameCollection(
-                collection.id, to: collection.name, in: &document)
-        }
-        let copies = try session.applyRequestBatch(ids, action: action, in: &document)
-        if ids.count == 1, let copy = copies.first {
-            try session.open(copy)
-        }
-        if editor != session { editor = session }
-        if workspace != document { workspace = document }
-        if selection != session.activeID { selection = session.activeID }
-        persist()
-    }
-
-    func reorder(_ id: UUID, target: UUID, after: Bool) {
-        guard canEdit, id != target else { return }
-        attempt { try placeRequests([id], relativeTo: target, after: after) }
-    }
-
-    func placeRequests(_ ids: [UUID], relativeTo target: UUID, after: Bool) throws {
-        guard let anchor = workspace.requests.first(where: { $0.id == target }) else {
-            throw EditingError.missingItem
-        }
-        try applyRequestBatch(
-            ids, action: .move(to: anchor.collectionID, relativeTo: target, after: after))
-        focusedCollectionID = anchor.collectionID
-    }
-
-    func shiftRequests(_ ids: Set<UUID>, later: Bool) {
-        guard canEdit else { return }
-        attempt { try WorkspaceOperations.shift(ids, later: later, in: &workspace) }
-    }
-
-    func reorderSelected(_ offset: Int) {
-        // Filtering or collapsing a collection can hide the active tab's row.
-        if !selectedRequestRows.isEmpty {
-            shiftRequests(selectedRequestRows, later: offset > 0)
-        } else if let selection {
-            shiftRequests([selection], later: offset > 0)
-        }
-    }
-    func togglePin(_ id: UUID) {
-        if editor.pinnedTabs.contains(id) {
-            editor.pinnedTabs.remove(id)
-        } else {
-            editor.pinnedTabs.insert(id)
-        }
+    var isCurrentWorkspace: Bool {
+        !leftWorkspace && (localSpaces == nil || localSpaces?.store === self)
     }
     @Published private(set) var tabFilter: RequestTabFilter = .all
-    var visibleTabs: [UUID] { editor.visibleTabs(tabFilter, in: workspace) }
+    var visibleTabs: [UUID] {
+        guard tabFilter != .all else { return editor.openTabs }
+        return editor.openTabs.filter { request($0).map(tabFilter.includes) ?? true }
+    }
 
     func filterTabs(_ filter: RequestTabFilter) {
         tabFilter = filter
         if let selected, !filter.includes(selected) {
-            selection = visibleTabs.first { editor.request($0, in: workspace) != nil }
+            selection = visibleTabs.first { request($0) != nil }
         }
     }
 
@@ -1792,31 +1603,6 @@ import UniformTypeIdentifiers
             } catch { self.error = error.localizedDescription }
         }
     }
-    func searchResults(_ query: String) -> [WorkspaceSearchResult] {
-        var effective = workspace
-        for draft in editor.drafts {
-            if let index = effective.requests.firstIndex(where: { $0.id == draft.id }) {
-                effective.requests[index] = draft
-            } else {
-                effective.requests.append(draft)
-            }
-        }
-        return WorkspaceSearch.results(query, in: effective)
-    }
-    func activateSearch(_ result: WorkspaceSearchResult) {
-        switch result.kind {
-        case .request: selection = result.targetID
-        case .collection:
-            search = ""
-            openCollectionTab(result.targetID)
-        case .environment:
-            workspace.selectedEnvironmentID = result.targetID
-            showEnvironments = true
-        case .history:
-            inspectedHistoryID = result.targetID
-            showHistory = true
-        }
-    }
     func exportDiagnostics() {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = "Rill-diagnostics.json"
@@ -1830,306 +1616,20 @@ import UniformTypeIdentifiers
             }
         }
     }
-    func exportWorkspace() {
-        guard canEdit else { return }
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue = "Rill-workspace.json"
-        panel.allowedContentTypes = [.json]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        var snapshot = workspace
-        snapshot.history = []
-        WorkspaceOperations.excludeMaskedValues(from: &snapshot)
-        for index in snapshot.requests.indices { snapshot.requests[index].credential = "" }
-        let exported = snapshot
-        Task {
-            do { try await Task.detached { try WorkspaceFile.save(exported, to: url) }.value } catch
-            { self.error = error.localizedDescription }
-        }
-    }
-    func importWorkspace() {
-        guard canEdit, persistenceAvailable else { return }
-        guard let window = NSApp.keyWindow ?? NSApp.mainWindow else { return }
-        let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.json]
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        importing = true
-        cancel()
-        Task {
-            defer { importing = false }
-            do {
-                guard await saveWorkspaceNow() else { return }
-                let current = workspace
-                let plan = try await Task.detached {
-                    try WorkspaceImportPlan(
-                        incoming: WorkspaceFile.load(from: url), current: current)
-                }.value
-                let approved = await presentImportSheet(in: window) { finish in
-                    ImportReview(
-                        format: "Rill workspace",
-                        destination: localSpaces?.title ?? workspace.name ?? "Default workspace",
-                        preview: plan.preview, finish: finish)
-                }
-                guard approved else { return }
-                invalidateTransferReviews()
-                let merged = try await persistence.applyImport(plan, current: workspace)
-                applyingWorkspace = true
-                workspace = merged
-                applyingWorkspace = false
-                workspaceSaved()
-            } catch {
-                self.error =
-                    "Import failed without applying incoming changes. \(error.localizedDescription)"
-                if (error as? WorkspaceError) == .conflict {
-                    for store in windows.stores { store.persistenceFailure(error) }
-                }
-            }
-        }
-    }
-    func exportInterchange(_ target: String) {
-        guard canEdit else { return }
-        Task { await reviewExport(target) }
+    func exportResolver(for snapshot: Workspace) -> NamedSecretResolver {
+        windows.credentials.resolver(for: snapshot)
     }
 
-    private func reviewExport(_ target: String) async {
-        let revision = syncGeneration
-        let selectedID = selection
-        let choice = await chooseRillAction(
-            "Export " + target + "?",
-            detail:
-                "URLs, bodies, file paths and unmarked variables may contain secrets. Postman and Insomnia export current requests; Insomnia includes the selected environment. Foreign scripts are omitted to avoid enabling them in another app; Bruno exports a ZIP bundle with plain environments and omits scripts; form/file-body exports fail explicitly. Native secret references need local configuration. HAR exports the current request without sending it, with an explicitly unexecuted response placeholder. Masked HAR also redacts query values and nonessential headers. File references are exported as metadata only; unsupported profiles or bodies fail before writing.",
-            icon: "square.and.arrow.up", first: "Export Masked",
-            second: "Include Auth and Resolved Masked Values")
-        guard choice != .cancel, canEdit, revision == syncGeneration, selection == selectedID else {
-            return
-        }
-        let include = choice == .second
-        let panel = NSSavePanel()
-        panel.nameFieldStringValue =
-            "Rill-" + target
-            + (target == "HAR"
-                ? ".har"
-                : (target == "Insomnia collection"
-                    ? ".yaml" : (target == "Bruno bundle" ? ".zip" : ".json")))
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        let snapshot = workspace
-        let request = selected
-        let environment = environment
-        let resolver = windows.credentials.resolver(for: snapshot)
-        Task {
-            do {
-                try await Task.detached {
-                    let data: Data
-                    switch target {
-                    case "Bruno bundle":
-                        data = try BrunoExporter.bundle(snapshot, includeCredentials: include)
-                    case "Insomnia collection":
-                        data = try InsomniaExporter.collection(
-                            snapshot, environment: environment, includeCredentials: include)
-                    case "Postman collection":
-                        data = try PostmanExporter.collection(snapshot, includeCredentials: include)
-                    case "Postman environment":
-                        guard let environment else { throw ForeignExportError.unsupported }
-                        data = try PostmanExporter.environment(environment)
-                    default:
-                        guard let request else { throw ForeignExportError.unsupported }
-                        data = try HARExporter.request(
-                            request, environment: environment, includeCredentials: include,
-                            profiles: snapshot.authProfiles ?? [], secrets: resolver)
-                    }
-                    if target == "Bruno bundle" {
-                        try BrunoExportFile.write(data, to: url)
-                    } else if target == "Insomnia collection" {
-                        try InsomniaExportFile.write(data, to: url)
-                    } else {
-                        try ForeignExportFile.write(data, to: url)
-                    }
-                }.value
-            } catch { self.error = "Export did not complete. " + error.localizedDescription }
-        }
+    func reportImportConflict(_ error: Error) {
+        for store in windows.stores { store.persistenceFailure(error) }
     }
-    func applyAPIDefinition(
-        _ definition: APIDefinition, refreshing id: UUID?, singleRequest: Bool = false,
-        access: APIImportAccess? = nil
-    ) async -> Bool {
-        guard canEdit, persistenceAvailable else { return false }
-        importing = true
-        cancel()
-        defer { importing = false }
-        guard await saveWorkspaceNow() else { return false }
-        do {
-            let current = workspace
-            let plan = try await Task.detached {
-                try APIImportPlan(
-                    definition, current: current, refreshing: id, access: access,
-                    checkExamples: id == nil && !singleRequest)
-            }.value
-            let accepted = try plan.applying(to: current)
-            let decision = await presentRillDialog { finish in
-                if singleRequest, id == nil, definition.operations.count == 1,
-                    let operation = definition.operations.first
-                {
-                    FirstRequestReview(
-                        operation: operation, workspace: accepted,
-                        accessSummary: plan.accessSummary, finish: finish)
-                } else {
-                    DefinitionReview(plan: plan, refreshing: id != nil, finish: finish)
-                }
-            }
-            guard decision == .OK else { return false }
-            let updated = try await persistence.applyAPIPlan(plan, current: workspace)
-            applyingWorkspace = true
-            workspace = updated
-            applyingWorkspace = false
-            workspaceSaved()
-            return true
-        } catch {
-            if (error as? WorkspaceError) == .conflict {
-                for store in windows.stores { store.persistenceFailure(error) }
-            }
-            self.error = error.localizedDescription
-            return false
-        }
-    }
-    func importForeign(_ format: ForeignImportFormat) {
-        guard canEdit, persistenceAvailable, let window = NSApp.keyWindow ?? NSApp.mainWindow else {
-            return
-        }
-        let panel = NSOpenPanel()
-        panel.canChooseDirectories = format == .bruno
-        panel.allowedContentTypes =
-            format == .bruno
-            ? [UTType(filenameExtension: "bru") ?? .plainText, .zip, .json]
-            : (format == .insomnia
-                ? [.json, .yaml, .zip] : format == .postman ? [.json, .zip] : [.json])
-        guard panel.runModal() == .OK, let url = panel.url else { return }
-        importForeign(format, in: window, file: url)
-    }
-    func pasteForeign(_ format: ForeignImportFormat) {
-        guard canEdit, persistenceAvailable, let window = NSApp.keyWindow ?? NSApp.mainWindow else {
-            return
-        }
-        guard let text = NSPasteboard.general.string(forType: .string),
-            text.utf8.count <= ResourceLimits.workspaceBytes
-        else {
-            error = "Paste a text document up to 32 MiB."
-            return
-        }
-        importForeign(format, in: window, data: Data(text.utf8))
-    }
-    private func importForeign(
-        _ format: ForeignImportFormat, in window: NSWindow, file: URL? = nil, data: Data? = nil
-    ) {
-        importing = true
-        cancel()
-        Task {
-            defer { importing = false }
-            do {
-                guard await saveWorkspaceNow() else { return }
-                let incoming: ForeignWorkspaceImport
-                if format == .httpieDesktop {
-                    let document = try await Task.detached {
-                        if let file { return try HTTPieDesktopDocument(url: file) }
-                        return try HTTPieDesktopDocument(data: data ?? Data())
-                    }
-                    .value
-                    guard let (selected, restore) = try await selectHTTPie(document, in: window)
-                    else {
-                        return
-                    }
-                    incoming = try await Task.detached {
-                        try document.imported(selected, restoreEditingData: restore)
-                    }.value
-                } else if let file, format != .bruno, file.pathExtension.lowercased() == "zip" {
-                    let dump = try await Task.detached {
-                        try ForeignDump(url: file, format: format)
-                    }.value
-                    guard let selected = await selectDump(dump, in: window) else { return }
-                    incoming = try await Task.detached {
-                        try dump.imported(selected)
-                    }.value
-                } else if let data {
-                    incoming = try await Task.detached {
-                        try format == .postman
-                            ? PostmanImporter.parse(data) : InsomniaImporter.parse(data)
-                    }.value
-                } else if let url = file {
-                    incoming = try await Task.detached {
-                        try format.load(from: url)
-                    }.value
-                } else {
-                    throw WorkspaceError.invalidStructure
-                }
-                guard
-                    let destination = await chooseDestination(
-                        incoming, in: window,
-                        canCreate: localSpaces != nil && allowsLocalSpaces && !running
-                    )
-                else { return }
-                let baseline = destination.baseline(workspace)
-                let plan = try await Task.detached {
-                    // After explicit review, import the selected tabs in the same atomic
-                    // workspace transaction as the rest of the requests.
-                    var proposed = incoming
-                    proposed.workspace.requests.append(contentsOf: proposed.drafts)
-                    proposed.drafts.removeAll()
-                    return try ForeignImportPlan(
-                        proposed, current: baseline, metadata: destination.metadata)
-                }.value
-                let approved = await presentImportSheet(in: window) { finish in
-                    ImportReview(
-                        format: format.rawValue,
-                        destination: destination.summary(
-                            currentName: localSpaces?.title ?? workspace.name ?? "Default workspace"
-                        ),
-                        preview: plan.preview, drafts: incoming.drafts.count, finish: finish)
-                }
-                guard approved else { return }
-                if let name = destination.create {
-                    guard let localSpaces, await checkpoint() else { return }
-                    try await localSpaces.applyImportInNewSpace(plan, name: name)
-                    return
-                }
-                invalidateTransferReviews()
-                let updated = try await persistence.applyForeignImport(plan, current: workspace)
-                applyingWorkspace = true
-                workspace = updated
-                applyingWorkspace = false
-                if destination.metadata.contains(.name) {
-                    localSpaces?.refreshImportedName(workspace.name)
-                }
-                workspaceSaved()
-            } catch {
-                self.error = "Foreign import did not complete. \(error.localizedDescription)"
-                if (error as? WorkspaceError) == .conflict {
-                    for store in windows.stores { store.persistenceFailure(error) }
-                }
-            }
-        }
-    }
-    func importCommand(_ result: CommandImport) async -> Bool {
-        guard canEdit, persistenceAvailable else { return false }
-        importing = true
-        cancel()
-        defer { importing = false }
-        guard await saveWorkspaceNow() else { return false }
-        do {
-            var request = result.request
-            request.collectionID = focusedCollectionID ?? workspace.collections.first?.id
-            request.inheritsCollectionAuth = false
-            let imported = try await persistence.importRequest(request, current: workspace)
-            applyingWorkspace = true
-            workspace = imported.workspace
-            applyingWorkspace = false
-            workspaceSaved()
-            selection = imported.requestID
-            return true
-        } catch {
-            self.error = "Request import did not complete. \(error.localizedDescription)"
-            if (error as? WorkspaceError) == .conflict {
-                for store in windows.stores { store.persistenceFailure(error) }
-            }
-            return false
-        }
+
+    /// Only install the revision already committed by the workspace session.
+    func acceptImport(_ saved: Workspace) {
+        applyingWorkspace = true
+        workspace = saved
+        applyingWorkspace = false
+        workspaceSaved()
     }
     func createBackup() {
         guard canEdit else { return }

@@ -118,7 +118,7 @@ private final class CopyFeedbackHost: NSHostingView<CopyNotice> {
         root.addSubview(host, positioned: .above, relativeTo: nil)
         if animated {
             NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0.12
+                context.duration = RillMotion.feedbackDuration
                 host.animator().alphaValue = 1
             }
         }
@@ -127,7 +127,7 @@ private final class CopyFeedbackHost: NSHostingView<CopyNotice> {
             guard let host, host.superview != nil else { return }
             if animated {
                 await NSAnimationContext.runAnimationGroup { context in
-                    context.duration = 0.18
+                    context.duration = RillMotion.feedbackDuration
                     host.animator().alphaValue = 0
                 }
             }

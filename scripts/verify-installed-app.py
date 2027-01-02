@@ -95,6 +95,13 @@ with tempfile.TemporaryDirectory(prefix="rill-installed-smoke-") as temporary:
             )
         if "RILL_BENCHMARK_OK " not in result.stdout:
             raise SystemExit("Installed workbench measurements are missing.")
+        if "RILL_SEARCH_STARTUP_OK home shortcut typing escape" not in result.stdout:
+            raise SystemExit("Installed search did not open from Home on the first shortcut.")
+        if "RILL_SEARCH_INPUT_OK shortcut overlay typing escape" not in result.stdout:
+            raise SystemExit("Installed search did not confirm keyboard input and dismissal.")
+        print(
+            "PASS installed search on launch and in editor, first keystrokes, lost focus recovery and Escape"
+        )
         check_layout_diagnostics(result.stderr, "Installed workbench")
         print(next(line for line in result.stdout.splitlines() if expected in line))
         check_export(relocated / "Contents/Helpers/rill", Path(temporary), result.stdout)

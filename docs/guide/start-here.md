@@ -4,7 +4,7 @@
 
 [← Handbook](../README.md) · [Mac walkthrough](../WORKBENCH-TOOLS.md#send-a-first-request) · [Release notes](../../CHANGELOG.md)
 
-[First request](start-here.md#send-your-first-request) · [Installation](start-here.md#install-rill-on-a-mac) · [API basics](start-here.md#what-is-rill) · [What’s new in 1.4.1](start-here.md#whats-new-in-141)
+[First request](start-here.md#send-your-first-request) · [Installation](start-here.md#install-rill-on-a-mac) · [API basics](start-here.md#what-is-rill) · [What’s new in 1.5.0](start-here.md#whats-new-in-150)
 
 ## Send your first request
 
@@ -63,14 +63,14 @@ Rill is an API workbench. An API is a way for two programs to exchange data. Use
 
 **Related**　[Send your first request](start-here.md#send-your-first-request) · [Create or switch a workspace](organize-work.md#create-or-switch-a-workspace) · [Create a collection](organize-work.md#create-a-collection)
 
-## What’s new in 1.4.1
+## What’s new in 1.5.0
 
-Rill 1.4.1 (build 21) keeps the sidebar steady when you select several items and makes update progress easier to follow.
+Rill 1.5.0 (build 23) opens requests faster in large collections and keeps typing and navigation responsive as views change.
 
-1. Command-click requests or collections, or Shift-click a range. Right-click a highlighted row for actions. Press Escape to clear the selection.
-2. Press ⌘K to open Search Rill. The search field and results now share one rounded surface.
-3. On Home, choose Test an API spec. You can see the file, URL and saved definition options together.
-4. In **Local Mocks**, select a project and open Project actions (…) to export or delete it. The menu opens above the button.
+1. Click a request in a collection to open it immediately. To rename it, double-click its name in the sidebar or right-click and choose Rename request.
+2. Press ⌘K from Home or any request and start typing in Search Rill. Press Escape to dismiss it without changing the current request.
+3. Use Command-click or Shift-click to select several sidebar rows. Right-click the selection for group actions.
+4. When an API definition has a parameter warning, review the affected field before importing. Unsupported optional fields start disabled. Resolve required inputs before sending.
 
 > [!NOTE]
 > Choose Check for Updates in the Rill menu to see the installed build, check progress and review installation options.

@@ -38,6 +38,7 @@ public struct APIOperation: Sendable {
     public let bodySource: BodySource?
     public let needsAuthentication: Bool
     public let gaps: [String]
+    public internal(set) var parameterIssues: [APIParameterIssue] = []
     public let fingerprint: String
     public internal(set) var signIns: [[APISignIn]] = []
     public internal(set) var servers: [String] = []
@@ -61,6 +62,7 @@ public struct APIDefinition: Sendable {
     public let source: APIDefinitionSource
     public let operations: [APIOperation]
     public let warnings: [String]
+    public internal(set) var skipped: [String: HTTPMethod] = [:]
 }
 public enum APIDefinitionLoader {
     static let sampleNotice =
@@ -121,6 +123,7 @@ public enum APIDefinitionLoader {
             snapshot: canonical)
         var generatedBytes = 0
         var operations: [APIOperation] = []
+        var skipped = [String: HTTPMethod]()
         var warnings = [Self.sampleNotice]
         func resolve(_ value: JSONValue, depth: Int = 0) throws -> JSONValue {
             guard depth <= 32 else { throw SchemaError.limit }
@@ -216,109 +219,169 @@ public enum APIDefinitionLoader {
                 var examples = [String: String]()
                 var pathValues = [String: String]()
                 var requestPath = path
-                var parameters: [JSONValue] = []
-                for raw in (pathItem["parameters"]?.array ?? [])
-                    + (operation["parameters"]?.array ?? [])
-                {
-                    let parameter = try resolve(raw)
-                    guard let name = parameter["name"]?.string, let place = parameter["in"]?.string
-                    else { throw SchemaError.invalid }
-                    parameters.removeAll { $0["name"]?.string == name && $0["in"]?.string == place }
-                    parameters.append(parameter)
-                }
-                // Swagger form fields share one encoding, even when the file is declared last.
-                let multipart =
-                    version == "2.0"
-                    && ((operation["consumes"] ?? root["consumes"])?.array?.contains {
-                        $0.string?.lowercased() == "multipart/form-data"
-                    } == true
-                        || parameters.contains {
-                            $0["in"]?.string == "formData" && $0["type"]?.string == "file"
-                        })
-                for parameter in parameters {
-                    let name = parameter["name"]!.string!
-                    let place = parameter["in"]!.string!
-                    let schema = try resolve(parameter["schema"] ?? parameter)
-                    let example = parameter["example"] ?? schema["example"] ?? schema["default"]
-                    let sample = try example ?? APISamples.value(schema, root: root)
-                    let text = try APISamples.parameterText(sample)
-                    let required = parameter["required"]?.bool == true || place == "path"
-                    if required && example == nil {
-                        gaps.append("Review generated required \(place) parameter: \(name)")
-                    }
-                    if parameter["style"]?.string.map({ !["simple", "form"].contains($0) }) == true
-                        || parameter["content"] != nil
+                let key = method.rawValue + " " + path
+                guard operations.count + skipped.count < 2000 else { throw SchemaError.limit }
+                var issues: [APIParameterIssue] = []
+                do {
+                    let parameters = try APIParameters.merged(path: pathItem, operation: operation)
                     {
-                        throw SchemaError.unsupported
+                        try resolve($0)
                     }
-                    switch place {
-                    case "path":
-                        pathValues[name] = text
-                        requestPath = requestPath.replacingOccurrences(
-                            of: "{" + name + "}", with: HTTPEncoding.component(text))
-                    case "query":
-                        if version == "2.0", let values = sample.array {
-                            let parts = try values.map(APISamples.parameterText)
-                            switch parameter["collectionFormat"]?.string ?? "csv" {
-                            case "multi":
-                                guard parts.count <= 1000 - request.parameters.count else {
-                                    throw SchemaError.limit
-                                }
-                                request.parameters.append(
-                                    contentsOf: parts.map { Field(name: name, value: $0) })
-                            case let format:
-                                let separator =
-                                    ["csv": ",", "ssv": " ", "tsv": "\t", "pipes": "|"][format]
-                                    ?? ","
-                                request.parameters.append(
-                                    Field(name: name, value: parts.joined(separator: separator)))
-                            }
-                        } else {
-                            request.parameters.append(Field(name: name, value: text))
+                    // Swagger form fields share one encoding, even when the file is declared last.
+                    let multipart =
+                        version == "2.0"
+                        && ((operation["consumes"] ?? root["consumes"])?.array?.contains {
+                            $0.string?.lowercased() == "multipart/form-data"
+                        } == true
+                            || parameters.contains {
+                                $0["in"]?.string == "formData" && $0["type"]?.string == "file"
+                            })
+                    for parameter in parameters {
+                        try Task.checkCancellation()
+                        guard let name = parameter["name"]?.string,
+                            let place = parameter["in"]?.string
+                        else {
+                            throw APIParameterMapping.declaration
                         }
-                    case "header": request.headers.append(Field(name: name, value: text))
-                    case "cookie":
-                        gaps.append("Configure required cookie parameter manually: " + name)
-                    case "body":
-                        bodySource = example == nil ? .generated : .example
-                        request.bodyMode = .text
-                        request.body = try ResponseJSON.encoded(sample)
-                        request.contentType =
-                            (operation["consumes"] ?? root["consumes"])?.array?.first?.string
-                            ?? "application/json"
-                    case "formData":
-                        bodySource = .form
-                        if multipart {
-                            request.bodyMode = .multipart
-                            var part = MultipartPart()
-                            part.name = name
-                            if schema["type"]?.string == "file" {
-                                // Never interpret a spec example as a file on this Mac.
-                                part.kind = .file
-                                part.contentType = "application/octet-stream"
-                                part.enabled = required
-                                gaps.append(
-                                    required
-                                        ? "Choose a file for \(name) in Body before sending."
-                                        : "To include \(name), enable it in Body and choose a file."
-                                )
-                            } else {
-                                part.value = text
+                        let required = parameter["required"]?.bool == true || place == "path"
+                        func disable(_ reason: APIParameterIssue.Reason) throws {
+                            guard place == "query" || place == "header" else {
+                                throw APIParameterMapping.representation
                             }
-                            if request.multipartParts == nil { request.multipartParts = [] }
-                            request.multipartParts?.append(part)
+                            let issue = APIParameterIssue(
+                                location: place, name: name, required: required, reason: reason)
+                            issues.append(issue)
+                            gaps.append(issue.message)
+                            var field = Field(name: name)
+                            field.enabled = false
+                            if place == "header" {
+                                request.headers.append(field)
+                            } else {
+                                request.parameters.append(field)
+                            }
+                            guard request.headers.count <= 1000, request.parameters.count <= 1000
+                            else {
+                                throw SchemaError.limit
+                            }
+                        }
+                        let schema: JSONValue
+                        do {
+                            schema = try resolve(parameter["schema"] ?? parameter)
+                        } catch SchemaError.invalid {
+                            try disable(.schema)
                             continue
                         }
-                        guard schema["type"]?.string != "file" else {
-                            throw SchemaError.unsupported
+                        if APIParameterIssue.unsupported(parameter, swagger: version == "2.0") {
+                            try disable(.representation)
+                            continue
                         }
-                        request.bodyMode = .form
-                        if request.formFields == nil { request.formFields = [] }
-                        request.formFields?.append(Field(name: name, value: text))
-                    default: throw SchemaError.unsupported
+                        let example = parameter["example"] ?? schema["example"] ?? schema["default"]
+                        let sample: JSONValue
+                        do {
+                            if let example, place == "query" || place == "header" {
+                                let rule = APIParameters.rule(for: parameter)
+                                if try !JSONSchema.validate(example, schema: rule, root: root)
+                                    .findings.isEmpty
+                                {
+                                    try disable(.example)
+                                    continue
+                                }
+                            }
+                            sample = try example ?? APISamples.value(schema, root: root)
+                        } catch SchemaError.invalid {
+                            try disable(.schema)
+                            continue
+                        }
+                        let text = try APISamples.parameterText(sample)
+                        if required && example == nil {
+                            gaps.append("Review generated required \(place) parameter: \(name)")
+                        }
+                        switch place {
+                        case "path":
+                            pathValues[name] = text
+                            let token = "{" + name + "}"
+                            let encoded = HTTPEncoding.component(text)
+                            guard
+                                (requestPath.components(separatedBy: token).count - 1)
+                                    * encoded.utf8.count <= 256 * 1024
+                            else { throw SchemaError.limit }
+                            requestPath = requestPath.replacingOccurrences(of: token, with: encoded)
+                            guard requestPath.utf8.count <= 256 * 1024 else {
+                                throw SchemaError.limit
+                            }
+                        case "query":
+                            if version == "2.0", let values = sample.array {
+                                let parts = try values.map(APISamples.parameterText)
+                                switch parameter["collectionFormat"]?.string ?? "csv" {
+                                case "multi":
+                                    guard parts.count <= 1000 - request.parameters.count else {
+                                        throw SchemaError.limit
+                                    }
+                                    request.parameters.append(
+                                        contentsOf: parts.map { Field(name: name, value: $0) })
+                                case let format:
+                                    let separator =
+                                        ["csv": ",", "ssv": " ", "tsv": "\t", "pipes": "|"][format]
+                                        ?? ","
+                                    request.parameters.append(
+                                        Field(name: name, value: parts.joined(separator: separator))
+                                    )
+                                }
+                            } else {
+                                request.parameters.append(Field(name: name, value: text))
+                            }
+                        case "header": request.headers.append(Field(name: name, value: text))
+                        case "cookie":
+                            gaps.append("Configure required cookie parameter manually: " + name)
+                        case "body":
+                            bodySource = example == nil ? .generated : .example
+                            request.bodyMode = .text
+                            request.body = try ResponseJSON.encoded(sample)
+                            request.contentType =
+                                (operation["consumes"] ?? root["consumes"])?.array?.first?.string
+                                ?? "application/json"
+                        case "formData":
+                            bodySource = .form
+                            if multipart {
+                                request.bodyMode = .multipart
+                                var part = MultipartPart()
+                                part.name = name
+                                if schema["type"]?.string == "file" {
+                                    // Never interpret a spec example as a file on this Mac.
+                                    part.kind = .file
+                                    part.contentType = "application/octet-stream"
+                                    part.enabled = required
+                                    gaps.append(
+                                        required
+                                            ? "Choose a file for \(name) in Body before sending."
+                                            : "To include \(name), enable it in Body and choose a file."
+                                    )
+                                } else {
+                                    part.value = text
+                                }
+                                if request.multipartParts == nil { request.multipartParts = [] }
+                                request.multipartParts?.append(part)
+                                continue
+                            }
+                            guard schema["type"]?.string != "file" else {
+                                throw SchemaError.unsupported
+                            }
+                            request.bodyMode = .form
+                            if request.formFields == nil { request.formFields = [] }
+                            request.formFields?.append(Field(name: name, value: text))
+                        default: throw SchemaError.unsupported
+                        }
                     }
+                    guard !requestPath.contains("{") else { throw APIParameterMapping.path }
+                } catch let failure as APIParameterMapping {
+                    skipped[key] = method
+                    if warnings.count < 100 {
+                        warnings.append(
+                            "Skipped \(key.prefix(256)). \(failure.remedy) Fix the spec and refresh."
+                        )
+                    }
+                    continue
                 }
-                guard !requestPath.contains("{") else { throw SchemaError.invalid }
                 request.url = address + requestPath
                 if let body = operation["requestBody"] {
                     let body = try resolve(body)
@@ -438,7 +501,6 @@ public enum APIDefinitionLoader {
                 } else {
                     gaps.append("No concrete documented success status; review positive test")
                 }
-                let key = method.rawValue + " " + path
                 let fingerprint = SHA256.hash(
                     data: Data(
                         try ResponseJSON.encoded(
@@ -464,6 +526,7 @@ public enum APIDefinitionLoader {
                         key: key, group: group, operationID: operation["operationId"]?.string,
                         request: request, bodySource: bodySource,
                         needsAuthentication: needsAuthentication, gaps: gaps,
+                        parameterIssues: issues,
                         fingerprint: fingerprint, signIns: options, servers: addresses,
                         examples: examples,
                         pathValues: pathValues, soleResponseCode: soleCode))
@@ -475,7 +538,8 @@ public enum APIDefinitionLoader {
         if object["webhooks"] != nil || object["callbacks"] != nil {
             warnings.append("Callbacks/webhooks do not generate outgoing requests.")
         }
-        return APIDefinition(source: source, operations: operations, warnings: warnings)
+        return APIDefinition(
+            source: source, operations: operations, warnings: warnings, skipped: skipped)
     }
 }
 enum APISamples {

@@ -180,9 +180,10 @@ struct RillSearchInk: ShapeStyle {
 
 struct GlobalSearch: View {
     @EnvironmentObject private var store: WorkbenchStore
+    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
     @ViewState private var query = ""
     @ViewState private var selectedID: String?
-    @FocusState private var focused: Bool
+    @ViewState private var focusRequest = 0
     @ViewState private var pendingResult: GlobalSearchResult?
 
     var body: some View {
@@ -191,10 +192,10 @@ struct GlobalSearch: View {
                 .onTapGesture { store.showPalette = false }
                 .accessibilityHidden(true)
             palette
+                .modifier(RillArrival())
                 .contentShape(Rectangle())
                 .accessibilityAddTraits(.isModal)
                 .rillOverlayEscape { store.showPalette = false }
-                .onAppear { focused = true }
                 .onDisappear {
                     // Some results open a native file picker or another modal.
                     if store.workspaceReady { pendingResult?.open(in: store) }
@@ -213,40 +214,25 @@ struct GlobalSearch: View {
                 Image(systemName: "magnifyingglass").font(.system(size: 23, weight: .medium))
                     .foregroundStyle(RillSearchInk()).accessibilityHidden(true)
                     .rillExplain("Search Rill")
-                TextField("", text: $query)
-                    .textFieldStyle(.plain).focused($focused)
-                    .overlay(alignment: .leading) {
-                        if query.isEmpty {
-                            Text("Search Rill").foregroundStyle(.primary.opacity(0.62))
-                                .allowsHitTesting(false).accessibilityHidden(true)
-                        }
-                    }
-                    .font(.system(size: 22))
-                    .accessibilityLabel("Search Rill")
-                    .help("Search by name or URL. Use the arrow keys to select and Return to open.")
-                    .accessibilityHint("Find requests, collections, tools, settings and help")
-                    .rillControlProbe("search.query")
-                    .onSubmit {
-                        // The field editor may hold an earlier closure after an arrow key.
+                SearchQueryField(
+                    query: $query, focusRequest: focusRequest,
+                    move: { step($0, in: results) },
+                    submit: {
                         if let current = results.first(where: { $0.id == selectedID })
                             ?? results.first
                         {
                             open(current)
                         }
                     }
-                    .onChange(of: query) { selectedID = nil }
-                    .onKeyPress(.downArrow) {
-                        step(1, in: results)
-                        return .handled
-                    }
-                    .onKeyPress(.upArrow) {
-                        step(-1, in: results)
-                        return .handled
-                    }
+                )
+                .help("Search by name or URL. Use the arrow keys to select and Return to open.")
+                .accessibilityHint("Find requests, collections, tools, settings and help")
+                .rillControlProbe("search.query")
+                .onChange(of: query) { selectedID = nil }
                 if !query.isEmpty {
                     Button {
                         query = ""
-                        focused = true
+                        focusRequest += 1
                     } label: {
                         Image(systemName: "xmark.circle.fill").font(.title3).foregroundStyle(
                             .secondary)
@@ -338,9 +324,10 @@ struct GlobalSearch: View {
             }.padding(.horizontal, 12).frame(height: top ? 60 : 42).contentShape(Rectangle())
         }
         .buttonStyle(RillInlineButtonStyle(radius: 14))
-        .background(.primary.opacity(selected ? 0.11 : 0), in: shape)
-        .overlay {
-            shape.strokeBorder(.primary.opacity(selected ? 0.15 : 0), lineWidth: 0.7)
+        .background {
+            shape.fill(.primary.opacity(selected ? 0.11 : 0))
+                .overlay(shape.strokeBorder(.primary.opacity(selected ? 0.15 : 0), lineWidth: 0.7))
+                .animation(RillMotion.transition(reduceMotion), value: selected)
                 .allowsHitTesting(false)
         }
         .accessibilityHint(result.kind + ". " + result.detail)
@@ -363,6 +350,82 @@ struct GlobalSearch: View {
         guard store.workspaceReady, result.tool?.isAvailable(in: store) != false else { return }
         pendingResult = result
         store.showPalette = false
+    }
+}
+
+/// The request editor and Search share a window and its native field editor.
+/// Only presentation and Clear start a new handoff. Changing results must
+/// preserve the caret and leave deliberate keyboard navigation alone.
+private struct SearchQueryField: NSViewRepresentable {
+    @Binding var query: String
+    let focusRequest: Int
+    let move: (Int) -> Void
+    let submit: () -> Void
+
+    func makeNSView(context: Context) -> Field {
+        let field = Field(string: query)
+        field.delegate = field
+        let font = NSFont.systemFont(ofSize: 22)
+        field.font = font
+        field.placeholderAttributedString = NSAttributedString(
+            string: "Search Rill",
+            attributes: [
+                .font: font, .foregroundColor: NSColor.labelColor.withAlphaComponent(0.62),
+            ])
+        field.isBezeled = false
+        field.isBordered = false
+        field.drawsBackground = false
+        field.focusRingType = .none
+        field.usesSingleLineMode = true
+        field.isAutomaticTextCompletionEnabled = false
+        field.setContentHuggingPriority(.defaultLow, for: .horizontal)
+        field.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+        field.setAccessibilityLabel("Search Rill")
+        return field
+    }
+
+    func updateNSView(_ field: Field, context: Context) {
+        field.input = self
+        field.isEnabled = context.environment.isEnabled
+        let editor = field.currentEditor() as? NSTextView
+        if editor?.hasMarkedText() != true, (editor?.string ?? field.stringValue) != query {
+            field.stringValue = query
+        }
+        if field.requestedFocus != focusRequest {
+            field.requestedFocus = focusRequest
+            field.requestInitialFocus()
+        }
+    }
+
+    static func dismantleNSView(_ field: Field, coordinator: ()) {
+        field.cancelInitialFocus()
+        field.delegate = nil
+        field.input = nil
+    }
+
+    final class Field: InitialFocusField, NSTextFieldDelegate {
+        var input: SearchQueryField?
+        var requestedFocus: Int?
+
+        func controlTextDidChange(_ notification: Notification) {
+            guard let editor = currentEditor() as? NSTextView, !editor.hasMarkedText() else {
+                return
+            }
+            input?.query = editor.string
+        }
+
+        func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector)
+            -> Bool
+        {
+            guard let input, !textView.hasMarkedText() else { return false }
+            switch selector {
+            case #selector(NSResponder.moveDown(_:)): input.move(1)
+            case #selector(NSResponder.moveUp(_:)): input.move(-1)
+            case #selector(NSResponder.insertNewline(_:)): input.submit()
+            default: return false
+            }
+            return true
+        }
     }
 }
 

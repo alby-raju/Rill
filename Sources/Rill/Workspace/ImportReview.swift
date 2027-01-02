@@ -94,7 +94,7 @@ struct DefinitionReview: View {
         case .added: RillPalette.accent
         case .changed, .configurationOnly: .blue
         case .removed: RillPalette.destructive
-        case .locallyEdited: .orange
+        case .locallyEdited, .skipped: .orange
         case .unchanged: .secondary
         }
     }
@@ -130,6 +130,12 @@ struct DefinitionReview: View {
         title: String, hint: String, icon: String, term: String
     ) {
         switch topic {
+        case .parameter:
+            (
+                "Parameter warnings",
+                "You can import these requests. Review disabled fields before sending.",
+                "exclamationmark.triangle", "OpenAPI"
+            )
         case .example:
             (
                 "Examples to review",
@@ -284,6 +290,9 @@ struct DefinitionReview: View {
             RillToolHeading(
                 title: refreshing ? "Review definition refresh" : "Import API definition",
                 subtitle: counts, icon: "square.and.arrow.down", guide: .api)
+            if plan.summary.warnings + plan.summary.needsSetup + plan.summary.skipped > 0 {
+                Text(plan.summary.reviewLabel).font(.callout).foregroundStyle(.secondary)
+            }
             VStack(alignment: .leading, spacing: 5) {
                 if refreshing {
                     Text(

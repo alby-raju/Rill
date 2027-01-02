@@ -65,13 +65,15 @@ Keep the server running for another test or choose **Local Mocks → Stop**.
 
 ## Build and organize requests
 
+Press **⌘K** from Home and type a name or URL. Use the arrow keys and Return to open a match. In a collection, click a request once to open it. To [rename it](docs/guide/organize-work.md#rename-move-or-copy-requests), double-click its name in the sidebar.
+
 [![The workspace Library lists Store API with two requests and a separate unfiled Service health request.](docs/images/library-light.png)](docs/images/library-light.png)
 
 *Choose Open Library on Home to see which requests belong to a collection. In this example, running Store API leaves Service health out.*
 
 | What you have | Where to start |
 | --- | --- |
-| A Swagger or OpenAPI definition | Choose **Test an API spec** on Home. [Check an example offline or set up all requests](docs/guide/test-and-automate.md#check-an-api-definition). |
+| A Swagger or OpenAPI definition | Choose **Test an API spec** on Home. [Review warnings and import usable requests](docs/guide/test-and-automate.md#check-an-api-definition). Fix required inputs before sending. |
 | A URL and a method | Choose **New request**. [Start from a template](docs/images/request-templates-dark.png) or [build a blank request](docs/guide/send-and-inspect.md#build-and-send-a-request). |
 | A cURL command or an existing collection | [Preview the import](docs/DESKTOP-EXCHANGE.md#commands-and-archive-imports). Review omitted settings before applying it. The Mac Postman importer omits scripts and tests. |
 | Different test servers | [Set up an environment](docs/DESKTOP-EXCHANGE.md#variables-and-paths) and reuse `{{base_url}}`. Keep credentials in [authentication profiles](docs/DESKTOP-EXCHANGE.md#add-authentication). |

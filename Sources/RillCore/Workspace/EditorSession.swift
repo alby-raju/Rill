@@ -36,8 +36,12 @@ public struct EditorSessionState: Codable, Equatable, Sendable {
     public var drafts: [RequestDraft] = []
     public init() {}
     public func request(_ id: UUID?, in workspace: Workspace) -> RequestDraft? {
+        request(id) { key in workspace.requests.first { $0.id == key } }
+    }
+    /// Keep draft precedence identical for indexed desktop and linear workspace reads.
+    package func request(_ id: UUID?, saved: (UUID) -> RequestDraft?) -> RequestDraft? {
         guard let id else { return nil }
-        return drafts.first { $0.id == id } ?? workspace.requests.first { $0.id == id }
+        return drafts.first { $0.id == id } ?? saved(id)
     }
     public func isDirty(_ id: UUID, in workspace: Workspace) -> Bool {
         guard let draft = drafts.first(where: { $0.id == id }) else { return false }

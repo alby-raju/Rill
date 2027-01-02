@@ -36,6 +36,7 @@ extension APIDefinition {
             key: key, group: operation.group, operationID: operation.operationID,
             request: draft, bodySource: operation.bodySource,
             needsAuthentication: operation.needsAuthentication, gaps: operation.gaps,
+            parameterIssues: operation.parameterIssues,
             fingerprint: operation.fingerprint, signIns: operation.signIns,
             original: operation.original)
         return APIDefinition(

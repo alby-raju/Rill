@@ -64,7 +64,7 @@ public struct MultipartPart: Codable, Identifiable, Equatable, Sendable {
     public init() {}
 }
 
-public final class PreparedHTTPRequest: @unchecked Sendable {
+public final class PreparedHTTPRequest: Sendable {
     public let request: URLRequest
     public let temporaryBody: URL?
     init(request: URLRequest, temporaryBody: URL? = nil) {

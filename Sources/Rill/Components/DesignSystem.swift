@@ -126,7 +126,7 @@ struct RillGlassSurface: ViewModifier {
                                 .regular.tint(RillPalette.accent).interactive(interactive),
                                 in: shape
                             )
-                            .scaleEffect(pressed && interactive ? 0.95 : 1)
+                            .scaleEffect(pressed && interactive ? 0.985 : 1)
                         } else {
                             shape.fill(RillPalette.accent)
                         }
@@ -203,17 +203,32 @@ struct RillGlassBackdrop: View {
 }
 
 @MainActor enum RillMotion {
+    // Only animate feedback. Navigation, focus and results change synchronously.
+    static let feedbackDuration: TimeInterval = 0.12
+    static let selectionDuration: TimeInterval = 0.17
+    static let accentDuration: TimeInterval = 0.16
+
     static func enabled(_ reduceMotion: Bool) -> Bool {
         #if DEBUG
             if RillPreview.accessibleSelector { return false }
         #endif
         return !reduceMotion
     }
+    static func press(_ down: Bool, reduceMotion: Bool) -> Animation? {
+        guard enabled(reduceMotion) else { return nil }
+        return down ? .smooth(duration: 0.08) : .spring(duration: 0.14, bounce: 0.12)
+    }
     static func selection(_ reduceMotion: Bool) -> Animation? {
-        enabled(reduceMotion) ? .spring(duration: 0.38, bounce: 0.16) : nil
+        enabled(reduceMotion) ? .spring(duration: selectionDuration, bounce: 0.10) : nil
     }
     static func transition(_ reduceMotion: Bool) -> Animation? {
-        enabled(reduceMotion) ? .smooth(duration: 0.18) : nil
+        enabled(reduceMotion) ? .smooth(duration: feedbackDuration) : nil
+    }
+    static func panel(_ reduceMotion: Bool) -> Animation? {
+        enabled(reduceMotion) ? .spring(duration: 0.19, bounce: 0.06) : nil
+    }
+    static func disclosure(_ reduceMotion: Bool) -> Animation? {
+        enabled(reduceMotion) ? .smooth(duration: 0.20) : nil
     }
 }
 
@@ -343,17 +358,22 @@ struct RillButtonStyle: ButtonStyle {
 struct RillInlineButtonStyle: ButtonStyle {
     var radius: CGFloat = 10
     var showsGlass = true
+    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
+
     func makeBody(configuration: Configuration) -> some View {
         if showsGlass {
             configuration.label.modifier(
                 RillButtonResponse(pressed: configuration.isPressed, role: .quiet, radius: radius))
         } else {
-            configuration.label
-                .background {
-                    if configuration.isPressed {
-                        RoundedRectangle(cornerRadius: radius).fill(Color.primary.opacity(0.1))
-                    }
-                }
+            let down = configuration.isPressed
+            configuration.label.background {
+                // Press only the surface. Text and the clickable frame stay fixed.
+                RoundedRectangle(cornerRadius: radius, style: .continuous)
+                    .fill(Color.primary.opacity(down ? 0.11 : 0))
+                    .scaleEffect(down && RillMotion.enabled(reduceMotion) ? 0.97 : 1)
+                    .animation(RillMotion.press(down, reduceMotion: reduceMotion), value: down)
+                    .allowsHitTesting(false)
+            }
         }
     }
 }
@@ -391,7 +411,7 @@ struct RillButtonResponse: ViewModifier {
                     Color.clear.modifier(
                         RillGlassSurface(role: .control, cornerRadius: radius, pressed: pressed)
                     )
-                    .transition(.opacity.combined(with: .scale(scale: 0.86)))
+                    .transition(.opacity.combined(with: .scale(scale: 0.95)))
                 } else if role != .primary && engaged {
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
                         .fill(RillPalette.info.opacity(pressed || expanded ? 0.22 : 0.12))
@@ -404,8 +424,8 @@ struct RillButtonResponse: ViewModifier {
                         .allowsHitTesting(false)
                 }
             }
-            .scaleEffect(moves && pressed && role != .quiet ? 0.965 : 1)
-            .animation(moves ? .spring(duration: 0.24, bounce: 0.19) : nil, value: pressed)
+            .scaleEffect(moves && pressed && role != .quiet ? 0.98 : 1)
+            .animation(RillMotion.press(pressed, reduceMotion: reduceMotion), value: pressed)
             .animation(RillMotion.transition(reduceMotion), value: engaged)
             .onHover { hovered = $0 }
     }
@@ -512,6 +532,7 @@ struct RillNotice: View {
 }
 
 struct RillTabs: View {
+    @SwiftUI.Environment(\.accessibilityReduceMotion) private var reduceMotion
     private func term(for title: String) -> String {
         guard titles.contains("Timeline") else { return title }
         switch title {
@@ -552,8 +573,10 @@ struct RillTabs: View {
                                 }
                             }
                         }
-                        .onChange(of: selection, initial: true) { _, value in
-                            proxy.scrollTo(value, anchor: .center)
+                        .onChange(of: selection, initial: true) { previous, value in
+                            let motion =
+                                previous == value ? nil : RillMotion.selection(reduceMotion)
+                            withAnimation(motion) { proxy.scrollTo(value, anchor: .center) }
                         }
                 }
                 Divider().frame(height: 18)

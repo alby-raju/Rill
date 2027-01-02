@@ -15,7 +15,8 @@ struct RequestActivity: View {
     var body: some View {
         ZStack {
             if visible && enabled && contrast != .increased {
-                RillMotionCanvas(period: running ? 1.65 : 6.2) { context, size, phase in
+                RillMotionCanvas(period: 1.65, playback: running ? .activity : .still) {
+                    context, size, phase in
                     let width = min(1000, size.width)
                     let start = width * phase / (2 * .pi)
                     let ink = GraphicsContext.Shading.linearGradient(
@@ -54,7 +55,7 @@ struct ResponseArrival: View {
                 if id != nil && progress < 1 { sweep(progress) }
             } keyframes: { _ in
                 MoveKeyframe(0)
-                LinearKeyframe(1, duration: 0.74)
+                LinearKeyframe(1, duration: RillMotion.accentDuration)
             }
             .allowsHitTesting(false)
             .accessibilityHidden(true)
@@ -92,7 +93,7 @@ struct ResponseArrival: View {
 /// behind the fold keep moving on long requests, with no implied percentage.
 struct RequestFlight: View {
     var body: some View {
-        PaperScene(period: 2.3, height: 140) { context, phase in
+        PaperScene(period: 2.3, height: 140, playback: .activity) { context, phase in
             let x: CGFloat = 185 + 42 * sin(phase)
             let y: CGFloat = 69 - 15 * sin(2 * phase)
             let origin = CGPoint(x: x, y: y)
