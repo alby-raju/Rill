@@ -268,18 +268,18 @@ GitHub restricts [access to draft releases](https://docs.github.com/en/rest/rele
 
 The workflow checks both digests before use. On a fresh Apple silicon runner it verifies the DMG and app signatures, notarization, Gatekeeper assessments and source commit. It launches a relocated copy and exercises the signed CLI with mutual TLS. Compare the reported revision and archive digest with the signing records. A failed download or skipped job leaves the release unverified.
 
-To test a draft locally on Apple silicon, quit Rill and place the trusted ZIP, `.zip.sha256` and `.provenance.json` files in `dist/stable/$TAG/`. The example below uses the filenames from the published 1.4.1 release. For a new draft, substitute its version and tag throughout. From the release checkout, use the reviewed commit and Apple team ID to repeat the 600-request mTLS check on the final archive.
+To test a draft locally on Apple silicon, quit Rill and place the trusted ZIP, `.zip.sha256` and `.provenance.json` files in `dist/stable/$TAG/`. The example below uses the filenames from the published 1.5.0 release. For a new draft, substitute its version and tag throughout. From the release checkout, use the reviewed commit and Apple team ID to repeat the 600-request mTLS check on the final archive.
 
 ```sh
-archive="RillCLI-1.4.1-arm64"
+archive="RillCLI-1.5.0-arm64"
 python3 scripts/verify-installed-cli-tls.py --source-commit "$COMMIT" --team "$TEAM" \
-  "dist/stable/v1.4.1/$archive.zip"
+  "dist/stable/v1.5.0/$archive.zip"
 ```
 
 The verifier checks the version tag, archive digest and provenance, and requires the CLI, compiler and libraries to carry Developer ID signatures from the expected team. With `--team` it rejects development archives. To check the bundled demo after a successful run, use the same Terminal tab.
 
 ```sh
-cd dist/stable/v1.4.1 &&
+cd dist/stable/v1.5.0 &&
   shasum -a 256 -c "$archive.zip.sha256" &&
   folder="$(mktemp -d)" &&
   ditto -x -k "$archive.zip" "$folder" &&
@@ -289,7 +289,7 @@ cd dist/stable/v1.4.1 &&
   RILL_BIN="$PWD/bin/rill" bash demo-cli.sh
 ```
 
-Expect version `1.4.1`, successful diagnostics, four passing requests and an intentional HTTP 401 with one retry. Record the exact ZIP digest, revision, architecture and OS with the results. Keep the development mTLS evidence separate from the signed download results.
+Expect version `1.5.0`, successful diagnostics, four passing requests and an intentional HTTP 401 with one retry. Record the exact ZIP digest, revision, architecture and OS with the results. Keep the development mTLS evidence separate from the signed download results.
 
 ## Installed application checks
 

@@ -1,6 +1,6 @@
 # Run a project from a coding agent
 
-With the **Rill 1.4.1 CLI for Mac**, you can inspect a project, review proposed traffic and run checks from [IBM Bob Shell](#ibm-bob-shell) or [ChatGPT desktop](#chatgpt-desktop-with-a-local-codex-project). Rill’s desktop can stay closed. No Ask Rill provider setup is needed.
+With the **Rill 1.5.0 CLI for Mac**, you can inspect a project, review proposed traffic and run checks from [IBM Bob Shell](#ibm-bob-shell) or [ChatGPT desktop](#chatgpt-desktop-with-a-local-codex-project). Rill’s desktop can stay closed. No Ask Rill provider setup is needed.
 
 ## Start with an API spec
 

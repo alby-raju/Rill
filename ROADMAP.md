@@ -6,11 +6,11 @@ For each change, ask why someone who uses HTTPie, Postman or Insomnia would choo
 
 ## Rill 1.5.0
 
-**Next Mac release · Performance, fluid motion and code cleanup.** Open a collection, click any request and start typing immediately, even with 30 collections and 10,000 requests. Every interaction should respond on contact and follow the user's next action without waiting for a transition to finish. Protect drafts and invalidate stale approvals.
+**[Released · Build 23](https://github.com/alby-raju/Rill/releases/tag/v1.5.0).** Requests open directly from the main collection view. Search accepts ⌘K on Home, sidebar rename keeps its own shortcuts and recoverable OpenAPI warnings let you continue importing. See the [release checks](docs/CHECKLIST-1.5.0.md#release-evidence) and [signed Mac verification](https://github.com/alby-raju/Rill/actions/runs/53320817262).
 
-Use the [1.5.0 implementation checklist](docs/CHECKLIST-1.5.0.md) for the work and evidence. Compare against 1.4.1 build 21. Target a **10× reduction in measured slow paths** and report each result separately. The [proposed timing and energy budgets](docs/CHECKLIST-1.5.0.md#release-budgets) still need measurements on representative Macs.
+The [implementation checklist](docs/CHECKLIST-1.5.0.md) measures the change from 1.4.1 build 21. A tenfold speedup was a target for individual slow paths. The [timing and energy budgets](docs/CHECKLIST-1.5.0.md#release-budgets) still need measurements on representative Macs.
 
-The [paired measurements](docs/CHECKLIST-1.5.0.md#follow-up-on-the-151-ms-delay) at 10,000 requests show median time to URL focus falling from 213 ms to 110 ms in the final debug repeat. The composer was available at 201 ms including the first edit. Optimized warm editor opens at 600 requests still exceed the proposed budget. The [OpenAPI example](docs/examples/openapi-parameter-warning.json) imports with the unsupported field disabled. The [idle checks](docs/CHECKLIST-1.5.0.md#motion-and-battery) cover process activity on AC. For build 22, block on lost input, an edit in the wrong draft or a reproducible stall. Track full-pane latency and frame pacing as diagnostic targets. Check battery life after release and consider a 1.5.1 fix if needed.
+The [paired measurements](docs/CHECKLIST-1.5.0.md#follow-up-on-the-151-ms-delay) at 10,000 requests show median time to URL focus falling from 213 ms to 110 ms in the final debug repeat. The composer was available at 201 ms including the first edit. Optimized warm editor opens at 600 requests still exceed the proposed budget. The [OpenAPI example](docs/examples/openapi-parameter-warning.json) imports with the unsupported field disabled. The [idle checks](docs/CHECKLIST-1.5.0.md#motion-and-battery) cover process activity on AC. Prioritize any lost input, edits in the wrong draft or reproducible stalls. Track full-pane latency and frame pacing as diagnostic targets.
 
 | Order | Outcome | Acceptance |
 | --- | --- | --- |
@@ -20,9 +20,9 @@ The [paired measurements](docs/CHECKLIST-1.5.0.md#follow-up-on-the-151-ms-delay)
 | P0 | [Continue a recoverable OpenAPI import](docs/CHECKLIST-1.5.0.md#openapi-import-and-refresh) | Show the affected parameter and remedy. Let the user import useful requests without weakening validation at send time or losing links on refresh. |
 | P1 | [Simplify the workbench and protect it with tests](docs/CHECKLIST-1.5.0.md#code-cleanup) | Audit class responsibilities, isolate preview setup, split the store by ownership and verify concurrency, app behavior and performance before and after each change. |
 
-**Post-release.** Compare [energy use](docs/CHECKLIST-1.5.0.md#motion-and-battery) on battery and mains power with the same actions and motion settings. Keep the office Mac check open.
+**Post-release.** Compare [energy use](docs/CHECKLIST-1.5.0.md#motion-and-battery) on battery and mains power with the same actions and motion settings. Repeat the checks on the office Mac. Consider a 1.5.1 fix if they show a regression.
 
-P0 comes first. P1 is part of this release, with [regression tests](docs/CHECKLIST-1.5.0.md#tests-before-refactoring) in place before refactoring. Ask Rill stays an optional preview. Conversation work, new providers, platform ports and broad parity work are outside 1.5.0.
+Keep the [regression tests](docs/CHECKLIST-1.5.0.md#tests-before-refactoring) in place for further cleanup. Ask Rill stays an optional preview. Conversation work, new providers, platform ports and broad parity work are outside 1.5.0.
 
 ### Evidence for a 9 out of 10 review
 
@@ -157,7 +157,7 @@ Before relying on Jenkins for release evidence, we plan to complete the followin
 
 ## Next Mac release
 
-Check upgrades from [Rill 1.4.1](https://github.com/alby-raju/Rill/releases/tag/v1.4.1), [Rill 1.1.0](https://github.com/alby-raju/Rill/releases/tag/v1.1.0) and [Rill 1.0.0](https://github.com/alby-raju/Rill/releases/tag/v1.0.0) on Apple silicon. Use a disposable workspace with saved requests and collections. Keep [release checks](docs/RELEASE.md#prepare-the-revision) tied to the final commit on `main`.
+Check upgrades from [Rill 1.5.0](https://github.com/alby-raju/Rill/releases/tag/v1.5.0), [Rill 1.4.1](https://github.com/alby-raju/Rill/releases/tag/v1.4.1), [Rill 1.1.0](https://github.com/alby-raju/Rill/releases/tag/v1.1.0) and [Rill 1.0.0](https://github.com/alby-raju/Rill/releases/tag/v1.0.0) on Apple silicon. Use a disposable workspace with saved requests and collections. Keep [release checks](docs/RELEASE.md#prepare-the-revision) tied to the final commit on `main`.
 
 - [ ] Check a clean install and an upgrade. Reopen the workspace, verify saved requests, collection membership and credential access, then test recovery and rollback.
 - [ ] Verify [Ask Rill](docs/ASK-RILL.md#run-a-saved-collection) with two local destinations. Cancelling a review or changing a target must send nothing. Approving a fresh review must send only the listed requests, once each.
